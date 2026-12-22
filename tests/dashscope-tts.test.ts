@@ -253,9 +253,65 @@ describe('DashScope Qwen-TTS synthesis', () => {
   });
 
   it('refuses an audio URL outside the allow-list, with the request facts on the diagnostic', async () => {
-    respond(answer({ audio: { url: 'https://cdn.example.test/a.wav' } }));
+    respond(answer({ audio: { url: 'https://cdn.example.test/a.wav?Signature=leak' } }));
     const error = await synthesizeDashscopeTts(input(), options).catch((cause: unknown) => cause);
     expect((error as Error).message).toBe('app_host_speech_upstream_invalid');
+    const diagnostic = speechDiagnosticOf(error)!;
+    expect(diagnostic).toMatchObject({ model: 'qwen3-tts-flash', voice: 'Cherry' });
+    // The refused link is named by host and path only, as on any other failure.
+    expect(diagnostic.url).toBe('https://cdn.example.test/a.wav');
+  });
+
+  // The signed link is a credential until it expires: whoever holds its query
+  // can download the file. A failed download is written to the operator log
+  // with a diagnostic, so that query must never be on it.
+  it('reports a failed download by the host and path, never by the signature', async () => {
+    const channel = vi.fn(
+      async (_input: Parameters<typeof fetch>[0], _init?: Parameters<typeof fetch>[1]) => {
+        throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+      }
+    );
+    respond(answer());
+    const error = await synthesizeDashscopeTts(input(), { ...options, fetchMedia: channel }).catch(
+      (cause: unknown) => cause
+    );
+    expect((error as Error).message).toBe('app_host_speech_upstream_unreachable');
+    const diagnostic = speechDiagnosticOf(error)!;
+    expect(diagnostic).toMatchObject({
+      url: 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/1d/ab/x.wav',
+      reason: 'ECONNREFUSED',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry'
+    });
+    // Nothing that would let a log reader download the file: no query at all.
+    expect(JSON.stringify(diagnostic)).not.toMatch(/[?&]/);
+    for (const secret of ['Expires', 'OSSAccessKeyId', 'Signature', '1766113409'])
+      expect(JSON.stringify(diagnostic)).not.toContain(secret);
+    // The request itself still went to the full signed link.
+    expect(String(channel.mock.calls[0]![0])).toBe(AUDIO_URL.replace(/^http:/, 'https:'));
+  });
+
+  // A successful answer is one small document. A larger body is a misbehaving
+  // upstream and must not be buffered whole.
+  it('refuses a successful answer larger than the answer cap', async () => {
+    const huge = JSON.stringify({ output: { finish_reason: 'stop' }, padding: 'x'.repeat(70_000) });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(huge, { status: 200 }))
+    );
+    const error = await synthesizeDashscopeTts(input(), options).catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe('app_host_speech_upstream_invalid');
+    expect(speechDiagnosticOf(error)).toMatchObject({ status: 200 });
+  });
+
+  it('reports a successful answer that is not JSON as invalid, with the status', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>ok</html>', { status: 200 }))
+    );
+    const error = await synthesizeDashscopeTts(input(), options).catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe('app_host_speech_upstream_invalid');
+    expect(speechDiagnosticOf(error)).toMatchObject({ status: 200 });
   });
 
   it('reports a failure the upstream states inside a 200 answer with its code', async () => {

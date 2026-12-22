@@ -15,13 +15,26 @@ import {
   type SpeechTtsResult
 } from './dashscope-speech.js';
 import { MAX_AUDIO_BYTES, decodeAudioFrame } from './volcengine-tts-stream.js';
-import { readBounded, rejectionReason, transportReason, upstreamExcerpt } from './gateway-tts.js';
+import {
+  readBounded,
+  rejectionReason,
+  speechDiagnosticOf,
+  transportReason,
+  upstreamExcerpt
+} from './gateway-tts.js';
 
 export const DASHSCOPE_TTS_PROTOCOL = 'dashscope.tts.http';
 /** The operation the `qwen3-tts-flash` model is served under. */
 const OPERATION_PATH = '/api/v1/services/aigc/multimodal-generation/generation';
 /** The format the API answers in when it states none: its documented default is wav. */
 const DEFAULT_MEDIA_TYPE = 'audio/wav';
+/**
+ * The most of a successful answer the host will read. The answer is one small
+ * JSON document naming an audio file; the audio itself is downloaded under
+ * `MAX_AUDIO_BYTES`. A larger body is a misbehaving upstream, not a longer
+ * answer, and must not be buffered whole.
+ */
+const MAX_ANSWER_BYTES = 64 * 1024;
 /**
  * The storage host an audio URL may name. The URL is untrusted provider text
  * and must not send the host to an arbitrary address, so only the upstream's
@@ -95,6 +108,21 @@ export function dashscopeAudioMediaType(stated: string | null | undefined): stri
 }
 
 /**
+ * What a signed audio link may say about itself in a diagnostic: the host and
+ * the path, never the query. The query carries the signature, the access-key
+ * id and the expiry, which let anyone who reads them download the file until
+ * it expires; it is a credential, and credentials do not reach the log.
+ */
+function audioUrlForDiagnostic(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin + parsed.pathname;
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Downloads one audio file the upstream named, labelled with its media type.
  *
  * The upstream signs its links for plain `http://`, but the same signed URL is
@@ -113,14 +141,21 @@ export async function downloadDashscopeAudio(
   fetchMedia: typeof fetch
 ): Promise<{ audio: Uint8Array; mediaType: string }> {
   const target = typeof value === 'string' ? value.replace(/^http:/i, 'https:') : value;
-  if (!isDashscopeAudioUrl(target)) throw new Error('app_host_speech_upstream_invalid');
+  if (!isDashscopeAudioUrl(target))
+    throw Object.assign(new Error('app_host_speech_upstream_invalid'), {
+      speechDiagnostic: { ...facts, url: audioUrlForDiagnostic(String(value)) }
+    });
   try {
     const media = await readProviderMedia(fetchMedia, target, MAX_AUDIO_BYTES, signal);
     return { audio: media.bytes, mediaType: dashscopeAudioMediaType(media.mediaType) };
   } catch (cause) {
     if (signal.aborted) throw cause;
     throw Object.assign(new Error('app_host_speech_upstream_unreachable', { cause }), {
-      speechDiagnostic: { ...facts, url: target, reason: transportReason(cause) }
+      speechDiagnostic: {
+        ...facts,
+        url: audioUrlForDiagnostic(target),
+        reason: transportReason(cause)
+      }
     });
   }
 }
@@ -172,10 +207,35 @@ export async function synthesizeDashscopeTts(
       upstreamMessage: upstreamExcerpt(rejected, [options.apiKey, input.text])
     });
   }
-  const answer: unknown = await response.json().catch((cause: unknown) => {
+  // Read under a cap, like the error path: an unbounded `response.json()`
+  // would let a misbehaving upstream make the host buffer any body size.
+  // The cap is applied to bytes read, so a multi-byte body cannot slip past.
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('no body');
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_ANSWER_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw failure('app_host_speech_upstream_invalid', { status: response.status });
+      }
+      chunks.push(value);
+    }
+  } catch (cause) {
     if (input.signal.aborted) throw cause;
+    if (speechDiagnosticOf(cause)) throw cause;
+    throw failure('app_host_speech_upstream_interrupted', { status: response.status }, cause);
+  }
+  let answer: unknown;
+  try {
+    answer = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (cause) {
     throw failure('app_host_speech_upstream_invalid', { status: response.status }, cause);
-  });
+  }
   const frame = answer as Record<string, unknown> | null;
   if (!frame || typeof frame !== 'object')
     throw failure('app_host_speech_upstream_invalid', { status: response.status });
