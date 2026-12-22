@@ -132,6 +132,13 @@ export function ScheduleDetail({
             {mobile && <SpectrumIcon name="calendar" size={36} fitArtwork aria-hidden />}
             {event.title}
           </h2>
+          {event.status === 'cancelled' && (
+            // The agenda card and list label a cancelled event 已取消; the
+            // detail must not read as if the event were still scheduled.
+            <StatusNotice as="p" tone="warning" role="status">
+              {interfaceCopy('已取消')}
+            </StatusNotice>
+          )}
           <div className="keeco-agenda-detail-actions">
             {!mobile && edit}
             {mobile && canAddToPhone && <AddToPhoneCalendar event={event} disabled={locked} />}
