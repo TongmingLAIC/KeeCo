@@ -1064,6 +1064,11 @@
   gap: var(--keeco-space-3);
 }
 
+.kee-item-links {
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+}
+
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .kee-header.keeco-page-header {
     display: grid;
