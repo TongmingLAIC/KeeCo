@@ -67,6 +67,49 @@ it('shows the participant count on the desktop agenda row, matching the home car
   expect(await screen.findByText(/3 位参与人/)).toBeTruthy();
 });
 
+it('marks a calendar-missing event on the desktop agenda row, as the card and detail do', async () => {
+  const source = {
+    id: newEntityId(),
+    provider: 'keeco' as const,
+    label: '用户日历',
+    enabled: true,
+    connection: 'manual' as const,
+    createdAt: '2026-11-17T10:00:00.000Z'
+  };
+  const startsAt = new Date();
+  const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
+  const now = startsAt.toISOString();
+  snapshot.sources = [source];
+  snapshot.events = [
+    {
+      id: newEntityId(),
+      sourceId: source.id,
+      externalId: 'e1',
+      title: '季度评审',
+      startsAt: now,
+      endsAt: endsAt.toISOString(),
+      joinUrl: null,
+      status: 'scheduled',
+      evidence: 'manual',
+      observedAt: now,
+      revisionAt: now,
+      dismissedUntil: null,
+      calendarMissing: true
+    }
+  ];
+  render(
+    <App>
+      <MemoryRouter initialEntries={['/session/agenda?span=1']}>
+        <AgendaPage assertActive={() => {}} />
+      </MemoryRouter>
+    </App>
+  );
+  // The agenda card and the schedule detail label an event whose calendar was
+  // removed 暂不可用; the desktop list row must not read as if it were still
+  // reachable.
+  expect(await screen.findByText('暂不可用')).toBeTruthy();
+});
+
 it('localizes the built-in calendar name before the first local source exists', async () => {
   await act(() => i18n.changeLanguage('en-US'));
   render(

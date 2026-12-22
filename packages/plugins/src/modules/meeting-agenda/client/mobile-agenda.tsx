@@ -245,6 +245,12 @@ export function MobileAgendaList({
                 <strong>{[prefix, label].filter(Boolean).join(' ')}</strong>
                 <span>
                   {event.title}
+                  {event.calendarMissing && (
+                    // The agenda card and the schedule detail label an event
+                    // whose calendar was removed 暂不可用; the mobile row must
+                    // not read as if it were still reachable.
+                    <small className="mobile-agenda-missing">{copy('暂不可用')}</small>
+                  )}
                   {agendaHasEnded(event) && (
                     <small className="mobile-agenda-ended">{copy('已结束')}</small>
                   )}
