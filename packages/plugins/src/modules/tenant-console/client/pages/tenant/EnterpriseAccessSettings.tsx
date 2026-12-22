@@ -728,6 +728,7 @@ function GrantDetail({
     <div className="org-page resource-access">
       <PageHeader
         title={resource.name}
+        description={resource.description}
         meta={<Tag>{types[resource.kind]}</Tag>}
         back={{ label: '返回资源授权', onBack: back }}
         primaryAction={
