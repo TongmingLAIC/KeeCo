@@ -426,6 +426,50 @@ describe('AgentObservabilityPage', () => {
     expect(document.body.textContent).toContain('reviewer-1');
   });
 
+  it('distinguishes a retry-safe effect from an unverifiable external one in the evidence panel', () => {
+    // Production only journals non-`none` side effects, with class `idempotent`
+    // or `external-unknown`. Labelling every effect `外部操作` reads a retry-safe
+    // write the same as an unverifiable external one; the debug page and session
+    // step list keep them apart.
+    observation.nodeRuns = [];
+    journal.effects = [
+      {
+        id: 'effect-idempotent',
+        nodeRunId: 'run-1',
+        class: 'idempotent',
+        status: 'succeeded',
+        requestDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:00:00Z'
+      },
+      {
+        id: 'effect-external',
+        nodeRunId: 'run-2',
+        class: 'external-unknown',
+        status: 'succeeded',
+        requestDigest: 'sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-07-29T00:01:00Z',
+        updatedAt: '2026-07-29T00:01:00Z'
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('可重复写入');
+    expect(text).toContain('外部影响');
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
