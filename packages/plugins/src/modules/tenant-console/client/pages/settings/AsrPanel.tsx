@@ -17,6 +17,7 @@ import {
   type UpdateAsrSettingsRequest
 } from '@keeco/shared/api/types/asrSettings';
 import { useAsrSettings, useUpdateAsrSettings } from '@keeco/plugins/speech/client/hooks/settings';
+import { formatActivityDateTime } from '@keeco/shared/domain';
 
 const OPTIONAL_MARK = /(?:（可[选選]）|\(optional\)|（任意）|\(선택\))$/i;
 
@@ -452,7 +453,20 @@ function AsrSettingsForm({
       <EnterpriseDetailHeader
         icon={Mic}
         title="企业流式识别"
-        description={scopeName + ' · 语音识别'}
+        description={
+          <>
+            <span>{scopeName} · 语音识别</span>
+            {settings.updatedAt && (
+              <>
+                {' · '}
+                <time dateTime={settings.updatedAt}>
+                  {'最近更新 '}
+                  {formatActivityDateTime(settings.updatedAt)}
+                </time>
+              </>
+            )}
+          </>
+        }
       />
       <Form
         layout="vertical"
