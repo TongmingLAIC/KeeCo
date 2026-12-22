@@ -67,6 +67,7 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   hasOpenProtocolRoute,
+  modelReferenceStatusLabel,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   protocolRouteStrategyLabel,
@@ -981,7 +982,11 @@ export default function ModelDetailPage({
                             },
                             {
                               label: '发布状态',
-                              value: modelSpec ? modelSpecStatusLabel(modelSpec.status) : ''
+                              value: modelSpec
+                                ? modelSpecStatusLabel(modelSpec.status)
+                                : modelReference
+                                  ? modelReferenceStatusLabel(modelReference.status)
+                                  : ''
                             },
                             {
                               label: '基础模型',
