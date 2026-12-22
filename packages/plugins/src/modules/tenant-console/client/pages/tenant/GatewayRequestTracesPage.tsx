@@ -1677,6 +1677,12 @@ function LLMCaptureSummary({ summary }: { summary: GatewayLLMCaptureSummary }) {
           value: `请求 ${formatByteCount(summary.requestBytes)} · 响应 ${formatByteCount(summary.responseBytes)}${
             summary.responseChunks ? ` · ${summary.responseChunks} 个响应分片` : ''
           }`
+        },
+        // The trace archive records when the capture finished; a completed capture
+        // must not look identical to one still pending.
+        summary.completedAt && {
+          label: '采集完成',
+          value: <time dateTime={summary.completedAt}>{formatDateTime(summary.completedAt)}</time>
         }
       ]}
     />
