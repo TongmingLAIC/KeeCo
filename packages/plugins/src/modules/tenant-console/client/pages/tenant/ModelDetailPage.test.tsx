@@ -372,6 +372,50 @@ describe('ModelDetailPage', () => {
     expect(screen.getByText('预览')).toBeTruthy();
   });
 
+  it('shows the context window of a matched model reference in the asset detail', () => {
+    installModelReferenceCatalog({
+      version: 'test',
+      verifiedAt: '',
+      providers: [],
+      models: [
+        {
+          id: 'gpt-test',
+          providerId: 'openai',
+          displayName: 'GPT Test',
+          publisher: 'OpenAI',
+          status: 'stable',
+          modelSource: 'closed',
+          modelIds: ['gpt-test'],
+          defaultModelId: 'gpt-test',
+          aliases: [],
+          modelTypes: ['chat'],
+          capabilities: ['tools'],
+          modalities: ['text'],
+          contextLength: 200000,
+          description: '',
+          strengths: [],
+          pricingNote: '',
+          docsUrl: '',
+          sourceUrls: [],
+          verifiedAt: ''
+        }
+      ]
+    });
+    renderWithQueryClient(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
+          <Routes>
+            <Route path="/tenant/models" element={<ModelDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    // The asset detail renders 最大输出 from the matched model reference; it must
+    // not drop the reference's context window (200K, distinct from the channel's
+    // 128K) while leaving a purpose-built context-length label unused.
+    expect(screen.getByText('200K Token')).toBeTruthy();
+  });
+
   it('preserves a draft through a failed check and returns to the editable routing rules', async () => {
     verifyGraph.mockResolvedValueOnce({
       modelId: 'model-1',
