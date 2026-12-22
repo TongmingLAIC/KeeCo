@@ -1523,6 +1523,14 @@ function WorkflowFailureDetail({
             columns={1}
             items={[
               { label: '最近更新', value: formatFullDateTime(execution.updatedAt) },
+              {
+                label: '截止时间',
+                value: execution.deadline ? (
+                  <time dateTime={execution.deadline}>
+                    {formatFullDateTime(execution.deadline)}
+                  </time>
+                ) : null
+              },
               { label: '执行状态', value: executionStateLabel(execution.status) },
               {
                 label: '取消状态',

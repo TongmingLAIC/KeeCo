@@ -236,6 +236,25 @@ describe('AgentObservabilityPage', () => {
     ).toBeNull();
   });
 
+  it('shows the workflow execution deadline in its run info details', () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // Deadline is a real execution field the API returns; the run info panel
+    // must not drop it, so a stalled execution's time limit stays visible.
+    fireEvent.click(screen.getByRole('button', { name: '状态与标识' }));
+    expect(screen.getByText('截止时间')).toBeTruthy();
+    expect(
+      document.querySelector('time[datetime="2026-07-29T01:00:00Z"], [data-deadline]')
+    ).not.toBeNull();
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
