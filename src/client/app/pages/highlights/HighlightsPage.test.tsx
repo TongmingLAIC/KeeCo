@@ -116,3 +116,17 @@ it('shows the evidence a favorite was formed from', async () => {
   expect(await screen.findByText(/用户的原话/)).toBeTruthy();
   expect(screen.getByText(/助手的回答/)).toBeTruthy();
 });
+
+it('says whether a favorite decision was human-confirmed or only proposed', async () => {
+  renderPage(
+    favorite(null, {
+      type: 'decision',
+      occurrence: { confirmation: 'proposed' }
+    })
+  );
+  // The session list detail tells a proposed decision apart from a
+  // human-confirmed one (系统提议，尚未由人类确认); the favorites detail must not
+  // drop that basis and read a proposal as settled.
+  fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
+  expect(await screen.findByText(/系统提议，尚未由人类确认/)).toBeTruthy();
+});
