@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -52,7 +52,7 @@ test('warm Vitest returns only the claimed batch and partial reruns preserve onl
   t.after(() => {
     process.exitCode = originalExitCode;
   });
-  const dir = mkdtempSync(join(tmpdir(), 'keeco-queue-'));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'keeco-queue-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   writeFileSync(join(dir, 'vitest.config.mjs'), "export default {test:{name:'unit'}}");
