@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   WorkflowEffectJournalView,
+  WorkflowNodeRunView,
   WorkflowObservationTimelineEvent
 } from '@keeco/shared/api';
 import { WorkflowDebugPage } from './WorkflowDebugPage';
@@ -26,7 +27,11 @@ const timeline: WorkflowObservationTimelineEvent[] = [
   { kind: 'execution', at: '2026-09-08T07:16:30Z' }
 ];
 
-function renderPage(effects: WorkflowEffectJournalView[] = []) {
+function renderPage(
+  effects: WorkflowEffectJournalView[] = [],
+  runs: WorkflowNodeRunView[] = [],
+  nodes: { id: string; label: string }[] = []
+) {
   return render(
     <AntApp>
       <MemoryRouter>
@@ -36,8 +41,8 @@ function renderPage(effects: WorkflowEffectJournalView[] = []) {
           hasExecution
           executionStatus="succeeded"
           canvasNodeIds={[]}
-          nodes={[]}
-          runs={[]}
+          nodes={nodes}
+          runs={runs}
           nodeIO={[]}
           outputs={[]}
           timeline={timeline}
@@ -108,5 +113,26 @@ describe('WorkflowDebugPage', () => {
     const text = rows.map((row) => row.textContent ?? '').join('\n');
     expect(text).toMatch(/可重复写入/);
     expect(text).toMatch(/外部影响/);
+  });
+
+  it('names a child execution failure in the debug node trail', () => {
+    const runs: WorkflowNodeRunView[] = [
+      {
+        id: 'run-child',
+        nodeId: 'child-call',
+        nodeKind: 'SubWorkflow',
+        pathId: 'path-child',
+        status: 'failed',
+        attemptNumber: 1,
+        childExecutionId: 'child-execution-1',
+        childFailureCode: 'model_provider_timeout',
+        version: 1
+      }
+    ];
+    renderPage([], runs, [{ id: 'child-call', label: '调用子流程' }]);
+    // A sub-workflow node reports its child execution's failure through
+    // childFailureCode; the observability and session step lists fall back to it,
+    // so the debug summary must not read a failed child as healthy.
+    expect(screen.getAllByText(/模型调用超时/).length).toBeGreaterThan(0);
   });
 });
