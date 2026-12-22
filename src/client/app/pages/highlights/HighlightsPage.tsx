@@ -119,6 +119,8 @@ export default function HighlightsPage() {
                     )}
                     <span>{formatMaterialTime(active.updatedAt)}</span>
                     {active.currentStatus && <span>{active.currentStatus}</span>}
+                    {active.pinnedForMe && <span>{interfaceCopy('已为我置顶')}</span>}
+                    {active.featured && <span>{interfaceCopy('项目精选')}</span>}
                   </>
                 }
               />
