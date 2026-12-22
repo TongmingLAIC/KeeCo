@@ -425,6 +425,17 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getByText(/已停用/)).toBeTruthy();
   });
 
+  it('marks a provisioning or failed base in the listing, matching the detail header', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub();
+    // A base can be enabled yet still failed to provision; the detail header and
+    // the catalog row surface that status, so the merged listing must not read a
+    // failed base as healthy by leaving only the document count.
+    expect(screen.getByText(/失败/)).toBeTruthy();
+  });
+
   it('keeps new knowledge bases private for users without content management', async () => {
     state.permissions.clear();
     renderKnowledgeHub();
@@ -499,7 +510,7 @@ describe('KnowledgeHubPage', () => {
     renderKnowledgeHub('/knowledge?id=kb-1');
     // A base can be enabled yet still failed to provision; the header must not
     // present it as healthy by leaving status only in the settings tab.
-    expect(screen.getByText(/失败/)).toBeTruthy();
+    expect(screen.getAllByText(/失败/).length).toBeGreaterThan(0);
   });
 
   it('surfaces a failed base status in the mobile book cover too, matching the header', () => {
