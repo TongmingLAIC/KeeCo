@@ -413,6 +413,16 @@ it('loads history on demand and retries a failed read without claiming an empty 
   read.mockRestore();
 });
 
+it('shows the follow-up research progress beside its toggle', async () => {
+  const m = meeting();
+  m.record!.research = { enabled: true, epoch: 1, status: 'running' };
+  render(<MeetingControls meeting={m} />);
+  fireEvent.click(screen.getByRole('button', { name: '友声设置' }));
+  // The backend projects research.status on every read and ships a label for
+  // it; the settings pane must not reduce follow-up to an on/off switch.
+  expect(await screen.findByText(/正在查证/)).toBeTruthy();
+});
+
 it('retries the ordinary meeting task without duplicating its process or conclusions', async () => {
   const m = meeting();
   m.analyze = vi.fn().mockResolvedValue(undefined);
