@@ -678,6 +678,13 @@ export default function AgendaPage({
                               </span>
                               <span className="keeco-agenda-event-body">
                                 <span className="keeco-agenda-event-title">{event.title}</span>
+                                {event.calendarMissing && (
+                                  // The agenda card and the schedule detail label
+                                  // an event whose calendar was removed 暂不可用;
+                                  // the list row must not read as if it were
+                                  // still reachable.
+                                  <span>{interfaceCopy('暂不可用')}</span>
+                                )}
                                 {ended && <span>{interfaceCopy('已结束')}</span>}
                                 {event.location?.name && (
                                   <span className="keeco-agenda-event-meta">
