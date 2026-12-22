@@ -126,6 +126,10 @@ testPg.each(
           name: 'Repository worker fixture'
         })
       ).data;
+      await post('/api/self/v1/models/default', {
+        modelScope: 'personal',
+        defaultModelId: model.id
+      });
       const repository = {
         provider: repositoryProvider,
         externalId: '42',
@@ -171,10 +175,8 @@ testPg.each(
         async generate(input) {
           generations++;
           const toolResults = input.transcript.filter((entry) => entry.role === 'tool');
-          const result = (name: string) => {
-            const message = toolResults.find((entry) =>
-              entry.toolName?.endsWith(`.${repositoryProvider}.${name}`)
-            );
+          const result = (index: number, name: string) => {
+            const message = toolResults[index];
             expect(message, `Missing ${name} receipt in the model transcript`).toBeDefined();
             return JSON.parse(message!.content!);
           };
@@ -192,7 +194,7 @@ testPg.each(
             };
           };
           if (!toolResults.length) return invoke('compare', request);
-          const comparison = result('compare').comparison;
+          const comparison = result(0, 'compare').comparison;
           expect(comparison.files.map((file: { path: string }) => file.path)).toEqual(['main.txt']);
           if (toolResults.length === 1)
             return invoke('compare-file', {
@@ -200,12 +202,12 @@ testPg.each(
               path: 'main.txt',
               expectedRevision: comparison.revision
             });
-          const patch = result('compare-file').patch;
+          const patch = result(1, 'compare-file').patch;
           expect(patch).toContain('-initial');
           expect(patch).toContain('+remote content');
           const reviewInput = { ...request, expectedComparisonRevision: comparison.revision };
           if (toolResults.length === 2) return invoke('integrate-review', reviewInput);
-          const review = result('integrate-review').review;
+          const review = result(2, 'integrate-review').review;
           expect(review.mode).toBe('fast-forward');
           if (toolResults.length === 3)
             return invoke('integrate', {
@@ -213,7 +215,7 @@ testPg.each(
               expectedRevision: review.revision,
               confirm: true
             });
-          expect(result('integrate').result.state).toBe('complete');
+          expect(result(3, 'integrate').result.state).toBe('complete');
           return { content: 'Reviewed change integrated.', toolCalls: [] };
         }
       };
