@@ -676,6 +676,11 @@ describe('GatewayRequestTracesPage', () => {
     expect(context?.textContent).toMatch(/"effort"\s*:\s*"high"/);
     expect(context?.textContent).toMatch(/"arguments"\s*:\s*"\{\\"id\\":7}"/);
     expect(context?.textContent).not.toContain('[truncated]');
+    // The archive records when the capture completed; the summary must show it,
+    // not only the status and byte counts.
+    expect(
+      document.querySelector(`.gateway-llm-context time[datetime="${trace.completedAt}"]`)
+    ).not.toBeNull();
     const contextButtons = getElement('.gateway-llm-context').querySelectorAll('button');
     expect(
       Array.from(contextButtons).filter(
