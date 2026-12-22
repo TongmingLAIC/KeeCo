@@ -152,6 +152,24 @@ it('shows when a recent run actually executed, matching the desktop run table', 
   expect(container.querySelector('time[datetime="2026-12-20T01:00:05.000Z"]')).not.toBeNull();
 });
 
+it('shows why a recent run failed, matching the desktop run table', () => {
+  const run: AutomationRunRecord = {
+    id: 'run-1',
+    automationId: 'task-1',
+    automationName: '每周简报',
+    status: 'failed',
+    scheduledAt: '2026-12-20T01:00:00.000Z',
+    startedAt: '2026-12-20T01:00:05.000Z',
+    finishedAt: '2026-12-20T01:02:30.000Z',
+    reason: '执行智能体不可用，请检查安装与授权'
+  };
+  show({}, [run]);
+  // The desktop run table, mobile list and compact runs list all show run.reason
+  // for a failed/skipped run; the detail's recent-run row must not leave it
+  // unexplained.
+  expect(screen.getByText('执行智能体不可用，请检查安装与授权')).toBeTruthy();
+});
+
 it('shows when a change-triggered task last checked its source', () => {
   const checkedAt = '2026-12-20T01:30:00.000Z';
   const { container } = show({
