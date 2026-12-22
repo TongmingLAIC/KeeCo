@@ -245,6 +245,15 @@ export function CompactAutomationPanel({
                 </time>
               </small>
             )}
+            {/* The desktop detail surfaces 更新于 when the store bumps updatedAt;
+                the compact detail must not drop when the task was last edited. */}
+            {selected.updatedAt && selected.updatedAt !== selected.createdAt && (
+              <small>
+                <time dateTime={selected.updatedAt}>
+                  {interfaceCopy('更新于 {{time}}', { time: occurrenceTime(selected.updatedAt) })}
+                </time>
+              </small>
+            )}
             {/* The desktop detail and mobile manage sheet present the requirement
                 so the Kee attention template boilerplate is stripped; the compact
                 preview must show the same text, not the raw prompt. */}

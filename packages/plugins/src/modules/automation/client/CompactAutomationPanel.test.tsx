@@ -263,6 +263,20 @@ it('dates when the task was created in the compact detail, matching the desktop 
   expect(window.document.querySelector('time[datetime="2026-11-05T03:00:00.000Z"]')).not.toBeNull();
 });
 
+it('shows when the task was last edited in the compact detail, matching the desktop detail', () => {
+  state.tasks = [
+    task('task-1', '每周简报', {
+      createdAt: '2026-11-05T03:00:00.000Z',
+      updatedAt: '2026-11-09T08:15:00.000Z'
+    })
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail surfaces 更新于 when updatedAt differs from createdAt; the
+  // compact detail must not drop when the task was last edited.
+  expect(window.document.querySelector('time[datetime="2026-11-09T08:15:00.000Z"]')).not.toBeNull();
+});
+
 it('shows when the task runs next in the compact detail, matching the desktop detail', () => {
   const wire = task('task-1', '每周简报', { nextDueAt: '2026-12-25T01:00:00.000Z' });
   state.tasks = [wire];
