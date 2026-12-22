@@ -1,5 +1,14 @@
-import { matchRoutes, type RouteObject } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { Suspense } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  createMemoryRouter,
+  matchRoutes,
+  RouterProvider,
+  type RouteObject
+} from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
+import { AuthChallengeContext } from '@keeco/shared/auth/authChallengeContext';
 import {
   marketAgentEditorPath,
   marketWorkflowEditorPath,
@@ -7,11 +16,40 @@ import {
 } from '../shared/menu/marketRoutes';
 import { createTenantConsoleRoutes } from '@keeco/plugins/tenant-console/client/routes';
 import { createPlatformConsoleRoutes } from '@keeco/plugins/platform-console/client/routes';
-import { router } from './routes';
+import { applicationRoutes, router } from './routes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { resolveManagementRoute } from './workspace/menu/resolve';
 
 describe('application routes', () => {
+  it.each([
+    '/automations?tab=runs',
+    '/permission-control?tab=grants',
+    '/files/meetings',
+    '/files/sources',
+    '/contacts',
+    '/starmap'
+  ])('offers guest sign-in at %s before loading account data', async (entry) => {
+    const requestLogin = vi.fn();
+    const guest = { status: 'unauthenticated', user: null } as AuthContextValue;
+    const app = createMemoryRouter(applicationRoutes, { initialEntries: [entry] });
+    render(
+      <AuthContext.Provider value={guest}>
+        <AuthChallengeContext.Provider
+          value={{ loginOpen: false, requestLogin, closeLogin: vi.fn() }}
+        >
+          <Suspense fallback={null}>
+            <RouterProvider router={app} />
+          </Suspense>
+        </AuthChallengeContext.Provider>
+      </AuthContext.Provider>
+    );
+    const login = await screen.findByRole('button', { name: '登录 KeeCo' });
+    expect(requestLogin).not.toHaveBeenCalled();
+    fireEvent.click(login);
+    expect(requestLogin).toHaveBeenCalledExactlyOnceWith('manual');
+    expect(app.state.location.pathname + app.state.location.search).toBe(entry);
+  });
+
   it('keeps the legacy source-import link inside the agent route in the management console', () => {
     const routes = [createTenantConsoleRoutes(), createPlatformConsoleRoutes()].flatMap(
       ({ paths, element, pages }) => paths.map((path) => ({ path, element, children: pages }))

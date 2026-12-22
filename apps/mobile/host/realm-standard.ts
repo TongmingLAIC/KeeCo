@@ -65,9 +65,12 @@ class RealmTextDecoder {
     this.decoder = createUtf8StreamDecoder({ fatal: this.fatal });
   }
   decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string {
-    let bytes: Uint8Array = ArrayBuffer.isView(input)
-      ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
-      : new Uint8Array(input ?? new ArrayBuffer(0));
+    let bytes: Uint8Array =
+      input instanceof Uint8Array
+        ? input
+        : ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : new Uint8Array(input ?? new ArrayBuffer(0));
     // The BOM check runs over the START of the current STREAM, not per
     // chunk: while streaming, a BOM split across chunks (or an empty first
     // chunk) must still strip, a NON-BOM byte sequence is released
@@ -75,7 +78,14 @@ class RealmTextDecoder {
     // has started the opportunity is spent until the stream ends.
     // `ignoreBOM: true` keeps the mark as content throughout.
     if (!this.bomChecked && !this.ignoreBom) {
-      const held = [...this.bom, ...bytes];
+      if (this.bom.length) {
+        const joined = new Uint8Array(this.bom.length + bytes.length);
+        joined.set(this.bom);
+        joined.set(bytes, this.bom.length);
+        bytes = joined;
+        this.bom = [];
+      }
+      const held = Array.from(bytes.subarray(0, 3));
       if (held.length < 3 && isBomPrefix(held)) {
         if (options?.stream === true) {
           this.bom = held;
@@ -84,15 +94,9 @@ class RealmTextDecoder {
         // Final call: an incomplete BOM prefix is CONTENT bytes (0xef alone
         // is a truncated sequence, not a mark) — decode them and finish.
         this.bomChecked = true;
-        this.bom = [];
-        bytes = Uint8Array.from(held);
       } else {
         this.bomChecked = true;
-        this.bom = [];
-        bytes =
-          held.length >= 3 && isBomPrefix([held[0]!, held[1]!, held[2]!])
-            ? Uint8Array.from(held.slice(3))
-            : Uint8Array.from(held);
+        if (held.length === 3 && isBomPrefix(held)) bytes = bytes.subarray(3);
       }
     }
     if (options?.stream === true) return this.decoder.push(bytes);

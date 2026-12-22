@@ -100,8 +100,15 @@ export default defineConfig(() => {
       tailwindcss(),
       pdfAssetsPlugin(),
       {
+        name: 'keeco-watch-contracts',
+        configureServer(server) {
+          // Outside the client root Vite watches only known files, so a later tsc
+          // emit would never invalidate a cached missing import.
+          server.watcher.add(path.resolve(server.config.root, '../../packages/contracts/dist'));
+        }
+      },
+      {
         name: 'keeco-interface-copy',
-        apply: 'build',
         enforce: 'pre',
         load(id) {
           if (id !== path.join(sharedRoot, 'locales/interface-zh-CN.json').replaceAll('\\', '/'))
@@ -215,6 +222,16 @@ export default defineConfig(() => {
     server: {
       port: clientPort,
       strictPort: true,
+      warmup: {
+        clientFiles: [
+          'app/main.tsx',
+          'app/ClientApplication.tsx',
+          'app/routes.tsx',
+          'app/ApplicationRoot.tsx',
+          'app/workspace/DesktopWorkspace.tsx',
+          'app/desktop/DesktopHome.tsx'
+        ]
+      },
       // Dev proxy: forward self-service + gateway API calls to the Node
       // gateway. The API address comes from the same service YAML the gateway
       // reads; browser requests stay same-origin. Generic Sandbox service

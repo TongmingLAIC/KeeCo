@@ -62,17 +62,37 @@ describe('model cache usage', () => {
     ).toBe(0);
   });
 
-  it('keeps cache counters when a later stream frame only reports output', () => {
+  it('keeps cache counters and recomputes totalTokens when a later stream frame only reports output', () => {
     const start = usageFromUnknown(
       { input_tokens: 100, cache_read_input_tokens: 700, cache_creation_input_tokens: 200 },
       'anthropic'
     );
     const end = usageFromUnknown({ output_tokens: 50 }, 'anthropic');
-    expect(mergeUsage(start, end)).toMatchObject({
+    expect(mergeUsage(start, end)).toEqual({
       promptTokens: 1000,
       completionTokens: 50,
+      totalTokens: 1050,
       cacheReadTokens: 700,
       cacheWriteTokens: 200
+    });
+  });
+
+  it('preserves larger provider-reported totalTokens (e.g. Gemini thinking tokens) in mergeUsage', () => {
+    const start = usageFromUnknown({ promptTokenCount: 1000, totalTokenCount: 1000 }, 'gemini');
+    const end = usageFromUnknown(
+      {
+        promptTokenCount: 1000,
+        candidatesTokenCount: 50,
+        thoughtsTokenCount: 200,
+        totalTokenCount: 1250
+      },
+      'gemini'
+    );
+    expect(mergeUsage(start, end)).toEqual({
+      promptTokens: 1000,
+      completionTokens: 50,
+      totalTokens: 1250,
+      reasoningTokens: 200
     });
   });
 

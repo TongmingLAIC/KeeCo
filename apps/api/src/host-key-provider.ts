@@ -6,6 +6,9 @@ import {
 } from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkRoute } from '@keeco/contracts';
 import type {
+  DeliverDesktopManagedFile,
+  DesktopFileDelivery,
+  DesktopFileReceipt,
   AgendaReminderBatch,
   AgendaReminderReceipt,
   MeetingLaunchReceipt
@@ -578,6 +581,59 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     throw new HostKeyError('host_control_protocol_error', 'Invalid local file result.');
   }
 
+  async managedFileActions(): Promise<DesktopFileDelivery['action'][]> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    if (
+      !info ||
+      typeof info !== 'object' ||
+      !('managedFileActions' in info) ||
+      !Array.isArray(info.managedFileActions)
+    )
+      return [];
+    return info.managedFileActions.filter((action): action is DesktopFileDelivery['action'] =>
+      ['open', 'reveal', 'export', 'share'].includes(action)
+    );
+  }
+
+  async deliverManagedFile(
+    input: DesktopFileDelivery,
+    authorize: Parameters<DeliverDesktopManagedFile>[1]
+  ): Promise<DesktopFileReceipt> {
+    const transport = this.options.projectTransport?.() ?? this.transport;
+    const invalid = () =>
+      new HostKeyError('host_control_protocol_error', 'Invalid desktop file receipt.');
+    try {
+      const prepared = await transport.request('file.deliverManaged', { ...input }, 180_000);
+      if (!prepared || typeof prepared !== 'object' || !('status' in prepared)) throw invalid();
+      if (prepared.status === 'cancelled' && (input.action !== 'reveal' || input.workspace))
+        return { status: 'cancelled' };
+      if (
+        prepared.status !== 'prepared' ||
+        !('token' in prepared) ||
+        typeof prepared.token !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(prepared.token)
+      )
+        throw invalid();
+      const token = prepared.token;
+      return await authorize(async () => {
+        const result = await transport.request('file.commitManaged', { token }, 180_000);
+        if (result && typeof result === 'object' && 'status' in result) {
+          const { status } = result;
+          if (
+            status === 'changed' ||
+            ((status === 'exported' || status === 'conflict') && input.action === 'export') ||
+            (status === 'revealed' && (input.action === 'open' || input.action === 'reveal')) ||
+            (status === 'opened' && (input.action === 'open' || input.action === 'share'))
+          )
+            return { status };
+        }
+        throw invalid();
+      });
+    } finally {
+      if (transport !== this.transport) await transport.close();
+    }
+  }
+
   async chooseProjectDirectory(): Promise<string | null> {
     // A native dialog may remain open while the normal vault channel serves requests.
     const transport = this.options.projectTransport?.() ?? this.transport;
@@ -635,6 +691,16 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return this.transport.request('browser.native', { request: input }, 30_000);
   }
 
+  async systemAudioAvailable(): Promise<boolean> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return (
+      !!info &&
+      typeof info === 'object' &&
+      'systemAudioCapture' in info &&
+      info.systemAudioCapture === true
+    );
+  }
+
   async userTerminalsAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
     return (
@@ -649,7 +715,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     );
   }
 
-  async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
+  async agendaRemindersAvailable(): Promise<boolean> {
     const connGen = this.transport.connectionGeneration?.() ?? 0;
     if (this.lastAgendaConnGen !== connGen) {
       this.lastAgendaConnGen = connGen;
@@ -670,7 +736,12 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         throw error;
       }
     }
-    if (!this.agendaRemindersSupported) {
+    return this.agendaRemindersSupported;
+  }
+
+  async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
+    const connGen = this.transport.connectionGeneration?.() ?? 0;
+    if (!(await this.agendaRemindersAvailable())) {
       this.agendaCache = null;
       this.agendaSyncGen += 1;
       return { supported: false, shown: [], failed: [] };

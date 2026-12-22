@@ -50,6 +50,32 @@ it('keeps application capability errors visible after resource discovery and let
   expect(screen.queryByText(/未连接电脑/)).toBeNull();
 });
 
+it('hides stale desktop resources while the plugin is disabled and still allows grant revocation', async () => {
+  vi.spyOn(computerUseApi, 'status').mockResolvedValue({
+    configured: true,
+    composed: false,
+    driver: null,
+    probeError: null,
+    capabilities: null,
+    setting: { enabled: true, revision: 7 }
+  });
+  const save = vi
+    .spyOn(computerUseApi, 'setEnabled')
+    .mockResolvedValue({ enabled: false, revision: 8 });
+  vi.spyOn(interactionsApi, 'listResources').mockResolvedValue({
+    resources: [resource('computer')]
+  });
+  const apps = vi.spyOn(interactionsApi, 'applications').mockResolvedValue({ apps: [] });
+  render(<ComputerTabStart local onOpenResource={vi.fn()} />);
+  await screen.findByText('请检查插件的启用状态和访问权限。');
+  expect(screen.queryByText('计算机')).toBeNull();
+  expect(screen.queryByText('连接当前桌面')).toBeNull();
+  expect(screen.queryByText('启用电脑操作')).toBeNull();
+  expect(apps).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '停用电脑操作' }));
+  expect(save).toHaveBeenCalledWith(false, 7);
+});
+
 it('connects only the current Windows desktop after grant and unlock', async () => {
   let setting = { enabled: false, revision: 0 };
   let available = false;

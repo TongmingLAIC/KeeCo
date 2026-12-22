@@ -12,6 +12,21 @@ import './ProjectFileQuickOpen.css';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { projectReferenceKey } from './useProjectReferences';
 
+/** The picker only searches; say whether the pinned reference is still current. */
+function referenceStatus(reference: ProjectMaterialView | undefined) {
+  if (!reference) return '';
+  const base = interfaceCopy('项目参考 · 固定 v') + reference.pinnedVersion;
+  if (reference.source === 'missing') return base + interfaceCopy(' · 来源已删除');
+  if (reference.source === 'revised')
+    return (
+      base +
+      (reference.currentVersion === null
+        ? interfaceCopy(' · 已有新版本')
+        : interfaceCopy(' · 已有新版本 v{{v0}}', { v0: reference.currentVersion }))
+    );
+  return base;
+}
+
 export function ProjectFileQuickOpen({
   projectId,
   open,
@@ -186,8 +201,7 @@ function FilePicker({
               </strong>
               <small>
                 {result.obj.materialId
-                  ? interfaceCopy('项目参考 · 固定 v') +
-                    references?.find((item) => item.id === result.obj.materialId)?.pinnedVersion
+                  ? referenceStatus(references?.find((item) => item.id === result.obj.materialId))
                   : result[1]?.score
                     ? result[1].highlight((match, part) => <mark key={part}>{match}</mark>)
                     : result.obj.path}

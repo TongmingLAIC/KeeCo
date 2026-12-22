@@ -72,7 +72,12 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
 
   private var navigationProxy: KeeNavigationDelegateProxy?
   private weak var hostPlugin: KeeCoHostPlugin?
-  deinit { hostPlugin?.invalidateDocumentTransfers() }
+  private var shareChanges: DispatchSourceFileSystemObject?
+  deinit {
+    shareChanges?.cancel()
+    NotificationCenter.default.removeObserver(self)
+    hostPlugin?.invalidateDocumentTransfers()
+  }
   private var uiProxy: KeeUIDelegateProxy?
   /**
    * The installed sender-authenticated message guard. Read-only assembly
@@ -164,11 +169,8 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
    * `nativePromise` delivery to the KeeCoHost plugin's `request` method
    * (no fetch fallback, no native HTTP, no SQL, no raw-entry surface).
    *
-   * Phase 5c-ios adds the OPTIONAL, finite event surface `onEvent(listener)`
-   * (shared bridge v1.4): a Set-backed concurrent listener registry whose
-   * unsubscribe is idempotent, carrying ONLY the typed host-initiated push
-   * `{kind:'ime.visibility',open:Boolean}` — never a generic event channel.
-   * The push enters the document through the fixed, non-writable
+   * Change hints carry no route, session data or authority. Keyboard state
+   * enters the document through the fixed, non-writable
    * `window.__keecoNativeIME` callback, called ONLY by the container
    * (`notifyNativeIMEVisibility`) with a strict boolean; the facade's JS
    * side forwards nothing that is not exactly `true`/`false`. On subscribe
@@ -199,6 +201,7 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
         });
       }
       var facade = Object.freeze({
+        changeHints: true,
         request: function (envelope) {
           if (typeof Capacitor !== 'object' || Capacitor === null
               || typeof Capacitor.nativePromise !== 'function') {
@@ -253,6 +256,13 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
         deliver({ kind: 'ime.visibility', open: open });
       }
       try {
+        Object.defineProperty(window, '__keecoNativeChange', {
+          value: function (kind) {
+            if (kind === 'todo.opened' || kind === 'session.changed' || kind === 'session.preview') {
+              deliver({ kind: kind });
+            }
+          }
+        });
         Object.defineProperty(window, '__keecoNativeIME', {
           value: forwardNativeIME,
           writable: false,
@@ -482,6 +492,12 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
           })
       hostPlugin = plugin
       concreteBridge.registerPluginInstance(plugin)
+      KeeSystemNavigation.shared.bridge = self
+      watchShareInbox()
+      for name in ["KeeCoSessionChanged", "KeeCoTodoOpened"] {
+        NotificationCenter.default.addObserver(self, selector: #selector(nativeChange(_:)),
+          name: Notification.Name(name), object: nil)
+      }
     } else {
       // Bridge unreachable in this pinned version's shape: deny
       // everything rather than leave upstream's unrestricted handler.
@@ -496,6 +512,53 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
       controller.add(denyAll, name: Self.bridgeMessageName)
       messageGuard = denyAll
     }
+  }
+
+  private func watchShareInbox() {
+    guard let inbox = KeeShareInbox.shared else { return }
+    NotificationCenter.default.addObserver(self, selector: #selector(checkShareInbox),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+    // A share extension can commit while KeeCo stays active in a second window.
+    let descriptor = Darwin.open(inbox.root.path, O_EVTONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { return }
+    let changes = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+    changes.setEventHandler { [weak self] in self?.checkShareInbox() }
+    changes.setCancelHandler { Darwin.close(descriptor) }
+    shareChanges = changes
+    changes.resume()
+  }
+
+  @objc private func checkShareInbox() {
+    guard UIApplication.shared.applicationState == .active else { return }
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      guard KeeShareInbox.shared?.pending() == true else { return }
+      DispatchQueue.main.async {
+        guard UIApplication.shared.applicationState == .active, let self, let web = self.webView,
+          let url = web.url, web.window?.isKeyWindow == true, self.navigationPolicy.allowedOrigins.allows(url) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('keeco:share-available'))", completionHandler: nil)
+      }
+    }
+  }
+
+  @MainActor func openSystemEntry(_ entry: KeeSystemNavigation.Destination) async -> Bool {
+    guard let web = webView, let url = web.url, !web.isLoading, web.window?.isKeyWindow == true,
+      navigationPolicy.allowedOrigins.allows(url) else { return false }
+    return await withCheckedContinuation { continuation in
+      web.callAsyncJavaScript(
+        "return !window.dispatchEvent(new CustomEvent('keeco:system-entry', {detail: entry, cancelable: true}));",
+        arguments: ["entry": entry.key], in: nil, in: .page
+      ) { result in
+        continuation.resume(returning: (try? result.get()) as? Bool == true)
+      }
+    }
+  }
+
+  @objc private func nativeChange(_ notification: Notification) {
+    guard let web = webView, let url = web.url,
+      navigationPolicy.allowedOrigins.allows(url) else { return }
+    let kind = notification.name.rawValue == "KeeCoTodoOpened" ? "todo.opened"
+      : notification.userInfo?["preview"] as? Bool == true ? "session.preview" : "session.changed"
+    web.evaluateJavaScript("window.__keecoNativeChange?.('\(kind)')", completionHandler: nil)
   }
 
   // MARK: - IME evidence (phase 5c-ios)

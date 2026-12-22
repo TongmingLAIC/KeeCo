@@ -1,3 +1,5 @@
+import type { FastifyInstance } from 'fastify';
+import type { SessionGuard } from '../session-auth.js';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import { CLOUD_PEER_SESSION_PATHS } from '../cloud-peer-sessions.js';
 import { INTERACTION_NODE_BROKER_PREFIX } from '../interaction-node-broker.js';
@@ -11,19 +13,64 @@ import {
   webExternalPublicationAuthority
 } from '../plugin-resource-external.js';
 import { resolveRequestResourceActor } from '../resource-actor.js';
-import type { SystemStatus } from '@keeco/contracts';
+import type { Principal, SystemStatus } from '@keeco/contracts';
 import { databaseStatus, postgresEngine, releaseIdentity } from '@keeco/storage';
 import { SqlCompositionPublicationStore, executionCompositionScope } from '@keeco/plugins';
 import { creatorReviewDevicePath } from '../creator-review-device-transfer.js';
 import { CORDIS_VERSION } from '../runtime.js';
-import {
-  CONNECTION_PUBLIC_PATHS,
-  PROTECTED_API_PREFIXES
-} from '../composition/web/request-policy.js';
+import { CONNECTION_PUBLIC_PATHS, requiresWebSession } from '../composition/web/request-policy.js';
 import { DEVICE_RESOURCE_PATHS } from '../device-resources.js';
 import { buildSystemStatus } from '../composition/web/system-surface.js';
 import { artifactBackendDescription } from '../composition/web/artifact-assembly.js';
 import type { DispatchScope } from './dispatch.js';
+
+const devicePosts = new Set([
+  ...CONNECTION_PUBLIC_PATHS,
+  ...DEVICE_RESOURCE_PATHS,
+  ...CLOUD_PEER_SESSION_PATHS,
+  creatorReviewDevicePath + '/list',
+  creatorReviewDevicePath + '/submit'
+]);
+
+export function registerWebSessionGuard(
+  app: FastifyInstance,
+  sessionGuard: Pick<SessionGuard, 'require'> | null
+) {
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+    const route = request.routeOptions.url;
+    if (!sessionGuard || !route || !requiresWebSession(request.method, route)) return;
+    if (request.method === 'POST' && devicePosts.has(route)) return;
+    if (
+      ((request.method === 'GET' && route === '/api/v1/connections/remote') ||
+        (request.method === 'POST' && route === '/api/v1/connections/remote/invoke')) &&
+      (request as { keecoPrincipal?: Principal | null }).keecoPrincipal?.kind === 'device'
+    )
+      return;
+    // WebSocket and broker handlers verify the device proof. A plain node
+    // request must still pass the session guard.
+    if (
+      request.method === 'GET' &&
+      request.headers.upgrade?.toLowerCase() === 'websocket' &&
+      (route === '/api/v1/device-resources/speech' ||
+        (route === INTERACTION_NODE_PATH &&
+          String(request.headers.connection ?? '')
+            .toLowerCase()
+            .includes('upgrade')))
+    )
+      return;
+    if (
+      (route === INTERACTION_NODE_BROKER_PREFIX ||
+        route.startsWith(`${INTERACTION_NODE_BROKER_PREFIX}/`)) &&
+      request.headers['x-keeco-node'] !== undefined &&
+      request.headers['x-keeco-proof'] !== undefined
+    )
+      return;
+    const principal = await sessionGuard.require(request, reply);
+    if (principal) request.sessionPrincipal = principal;
+  });
+}
 
 /** @internal */
 export async function composeLifecycle(d: DispatchScope) {
@@ -105,105 +152,7 @@ export async function composeLifecycle(d: DispatchScope) {
         .code(403)
         .send({ error: { code: 'management_scope_mismatch', message: '管理范围不匹配。' } });
   });
-  app.addHook('onRequest', async (request, reply) => {
-    reply.header('x-request-id', request.id);
-    if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
-    if (!sessionGuard) return;
-    const pathname = request.url.split('?')[0]!;
-    // Logout clears expired cookies too and never creates authority.
-    if (
-      request.method === 'POST' &&
-      (pathname === '/api/v1/auth/logout' || pathname === '/api/center/v1/auth/logout')
-    )
-      return;
-    // Random receipts survive session erasure and expose only ID/status.
-    if (
-      request.method === 'GET' &&
-      (pathname === '/api/v1/account/deletion-status' ||
-        pathname === '/api/v1/account/closure-status')
-    )
-      return;
-    // Node pairing consume (WP10 §14): the node holds NO session yet — the
-    // single-use, expiring pairing code issued to an authenticated owner is
-    // the entitlement; the route itself refuses unknown/expired codes.
-    if (request.method === 'POST' && pathname === '/api/v1/interactions/node-pairings/consume')
-      return;
-    // Remote node link (WP10 §14): this path authenticates with the pairing
-    // credential — the hello possession proof inside the NodeControlSession —
-    // never a session cookie. @fastify/websocket dispatches upgrades through
-    // the normal router (and its hooks), so the exemption must live here even
-    // though the raw-socket session gate in the upgrade dispatcher already
-    // skips it. Scoped to actual websocket upgrades: a plain GET on the path
-    // stays under the session gate.
-    if (
-      request.method === 'GET' &&
-      pathname === INTERACTION_NODE_PATH &&
-      String(request.headers.connection ?? '')
-        .toLowerCase()
-        .includes('upgrade') &&
-      String(request.headers.upgrade ?? '').toLowerCase() === 'websocket'
-    )
-      return;
-    // Node broker (WP11): args/results/capabilities ride per-request HMAC
-    // proofs under the pairing credential (x-keeco-node/x-keeco-proof,
-    // verified fail-closed by the route itself) — never a session cookie.
-    // Scoped to broker paths actually carrying the credential headers; a
-    // cookie-less probe without them keeps this gate's 401.
-    if (
-      (pathname === INTERACTION_NODE_BROKER_PREFIX ||
-        pathname.startsWith(`${INTERACTION_NODE_BROKER_PREFIX}/`)) &&
-      request.headers['x-keeco-node'] !== undefined &&
-      request.headers['x-keeco-proof'] !== undefined
-    )
-      return;
-    // Connection-transport proofs: see CONNECTION_PUBLIC_PATHS. Every one of
-    // these routes verifies its presented proof inside the identity port and
-    // answers its own typed 401/403; the session gate must run after them,
-    // never before.
-    if (CONNECTION_PUBLIC_PATHS.has(pathname)) return;
-    if (
-      d.registerDeviceSpeech &&
-      pathname === '/api/v1/device-resources/speech' &&
-      request.method === 'GET' &&
-      request.headers.upgrade?.toLowerCase() === 'websocket'
-    )
-      return;
-    if (
-      request.method === 'POST' &&
-      [
-        ...DEVICE_RESOURCE_PATHS,
-        ...CLOUD_PEER_SESSION_PATHS,
-        creatorReviewDevicePath + '/list',
-        creatorReviewDevicePath + '/submit'
-      ].some((path) => path === pathname)
-    )
-      return;
-    // G4 claim material consume (ruling a01-ruling-a02-g4-g5 §一): the
-    // desktop verifies a material over the SAME 03b outbound credential
-    // channel it uses for delegation orders — a device key, no cookie. The
-    // route resolves that credential itself (unknown ⇒ typed refusal, never
-    // an oracle), so the cookie gate must not preempt it. Mount-gated and
-    // path-exact without a second matcher: Fastify's `hasRoute` compares the
-    // REGISTERED pattern (concrete `/…/abc/consume` answers false against a
-    // parameterized route — verified 2026-10-18), so the exemption asks for
-    // the one route shape and the prefix/suffix pair only keeps a stray
-    // look-alike from matching it.
-    if (
-      request.method === 'POST' &&
-      pathname.startsWith('/api/v1/account-claims/materials/') &&
-      pathname.endsWith('/consume') &&
-      app.hasRoute({ method: 'POST', url: '/api/v1/account-claims/materials/:materialId/consume' })
-    )
-      return;
-    if (
-      !PROTECTED_API_PREFIXES.some(
-        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-      )
-    )
-      return;
-    const principal = await sessionGuard.require(request, reply);
-    if (principal) request.sessionPrincipal = principal;
-  });
+  registerWebSessionGuard(app, sessionGuard);
   if (artifacts && accountParticipation && d.resourceAuthorization && managementSessionService) {
     const currentStore = runtime.context.get('pluginResources');
     if (currentStore) {

@@ -19,12 +19,14 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   type MemberGovernanceItem,
   type OrgSyncResult,
+  type OveragePolicy,
   type TeamGovernanceNode,
   type TeamRequest
 } from '@keeco/shared/api';
 import {
   buildTeamTree,
   formatCost,
+  formatFullDateTime,
   teamAncestors,
   teamSubtreeIds,
   type TeamTreeNode
@@ -72,7 +74,7 @@ import {
   ListRestart,
   Network,
   Pencil,
-  Plus,
+  ContactRound,
   RefreshCw,
   TriangleAlert,
   UsersRound
@@ -264,7 +266,6 @@ function TeamDirectory() {
   }, [selectedKey, teamTree]);
 
   const scopedMembers = useMemo(() => {
-    // 未选中团队时默认展示全部成员（通讯录常显）。
     if (!selectedKey) return allMembers;
     if (selectedKey === UNASSIGNED_KEY) return unassignedMembers;
     if (!selectedTeamNode) return [];
@@ -584,7 +585,7 @@ function TeamDirectory() {
                   ),
                   okText: '确认停用',
                   subject: `${formatTeamPath(teams, team)} · ${team.memberCount} 人`,
-                  impact: '停用后，该团队不再出现在成员分配和模型授权的可选团队中。',
+                  impact: '停用后，该团队不再出现在成员分配和资源授权的可选团队中。',
                   recoverability: '可随时重新启用。',
                   tone: 'warning'
                 }
@@ -660,28 +661,29 @@ function TeamDirectory() {
   const managementLink = selectedTeamNode && (
     <Link
       className="keeco-team-management-link"
+      title="团队管理"
       to={withRouteQuery(pathname + '?' + params.toString(), { teamView: 'manage' })}
     >
-      团队管理
-      <ChevronRight size={14} aria-hidden />
+      {showTree ? '团队管理' : departmentTitle}
     </Link>
   );
+  const treeLabel = treeOpen ? '收起团队树' : '展开团队树';
   const teamSelector = canToggleTree && (
     <>
       <Button
-        color="primary"
-        variant="outlined"
+        type="text"
         className="keeco-team-switch"
+        aria-label={treeLabel}
         aria-expanded={treeOpen}
         aria-controls={treeId}
-        title={treeOpen ? '收起团队树' : '展开团队树'}
+        title={treeLabel}
         icon={<Network size={16} aria-hidden />}
         onClick={() => {
           setTreeOpen(!treeOpen);
           if (!treeOpen) requestAnimationFrame(() => treeInput.current?.focus());
         }}
       >
-        {treeOpen ? '收起团队树' : departmentTitle}
+        {treeOpen ? treeLabel : !selectedTeamNode && departmentTitle}
       </Button>
       {!showTree && selectedTeamNode && selectedTeamNode.status !== 'active' && (
         <StatusTag value={selectedTeamNode.status} />
@@ -703,17 +705,17 @@ function TeamDirectory() {
               onClick={refresh}
             />
             {canReadMembers && (
-              <Button onClick={() => changeView({ section: 'sync' })}>同步组织</Button>
+              <IconButton
+                label="同步组织"
+                icon={<ContactRound size={16} aria-hidden />}
+                onClick={() => changeView({ section: 'sync' })}
+              />
             )}
           </>
         }
         primaryAction={
           canManage && (
-            <Button
-              type="primary"
-              icon={<Plus size={16} aria-hidden />}
-              onClick={() => openCreate(null)}
-            >
+            <Button type="primary" onClick={() => openCreate(null)}>
               新增团队
             </Button>
           )
@@ -875,10 +877,9 @@ function TeamDirectory() {
                     })
                   }
                   search={memberSearch}
+                  beforeSearch={teamSelector}
                   onReset={filtered || search ? clearFilters : undefined}
-                >
-                  {teamSelector}
-                </TenantListToolbar>
+                />
               ) : (
                 <ListToolbar className="tenant-list-toolbar keeco-team-search" filters={false}>
                   {teamSelector}
@@ -940,7 +941,7 @@ function TeamDirectory() {
                 />
               ) : (
                 <>
-                  <div className="org-list keeco-team-members">
+                  <div className="org-list org-directory keeco-team-members">
                     <div className="org-list-row org-list-head" aria-hidden>
                       <span>成员</span>
                       <span>角色</span>
@@ -958,7 +959,7 @@ function TeamDirectory() {
                         aria-current={memberId === member.id || undefined}
                         onClick={() => setMemberId(member.id)}
                       >
-                        <span className="keeco-team-member-identity">
+                        <span className="org-identity">
                           <NameAvatar fullText={memberInitial(member.displayName)} aria-hidden />
                           <span className="org-list-name">
                             <strong title={member.displayName}>{member.displayName}</strong>
@@ -1015,7 +1016,13 @@ function TeamDirectory() {
                     ))}
                   </div>
                   <div className="org-list-footer">
-                    <span>共 {displayedMembers.length} 人</span>
+                    <span>
+                      {displayedMembers.length <= 20 ? (
+                        <>当前显示 {displayedMembers.length} 条记录</>
+                      ) : (
+                        <>共 {displayedMembers.length} 人</>
+                      )}
+                    </span>
                     <Pagination
                       size="small"
                       simple={compact}
@@ -1158,6 +1165,13 @@ function TeamDirectory() {
                     : '未设置'
                 },
                 {
+                  key: 'default-tokens',
+                  label: '成员默认 Tokens',
+                  value: team.memberMonthlyTokenLimit
+                    ? tokens(team.memberMonthlyTokenLimit)
+                    : '未设置'
+                },
+                {
                   key: 'default-cost',
                   label: '成员默认费用',
                   value: team.memberMonthlyCostLimitCents
@@ -1265,6 +1279,21 @@ function TeamDirectory() {
                     label: '企业角色',
                     value: memberRoleText(currentMember),
                     wide: true
+                  },
+                  // Active keys outlive a member leaving; governance needs the count.
+                  {
+                    key: 'api-keys',
+                    label: '活跃 API Key',
+                    value: `${currentMember.apiKeyCount ?? 0} 个`
+                  },
+                  // The user management list dates a member with 加入时间; the
+                  // teams member drawer must keep when the member joined.
+                  {
+                    key: 'joined',
+                    label: '加入时间',
+                    value: currentMember.createdAt
+                      ? formatFullDateTime(currentMember.createdAt)
+                      : '—'
                   }
                 ]}
               />
@@ -1295,6 +1324,20 @@ function TeamDirectory() {
                     value: currentMember.quotaSource
                       ? quotaSourceLabels[currentMember.quotaSource]
                       : undefined
+                  },
+                  {
+                    key: 'warning',
+                    label: '预警阈值',
+                    value: currentMember.quotaWarningThresholds.length
+                      ? currentMember.quotaWarningThresholds.map((level) => level + '%').join(' · ')
+                      : '未设置'
+                  },
+                  {
+                    key: 'overage',
+                    label: '超额处理',
+                    value:
+                      overagePolicyLabels[currentMember.quotaOveragePolicy] ??
+                      currentMember.quotaOveragePolicy
                   },
                   currentMember.quotaStatus !== 'unavailable' &&
                     currentMember.quotaCostLimitYuan > 0 && {
@@ -1804,6 +1847,12 @@ const quotaSourceLabels = {
   tenant: '企业默认',
   mixed: '组合额度',
   period: '本周期额度'
+};
+const overagePolicyLabels: Record<OveragePolicy, string> = {
+  notify: '仅通知，不拦截',
+  limit: '限制超额调用',
+  block: '拦截超额调用',
+  approve: '需审批后继续'
 };
 const tokens = (value: number) => value.toLocaleString() + ' Tokens';
 function MemberRowActions({

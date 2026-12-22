@@ -11,6 +11,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionDock from './InteractionDock';
+import androidDownloads from '@keeco/plugins/system-android-downloads/icon.svg';
+import androidPrint from '@keeco/plugins/system-android-print/icon.svg';
+import iosPrint from '@keeco/plugins/system-ios-print/icon.svg';
+import { deviceApproval } from './deviceApproval';
 import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
@@ -208,6 +212,216 @@ describe('InteractionDock', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('binds the query button to this device request without a task-wide permission', async () => {
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.contacts.read', { name: '小林', limit: 1 })
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const confirm = await screen.findByRole('button', { name: '允许本次查询' });
+    const cancel = screen.getByRole('button', { name: '取消' });
+    expect(cancel.nextElementSibling).toBe(confirm);
+    expect(cancel.classList.contains('keeco-decision-cancel')).toBe(true);
+    expect(confirm.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(screen.getByText('KeeCo 申请使用系统通讯录')).toBeTruthy();
+    expect(screen.getByText('待授权')).toBeTruthy();
+    expect(screen.getByText('姓名、单位、电话和邮箱').closest('div')?.className).toBe(
+      'device-read-content'
+    );
+    expect(screen.getByText('每页最多')).toBeTruthy();
+    expect(screen.getByText('1 条')).toBeTruthy();
+    expect(screen.getByText('小林')).toBeTruthy();
+    expect(screen.getByText(/仅限本次任务，可在以上范围内继续读取/)).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(approval, 'approved'));
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('shows the full destination name before phone review without exposing the URL path', async () => {
+    const name = 'report-' + 'a'.repeat(169) + '.pdf';
+    const url = 'https://example.org/secret-path/report.pdf';
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.downloads.start', { name, url })
+    };
+    const onDecideApproval = vi.fn();
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const card = await screen.findByRole('article', { name: '需要确认：从公开链接下载文件' });
+    expect(within(card).getByText(name)).toBeTruthy();
+    expect(within(card).getByText('https://example.org')).toBeTruthy();
+    expect(card.textContent).not.toContain('secret-path');
+    expect(card.querySelector('.sess-dock-icon img')?.getAttribute('src')).toBe(androidDownloads);
+    expect(within(card).getByRole('button', { name: '在手机上核对' })).toBeTruthy();
+    expect(onDecideApproval).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Android', androidPrint],
+    ['iPhone', iosPrint]
+  ])(
+    'uses the %s print icon and reveals only the attachment ID suffix',
+    async (userAgent, icon) => {
+      const attachmentId = '019f0000-0000-7000-8000-0000abcde012';
+      vi.stubGlobal('navigator', { userAgent });
+      try {
+        const approval = {
+          ...request,
+          category: 'device',
+          ...deviceApproval('device.print.pdf', { attachmentId })
+        };
+        render(
+          <InteractionDock
+            questions={[]}
+            approvals={[approval]}
+            onAnswer={vi.fn()}
+            onDecideApproval={vi.fn()}
+          />
+        );
+        const card = await screen.findByRole('article', { name: '需要确认：打印 PDF' });
+        expect(card.querySelector('.sess-dock-icon img')?.getAttribute('src')).toBe(icon);
+        fireEvent.click(within(card).getByText('查看技术详情'));
+        expect(within(card).getByText('附件编号末尾')).toBeTruthy();
+        expect(within(card).getByText(attachmentId.slice(-12))).toBeTruthy();
+        expect(card.textContent).not.toContain(attachmentId);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it('shows the complete album scope inline, with optional review context below it', async () => {
+    const detail = deviceApproval('device.photos.read', { countOnly: true, includeAlbums: true })!;
+    const reviewNote = '已按当前授权范围检查本次读取。';
+    const approval = {
+      ...request,
+      ...detail,
+      category: 'device',
+      changes: [],
+      reason: '',
+      device: { ...detail.device!, reviewNote }
+    };
+    const decide = vi.fn();
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={decide}
+      />
+    );
+    expect(await screen.findByText('名称和项目数量（最多 100 个相簿）')).toBeTruthy();
+    const note = screen.getByText(reviewNote);
+    expect(note.closest('details')?.open).toBe(false);
+    fireEvent.click(screen.getByText('确认原因'));
+    expect(note.closest('details')?.open).toBe(true);
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '允许统计' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(approval, 'approved'));
+  });
+
+  it('opens the Android clock with a single decision and no intermediate setup', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    vi.stubGlobal('navigator', { userAgent: 'Android' });
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+    try {
+      const decide = vi.fn();
+      const approval = {
+        ...request,
+        category: 'device',
+        changes: [],
+        ...deviceApproval('device.clock.alarm', { hour: 9, minute: 25, label: '起床' })
+      };
+      render(
+        <InteractionDock
+          questions={[]}
+          approvals={[approval]}
+          onAnswer={vi.fn()}
+          onDecideApproval={decide}
+        />
+      );
+      const clock = approval.device!.clock!;
+      expect(screen.getByText(clock.time)).toBeTruthy();
+      expect(screen.getByText(clock.caption)).toBeTruthy();
+      expect(screen.getByText('起床')).toBeTruthy();
+      expect(screen.queryByText(/快捷指令/)).toBeNull();
+      expect(screen.queryByText('本地时间')).toBeNull();
+      expect(screen.queryByText('核对本次操作')).toBeNull();
+      const confirm = screen.getByRole('button', { name: '打开系统时钟' });
+      expect(screen.getByRole('button', { name: '取消' }).nextElementSibling).toBe(confirm);
+      expect(decide).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(decide).toHaveBeenCalledWith(approval, 'approved'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps fallback identifiers out of the visible decision until requested', async () => {
+    const approval = {
+      ...request,
+      reviewIdentifiers: [{ label: '任务', value: 'task-reference-987' }]
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const summary = await screen.findByText('查看技术详情');
+    const details = summary.closest('details');
+    expect(details?.open).toBe(false);
+    fireEvent.click(summary);
+    expect(details?.open).toBe(true);
+    expect(details?.textContent).toContain('task-reference-987');
+  });
+
+  it('renders the complete source text and both languages before approving translation', async () => {
+    const text = '正文'.repeat(1999) + '\n尾';
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.text.translate', { text, source: 'zh-Hans', target: 'en' })
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const card = await screen.findByRole('article', { name: '需要确认：翻译文字' });
+    expect(
+      within(card)
+        .getAllByRole('definition')
+        .map((field) => field.textContent)
+    ).toEqual(['zh-Hans', 'en', text]);
+    expect(within(card).getByRole('button', { name: '开始翻译' })).toBeTruthy();
+  });
+
   it('shows a readable approval card and decides with the request itself', async () => {
     let finish!: () => void;
     const onDecideApproval = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -239,6 +453,53 @@ describe('InteractionDock', () => {
     );
     fireEvent.click(within(card).getByRole('button', { name: '拒绝' }));
     expect(onDecideApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps provider facts, the original digest and decision together for plugin approval', async () => {
+    const pluginRequest: ApprovalRequest = {
+      ...request,
+      action: '飞书 · 追加段落',
+      provider: '飞书',
+      executor: '发布助手',
+      fields: [{ label: '内容', value: '修改：调整时间' }],
+      changes: ['内容：修改：调整时间'],
+      more: 0
+    };
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[pluginRequest]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const card = within(screen.getByRole('article', { name: '需要确认：飞书 · 追加段落' }));
+    expect(card.getByRole('heading', { name: '追加段落' })).toBeTruthy();
+    for (const value of ['飞书', '发布助手', '修改：调整时间', pluginRequest.target!])
+      expect(card.getByText(value)).toBeTruthy();
+    fireEvent.click(await card.findByRole('button', { name: '仅本次允许' }));
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(pluginRequest, 'approved'));
+  });
+
+  it('blocks approval while a plugin receipt is unavailable and still allows rejection', async () => {
+    const missing = { ...request, provider: 'Gitee', unavailable: true };
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[missing]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    expect(await screen.findByRole('button', { name: '仅本次允许' })).toHaveProperty(
+      'disabled',
+      true
+    );
+    expect(screen.getByRole('alert').textContent).toContain('调用内容暂时无法读取');
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(missing, 'rejected'));
   });
 
   it('keeps a failed decision on the card', async () => {

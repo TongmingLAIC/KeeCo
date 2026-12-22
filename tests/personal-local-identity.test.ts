@@ -158,6 +158,23 @@ describe('data: personal local identity default actor', () => {
   });
 });
 
+describe('data: personal local identity session expiry parsing', () => {
+  it('refuses a session whose stored expiry cannot be parsed', async () => {
+    const ctx = await openAuthority();
+    try {
+      const issued = await ctx.accounts.localDefault(metadata());
+      expect(await ctx.accounts.resolve(issued.login.token)).not.toBeNull();
+      await ctx.db.query(
+        "UPDATE identity_account_sessions SET expires_at='not-a-timestamp' WHERE id=?",
+        [issued.login.principal.authentication.sessionId]
+      );
+      expect(await ctx.accounts.resolve(issued.login.token)).toBeNull();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
 describe('data: personal local identity store', () => {
   it('creates users with canonicalized bindings and rejects duplicate emails', async () => {
     const ctx = await openAuthority();
@@ -726,6 +743,85 @@ describe('data: personal local identity persistent capability (startup gate)', (
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
+    }
+  });
+
+  it('rejects cross-tenant defineTenantRole overwrites on SQLite (tenant_role_scope_mismatch)', async () => {
+    const { db, roles, transactor, cleanup } = await openAuthority();
+    try {
+      const now = new Date().toISOString();
+      await db.transaction([
+        {
+          sql: "INSERT INTO identity_tenants(id,name,kind,status,created_at) VALUES ('org-a','Org A','organization','active',?)",
+          params: [now]
+        },
+        {
+          sql: "INSERT INTO identity_tenants(id,name,kind,status,created_at) VALUES ('org-b','Org B','organization','active',?)",
+          params: [now]
+        }
+      ]);
+
+      await transactor.within((tx) =>
+        roles.defineTenantRole(
+          {
+            id: 'role-owned-by-b',
+            tenantId: 'org-b',
+            name: 'Org B API Admin',
+            permissionTemplate: 'api_admin',
+            status: 'active'
+          },
+          tx
+        )
+      );
+
+      await expect(
+        transactor.within((tx) =>
+          roles.defineTenantRole(
+            {
+              id: 'role-owned-by-b',
+              tenantId: 'org-a',
+              name: 'Hijacked Role',
+              permissionTemplate: 'member',
+              status: 'active'
+            },
+            tx
+          )
+        )
+      ).rejects.toThrow('tenant_role_scope_mismatch');
+
+      const row = (
+        await db.query(
+          'SELECT tenant_id, name, permission_template FROM identity_tenant_roles WHERE id=?',
+          ['role-owned-by-b']
+        )
+      ).rows[0];
+      expect(row).toEqual({
+        tenant_id: 'org-b',
+        name: 'Org B API Admin',
+        permission_template: 'api_admin'
+      });
+
+      // Same-tenant update still succeeds.
+      await transactor.within((tx) =>
+        roles.defineTenantRole(
+          {
+            id: 'role-owned-by-b',
+            tenantId: 'org-b',
+            name: 'Org B API Admin v2',
+            permissionTemplate: 'api_admin',
+            status: 'active'
+          },
+          tx
+        )
+      );
+      const updated = (
+        await db.query('SELECT tenant_id, name FROM identity_tenant_roles WHERE id=?', [
+          'role-owned-by-b'
+        ])
+      ).rows[0];
+      expect(updated).toEqual({ tenant_id: 'org-b', name: 'Org B API Admin v2' });
+    } finally {
+      await cleanup();
     }
   });
 });

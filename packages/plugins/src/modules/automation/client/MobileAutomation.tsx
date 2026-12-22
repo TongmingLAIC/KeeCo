@@ -7,6 +7,7 @@ import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { MobileTopBar, type MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -27,7 +28,13 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { RunStatus, TaskStatus, occurrenceTime } from './AutomationDirectory';
+import {
+  RunStatus,
+  TaskStatus,
+  executionTime,
+  nextOccurrenceText,
+  occurrenceTime
+} from './AutomationDirectory';
 import { timezoneLabel } from './automationTimezones';
 import './MobileAutomation.css';
 
@@ -194,6 +201,90 @@ export function MobileTaskSettings({
             </span>
           </ListItemButton>
         ))}
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            <strong>{copy('下次执行')}</strong>
+            <small>
+              {task.nextDueAt ? (
+                <time dateTime={task.nextDueAt}>{nextOccurrenceText(task)}</time>
+              ) : (
+                nextOccurrenceText(task)
+              )}
+              {task.frequency.kind === 'change' && task.observation?.checkedAt && (
+                <>
+                  {' · '}
+                  <time dateTime={task.observation.checkedAt}>
+                    {copy('上次检查 {{v0}}', {
+                      v0: occurrenceTime(task.observation.checkedAt)
+                    })}
+                  </time>
+                </>
+              )}
+            </small>
+          </span>
+        </div>
+        <div className="mobile-automation-field">
+          <span>
+            <img src={history} alt="" />
+          </span>
+          <span>
+            <strong>{copy('上次执行')}</strong>
+            <small>
+              {task.lastRunAt ? (
+                <time dateTime={task.lastRunAt}>{occurrenceTime(task.lastRunAt)}</time>
+              ) : (
+                copy('尚未执行')
+              )}
+            </small>
+          </span>
+        </div>
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            <strong>{copy('创建于')}</strong>
+            <small>
+              <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+            </small>
+          </span>
+        </div>
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            {/* The desktop detail names 来源; the phone settings must not drop
+                how the task came to exist. */}
+            <strong>{copy('来源')}</strong>
+            <small>
+              {copy(
+                {
+                  manual: '手动创建',
+                  conversation: '对话内创建',
+                  agent_authored: '智能体创建'
+                }[task.source]
+              )}
+            </small>
+          </span>
+        </div>
+        {task.creationSession && (
+          <Link to={'/session/' + encodeURIComponent(task.creationSession.id)}>
+            <span>
+              <img src={plan} alt="" />
+            </span>
+            <span>
+              {/* The desktop detail links the conversation that created the
+                  task; the phone settings must not drop that source session. */}
+              <strong>{copy('来源会话')}</strong>
+              <small>{task.creationSession.title.trim() || copy('未命名会话')}</small>
+            </span>
+            <img alt="" src={next} />
+          </Link>
+        )}
         <Link to={historyPath}>
           <span>
             <img src={history} alt="" />
@@ -221,7 +312,13 @@ export function MobileTaskSettings({
       >
         <div className="mobile-automation-options">
           <strong>{task.name}</strong>
-          {selected ? <p>{selected.value}</p> : <p>{task.prompt}</p>}
+          {selected ? (
+            <p>{selected.value}</p>
+          ) : (
+            // The desktop detail presents the requirement so the Kee attention
+            // template boilerplate is stripped; the phone must show the same text.
+            <p>{presentKeeTaskRequirement(task.prompt)}</p>
+          )}
           {section === 'schedule' && task.frequency.kind !== 'change' && (
             <p>{timezoneLabel(task.frequency.timezone)}</p>
           )}
@@ -300,6 +397,17 @@ export function MobileRuns({
               <span>
                 <strong>{run.automationName}</strong>
                 <small>{occurrenceTime(run.scheduledAt)}</small>
+                {(run.startedAt || run.finishedAt) && (
+                  // executionTime renders a finishedAt-only run too; guarding on
+                  // startedAt alone dropped that run's time.
+                  <small>{executionTime(run)}</small>
+                )}
+                {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
+                  // The desktop AutomationResult and compact runs list show the
+                  // reason for a failed/skipped run; the phone list must not
+                  // leave it unexplained.
+                  <small>{run.reason}</small>
+                )}
               </span>
               <RunStatus run={run} />
             </Link>

@@ -1,4 +1,5 @@
 import { encodeBase64Text, decodeBase64Text } from '@keeco/contracts/base64';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type {
   MobileNativeBridge,
   MobileNativeOperation
@@ -139,19 +140,12 @@ export async function mobileNativeAttachmentResponse(
     }
     if (method === 'GET' && path.endsWith('/detail') && id) {
       const value = await call('attachment.metadata', { id });
-      const nativeInputReady =
-        /^(image|audio|video)\//u.test(String(value.mediaType)) ||
-        value.mediaType === 'application/pdf';
+      if (value.artifactId !== id || (value.status !== 'ready' && value.status !== 'failed'))
+        throw new Error(interfaceCopy('无法核对附件状态，请更新 KeeCo 后重试。'));
       return json(200, {
         ...value,
         id: value.artifactId,
-        contentDigest: value.digest,
-        nativeInputReady,
-        status: nativeInputReady ? 'ready' : 'pending',
-        textExtractionStatus: 'not_required',
-        storedCharacters: 0,
-        extractedCharacters: 0,
-        truncated: false
+        contentDigest: value.digest
       });
     }
     return json(503, { error: { message: '此文件操作暂不可用。' } });

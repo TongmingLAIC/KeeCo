@@ -25,7 +25,7 @@ import { ToolExecutionError, type ToolDefinition } from '@keeco/harness/runtime/
 import { HarnessError } from '@keeco/harness/runtime/types';
 import type { NativeRunResolver } from './native-tool-bridge.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
-import { modelMcpResult } from './mcp-result.js';
+import { boundedMcpModelText, mcpModelText, modelMcpResult } from './mcp-result.js';
 import type { ModelOutputWriter } from '@keeco/model-gateway';
 import { invocationOf } from '@keeco/agent-runtime';
 import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
@@ -161,7 +161,7 @@ function definitionFor(
       // attachment-referenced media, so an MCP image never lives only inside
       // the raw JSON envelope.
       render: (_args: unknown, value: unknown) => [
-        { type: 'text', text: safeText(value) },
+        { type: 'text', text: mcpModelText(value) },
         ...ownedToolMediaBlocks(value)
       ]
     },
@@ -265,7 +265,17 @@ function definitionFor(
       }
       if (state !== 'succeeded')
         throw new HarnessError('MCP tool outcome requires reconciliation.', 'EXTERNAL_UNKNOWN');
-      return modelMcpResult({ ...mapMcpOutcome(outcome) }, run, options.writeMedia, exec.signal);
+      const mapped = await modelMcpResult(
+        { ...mapMcpOutcome(outcome) },
+        run,
+        options.writeMedia,
+        exec.signal
+      );
+      // The journaled receipt keeps the FULL envelope; an oversized one also
+      // carries the bounded model projection (head+tail + agent.result
+      // read-back locator) that `output.render` prefers for the model view.
+      const bounded = boundedMcpModelText(mapped, exec.callId);
+      return bounded ? { ...mapped, modelMcpText: bounded } : mapped;
     }
   };
 }

@@ -1,5 +1,41 @@
-import { describe, expect, it } from 'vitest';
-import { migratedSettingsHref } from './SettingsPage';
+import { createElement } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import SettingsPage, { migratedSettingsHref } from './SettingsPage';
+
+vi.mock('../../shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
+vi.mock('../shells/UserTaskDefaultsSettings', () => ({
+  UserTaskDefaultsSettingsPage: ({ section }: { section: string }) => section
+}));
+
+it('opens the about panel for a compact settings bookmark', () => {
+  const router = createMemoryRouter([{ path: '/settings', Component: SettingsPage }], {
+    initialEntries: ['/settings#settings-about']
+  });
+  render(createElement(RouterProvider, { router }));
+  expect(screen.getByText('about')).toBeTruthy();
+});
+
+it('keeps the model destination and settings origin when migrating a section', async () => {
+  const state = { settingsReturnTo: '/files?q=notes' };
+  const router = createMemoryRouter(
+    [
+      { path: '/settings', Component: SettingsPage },
+      { path: '/settings/models', element: null }
+    ],
+    {
+      initialEntries: [
+        { pathname: '/settings', search: '?section=models&tab=services&setup=model', state }
+      ]
+    }
+  );
+  render(createElement(RouterProvider, { router }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/settings/models'));
+  expect(router.state.historyAction).toBe('REPLACE');
+  expect(router.state.location.search).toBe('?tab=services&setup=model');
+  expect(router.state.location.state).toEqual(state);
+});
 
 describe('migratedSettingsHref', () => {
   it.each([

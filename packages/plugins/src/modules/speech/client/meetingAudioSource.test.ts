@@ -43,7 +43,20 @@ class Context {
 }
 const display = vi.fn(),
   microphone = vi.fn();
+const listeners = new Set<(status: { capabilities: { systemAudioCapture: boolean } }) => void>();
+function revoke() {
+  for (const listener of listeners) listener({ capabilities: { systemAudioCapture: false } });
+}
 beforeEach(() => {
+  listeners.clear();
+  vi.stubGlobal('keecoHost', {
+    version: 1,
+    getStatus: vi.fn(),
+    onStatus(listener: Parameters<typeof listeners.add>[0]) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  });
   Context.instances = [];
   display.mockReset();
   microphone.mockReset();
@@ -57,6 +70,42 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('stops the mixed capture on revocation and leaves an independent microphone open', async () => {
+  const system = stream(),
+    mic = stream(),
+    independent = stream();
+  display.mockResolvedValue(system);
+  microphone.mockResolvedValueOnce(mic).mockResolvedValueOnce(independent);
+  const mixed = await acquireMeetingAudio(new AbortController().signal);
+  const solo = await acquireMeetingAudio(new AbortController().signal, 'microphone');
+  expect(listeners.size).toBe(1);
+  revoke();
+  expect(mixed.revoked?.aborted).toBe(true);
+  expect(listeners.size).toBe(0);
+  for (const track of [...mixed.tracks, ...mixed.stream.getTracks()])
+    expect(track.readyState).toBe('ended');
+  expect(mixed.context?.state).toBe('closed');
+  expect(solo.tracks[0]!.readyState).toBe('live');
+  solo.dispose();
+});
+
+it('discards a display grant arriving after revocation before asking for the microphone', async () => {
+  let grant!: (value: ReturnType<typeof stream>) => void;
+  display.mockReturnValueOnce(
+    new Promise((resolve) => {
+      grant = resolve;
+    })
+  );
+  const result = acquireMeetingAudio(new AbortController().signal);
+  revoke();
+  await expect(result).rejects.toThrow('系统声音已停用');
+  const system = stream();
+  grant(system);
+  await Promise.resolve();
+  expect(system.getTracks()[0]!.stop).toHaveBeenCalledOnce();
+  expect(microphone).not.toHaveBeenCalled();
+});
 
 it('requests display audio immediately, discards video and owns both inputs and the mix', async () => {
   const system = stream(['audio', 'video']),

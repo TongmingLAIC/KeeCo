@@ -6,6 +6,7 @@ import { startupPromotion } from './startupPromotion';
 import products from '../../../public/startup/products.json';
 
 const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+const stubMobileHost = () => vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
 const launch = () =>
   render(
     <ColdStartupScreen banner={prepareStartup('zh-CN')}>
@@ -37,10 +38,24 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-it('keeps the first launch visible for the full countdown even with a ready workspace', async () => {
+it.each(['/', '/desktop'])(
+  'opens the Web workspace at %s without requesting a poster',
+  async (path) => {
+    history.replaceState(null, '', path);
+    launch();
+    expect(screen.getByRole('main').closest('[inert]')).toBeNull();
+    await advance(0);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(localStorage.getItem('keeco.startup.promotion')).toBeNull();
+  }
+);
+
+it('keeps the first mobile launch visible for the full countdown even with a ready workspace', async () => {
+  stubMobileHost();
   launch();
   await advance(0);
-  expect(screen.getByRole('img').getAttribute('src')).toBe('/startup/zhiyu-wide.webp');
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/startup/linkeemem-wide.webp');
   expect(screen.getByText('5 s')).toBeTruthy();
   const workspace = screen.getByRole('main', { hidden: true });
   expect(workspace.closest('[inert]')).toBeTruthy();
@@ -55,6 +70,7 @@ it('keeps the first launch visible for the full countdown even with a ready work
 });
 
 it('allows immediate skipping and waits a full day before the next product', async () => {
+  stubMobileHost();
   launch();
   await advance(0);
   const workspace = screen.getByRole('main', { hidden: true });
@@ -62,12 +78,13 @@ it('allows immediate skipping and waits a full day before the next product', asy
   expect(screen.getByRole('main')).toBe(workspace);
   expect(screen.queryByRole('status')).toBeNull();
   await advance(86_399_999);
-  expect(await startupPromotion(false)).toBeUndefined();
+  expect(await startupPromotion(true)).toBeUndefined();
   await advance(1);
-  expect((await startupPromotion(false))?.id).toBe('klein');
+  expect((await startupPromotion(true))?.id).toBe('guanlan');
 });
 
 it('allows a development reload to replay the next poster and Escape to dismiss it', async () => {
+  stubMobileHost();
   vi.stubEnv('DEV', true);
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
     { type: 'reload' } as PerformanceNavigationTiming
@@ -80,35 +97,23 @@ it('allows a development reload to replay the next poster and Escape to dismiss 
   expect(screen.getByRole('main')).toBeTruthy();
 });
 
-it('uses the desktop offer over the mounted workspace and records it only once', async () => {
-  const startupPromotionShown = vi.fn(async () => {});
-  const getStartupPromotion = vi.fn(async () => 'klein');
-  vi.stubGlobal('keecoHost', {
-    version: 1,
-    getStatus: vi.fn(),
-    onStatus: vi.fn(),
-    getStartupPromotion,
-    startupPromotionShown
-  });
+it('leaves desktop promotion to the host while the workspace loads', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   launch();
   await advance(0);
-  const workspace = screen.getByRole('main', { hidden: true });
-  expect(screen.getByRole('img').getAttribute('alt')).toContain('拓镜');
-  expect(startupPromotionShown).toHaveBeenCalledTimes(1);
-  fireEvent.keyDown(window, { key: 'Escape' });
-  expect(screen.getByRole('main')).toBe(workspace);
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(getStartupPromotion).toHaveBeenCalledTimes(1);
-  expect(localStorage.getItem('keeco.startup.promotion')).toBeNull();
+  expect(screen.getByRole('main').closest('[inert]')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each(['/session/123', '/?cid=123', '/#section'])('opens %s directly', (path) => {
+  stubMobileHost();
   history.replaceState(null, '', path);
   launch();
   expect(screen.getByRole('main')).toBeTruthy();
 });
 
 it.each(['reload', 'back_forward'])('bypasses the splash on a production %s', (type) => {
+  stubMobileHost();
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
     { type } as PerformanceNavigationTiming
   ]);
@@ -117,6 +122,7 @@ it.each(['reload', 'back_forward'])('bypasses the splash on a production %s', (t
 });
 
 it('releases the workspace if decoding stalls without counting an impression', async () => {
+  stubMobileHost();
   let finishDecode!: () => void;
   const image = new Promise<void>((resolve) => {
     finishDecode = resolve;
@@ -133,10 +139,11 @@ it('releases the workspace if decoding stalls without counting an impression', a
   finishDecode();
   await advance(100);
   expect(screen.queryByRole('img')).toBeNull();
-  expect((await startupPromotion(false))?.id).toBe('zhiyu');
+  expect((await startupPromotion(true))?.id).toBe('linkeemem');
 });
 
 it('loads the application during the poster and never returns to the brand after an early skip', async () => {
+  stubMobileHost();
   let ready!: () => void;
   const app = new Promise<void>((resolve) => {
     ready = resolve;
@@ -166,6 +173,7 @@ it('loads the application during the poster and never returns to the brand after
 it('keeps later route fallbacks free of promotion', async () => {
   render(<StartupScreen />);
   await advance(1000);
+  expect(screen.getByRole('status', { name: '正在打开工作区' })).toBeTruthy();
   expect(screen.queryByRole('img')).toBeNull();
 });
 

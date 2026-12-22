@@ -270,13 +270,9 @@ it('reads writable memory scopes together under the current Run authority', asyn
     { ...w.scope, enabled: true }
   ]);
   stop();
-  for (const label of [
-    'session.memoryScope',
-    'project.ownership',
-    'project.sessionMemory',
-    'host_owner_migration_receipts.read'
-  ])
+  for (const label of ['session.memoryScope', 'project.ownership', 'project.sessionMemory'])
     expect(labels.filter((item) => item === label)).toHaveLength(4);
+  expect(labels).not.toContain('host_owner_migration_receipts.read');
   expect(labels).not.toContain('session_events.read');
   expect(full).not.toHaveBeenCalled();
   expect(read).toHaveBeenCalledTimes(4);
@@ -293,6 +289,29 @@ it('reads writable memory scopes together under the current Run authority', asyn
   expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(false);
   await w.memory.core.forget(w.actor, { scope: w.scope, commandId: 'forget' });
   expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(true);
+});
+
+it('rechecks project migration on reopen, retries failures and keeps identity checks live', async () => {
+  const { db, owner } = await world(false, true);
+  const key = "WHERE domain='local-owner-projects' AND version=1";
+  const saved = (await db.query(`SELECT checksum FROM keeco_domain_migrations ${key}`)).rows[0]!;
+  await db.query(`UPDATE keeco_domain_migrations SET checksum='invalid' ${key}`);
+  const reopened = await openSqliteProjects(db);
+  await expect(reopened.ownership(owner)).rejects.toMatchObject({
+    code: 'sqlite_migration_checksum_mismatch'
+  });
+  await db.query(`UPDATE keeco_domain_migrations SET checksum=? ${key}`, [
+    String(saved['checksum'])
+  ]);
+  const labels: string[] = [];
+  const stop = db.observeOperations(({ label }) => labels.push(label));
+  const owners = await Promise.all([reopened.ownership(owner), reopened.ownership(owner)]);
+  await db.query("UPDATE identity_users SET status='suspended' WHERE id=?", [owner.userId]);
+  expect(await reopened.ownership(owner)).toBeNull();
+  stop();
+  for (const current of owners) expect(current).toMatchObject({ id: owner.ownerId });
+  expect(labels.filter((label) => label === 'host_owner_migration_receipts.read')).toHaveLength(1);
+  expect(labels.filter((label) => label === 'project.ownership')).toHaveLength(3);
 });
 
 it('keeps the linked project inside the same visible catalog window as the editor', async () => {

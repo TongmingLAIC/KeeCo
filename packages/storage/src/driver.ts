@@ -187,6 +187,7 @@ export type { SqliteOwnerErrorCode } from './sqlite-errors.js';
 export {
   StorageEngineError,
   isStorageResultLimit,
+  utcTimestampCursor,
   createTableSql,
   defineTable,
   ownsExecution,

@@ -193,6 +193,60 @@ describe('isolated stdio host platform probe', () => {
     }
   });
 
+  it('refuses non-canonical IPv6, hex IPv4-mapped, transition-embedded, and cloud IMDS answers', () => {
+    for (const refused of [
+      // Hex-form and expanded IPv4-mapped IPv6 targeting loopback/IMDS/unspecified/multicast
+      '::ffff:7f00:1',
+      '::ffff:a9fe:a9fe',
+      '::ffff:a83f:8110',
+      '::ffff:6464:64c8',
+      '::ffff:0:0',
+      '::ffff:e000:1',
+      '0:0:0:0:0:ffff:127.0.0.1',
+      '0:0:0:0:0:ffff:7f00:1',
+      // Non-canonical IPv6 loopback, unspecified, and deprecated IPv4-compatible/translated forms
+      '0::1',
+      '::0:1',
+      '0000::1',
+      '0:0::0',
+      '::0',
+      '::127.0.0.1',
+      '::169.254.169.254',
+      '::ffff:0:127.0.0.1',
+      '::ffff:0:a9fe:a9fe',
+      // NAT64, 6to4, Teredo, and deprecated site-local
+      '64:ff9b::127.0.0.1',
+      '64:ff9b::169.254.169.254',
+      '64:ff9b::168.63.129.16',
+      '3fff::1',
+      '3fff:0fff::1',
+      '2002:7f00:1::1',
+      '2002:a9fe:a9fe::1',
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      'fec0::1',
+      // Cloud metadata endpoints outside 169.254.0.0/16
+      '168.63.129.16',
+      '100.64.0.1',
+      '100.100.100.200',
+      '::ffff:168.63.129.16',
+      '::ffff:100.100.100.200',
+      'fd00:ec2::254',
+      'fd00:0ec2::0254'
+    ]) {
+      expect(isRefusedResolvedAddress(refused), refused).toBe(true);
+    }
+    for (const allowed of [
+      '::ffff:5db8:d822',
+      '0:0:0:0:0:ffff:93.184.216.34',
+      '::ffff:10.0.0.5',
+      '64:ff9b::93.184.216.34',
+      '2002:5db8:d822::1',
+      'fd12:3456:789a::1'
+    ]) {
+      expect(isRefusedResolvedAddress(allowed), allowed).toBe(false);
+    }
+  });
+
   it('wraps the confined argv in a non-forking setrlimit launcher only when limits apply', () => {
     const confined = ['/usr/bin/sandbox-exec', '-f', '/tmp/x.sb', '/bin/echo', 'hi'];
     expect(

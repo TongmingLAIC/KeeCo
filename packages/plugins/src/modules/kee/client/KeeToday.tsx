@@ -122,12 +122,25 @@ function DueItems({
               >
                 {item.title}
               </Link>
+              {!candidate && item.remindedAt && (
+                <KeeBadge tone="warning">{copy('待回应提醒')}</KeeBadge>
+              )}
               {item.remindReason && (
                 <p className="kee-item-reason">{formatAttentionSourceText(item.remindReason)}</p>
               )}
+              {/* What actually happened is durable: a run proposes it and the
+                  owner can edit it. Show it rather than dropping it. */}
+              {item.outcome && <p className="kee-item-outcome">{item.outcome}</p>}
               {!candidate && item.dueAt && item.dueAt !== at && (
                 <time className="kee-item-reason" dateTime={item.dueAt}>
                   {copy('截止 {{time}}', { time: time.format(new Date(item.dueAt)) })}
+                </time>
+              )}
+              {candidate && (
+                // A candidate has no due or review time; the items list dates it
+                // by createdAt so the row is not undated.
+                <time className="kee-item-reason" dateTime={item.createdAt}>
+                  {copy('记下于 {{time}}', { time: time.format(new Date(item.createdAt)) })}
                 </time>
               )}
             </div>
@@ -251,6 +264,8 @@ export function KeeToday({
                     to={'/session/' + encodeURIComponent(goal.sessionId)}
                   >
                     <span>{goal.objective}</span>
+                    {goal.title && <small>{goal.title}</small>}
+                    <time dateTime={goal.updatedAt}>{time.format(new Date(goal.updatedAt))}</time>
                     <KeeBadge tone={goal.status === 'paused' ? 'warning' : 'success'}>
                       {copy(goal.status === 'paused' ? '已暂停' : '进行中')}
                     </KeeBadge>

@@ -11,6 +11,7 @@ import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import helmet from '@fastify/helmet';
+import compress from '@fastify/compress';
 import { existsSync, createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
@@ -33,6 +34,10 @@ import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
  */
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    clientUi?: true;
+  }
+
   interface FastifyRequest {
     /** Local-default actor resolved from the live session cookie by app-core. */
     localActor: LocalActor | null;
@@ -48,6 +53,7 @@ export interface LocalActor {
 
 export interface LocalHttpAppOptions {
   readonly loggingLevel: string;
+  readonly shutdownSignal?: AbortSignal;
   readonly downloadPublisher?: DownloadPublisher;
   /** Loopback listener host; local-default auth enforces the boundary. */
   readonly host: string;
@@ -76,7 +82,7 @@ export interface LocalHttpAppOptions {
   readonly devUi?: { upstream: string; additionalOrigins: readonly string[] };
 }
 
-export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstance {
+export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       options.loggingLevel === 'silent'
@@ -99,6 +105,18 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
+  });
+  // Compress JSON/text responses only: the custom type regex replaces the
+  // plugin default, which also matched octet-stream. text/event-stream never
+  // matches and the mime-db fallback marks it non-compressible, so SSE stays
+  // unbuffered; binaries (images, archives, attachment downloads) fail both
+  // checks and pass through untouched. 206/Content-Range responses are
+  // skipped by the plugin itself. The await matters: @fastify/compress wires
+  // compression through an onRoute hook, so the registration must settle
+  // BEFORE the first route mounts. Mirrors apps/api/src/web/foundation.ts.
+  await app.register(compress, {
+    threshold: 1024,
+    customTypes: /^text\/(?!event-stream)|(?:\+|\/)json(?:;|$)/u
   });
   // The personal-local entry serves the same built SPA as the Web composition
   // root, so it carries the same defensive headers. Without this the loopback
@@ -149,6 +167,13 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     const pathname = request.url.split('?')[0]!;
+    // UI assets carry the root cookie but need no actor. Resolving it opens the vault per module.
+    if (
+      request.routeOptions.config.clientUi &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      !isServicePath(pathname)
+    )
+      return;
     const token = readSessionToken(request.headers.cookie, options.cookie.name);
     const session = token
       ? await options.owners.resolve(token).catch((error: unknown) => {
@@ -419,11 +444,20 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   // Node leaves upgraded sockets outside HTTP closeAllConnections(). Every
   // upgrade must have an owner or be rejected, including static desktop hosts.
   const upgradedSockets = new Set<import('node:stream').Duplex>();
-  app.addHook('preClose', async () => {
+  const closeUpgrades = () => {
     for (const socket of upgradedSockets) socket.destroy();
     upgradedSockets.clear();
+  };
+  options.shutdownSignal?.addEventListener('abort', closeUpgrades, { once: true });
+  app.addHook('preClose', async () => {
+    options.shutdownSignal?.removeEventListener('abort', closeUpgrades);
+    closeUpgrades();
   });
   app.server.on('upgrade', (request, socket, head) => {
+    if (options.shutdownSignal?.aborted) {
+      socket.destroy();
+      return;
+    }
     upgradedSockets.add(socket);
     socket.once('close', () => upgradedSockets.delete(socket));
     // Auth refusals may finish before the WebSocket plugin's onRequest hook.
@@ -435,7 +469,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     else socket.destroy();
   });
   if (staticRoot !== null) {
-    app.get('/*', (request, reply) => {
+    app.get('/*', { config: { clientUi: true } }, (request, reply) => {
       const pathname = safeDecodePath(request.url);
       // Unknown service paths keep their 404.
       if (pathname === null || isServicePath(pathname)) {

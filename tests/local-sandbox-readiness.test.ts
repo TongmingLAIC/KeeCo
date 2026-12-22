@@ -41,7 +41,24 @@ it.each(['docker_missing', 'docker_unavailable', 'image_unavailable'] as const)(
       return args[0] === 'image' ? imageId : '29.0';
     });
     const owner = createLocalSandboxReadiness('pinned-image', { execute, now: () => time });
-    expect(await owner.refresh()).toMatchObject({ ready: false, code: failure });
+    const refreshed = await owner.refresh();
+    if (refreshed.ready) throw new Error('expected sandbox readiness failure');
+    const { message } = refreshed;
+    expect(message).not.toBe('');
+    // Every failure carries the next concrete remediation step, not just the dead end.
+    if (failure === 'docker_missing') {
+      expect(message).toContain('未找到 Docker');
+      expect(message).toContain('Docker Desktop');
+    }
+    if (failure === 'docker_unavailable') {
+      expect(message).toContain('无法连接 Docker');
+      expect(message).toContain('docker version');
+    }
+    if (failure === 'image_unavailable') {
+      expect(message).toContain('项目运行时镜像尚未准备好');
+      expect(message).toContain('docker build -t keeco-project-runtime:local');
+      expect(message).toContain('deploy/project-runtime.Dockerfile');
+    }
     expect(owner.capabilityAvailability('project.process.run')).toMatchObject({
       registered: false
     });
@@ -218,14 +235,8 @@ it('projects readiness independently of the sealed binding and policy revocation
       ]
     }),
     settings: async () => [],
-    policies: async (ids) =>
-      ids.map((capability) => ({
-        capability,
-        tenant_id: run.tenantId,
-        allow_use: policy,
-        allow_delegation: true,
-        allow_persistent: true
-      })),
+    resourceAccess: async (ids) =>
+      policy ? ids.map((capability) => ({ capability, tenantId: run.tenantId })) : [],
     updateSettings: vi.fn(),
     executors: async () => [],
     list: async () => [],

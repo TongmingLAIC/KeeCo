@@ -1,8 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
+import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
@@ -260,6 +264,39 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       expect(due.map((row) => row.lastFailureCode)).toEqual(['sender_unavailable']);
       expect(due[0]!.state).toBe('delivering'); // reclaimed for the next pass
     });
+
+    it('continues delivering remaining claimed messages when persisting one outcome fails', async () => {
+      const { outbound } = await make();
+      const service = new OutboundService(outbound, stubCipher);
+      const first = enqueueRequest({ runId: `batch-1-${RUN}-${testSeq}`, text: 'first' });
+      const second = enqueueRequest({ runId: `batch-2-${RUN}-${testSeq}`, text: 'second' });
+      await service.enqueue(first);
+      await service.enqueue(second);
+
+      let markSentCalls = 0;
+      const wrappedStore: OutboundStore = {
+        enqueue: (message) => outbound.enqueue(message),
+        claimDue: (now, batchSize, staleBefore) => outbound.claimDue(now, batchSize, staleBefore),
+        markSent: async (id, sentAt, attemptCount, receipt) => {
+          markSentCalls += 1;
+          if (markSentCalls === 1) throw new Error('transient_mark_sent_failure');
+          return outbound.markSent(id, sentAt, attemptCount, receipt);
+        },
+        markFailed: (id, code, retryAt, dead, attemptCount) =>
+          outbound.markFailed(id, code, retryAt, dead, attemptCount)
+      };
+
+      const sender = new SenderSpy();
+      const dispatcher = new OutboundDispatcher(
+        wrappedStore,
+        stubCipher,
+        new Map([['feishu', sender]]),
+        { batchSize: 50 }
+      );
+
+      await expect(dispatcher.dispatchDue()).rejects.toThrow('transient_mark_sent_failure');
+      expect(sender.deliveries.map((d) => d.text)).toEqual(['first', 'second']);
+    });
   });
 
   describe(`run completion routes (${label})`, () => {
@@ -275,6 +312,19 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       await reconciler.register(launchRequest());
       await expect(
         reconciler.register(launchRequest({ providerConversation: 'conv-2' }))
+      ).rejects.toMatchObject({ code: 'channel_route_conflict' });
+      await expect(
+        reconciler.register(launchRequest({ authorizationKey: 'grant:other' }))
+      ).rejects.toMatchObject({ code: 'channel_route_conflict' });
+      const grantedRunId = `run-auth-${RUN}-${testSeq}`;
+      await reconciler.register(
+        launchRequest({ runId: grantedRunId, authorizationKey: 'grant:a' })
+      );
+      await reconciler.register(
+        launchRequest({ runId: grantedRunId, authorizationKey: 'grant:a' })
+      );
+      await expect(
+        reconciler.register(launchRequest({ runId: grantedRunId, authorizationKey: 'grant:b' }))
       ).rejects.toMatchObject({ code: 'channel_route_conflict' });
       await expect(reconciler.register(launchRequest({ runId: '' }))).rejects.toMatchObject({
         code: 'channel_route_invalid'
@@ -532,5 +582,118 @@ describe('channel host token', () => {
     expect(signer.resolveHostToken(token)).toEqual(claims);
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 1100));
     expect(() => signer.resolveHostToken(token)).toThrowError(ChannelError);
+  });
+});
+
+describe('SqlRunCompletionRouteStore execution scope isolation', () => {
+  async function openRouteStores() {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-channel-routes-'));
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+    const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+    cleanup.push(() => db.close());
+    await db.query(`
+      CREATE TABLE channel_run_completion_routes (
+        run_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        collaboration_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        provider_conversation TEXT NOT NULL,
+        authorization_key TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL,
+        next_check_at TEXT NOT NULL,
+        fence_token INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        execution_scope TEXT
+      )
+    `);
+    const base = sqliteEngine(db);
+    const scoped = (executionScope: string | null): StorageEngine => ({ ...base, executionScope });
+    return {
+      db,
+      scopeA: new SqlRunCompletionRouteStore(scoped('scope-a')),
+      scopeB: new SqlRunCompletionRouteStore(scoped('scope-b')),
+      unscoped: new SqlRunCompletionRouteStore(scoped(null))
+    };
+  }
+
+  it('prevents foreign execution scopes from releasing or completing another scope route', async () => {
+    const { db, scopeA, scopeB, unscoped } = await openRouteStores();
+    const t0 = new Date('2026-09-18T10:00:00.000Z');
+    const t1 = new Date('2026-09-18T10:01:00.000Z');
+    await scopeA.register({
+      runId: 'run-scope-a',
+      tenantId: 'tenant-1',
+      userId: 'user-1',
+      collaborationId: 'collab-1',
+      provider: 'feishu',
+      accountId: 'acc-1',
+      authorizationKey: 'grant:a',
+      providerConversation: 'conv-1',
+      state: 'pending',
+      nextCheckAt: t0,
+      fenceToken: 0,
+      createdAt: t0,
+      updatedAt: t0,
+      completedAt: null
+    });
+
+    // Foreign scopes cannot claim scope-a's route.
+    expect(await scopeB.claimDue(t0, new Date(0), 8)).toEqual([]);
+    expect(await unscoped.claimDue(t0, new Date(0), 8)).toEqual([]);
+
+    const [claimed] = await scopeA.claimDue(t0, new Date(0), 8);
+    expect(claimed?.runId).toBe('run-scope-a');
+    expect(claimed?.fenceToken).toBe(1);
+
+    // Foreign scopes cannot release or complete scope-a's in-flight route even with the current fence token.
+    expect(await scopeB.release('run-scope-a', 1, t1, t1)).toBe(false);
+    expect(await scopeB.complete('run-scope-a', 1, t1)).toBe(false);
+    expect(await unscoped.release('run-scope-a', 1, t1, t1)).toBe(false);
+    expect(await unscoped.complete('run-scope-a', 1, t1)).toBe(false);
+
+    const rowAfterForeign = (
+      await db.query(
+        'SELECT state, fence_token FROM channel_run_completion_routes WHERE run_id=?',
+        ['run-scope-a']
+      )
+    ).rows[0];
+    expect(rowAfterForeign).toEqual({ state: 'checking', fence_token: 1 });
+
+    // The owning scope can still release, reclaim, and complete its own route.
+    expect(await scopeA.release('run-scope-a', 1, t1, t1)).toBe(true);
+    const [reclaimed] = await scopeA.claimDue(t1, new Date(0), 8);
+    expect(reclaimed?.fenceToken).toBe(2);
+    expect(await scopeA.complete('run-scope-a', 2, t1)).toBe(true);
+  });
+
+  it('prevents scoped engines from releasing or completing an unscoped (NULL) route', async () => {
+    const { scopeA, unscoped } = await openRouteStores();
+    const t0 = new Date('2026-09-18T10:00:00.000Z');
+    const t1 = new Date('2026-09-18T10:01:00.000Z');
+    await unscoped.register({
+      runId: 'run-unscoped',
+      tenantId: 'tenant-1',
+      userId: 'user-1',
+      collaborationId: 'collab-1',
+      provider: 'feishu',
+      accountId: 'acc-1',
+      providerConversation: 'conv-1',
+      state: 'pending',
+      nextCheckAt: t0,
+      fenceToken: 0,
+      createdAt: t0,
+      updatedAt: t0,
+      completedAt: null
+    });
+
+    const [claimed] = await unscoped.claimDue(t0, new Date(0), 8);
+    expect(claimed?.fenceToken).toBe(1);
+    expect(await scopeA.release('run-unscoped', 1, t1, t1)).toBe(false);
+    expect(await scopeA.complete('run-unscoped', 1, t1)).toBe(false);
+    expect(await unscoped.complete('run-unscoped', 1, t1)).toBe(true);
   });
 });

@@ -99,6 +99,16 @@ it('reports an operation whose result could not be confirmed', () => {
     })
   ).toBe('有一项操作的结果未确认。请先核对操作结果，再决定是否重试。');
 });
+it('reports an operation whose result could not be confirmed', () => {
+  expect(
+    knownFailureText({
+      failure: {
+        code: 'unknown_side_effect',
+        message: 'run r1 ended with an unconfirmed external effect: test.effect call tool:1'
+      }
+    })
+  ).toBe('有一项操作的结果未确认。请先核对操作结果，再决定是否重试。');
+});
 
 it('uses the typed Office receipt even if the model-facing wording changes', () => {
   expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');

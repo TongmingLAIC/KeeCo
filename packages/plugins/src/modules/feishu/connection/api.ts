@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { ConnectorInvokeError } from '@keeco/connections';
+import { ConnectorInvokeError } from '@keeco/connections/portable';
+import { encodeBase64Text } from '@keeco/contracts/base64';
 import { feishuCalendarTooManyInstances } from '../provider/calendar-protocol.js';
+import { feishuTokenExpiryMs } from './token-lifetime.js';
 
 export const FEISHU_CALENDAR_SCOPES = [
   'calendar:calendar:read',
@@ -30,10 +32,25 @@ export const feishuCredential = z
   })
   .strict();
 export type FeishuCredential = z.infer<typeof feishuCredential>;
+export class FeishuScopeDenied extends Error {}
 const object = z.record(z.string(), z.unknown());
 
+function decodeResponse(parts: Uint8Array[], size: number) {
+  const data = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    data.set(part, offset);
+    offset += part.length;
+  }
+  return new TextDecoder().decode(data);
+}
+
 /** Fixed official origin, no redirects, bounded responses, no upstream text in errors. */
-export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Date.now()) {
+export function createFeishuApi(
+  fetchImpl: typeof fetch = fetch,
+  now = () => Date.now(),
+  requiredScopes = FEISHU_CALENDAR_SCOPES
+) {
   async function request(path: string, token?: string, body?: object, signal?: AbortSignal) {
     let response: Response;
     try {
@@ -65,7 +82,7 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       } finally {
         await reader.cancel().catch(() => {});
       }
-      const data = object.parse(JSON.parse(Buffer.concat(parts).toString('utf8')));
+      const data = object.parse(JSON.parse(decodeResponse(parts, size)));
       if (data['code'] !== undefined && data['code'] !== 0) {
         if ([99991663, 99991668].includes(Number(data['code'])))
           throw new ConnectorInvokeError('feishu_token_expired', '飞书授权已过期', true, true);
@@ -106,7 +123,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
           ...(app
             ? {
                 authorization:
-                  'Basic ' + Buffer.from(app.clientId + ':' + app.clientSecret).toString('base64')
+                  'Basic ' +
+                  encodeBase64Text(new TextEncoder().encode(app.clientId + ':' + app.clientSecret))
               }
             : {})
         },
@@ -127,7 +145,7 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       } finally {
         await reader.cancel().catch(() => {});
       }
-      const raw = object.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      const raw = object.parse(JSON.parse(decodeResponse(chunks, size)));
       if (!raw['error'] && (!response.ok || (raw['code'] !== undefined && raw['code'] !== 0)))
         throw new Error('provider refused');
       return raw;
@@ -138,7 +156,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
   async function credentialFromToken(
     app: FeishuApp,
     raw: Record<string, unknown>,
-    tokenVersion?: 'v3'
+    tokenVersion?: 'v3',
+    startedAt = now()
   ): Promise<FeishuCredential> {
     if (raw['token_type'] !== undefined && String(raw['token_type']).toLowerCase() !== 'bearer')
       throw new Error('飞书返回了不支持的令牌类型，请重新授权');
@@ -152,9 +171,17 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       })
       .parse(raw);
     const scopes = result.scope.split(/\s+/).filter(Boolean);
-    if (FEISHU_CALENDAR_SCOPES.some((scope) => !scopes.includes(scope)))
-      throw new Error('未获得飞书日历读取和离线访问权限，请重新授权');
+    if (requiredScopes.some((scope) => !scopes.includes(scope)))
+      throw new FeishuScopeDenied(
+        requiredScopes === FEISHU_CALENDAR_SCOPES
+          ? '未获得飞书日历读取和离线访问权限，请重新授权'
+          : '未获得所选权限，请重新授权'
+      );
+    const expiresAt = feishuTokenExpiryMs(result.expires_in, startedAt);
+    const refreshExpiresAt = feishuTokenExpiryMs(result.refresh_token_expires_in, startedAt);
     const verified = await identity(result.access_token);
+    if (Math.min(expiresAt, refreshExpiresAt) <= now())
+      throw new Error('飞书授权已失效，请重新授权');
     return {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
@@ -163,8 +190,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       scopes,
       accessToken: result.access_token,
       refreshToken: result.refresh_token,
-      expiresAt: now() + result.expires_in * 1000,
-      refreshExpiresAt: now() + result.refresh_token_expires_in * 1000
+      expiresAt,
+      refreshExpiresAt
     };
   }
   async function token(
@@ -172,12 +199,13 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
     grant: Record<string, string>
   ): Promise<FeishuCredential> {
     const body = { client_id: app.clientId, client_secret: app.clientSecret, ...grant };
+    const startedAt = now();
     const raw =
       app.tokenVersion === 'v3'
         ? await accountsRequest('/oauth/v3/token', body)
         : await request('authen/v2/oauth/token', undefined, body);
     if (raw['error']) throw new Error('飞书授权已失效，请重新授权');
-    return credentialFromToken(app, raw, app.tokenVersion);
+    return credentialFromToken(app, raw, app.tokenVersion, startedAt);
   }
   return { request, identity, token, credentialFromToken, accountsRequest, now };
 }

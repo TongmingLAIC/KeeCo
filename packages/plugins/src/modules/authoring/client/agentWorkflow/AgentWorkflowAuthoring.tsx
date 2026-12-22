@@ -12,6 +12,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
+import { useResolvedAvatarUrl } from './useResolvedAvatarUrl';
 
 import { DEFAULT_AGENT_AVATARS, PageHeader, ProPageContainer } from '@keeco/components/advanced';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
@@ -50,8 +51,8 @@ import {
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   ApiError,
+  apiProblemCode,
   maasGatewayApi,
-  readAgentAttachmentBlob,
   selfModelsApi,
   uploadAgentAttachment,
   type AuthorizedModelAuthoringView,
@@ -154,6 +155,7 @@ import {
 } from './components/AgentConsoleReleasePanel';
 import { findAgentGrant } from './model/agentCatalogPresentation';
 import { AgentDebugSession } from './components/AgentDebugSession';
+import { AiAssistDialog } from './components/AiAssistDialog';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
@@ -188,6 +190,11 @@ import {
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
 } from './model/conversationalTemplate';
+import {
+  applyAssistSuggestions,
+  type AiAssistFieldId,
+  type AiAssistFillResult
+} from './model/aiAssistFill';
 import { collectPublishBlockers } from './model/publishReadiness';
 import {
   appendAuthorizationGroup,
@@ -259,7 +266,6 @@ const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 const AVATAR_STORAGE_PREFIX = 'tlaic.agent-studio.avatar:';
-const AVATAR_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 function useActivatedSurface(open: boolean) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -349,53 +355,6 @@ function readStoredAvatar(agentId?: string) {
   } catch {
     return DEFAULT_AGENT_AVATARS[0].src;
   }
-}
-
-/**
- * Resolves a server-side avatar reference to a display URL. Static
- * library paths render directly; `attachment:<id>` refs must go through the
- * authenticated blob transport — pointing <img src> at the download URL
- * drops the auth headers, so it never loads.
- */
-function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (!avatarRef) {
-      setUrl(undefined);
-      return;
-    }
-    if (avatarRef.startsWith('/')) {
-      setUrl(avatarRef);
-      return;
-    }
-    const attachmentId = avatarRef.startsWith('attachment:')
-      ? avatarRef.slice('attachment:'.length)
-      : '';
-    if (!attachmentId) {
-      setUrl(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    let active = true;
-    readAgentAttachmentBlob(attachmentId, controller.signal, AVATAR_PREVIEW_MAX_BYTES)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setUrl(undefined);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [avatarRef]);
-  return url;
 }
 
 /**
@@ -714,6 +673,67 @@ function AgentCreateStudio({
   const [debugPageOpen, setDebugPageOpen] = useState(false);
   const [pendingWorkflowId, setPendingWorkflowId] = useState<string>();
   const consoleAuthoring = surface === 'admin';
+  // ✦ AI 自动创建 (create mode only): suggestions backfill the form; provenance
+  // badges mark AI-filled fields and drop on the first manual edit of a field.
+  const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [aiApplyNonce, setAiApplyNonce] = useState(0);
+  const [aiProvenance, setAiProvenance] = useState<Partial<Record<AiAssistFieldId, boolean>>>({});
+  const [aiToolSuggestions, setAiToolSuggestions] = useState<
+    import('@keeco/contracts').AgentAuthoringAssistToolSuggestion[]
+  >([]);
+  async function generateAssist(
+    description: string,
+    options?: { signal?: AbortSignal; restrictToFields?: readonly AiAssistFieldId[] }
+  ): Promise<AiAssistFillResult> {
+    const response = await agentLifecycleApi.authoringAssist(
+      { description },
+      {
+        signal: options?.signal ?? null
+      }
+    );
+    const result = applyAssistSuggestions(response.suggestions, {
+      spec,
+      models: modelsQuery.data ?? [],
+      ...(options?.restrictToFields ? { restrictToFields: options.restrictToFields } : {})
+    });
+    if (result.spec !== spec) {
+      setSpec(result.spec);
+      // Bump the form sync key so the panel re-reads valuesFromSpec.
+      setAiApplyNonce((nonce) => nonce + 1);
+    }
+    if (result.modelCatalogId) await selectCreateModel(result.modelCatalogId);
+    if (result.applied.length) {
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (options?.restrictToFields) {
+      // Retry round: fields that passed before keep their provenance and any
+      // field now fixed gains its badge.
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of options.restrictToFields!) delete next[field];
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (result.toolSuggestions.length) setAiToolSuggestions(result.toolSuggestions);
+    return result;
+  }
+  function clearAiProvenance(fields: readonly AiAssistFieldId[]) {
+    setAiProvenance((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const field of fields)
+        if (next[field]) {
+          delete next[field];
+          changed = true;
+        }
+      return changed ? next : current;
+    });
+  }
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -793,6 +813,10 @@ function AgentCreateStudio({
           typeof error.body === 'object' && error.body && 'code' in error.body
             ? String((error.body as { code?: string }).code ?? '')
             : '';
+        if (code === 'agent_name_conflict') {
+          void message.error('创建失败：智能体名称已被占用，请换一个名称');
+          return;
+        }
         if (code === 'agent_spec_invalid' || code === 'agent_draft_encode_failed') {
           void message.error(error.message || '保存失败：草稿无法编码，请检查配置后重试');
           return;
@@ -818,6 +842,16 @@ function AgentCreateStudio({
       className="agent-workbench-page agent-studio-page"
     >
       <ConversationalStudioLayout
+        toolbar={
+          <Button
+            type="text"
+            variant="outlined"
+            icon={<Sparkles size={15} />}
+            onClick={() => setAiAssistOpen(true)}
+          >
+            ✦ {interfaceCopy('AI 自动创建')}
+          </Button>
+        }
         previewPlacement={consoleAuthoring ? 'page' : 'split'}
         previewOpen={debugPageOpen}
         previewDrawerOpen={previewDrawerOpen}
@@ -840,7 +874,7 @@ function AgentCreateStudio({
             releasePanel={<AgentConsoleReleasePanel releases={[]} dirty />}
             spec={spec}
             agentName={displayName}
-            syncKey="create-draft"
+            syncKey={`create-draft${aiApplyNonce ? `:ai${aiApplyNonce}` : ''}`}
             tenantId={tenantId}
             studioStorageKey={`create:${tenantId}`}
             draftWorkflowId={pendingWorkflowId}
@@ -874,6 +908,9 @@ function AgentCreateStudio({
             onAvatarChange={avatarChoice.apply}
             onAvatarUpload={uploadAvatarToAttachmentPlane}
             workflowEditorHref={navigation.workflowEditorHref}
+            aiFieldProvenance={aiProvenance}
+            onAiFieldEdit={clearAiProvenance}
+            aiToolSuggestions={aiToolSuggestions}
             onChange={setSpec}
             onModelChange={selectCreateModel}
             onSave={() => void persistCreate()}
@@ -900,6 +937,19 @@ function AgentCreateStudio({
             onModelChange={selectCreateModel}
           />
         }
+      />
+      <AiAssistDialog
+        open={aiAssistOpen}
+        onClose={() => setAiAssistOpen(false)}
+        onGenerate={generateAssist}
+        onDeepCreate={(description) => {
+          setAiAssistOpen(false);
+          navigate('/session', {
+            state: {
+              launchPrompt: `/agent-creator ${description || ''}`.trim()
+            }
+          });
+        }}
       />
     </ProPageContainer>
   );
@@ -2740,6 +2790,9 @@ function AuthoringWorkbench({
       } else if (isConflict(error)) {
         failedDraftSaveSequence.current = savingSequence;
         setConflict('draft');
+      } else if (error instanceof ApiError && apiProblemCode(error) === 'agent_name_conflict') {
+        failedDraftSaveSequence.current = savingSequence;
+        message.error('保存失败：智能体名称已被占用，请换一个名称');
       } else {
         failedDraftSaveSequence.current = savingSequence;
         message.error((error as Error).message || '草稿保存失败');

@@ -1,5 +1,11 @@
 import { localUsageMeter, configureLocalUsageLookup } from './local-usage.js';
 import { openSqliteModelGraphStore } from './storage/model-graph-store.js';
+import type { BoundModel } from '@keeco/agent-runtime';
+import {
+  resolveNativeBinding,
+  modelParameterCapabilities,
+  type ModelPrincipal
+} from '@keeco/model-gateway/portable';
 import { newEntityId } from '@keeco/ids';
 import {
   compileModelParameters,
@@ -17,6 +23,33 @@ import {
   type TraceSink,
   type ProviderCredentialResolver
 } from '@keeco/model-gateway';
+
+export async function boundDataGenerationBody(
+  store: ModelCatalogStore,
+  principal: ModelPrincipal,
+  bound: BoundModel,
+  body: Record<string, unknown>
+) {
+  const binding = await resolveNativeBinding(
+    store,
+    new PersonalLocalModelAccessPolicy(store),
+    principal,
+    bound.modelCatalogId ?? bound.identifier,
+    bound.routeProtocol
+  );
+  if (binding.model.id !== bound.modelCatalogId) throw Error('data_generation_model_unavailable');
+  return dataGenerationBody({
+    protocol: bound.routeProtocol,
+    capabilities: modelParameterCapabilities(
+      binding,
+      bound.routeProtocol,
+      !!bound.parameterProfileDigest
+    ),
+    ...(bound.parameterProfileDigest ? { profileDigest: bound.parameterProfileDigest } : {}),
+    selections: bound.parameters,
+    body
+  });
+}
 
 /** Reuse catalog parameter semantics without inventing provider/model-name special cases. */
 export function dataGenerationBody(input: {

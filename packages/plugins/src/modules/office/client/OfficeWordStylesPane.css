@@ -1,0 +1,21 @@
+.office-word-styles-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-1, 4px);
+}
+.office-word-styles-empty {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.office-word-style-preview {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text);
+}
+.office-word-style-note {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}

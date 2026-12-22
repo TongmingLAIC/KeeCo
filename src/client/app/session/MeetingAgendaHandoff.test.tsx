@@ -224,6 +224,7 @@ it('consumes an explicit recording request once and never restarts on remount', 
     />
   );
   await waitFor(() => expect(owner.start).toHaveBeenCalledOnce());
+  expect(mocks.get).toHaveBeenCalledOnce();
   expect(owner.setOpen).toHaveBeenCalledWith(true);
   expect(mocks.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
     action: 'launch-meeting',

@@ -162,6 +162,47 @@ describe('personal providers in the collaboration model picker', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('reads fresh effort options after discovery, then follows the execution directory without rediscovery', async () => {
+    const { listProviders, catalog, discovery, directory, wrapper } = setup();
+    const provider = { ...providers[0]!, baseUrl: 'https://api.openai.com/v1' };
+    listProviders.mockResolvedValue({ data: [provider] });
+    const model = {
+      ...personalModel(provider.id),
+      sessionProtocol: 'openai.chat' as const,
+      sessionParameterProfile: { revision: 'previous', controls: [] }
+    };
+    discovery.mockImplementation(async () => {
+      await Promise.resolve();
+      model.sessionParameterProfile = { revision: 'fresh', controls: [] };
+      return { data: [] };
+    });
+    catalog.mockImplementation(async () => ({ data: [{ ...model }] }));
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(1));
+    act(() => result.current.loadProviderModels(provider.id));
+    const revision = () =>
+      result.current.data?.find((row) => row.modelCatalogId === model.id)?.sessionParameterProfile
+        ?.revision;
+    await waitFor(() => expect(revision()).toBe('fresh'));
+    directory.mockResolvedValue({
+      data: [
+        {
+          ...model,
+          modelCatalogId: model.id,
+          sessionParameterProfile: { revision: 'polled', controls: [] }
+        } as unknown as AuthorizedModel
+      ]
+    });
+    await act(async () => {
+      await result.current.refetch();
+    });
+    await waitFor(() => expect(revision()).toBe('polled'));
+    expect(discovery).toHaveBeenCalledOnce();
+  });
+
   it('keeps saved models available when upstream discovery fails', async () => {
     const { discovery, wrapper } = setup();
     discovery.mockRejectedValue(new Error('upstream offline'));

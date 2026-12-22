@@ -32,7 +32,10 @@ import {
   SignalContext
 } from '@keeco/shared/pluginUI/index';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
-import type { SessionExtensionOwner } from '@keeco/shared/pluginUI/sessionExtensions';
+import {
+  SessionInstallationsContext,
+  type SessionExtensionOwner
+} from '@keeco/shared/pluginUI/sessionExtensions';
 
 type SurfaceLayout = 'inline' | 'section' | 'fill';
 const empty: readonly Binding[] = [];
@@ -121,7 +124,11 @@ function Surface({
   useEffect(() => {
     const occurrence = new AbortController();
     lifetime.current = occurrence;
-    setSignal(AbortSignal.any([binding.signal, occurrence.signal]));
+    const revoke = () => occurrence.abort(binding.signal.reason);
+    if (binding.signal.aborted) revoke();
+    else
+      binding.signal.addEventListener('abort', revoke, { once: true, signal: occurrence.signal });
+    setSignal(occurrence.signal);
     return () => occurrence.abort();
   }, [binding]);
   const scopedProps = useMemo(() => {
@@ -136,6 +143,11 @@ function Surface({
             open: (tab: Parameters<typeof workspace.open>[0]) => {
               if (signal && !signal.aborted) workspace.open(tab);
             },
+            ...(workspace.attach && {
+              attach: (...args: Parameters<NonNullable<typeof workspace.attach>>) => {
+                if (signal && !signal.aborted) workspace.attach?.(...args);
+              }
+            }),
             hideIfActive: (key: string) => {
               if (signal && !signal.aborted) workspace.hideIfActive(key);
             }
@@ -200,6 +212,7 @@ export function SlotOutlet<N extends SlotName>({
   fallback?: ReactNode;
 }) {
   const applicationRegistry = useContext(RegistryContext);
+  const installations = useContext(SessionInstallationsContext);
   // These contributions either run without a surface or add optional controls to existing chrome.
   const background = name === 'application.runtime' || name === 'composer.actions';
   // Discovery contributes no host UI of its own. Loading or a broken extension
@@ -222,6 +235,12 @@ export function SlotOutlet<N extends SlotName>({
   const handle = registry.hostSlots[name];
   if (!handle || (handle.scope === 'session' && !('sessionId' in owner && owner.sessionId)))
     return fallback;
+  // Installed clients receive their own call receipts through session.call only.
+  const propsFor = (bundledPluginKey?: string) => {
+    if (!silent || bundledPluginKey) return owner;
+    const { scopeKey, sessionId, workspace } = owner as SessionExtensionOwner;
+    return { scopeKey, sessionId, workspace };
+  };
   let bindings: readonly (Binding | TypedBinding)[];
   try {
     bindings = registry.core
@@ -236,6 +255,21 @@ export function SlotOutlet<N extends SlotName>({
           if (entryId !== undefined && (entry.declaration !== handle.token || entry.id !== entryId))
             return false;
           if (entry.value.signal.aborted) return false;
+          if (
+            (name === 'composer.actions' || name === 'resource.viewer') &&
+            entry.source?.installationId &&
+            !installations.includes(entry.source.installationId)
+          )
+            return false;
+          if (
+            silent &&
+            !entry.source?.bundledPluginKey &&
+            (!entry.source?.installationId ||
+              !(owner as SessionExtensionOwner).installationIds?.includes(
+                entry.source.installationId
+              ))
+          )
+            return false;
           // Installed call views may inspect only their own receipts, including during matching.
           if (
             (name === 'session.call' || name === 'session.call.status') &&
@@ -253,7 +287,7 @@ export function SlotOutlet<N extends SlotName>({
           }
           const matches = entry.value.matches as ((props: object) => boolean) | undefined;
           try {
-            return !matches || matches(owner);
+            return !matches || matches(propsFor(entry.source?.bundledPluginKey));
           } catch (error) {
             if (!silent) throw error;
             console.error('Session extension matching failed', error);
@@ -294,7 +328,7 @@ export function SlotOutlet<N extends SlotName>({
         <Surface
           key={`${binding.generation}:${occurrence}`}
           binding={binding}
-          props={owner}
+          props={propsFor('source' in binding ? binding.source.bundledPluginKey : undefined)}
           background={background}
           silent={silent}
           layout={layout}
@@ -323,6 +357,7 @@ export function PluginSurface({
       ? 'fill'
       : 'inline';
   const registry = useContext(RegistryContext);
+  const installations = useContext(SessionInstallationsContext);
   const availability = useContext(UIAvailabilityContext);
   const entries = useSyncExternalStore(
     registry?.subscribe ?? noSubscribe,
@@ -347,7 +382,10 @@ export function PluginSurface({
     ) : null;
   const bindings = entries.filter(
     (entry) =>
-      entry.slot === slot && (!id || entry.id === id) && (!entry.matches || entry.matches(props))
+      entry.slot === slot &&
+      (!id || entry.id === id) &&
+      (!entry.installationId || installations.includes(entry.installationId)) &&
+      (!entry.matches || entry.matches(props))
   );
   if (!bindings.length) {
     if (!id) return null;

@@ -8,6 +8,7 @@ import {
   CommunityModelHub,
   registerCommunityModelHubRoutes
 } from '../apps/api/src/community-model-hub.js';
+import { unavailableHostFeatures } from '../apps/api/src/host-feature-availability.js';
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -180,9 +181,46 @@ describe('Community Model Hub consumption', () => {
         (await app.inject({ url: '/api/v1/model-hub', headers: { authorization: 'test' } })).json()
           .catalog.revision
       ).toBe(catalog.revision);
+      expect(unavailableHostFeatures(app)).not.toContain('communityModelHub');
     } finally {
       await app.close();
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('answers without a configured hub: reads refuse, writes point nowhere and the host reports the facility absent', async () => {
+    const app = Fastify();
+    registerCommunityModelHubRoutes(app, null, (req) =>
+      req.headers.authorization === 'test' ? { userId: 'test' } : null
+    );
+    try {
+      for (const url of [
+        '/api/v1/model-hub',
+        '/api/self/v1/maas/model-specs',
+        '/api/v1/protocol-specs'
+      ]) {
+        expect((await app.inject({ url })).statusCode).toBe(401);
+        const result = await app.inject({ url, headers: { authorization: 'test' } });
+        expect(result.statusCode).toBe(503);
+        expect(result.headers['retry-after']).toBe('15');
+        expect(result.json()).toMatchObject({
+          error: { code: 'community_model_hub_unavailable' }
+        });
+      }
+      const moved = await app.inject({
+        method: 'POST',
+        url: '/api/center/v1/model-specs',
+        headers: { authorization: 'test' },
+        payload: { apiKey: 'not-forwarded' }
+      });
+      expect(moved.statusCode).toBe(409);
+      expect(moved.json().error).toMatchObject({
+        code: 'model_assets_managed_in_community',
+        publicUrl: null
+      });
+      expect(unavailableHostFeatures(app)).toContain('communityModelHub');
+    } finally {
+      await app.close();
     }
   });
 });

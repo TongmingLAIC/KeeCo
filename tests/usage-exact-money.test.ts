@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decimalToPicos, formatPicos, picosToMicros } from '../packages/usage/src/money.js';
-import { computeCostPicos } from '../packages/usage/src/pricing.js';
+import { computeCostPicos, computeUnitCostPicos } from '../packages/usage/src/pricing.js';
 import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
 import { newEntityId } from '@keeco/ids';
 
@@ -119,4 +119,29 @@ describe('authoritative twelve-decimal model charges', () => {
       expect(formatPicos(result!.picos)).toBe(expected);
     }
   );
+
+  it('rejects duplicate unit measurements on inferencePricing and ignores inherited prototype keys', () => {
+    const pricing = {
+      currency: 'CNY',
+      inferencePricing: {
+        'openai.images.generations': { unit: 'image', pricePerUnit: '0.1' }
+      }
+    };
+    expect(() =>
+      computeUnitCostPicos(
+        pricing,
+        [
+          { unit: 'image', quantity: '1' },
+          { unit: 'image', quantity: '10' }
+        ],
+        'openai.images.generations'
+      )
+    ).toThrow('Duplicate model usage unit');
+
+    expect(
+      computeUnitCostPicos({ currency: 'CNY', units: { image: '0.1' } }, [
+        { unit: 'toString' as never, quantity: '1' }
+      ])
+    ).toBeNull();
+  });
 });

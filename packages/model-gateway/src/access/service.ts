@@ -1,8 +1,14 @@
 import type { SecretsBox } from '@keeco/secrets';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { GatewayApiKeyStore } from './port.js';
-import { hashGatewayToken, isPlausibleToken, lookupDigests, schemeMatches } from './hashing.js';
+import {
+  generateGatewayToken,
+  hashGatewayToken,
+  isPlausibleToken,
+  lookupDigests,
+  schemeMatches
+} from './hashing.js';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -11,6 +17,9 @@ import {
 } from './types.js';
 
 export { hashGatewayToken } from './hashing.js';
+
+type CopyOwner = { accountId: string } | { serviceAccountId: string };
+const transferHash = (ticket: string) => createHash('sha256').update(ticket).digest('base64url');
 
 type KeyBinding = Pick<
   GatewayApiKeyRecord,
@@ -26,16 +35,6 @@ export function gatewayKeyContext(key: KeyBinding): Uint8Array {
       key.serviceAccountId ?? null
     ])
   );
-}
-
-const TOKEN_PREFIX = 'lkdg_';
-
-function generateToken(): string {
-  return `${TOKEN_PREFIX}${randomBytes(24).toString('base64url')}`;
-}
-
-function previewOf(token: string): string {
-  return `${token.slice(0, 9)}…${token.slice(-4)}`;
 }
 
 export function toGatewayKeyView(record: GatewayApiKeyRecord): GatewayApiKeyView {
@@ -131,7 +130,7 @@ export class GatewayKeyService {
 
   async create(input: CreateGatewayKeyInput): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const id = newEntityId();
       const record: GatewayApiKeyRecord = {
@@ -139,8 +138,8 @@ export class GatewayKeyService {
         tenantId: input.tenantId,
         userId: input.userId ?? null,
         name: input.name,
-        tokenPreview: previewOf(token),
-        tokenHash: hashGatewayToken(token),
+        tokenPreview,
+        tokenHash,
         scopes: input.scopes ?? {},
         status: 'active',
         expiresAt: input.expiresAt ?? null,
@@ -227,18 +226,20 @@ export class GatewayKeyService {
     if (record.status !== 'active') {
       throw new GatewayKeyError('gateway_key_revoked', 'gateway API key has been revoked');
     }
-    if (record.expiresAt !== null && new Date(record.expiresAt).getTime() <= now.getTime()) {
-      throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+    if (record.expiresAt !== null) {
+      const expiresAtMs = Date.parse(record.expiresAt);
+      if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+        throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+      }
     }
-    if (
-      record.rotationDueAt !== null &&
-      record.rotationDueAt !== undefined &&
-      new Date(record.rotationDueAt).getTime() <= now.getTime()
-    ) {
-      throw new GatewayKeyError(
-        'gateway_key_rotation_due',
-        'gateway API key rotation overlap window has closed'
-      );
+    if (record.rotationDueAt !== null && record.rotationDueAt !== undefined) {
+      const rotationDueAtMs = Date.parse(record.rotationDueAt);
+      if (!Number.isFinite(rotationDueAtMs) || rotationDueAtMs <= now.getTime()) {
+        throw new GatewayKeyError(
+          'gateway_key_rotation_due',
+          'gateway API key rotation overlap window has closed'
+        );
+      }
     }
   }
 
@@ -269,31 +270,73 @@ export class GatewayKeyService {
     });
   }
 
-  async copy(
-    tenantId: string,
-    id: string,
-    owner: { accountId: string } | { serviceAccountId: string }
-  ): Promise<string> {
+  private async requireCopyable(key: GatewayApiKeyRecord | undefined, owner: CopyOwner) {
+    if (
+      !key ||
+      ('accountId' in owner
+        ? !!key.serviceAccountId || !owner.accountId || key.ownerAccountId !== owner.accountId
+        : !owner.serviceAccountId || key.serviceAccountId !== owner.serviceAccountId)
+    )
+      throw new GatewayKeyError('gateway_key_not_found', 'API Key 不存在');
+    this.assertUsable(key, this.now());
+    await this.assertAccountAlive(key);
+    if (!key.tokenCiphertext || !this.options.secrets)
+      throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
+    return { key, ciphertext: key.tokenCiphertext, secrets: this.options.secrets };
+  }
+
+  private async copyRecord(record: GatewayApiKeyRecord | undefined, owner: CopyOwner) {
+    const { key, ciphertext, secrets } = await this.requireCopyable(record, owner);
+    try {
+      const token = secrets.decrypt(ciphertext, gatewayKeyContext(key));
+      if (isPlausibleToken(token) && hashGatewayToken(token) === key.tokenHash) return token;
+    } catch {
+      /* Do not expose keyring details. */
+    }
+    throw new GatewayKeyError('gateway_key_unavailable', '无法读取密钥，请联系管理员');
+  }
+
+  async copy(tenantId: string, id: string, owner: CopyOwner): Promise<string> {
+    return this.track(async () => this.copyRecord(await this.store.findById(tenantId, id), owner));
+  }
+
+  async issueTransfer(tenantId: string, id: string, accountId: string) {
     return this.track(async () => {
-      const key = await this.store.findById(tenantId, id);
-      if (
-        !key ||
-        ('accountId' in owner
-          ? !!key.serviceAccountId || !owner.accountId || key.ownerAccountId !== owner.accountId
-          : !owner.serviceAccountId || key.serviceAccountId !== owner.serviceAccountId)
-      )
-        throw new GatewayKeyError('gateway_key_not_found', 'API Key 不存在');
-      this.assertUsable(key, this.now());
-      await this.assertAccountAlive(key);
-      if (!key.tokenCiphertext || !this.options.secrets)
-        throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
-      try {
-        const token = this.options.secrets.decrypt(key.tokenCiphertext, gatewayKeyContext(key));
-        if (hashGatewayToken(token) === key.tokenHash) return token;
-      } catch {
-        /* Do not expose keyring details. */
-      }
-      throw new GatewayKeyError('gateway_key_unavailable', '无法读取密钥，请联系管理员');
+      const { key } = await this.requireCopyable(await this.store.findById(tenantId, id), {
+        accountId
+      });
+      const ticket = randomBytes(32).toString('base64url');
+      const expiresAt = new Date(
+        Math.min(
+          this.now().getTime() + 120_000,
+          key.expiresAt ? Date.parse(key.expiresAt) : Infinity,
+          key.rotationDueAt ? Date.parse(key.rotationDueAt) : Infinity
+        )
+      ).toISOString();
+      if (!key.userId || !(await this.store.issueTransfer(key, transferHash(ticket), expiresAt)))
+        throw new GatewayKeyError('gateway_key_unavailable', '密钥不可用');
+      return { ticket, expiresAt };
+    });
+  }
+
+  async cancelTransfer(tenantId: string, id: string, accountId: string, ticket: string) {
+    return this.track(() =>
+      this.store.cancelTransfer(tenantId, id, accountId, transferHash(ticket))
+    );
+  }
+
+  async redeemTransfer(
+    ticket: string,
+    resolveAccount: (user: { tenantId: string; id: string }) => Promise<string | null>
+  ) {
+    return this.track(async () => {
+      const key = await this.store.takeTransfer(transferHash(ticket), this.now().toISOString());
+      if (!key?.userId || key.serviceAccountId)
+        throw new GatewayKeyError('gateway_key_invalid', '二维码无效');
+      const accountId = await resolveAccount({ tenantId: key.tenantId, id: key.userId });
+      if (!accountId) throw new GatewayKeyError('gateway_key_invalid', '二维码无效');
+      const token = await this.copyRecord(key, { accountId });
+      return { token, id: key.id, tenantId: key.tenantId, userId: key.userId };
     });
   }
 
@@ -322,14 +365,14 @@ export class GatewayKeyService {
     return this.track(async () => {
       const record = await this.requirePersonalKey(tenantId, id);
       this.assertUsable(record, this.now());
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const next: GatewayApiKeyRecord = {
         ...record,
         tokenCiphertext: this.options.secrets?.encrypt(token, gatewayKeyContext(record)) ?? null,
         hashScheme: CURRENT_HASH_SCHEME,
-        tokenHash: hashGatewayToken(token),
-        tokenPreview: previewOf(token),
+        tokenHash,
+        tokenPreview,
         updatedAt: now
       };
       await this.store.update(tenantId, id, {
@@ -390,19 +433,33 @@ export class GatewayKeyService {
       if ((held.replacementKeyId ?? null) !== proposed.id) {
         return { ok: false, reason: 'no_link', proposedCredentialId: proposedId };
       }
-      // Non-expansion per dimension, legacy empty-array semantics: an empty
-      // HELD dimension is "no restriction recorded" (nothing to widen); a
-      // non-empty held dimension demands a non-empty, subset proposed one —
-      // dropping to empty would mean unrestricted, i.e. WIDER.
-      const dims: Array<[readonly string[], readonly string[]]> = [
-        [keyArray(held.scopes, 'names'), keyArray(proposed.scopes, 'names')],
-        [keyArray(held.scopes, 'endpoints'), keyArray(proposed.scopes, 'endpoints')],
-        [keyArray(held.scopes, 'models'), keyArray(proposed.scopes, 'models')],
-        [keyArray(held.scopes, 'workspaces'), keyArray(proposed.scopes, 'workspaces')],
-        [keyArray(held.scopes, 'ipAllowlist'), keyArray(proposed.scopes, 'ipAllowlist')]
+      // Non-expansion per dimension matching GatewayAccess.assertScope():
+      // - undefined/null means unrestricted (nothing to widen on the held side,
+      //   but dropping a restricted held dimension to unrestricted widens).
+      // - [] means explicitly closed / deny-all (cannot widen to non-empty or
+      //   unrestricted; only [] -> [] preserves the closed restriction).
+      // - a non-empty held dimension requires a non-empty subset.
+      const dims: Array<[ScopeDimension, ScopeDimension]> = [
+        [scopeDimension(held.scopes, 'names'), scopeDimension(proposed.scopes, 'names')],
+        [scopeDimension(held.scopes, 'endpoints'), scopeDimension(proposed.scopes, 'endpoints')],
+        [scopeDimension(held.scopes, 'models'), scopeDimension(proposed.scopes, 'models')],
+        [scopeDimension(held.scopes, 'workspaces'), scopeDimension(proposed.scopes, 'workspaces')],
+        [scopeDimension(held.scopes, 'ipAllowlist'), scopeDimension(proposed.scopes, 'ipAllowlist')]
       ];
       for (const [heldDim, proposedDim] of dims) {
-        if (heldDim.length === 0) continue;
+        if (heldDim === null || proposedDim === null) {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        if (heldDim === 'unrestricted') continue;
+        if (proposedDim === 'unrestricted') {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        if (heldDim.length === 0) {
+          if (proposedDim.length > 0) {
+            return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+          }
+          continue;
+        }
         if (proposedDim.length === 0) {
           return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
         }
@@ -439,10 +496,17 @@ export class GatewayKeyService {
   }
 }
 
-/** Scope-array reader over the 0010 scopes jsonb convention. */
-function keyArray(scopes: Record<string, unknown>, key: string): string[] {
+type ScopeDimension = 'unrestricted' | readonly string[] | null;
+
+/**
+ * Scope-dimension reader over the 0010 scopes jsonb convention.
+ * Distinguishes absent/null ('unrestricted') from an explicit empty array ([] = closed).
+ */
+function scopeDimension(scopes: Record<string, unknown>, key: string): ScopeDimension {
   const value = scopes[key];
-  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+  if (value === undefined || value === null) return 'unrestricted';
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) return null;
+  return value;
 }
 
 export type GatewayRotationLinkReason =

@@ -230,9 +230,15 @@ it('binds an account Todo to the installed Web host and consumes the original na
     });
     const second = await dispatch('todos.create', { title: 'Must not commit' });
     await second.approve();
+    const installationPath = '/api/v1/standard-plugins/installations/' + pin.installationId;
+    const currentInstallation = await w.app.inject({
+      url: installationPath,
+      headers: { cookie, host: 'localhost', origin: 'http://localhost' }
+    });
+    expect(currentInstallation.statusCode, currentInstallation.body).toBe(200);
     const stopped = await post(
-      '/api/v1/standard-plugins/installations/' + pin.installationId + '/disable',
-      { expectedControlVersion: pin.controlVersion },
+      installationPath + '/disable',
+      { expectedControlVersion: currentInstallation.json().installation.controlVersion },
       cookie
     );
     expect(stopped.statusCode, stopped.body).toBe(200);

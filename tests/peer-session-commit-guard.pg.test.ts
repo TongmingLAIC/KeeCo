@@ -12,7 +12,10 @@ it('holds the authorizing rows across a remote commit so revocation and a device
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Independent test database required');
   const schema = 'peercommit_' + newEntityId().replaceAll('-', '');
-  const pool = createPool(boundedTestDatabase(loaded.database, schema), () => {});
+  const pool = createPool(
+    { ...boundedTestDatabase(loaded.database, schema), maxConnections: 3 },
+    () => {}
+  );
   const binding = {
     accountId: newEntityId(),
     deviceId: newEntityId(),
@@ -144,7 +147,18 @@ it('holds the authorizing rows across a remote commit so revocation and a device
     blocking = postgresEngine(pool)
       .query('UPDATE identity_login_devices SET blocked_at=now() WHERE id=?', [binding.deviceId])
       .then(() => settled.push('block'));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool.query(
+              `SELECT 1 FROM pg_locks WHERE relation='identity_login_devices'::regclass
+         AND mode='RowExclusiveLock' AND cardinality(pg_blocking_pids(pid))>0`
+            )
+          ).rowCount
+      )
+      .toBe(1);
+    expect(pool.waitingCount).toBe(0);
     expect(settled).toEqual([]);
     expect(
       (

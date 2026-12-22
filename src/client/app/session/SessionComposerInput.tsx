@@ -4,6 +4,33 @@ import {
   type AgentInputComposerProps
 } from '@keeco/components/advanced/AgentInputComposer';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { useContext, useState } from 'react';
+import { Puzzle } from 'lucide-react';
+import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
+import { ComposerClientsContext, usePluginClients } from '../plugins/clientActivation';
+
+function useComposerDecorations(scope: string | undefined, remote: boolean) {
+  const { account, modules } = useContext(ComposerClientsContext);
+  const [opened, setOpened] = useState<string[]>([]);
+  const ids: string[] = [];
+  const actions = (remote ? [] : modules).map(({ installationId, generation, moduleId }) => {
+    const key = JSON.stringify([account, scope, installationId, generation]);
+    const active = opened.includes(key);
+    if (active) ids.push(installationId);
+    return {
+      id: 'composer-client-' + installationId,
+      label: interfaceCopy(active ? '关闭' : '打开') + ' ' + moduleId,
+      description: interfaceCopy('会话插件'),
+      icon: Puzzle,
+      onSelect: () =>
+        setOpened((previous) =>
+          previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key]
+        )
+    };
+  });
+  usePluginClients(ids);
+  return { actions, ids };
+}
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
   for (const command of commands ?? []) {
@@ -19,11 +46,14 @@ function splitCommand(value: string, commands: AgentInputComposerProps['commands
 export default function SessionComposerInput(
   props: AgentInputComposerProps & {
     remote?: boolean;
+    clientScope?: string;
     remoteAttachments?: boolean;
     remoteOptions?: Partial<AgentInputComposerProps> | undefined;
   }
 ) {
   useInterfaceLanguage();
+  const installations = useContext(SessionInstallationsContext);
+  const decorations = useComposerDecorations(props.clientScope, !!props.remote);
   // Persist and submit the canonical wire value. Only its presentation is split,
   // so reloading a draft restores the selection without a second source of state.
   const selected = props.remote ? undefined : splitCommand(props.value, props.commands);
@@ -70,12 +100,19 @@ export default function SessionComposerInput(
   return (
     <AgentInputComposer
       {...props}
+      extensionActions={
+        decorations.actions.length
+          ? [...(props.extensionActions ?? []), ...decorations.actions]
+          : props.extensionActions
+      }
       {...remoteProps}
       leadingChrome={
         props.remote ? undefined : (
           <>
             {props.leadingChrome}
-            <PluginSurface slot="session.composer.dock" />
+            <SessionInstallationsContext.Provider value={[...installations, ...decorations.ids]}>
+              <PluginSurface slot="session.composer.dock" />
+            </SessionInstallationsContext.Provider>
           </>
         )
       }

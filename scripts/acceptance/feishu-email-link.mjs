@@ -48,13 +48,13 @@ try {
     ]
   );
   globalThis.fetch = async (url, init) => {
-    assert.ok(String(url).startsWith('https://open.feishu.cn/'));
-    if (String(url).endsWith('/token')) {
-      const body = JSON.parse(init.body);
+    if (String(url) === 'https://accounts.feishu.cn/oauth/v3/token') {
+      const body = Object.fromEntries(new globalThis.URLSearchParams(init.body));
       assert.equal(body.client_secret, 'synthetic-secret');
       assert.ok(profiles.has(body.code));
       return Response.json({ code: 0, access_token: body.code });
     }
+    assert.equal(String(url), 'https://open.feishu.cn/open-apis/authen/v1/user_info');
     const code = new Headers(init.headers).get('authorization').replace('Bearer ', '');
     return Response.json({ code: 0, data: profiles.get(code) });
   };

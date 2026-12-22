@@ -1,4 +1,5 @@
-import { Bot, Check, Layers, ArrowLeft } from 'lucide-react';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
+import { Box, Check, Layers, ArrowLeft } from 'lucide-react';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { checkSavedChatModel } from '@keeco/shared/modelReadiness';
@@ -11,6 +12,7 @@ import {
   App,
   Button,
   CopyableText,
+  Disclosure,
   Form,
   ListItemButton,
   Space,
@@ -30,6 +32,7 @@ import {
 } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { modelTypeLabel } from '@keeco/shared/modelConfiguration';
 import { modelPriceInputOption } from '@keeco/shared/modelPricing';
 import { ModelInfoPanel } from './ModelInfoPanel';
 import { EnterpriseResult } from './EnterpriseResult';
@@ -37,7 +40,6 @@ import {
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   createCatalogProtocolSeedFromRouteEdges,
   defaultProtocolRouteGraph,
-  formatTokenWindow,
   hasOpenProtocolRoute,
   parseTokenWindow
 } from '@keeco/shared/domain';
@@ -96,7 +98,8 @@ export default function ModelCatalogCreatePage() {
 
   const createdId = searchParams.get('created');
   const providersQuery = useProviders({ enabled: !createdId });
-  const modelSpecsQuery = useModelSpecs({ enabled: !createdId });
+  const hasModelHub = useHostFeature('communityModelHub');
+  const modelSpecsQuery = useModelSpecs({ enabled: hasModelHub && !createdId });
   const createCatalog = useCreateCatalog();
   const saving = useRef(false);
   const recovery = location.state?.catalogRecovery;
@@ -113,6 +116,7 @@ export default function ModelCatalogCreatePage() {
   const [form] = Form.useForm<CatalogForm>();
   const [step, setStep] = useState(0);
   const stepRoot = useRef<HTMLDivElement>(null);
+  const assetExtras = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     stepRoot.current?.closest('.console-page-scroll')?.scrollTo?.(0, 0);
   }, [step, createdId, editingRoute]);
@@ -216,7 +220,7 @@ export default function ModelCatalogCreatePage() {
         if (form.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
           form.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!form.getFieldValue('contextLength') && exactMatch.contextLength) {
-          form.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
+          form.setFieldValue('contextLength', exactMatch.contextLength);
         }
         message.success(`已在上游模型列表中找到 ${upstreamModelID}`);
         return;
@@ -294,7 +298,7 @@ export default function ModelCatalogCreatePage() {
       modelTypes: values.modelTypes ?? [],
       modelFeatures: values.capabilities ?? [],
       maxOutputTokens: values.maxOutputTokens ?? undefined,
-      contextLength: parseTokenWindow(values.contextLength) ?? undefined,
+      contextLength: parseTokenWindow(values.contextLength) || undefined,
       modelSource: values.modelSource ?? 'unknown',
       pricing: {
         ...tiersPayload,
@@ -319,14 +323,11 @@ export default function ModelCatalogCreatePage() {
         try {
           await form.validateFields();
         } catch {
-          setStep(
-            Math.max(
-              0,
-              STEP_FIELDS.findIndex((fields) =>
-                form.getFieldsError(fields).some((field) => field.errors.length)
-              )
-            )
+          const invalidStep = STEP_FIELDS.findIndex((fields) =>
+            form.getFieldsError(fields).some((field) => field.errors.length)
           );
+          if (invalidStep < 0 && assetExtras.current) assetExtras.current.open = true;
+          setStep(Math.max(0, invalidStep));
           return;
         }
         if (!validateRouteStep()) {
@@ -477,7 +478,7 @@ export default function ModelCatalogCreatePage() {
           <PagePanel className="model-catalog-create-panel">
             {step !== 3 && (
               <EnterpriseDetailHeader
-                icon={Bot}
+                icon={Box}
                 title={step === 0 ? '标准模型资产' : STEP_ITEMS[step].title}
                 description={`第 ${step + 1} 步，共 ${STEP_ITEMS.length} 步`}
               />
@@ -577,15 +578,56 @@ export default function ModelCatalogCreatePage() {
                 className="model-catalog-create-fields"
                 style={{ display: step === 0 ? 'block' : 'none' }}
               >
-                <ModelCatalogForm<CatalogForm>
-                  form={form}
-                  omitFormWrapper
-                  showSectionTitles={false}
-                  sections={['asset']}
-                  priceMode="tiers"
-                  providerOptions={catalogProviderOptions}
-                  modelSpecsQuery={modelSpecsQuery}
-                />
+                {hasModelHub ? (
+                  <ModelCatalogForm<CatalogForm>
+                    form={form}
+                    omitFormWrapper
+                    showSectionTitles={false}
+                    sections={['asset']}
+                    priceMode="tiers"
+                    providerOptions={catalogProviderOptions}
+                    modelSpecsQuery={modelSpecsQuery}
+                    renderAssetDetails={(spec, fields) => (
+                      <div className="model-detail-shortcuts">
+                        {spec && (
+                          <FieldGrid
+                            columns={1}
+                            items={[
+                              { label: '发布方', value: spec.publisher || spec.vendor },
+                              {
+                                label: '用途',
+                                value: spec.modelTypes.map(modelTypeLabel).join(' · ')
+                              },
+                              {
+                                label: '模态',
+                                value: spec.modalities.map(modelTypeLabel).join(' · ')
+                              },
+                              {
+                                label: '工具调用',
+                                value: spec.modelFeatures.some(
+                                  (value) => value.toLowerCase() === 'tools'
+                                )
+                                  ? '支持'
+                                  : '未声明'
+                              }
+                            ]}
+                          />
+                        )}
+                        <Disclosure ref={assetExtras}>
+                          <Disclosure.Summary>多语言与补充信息</Disclosure.Summary>
+                          {fields}
+                        </Disclosure>
+                      </div>
+                    )}
+                  />
+                ) : (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title="社区模型库未启用"
+                    description="请联系管理员配置社区模型库，再选择标准模型资产。"
+                  />
+                )}
               </div>
 
               <div
@@ -646,7 +688,7 @@ export default function ModelCatalogCreatePage() {
               </div>
             </Form>
 
-            {step !== 3 && (
+            {step !== 3 && hasModelHub && (
               <StatusNotice tone="info">
                 {
                   [
@@ -672,7 +714,9 @@ export default function ModelCatalogCreatePage() {
                 </Button>
               )}
               {step < STEP_ITEMS.length - 1 ? (
-                <PrimaryActionButton onClick={() => void goNext()}>下一步</PrimaryActionButton>
+                <PrimaryActionButton disabled={!hasModelHub} onClick={() => void goNext()}>
+                  下一步
+                </PrimaryActionButton>
               ) : (
                 <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
                   创建模型

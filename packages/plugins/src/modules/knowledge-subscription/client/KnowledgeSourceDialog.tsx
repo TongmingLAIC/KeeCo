@@ -4,14 +4,7 @@ import { Alert, Button, Checkbox, Form, Input, Modal } from '@keeco/components/b
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
-export function KnowledgeSourceDialog({
-  onCancel,
-  onAdded
-}: {
-  onCancel(): void;
-  onAdded(name: string): void;
-}) {
-  const id = useId();
+export function useKnowledgeSource(onAdded: (name: string) => void | Promise<void>) {
   const [listing, setListing] = useState('');
   const [name, setName] = useState('');
   const [preview, setPreview] = useState<KnowledgeSourcePreview>();
@@ -33,7 +26,7 @@ export function KnowledgeSourceDialog({
             ...(selectedHosts.length ? { imageHosts: selectedHosts } : {})
           }
         );
-        onAdded(source.name);
+        await onAdded(source.name);
       } else {
         const result = await apiCommand<KnowledgeSourcePreview>(
           '/api/v1/knowledge-subscription/sources/preview',
@@ -48,6 +41,46 @@ export function KnowledgeSourceDialog({
       setBusy(false);
     }
   };
+  return {
+    listing,
+    setListing,
+    name,
+    setName,
+    preview,
+    setPreview,
+    selectedHosts,
+    setSelectedHosts,
+    busy,
+    error,
+    setError,
+    suggestedHosts,
+    submit
+  };
+}
+
+export function KnowledgeSourceDialog({
+  onCancel,
+  onAdded
+}: {
+  onCancel(): void;
+  onAdded(name: string): void;
+}) {
+  const id = useId();
+  const {
+    listing,
+    setListing,
+    name,
+    setName,
+    preview,
+    setPreview,
+    selectedHosts,
+    setSelectedHosts,
+    busy,
+    error,
+    setError,
+    suggestedHosts,
+    submit
+  } = useKnowledgeSource(onAdded);
   return (
     <Modal
       open

@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
+import { installedCalendarStatus } from './system-calendar.mjs';
 
 const args = process.argv.slice(2);
 const value = (key) => (args.includes(key) ? args[args.indexOf(key) + 1] : undefined);
@@ -78,14 +79,7 @@ try {
     'Local account did not initialize'
   );
   report.checks.push('current_packaged_host_with_isolated_account_and_cookie');
-  // The real host invokes the bundled helper. Only retain permission and count,
-  // never calendar titles, account names or identifiers in the evidence report.
-  report.systemCalendar = await page.evaluate(async () => {
-    const response = await fetch('/api/v1/meeting-agenda/system-calendars');
-    if (!response.ok) throw new Error(`Calendar capability returned ${response.status}`);
-    const result = await response.json();
-    return { permission: result.permission, calendarCount: result.calendars?.length ?? 0 };
-  });
+  report.systemCalendar = await installedCalendarStatus(page);
   assert.notEqual(report.systemCalendar.permission, 'unavailable');
   report.checks.push('bundled_calendar_helper_reachable_through_real_host');
   const event = await page.evaluate(async () => {

@@ -6,9 +6,11 @@ import { join, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { speechDiagnosticOf } from './gateway-tts.js';
 import {
+  boundsFromSegmentDurations,
   cuesFromSegmentDurations,
   cuesFromWordTimeline,
   formatSpeechCues,
+  segmentBoundsFromWordTimeline,
   type TimedWord
 } from './speech-cues.js';
 
@@ -109,19 +111,28 @@ export function formatApplicationSpeechCue(text: string): string {
     .replace(/[\\{}<>]/g, '')
     .trim();
   const lines: string[] = [];
-  let line = '',
-    width = 0;
-  for (const character of Array.from(clean)) {
-    const units = character.codePointAt(0)! < 128 ? 0.6 : 1;
-    if (width + units > 18) {
-      lines.push(line.trim());
-      line = '';
-      width = 0;
+  const characters = Array.from(clean);
+  const closing = /[、，。！？：；…）》】」』”’.,!?;:%)]/u;
+  for (let first = 0; first < characters.length;) {
+    let end = first;
+    let pause = first;
+    let width = 0;
+    while (end < characters.length) {
+      const character = characters[end]!;
+      width += character.codePointAt(0)! < 128 ? 0.6 : 1;
+      if (width > 18) break;
+      end++;
+      if (width >= 9 && /[、，。：；！？\s]/u.test(character)) pause = end;
     }
-    line += character;
-    width += units;
+    if (end < characters.length) {
+      // Prefer a spoken pause and keep closing punctuation with the preceding word.
+      if (pause > first && !closing.test(characters[pause]!)) end = pause;
+      while (end > first + 1 && closing.test(characters[end]!)) end--;
+    }
+    const line = characters.slice(first, end).join('').trim();
+    if (line) lines.push(line);
+    first = end;
   }
-  if (line.trim()) lines.push(line.trim());
   return lines.join('\n');
 }
 
@@ -253,12 +264,17 @@ export async function synthesizeApplicationSpeech(
       const duration = await probe(audio);
       if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION_SECONDS)
         throw new Error('app_host_speech_duration_invalid');
+      // Captions and the renderer's scene cuts read the same bounds: both are
+      // the same pure function of the same words, so a cut never disagrees
+      // with a caption.
+      const bounds = segmentBoundsFromWordTimeline(segments, speech.words, duration);
       const cues = formatSpeechCues(cuesFromWordTimeline(segments, speech.words, duration));
       await options.assertCurrent();
       return {
         audio: (await readFile(audio)).toString('base64'),
         subtitles: Buffer.from(cues).toString('base64'),
         duration,
+        segments: bounds,
         provider: 'gateway-tts',
         voice: `${timeline.modelId}:${timeline.voice}`
       };
@@ -355,6 +371,7 @@ export async function synthesizeApplicationSpeech(
       audio: audio.toString('base64'),
       subtitles: Buffer.from(cues).toString('base64'),
       duration,
+      segments: boundsFromSegmentDurations(durations),
       provider: gateway ? 'gateway-tts' : 'macos-speech',
       voice: gateway ? `${gateway.modelId}:${gateway.voice}` : osVoice
     };

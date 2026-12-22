@@ -145,11 +145,10 @@ async function pdfOutline(pdf: PDFDocumentProxy): Promise<PdfOutlineEntry[]> {
       if (entries.length >= OUTLINE_LIMIT) return;
       const item = node as Record<string, unknown>;
       const title = typeof item['title'] === 'string' ? item['title'].trim() : '';
-      if (!title) continue;
-      const page = await outlinePage(pdf, item['dest']);
-      entries.push({ title: title.slice(0, 200), page, level });
+      const page = await (title ? outlinePage(pdf, item['dest']) : 0);
+      if (title) entries.push({ title: title.slice(0, 200), page, level });
       if (entries.length >= OUTLINE_LIMIT) return;
-      await visit(item['items'], level + 1);
+      await visit(item['items'], title ? level + 1 : level);
     }
   };
   await visit(raw, 0);
@@ -373,6 +372,8 @@ export class PdfFormatEngine {
     return withPdf(content, async (pdf) => {
       const pages: Array<Record<string, unknown>> = [];
       const text: string[] = [];
+      let textLength = 0;
+      let firstTextOffset: number | undefined;
       const textTruncated = false;
       let regionPositionStatus: 'available' | 'partial' | 'unavailable' = 'unavailable';
       if (target && target.page > pdf.numPages)
@@ -456,9 +457,21 @@ export class PdfFormatEngine {
               else positioned += 1;
               if (location !== 'inside') continue;
             }
-            if (text.length > 0) text.push(' ');
+            if (text.length > 0) {
+              text.push(' ');
+              textLength++;
+            }
+            if (!hasText && item.str.trim()) {
+              hasText = true;
+              if (target === null) {
+                // Match UTF-16 offsets in the joined, trimmed text used for attachment reads.
+                const start = textLength + item.str.length - item.str.trimStart().length;
+                firstTextOffset ??= start;
+                pageMetadata['textOffset'] = start - firstTextOffset;
+              }
+            }
             text.push(item.str);
-            if (item.str.trim()) hasText = true;
+            textLength += item.str.length;
           }
           if (target === null) pageMetadata['hasExtractableText'] = hasText;
           if (region) {

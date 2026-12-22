@@ -203,7 +203,6 @@ export function buildTrustedModelEntries(
     const { defaultModelId, defaultModelName } = result['data'];
     return { defaultModelId, defaultModelName };
   };
-
   const modelCheck = trustedRouteEntry<ModelCheckRouteContext>(modelCheckRoute, {
     payload: {
       safeParse: (raw) => ({ success: true, data: isObject(raw) ? raw : {} })

@@ -1,0 +1,35 @@
+name: Hygon build canary
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygon-build-canary
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'TongmingLAIC/KeeCo' && github.ref == 'refs/heads/main'
+    name: KeeCo build ${{ matrix.slot }}
+    runs-on: keeco-hygon
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies with the setup-node headers
+        run: |
+          node_dir=$(dirname "$(dirname "$(node -p process.execPath)")")
+          npm_package_config_node_gyp_nodedir="$node_dir" npm ci --prefer-offline
+      - run: npm run setup -- --config-only
+      - run: npm run bundles:check
+      - run: npm run build:test

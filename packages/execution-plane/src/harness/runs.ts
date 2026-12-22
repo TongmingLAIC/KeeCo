@@ -1,4 +1,5 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { boundedCatalogText } from './catalog-text.js';
 import { RetryModelSelection } from './retry-model-selection.js';
 import { sessionFinishView } from '@keeco/plugins/sessions';
 import { enableSessionContinuity } from './native-tool-bridge.js';
@@ -9,7 +10,10 @@ import {
   renderHistoryTranscript,
   sessionContextTranscript
 } from '@keeco/agent-runtime';
-import { applicationDeclarationOf } from '../application-permission-port.js';
+import {
+  applicationDeclarationOf,
+  supportsFolderWriteRecovery
+} from '../application-permission-port.js';
 /**
  * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
  *
@@ -54,6 +58,7 @@ import {
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import { nativeFinalizationRefusal } from './plan-progress.js';
+import { visibleFileReads } from './project-operations.js';
 import { PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
 import { runtimeReminders } from './runtime-notices.js';
 import { suggestedReadTools } from './lookup.js';
@@ -63,6 +68,7 @@ import {
   type NativeContextOverflow
 } from './context-overflow.js';
 import { isProviderHttpError, ModelAuthorityError } from '@keeco/agent-runtime';
+import { ContextCapacityError } from '@keeco/agent-protocol';
 import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
@@ -104,9 +110,7 @@ import {
 } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
-  canIssueRoutineLookup,
-  SessionLookupPreview,
-  lookupPreviewTurn,
+  sessionThinkingPreview,
   selectedToolArgumentsSchema,
   modelFacingToolSchema,
   ReferenceMaterialChangedError
@@ -283,6 +287,7 @@ export function needsSessionPlugins(
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
+  readonly localTimeAtStart?: string;
   readonly waitForChild?: NativeChildWait;
   /** Rebuild a host-owned view on a proven live continuation through the normal tool boundary. */
   readonly restoreBrowserPage?: (
@@ -397,6 +402,7 @@ export interface SessionPreviewPort {
     readonly contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
     readonly toolName?: string;
     readonly modelRetry?: SessionModelRetry | null;
+    readonly modelThinking?: boolean;
     readonly delta: string;
   }): void;
 }
@@ -956,21 +962,24 @@ export class AgentRunBridge {
         const visibility =
           input.sessionContext &&
           input.executionBinding?.tools.some((tool) => tool.capability === 'tools.load')
-            ? new NativeToolVisibility([
-                ...(input.sessionContext.executionOptions?.initialTools ?? []),
-                ...agentCtx.tools
-                  .definitions(agent)
-                  .filter(
-                    (tool) =>
-                      tool.initiallyVisible === true &&
-                      !input.executionBinding?.tools.some(
-                        (pin) =>
-                          isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
-                          pin.capability === tool.executionPin?.capability
-                      )
-                  )
-                  .map((tool) => tool.name)
-              ])
+            ? new NativeToolVisibility(
+                [
+                  ...(input.sessionContext.executionOptions?.initialTools ?? []),
+                  ...agentCtx.tools
+                    .definitions(agent)
+                    .filter(
+                      (tool) =>
+                        tool.initiallyVisible === true &&
+                        !input.executionBinding?.tools.some(
+                          (pin) =>
+                            isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
+                            pin.capability === tool.executionPin?.capability
+                        )
+                    )
+                    .map((tool) => tool.name)
+                ],
+                (name) => agentCtx.tools.get(name, agent)
+              )
             : undefined;
         if (visibility) {
           if (resume)
@@ -978,11 +987,19 @@ export class AgentRunBridge {
               await this.ledger.loadCorrelations(ownership.runId),
               ownership.runtimeSessionId
             );
-          agentCtx.on('tools/commit', async (exec, result) => {
-            if (!result.isError) {
-              const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
-              visibility.observe(pin?.capability, pin?.operation, result.value);
-            }
+          agentCtx.on('tools/commit', async (exec, result, { dispatched }) => {
+            if (result.isError || !dispatched || exec.parent) return;
+            const facts = agentCtx.tools.dispatchFacts(exec);
+            if (!facts?.executionPin) return;
+            visibility.observeDiscovery(
+              facts.name,
+              {
+                executionPin: facts.executionPin,
+                sideEffect: facts.sideEffect,
+                arguments: exec.arguments as Record<string, unknown>
+              },
+              result.value
+            );
           });
         }
         // Shared by history composition and final prompt assembly: ContextPack
@@ -1116,7 +1133,9 @@ export class AgentRunBridge {
             ...fileTools,
             ...pluginNames,
             ...initialTools,
-            ...(binding.onDemandPluginContext ? (visibility?.loadedTools() ?? []) : []),
+            ...((binding.onDemandPluginContext
+              ? visibility?.loadedTools()
+              : visibility?.automaticTools()) ?? []),
             ...continued
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
@@ -1338,7 +1357,10 @@ export class AgentRunBridge {
                     nativeSessionInstructions(
                       input.executionBinding!.sessionGuidanceVersion,
                       canCoordinateMembers
-                    )
+                    ),
+                    input.localTimeAtStart
+                      ? `本次请求开始时的设备本地时间（含日期、星期和 UTC 偏移）为 ${input.localTimeAtStart}。以此解析相对时间，无需为此查找工具或访问位置。优先使用已提供的操作。可在同一范围完成的查询尽量合并，只请求必要字段，已有充分信息时停止搜索。`
+                      : ''
                   ]
                     .filter(Boolean)
                     .join('\n\n')
@@ -1391,7 +1413,8 @@ export class AgentRunBridge {
                       ? [...skills, ...surface.productSummaries]
                       : skills,
                     surface.query,
-                    preferred
+                    preferred,
+                    tools.has('catalog.search')
                   )
                 );
               } else if (surface) {
@@ -1410,9 +1433,9 @@ export class AgentRunBridge {
                       if (!result.tools.some((t) => t.name === tool)) return [];
                       return [
                         {
-                          name: c.name.slice(0, 160),
+                          name: boundedCatalogText(c.name, 160),
                           id: c.id,
-                          description: c.description.slice(0, 220),
+                          description: boundedCatalogText(c.description, 220),
                           tool,
                           ...(c.file ? { arguments: c.file } : {})
                         }
@@ -1664,8 +1687,7 @@ export class AgentRunBridge {
                 calls.some(
                   (call) =>
                     !call.receipt &&
-                    currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
-                      'workspace.files.write'
+                    supportsFolderWriteRecovery(call.intent?.executionPin?.capability)
                 )
                   ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
                   : [];
@@ -1691,6 +1713,7 @@ export class AgentRunBridge {
                   agent,
                   AbortSignal.any([signal, hold.abort.signal]),
                   plan,
+                  this.ledger,
                   async (call, execute) => {
                     if (
                       isNativeAvailabilityRefusal(call) &&
@@ -3198,20 +3221,14 @@ function attachDurableDispatch(
       // deltas accumulated instead of appending it a second time.
       const assembler = new StreamAssembler();
       const attribution = isAgentLoopRequest(options) ? hold.contextAttribution : undefined;
+      let transcript: Parameters<typeof visibleFileReads>[0] | undefined;
       modelContextPublishers.set(options, (request) => {
+        transcript = request.transcript;
         assembler.contextStatistics = estimateModelContextStatistics(request, attribution);
       });
       let usage: StreamChunk | undefined;
       let observedChunk = false;
       let modelOutputObserved = false;
-      // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
-      // Text before tool selection has no final-answer phase. Let the settled
-      // receipt publish it once its role is known. Explicit finish summaries
-      // and calls without a lookup route retain their live previews.
-      const deferLookupText =
-        !!committedModel && options.tools?.some((tool) => canIssueRoutineLookup(tool.name));
-      const lookupTurn = !!deferLookupText && lookupPreviewTurn(options.messages);
-      let lookupPreview = new SessionLookupPreview(lookupTurn);
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
       let clearedBlocks = 0;
@@ -3262,8 +3279,22 @@ function attachDurableDispatch(
       let retryActive = false;
       let retryEndsWithRun = false;
       let retryChunkIndex = 0;
+      const thinking =
+        preview && !internalReview
+          ? sessionThinkingPreview((frame) => {
+              preview.publish({
+                runId: ownership.runId,
+                itemId: `model-thinking:${ownership.runId}:${attemptId}`,
+                anchorItemId: `native-call:${ownership.runId}:${callId}`,
+                attemptId,
+                streamEpoch: attemptId,
+                ...frame
+              });
+            })
+          : undefined;
       const publishRetry = (progress: SessionModelRetry | null) => {
         if (!preview || (progress === null ? !retryActive : hold.lost)) return;
+        if (progress) thinking?.('reset');
         retryActive = progress !== null;
         try {
           preview.publish({
@@ -3334,6 +3365,7 @@ function attachDurableDispatch(
           }
           if (chunk.type === 'finish') {
             if (finishArrived) continue;
+            thinking?.('output');
             finishArrived = true;
             // The adapter contract turns provider failures into terminal
             // error/aborted FINISH chunks (never a throw). The receipt must
@@ -3367,7 +3399,11 @@ function attachDurableDispatch(
                   : provider?.code === 'provider_context_exceeded' &&
                       (provider.status === 400 || provider.status === 403)
                     ? provider.status
-                    : undefined;
+                    : // A locally assessed budget refusal (assessment exceeded, no
+                      // provider call) settles into the same recoverable state.
+                      cause instanceof ContextCapacityError
+                      ? 'budget'
+                      : undefined;
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3414,8 +3450,33 @@ function attachDurableDispatch(
             // R04.4: the receipt commits BEFORE the loop consumes the final
             // result — finish is withheld until the durable write confirms.
             const settled: StreamResult = { ...assembler.result() };
+            const reads = transcript && visibleFileReads(transcript, settled.toolCalls);
+            if (reads) settled.visibleFileReads = reads;
             if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
             settled.finish = chunk.reason;
+            if (
+              chunk.reason.kind === 'stop' &&
+              settled.text &&
+              !settled.toolCalls.length &&
+              !internalReview &&
+              options.requestBoundary &&
+              preparedInputEntryProtocol(options)
+            ) {
+              const anchor = options.requestBoundary.messageId;
+              const notice = options.messages.findLast(
+                (message) =>
+                  message.source?.kind === 'runtime-notice' &&
+                  message.source.outputRecovery?.afterMessageId === anchor
+              )?.source;
+              if (
+                notice?.kind === 'runtime-notice' &&
+                notice.outputRecovery?.fromBoundarySeq !== undefined
+              )
+                settled.continuedFromCallId = boundaryCallId(
+                  ownership.runtimeSessionId,
+                  notice.outputRecovery.fromBoundarySeq
+                );
+            }
             receiptAttempted = true;
             await commitDispatchReceipt(
               ledger,
@@ -3448,7 +3509,7 @@ function attachDurableDispatch(
             continue;
           }
           if (chunk.type === 'stream-reset') {
-            lookupPreview = new SessionLookupPreview(lookupTurn);
+            thinking?.('reset');
             retractToolDrafts();
             if (previewChunkIndex)
               retractPreview(
@@ -3458,6 +3519,10 @@ function attachDurableDispatch(
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
+          if (chunk.type === 'reasoning-delta' && chunk.text)
+            thinking?.(chunk.publicSummary ? 'output' : 'reasoning');
+          if ((chunk.type === 'text-delta' && chunk.text) || chunk.type === 'tool-call-delta')
+            thinking?.('output');
           if (
             (chunk.type === 'text-delta' ||
               (chunk.type === 'reasoning-delta' && chunk.publicSummary)) &&
@@ -3466,11 +3531,7 @@ function attachDurableDispatch(
           ) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
-            const text =
-              deferLookupText && chunk.type === 'text-delta'
-                ? lookupPreview.text(chunk.text)
-                : chunk.text;
-            for (const delta of splitSessionPreviewText(text)) {
+            for (const delta of splitSessionPreviewText(chunk.text)) {
               try {
                 preview.publish({
                   runId: ownership.runId,
@@ -3666,6 +3727,7 @@ function attachDurableDispatch(
         }
         throw error;
       } finally {
+        thinking?.('output');
         if (!retryEndsWithRun) publishRetry(null);
         modelTimings.delete(options);
         hold.retrySelection?.close(attemptId);

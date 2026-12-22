@@ -400,6 +400,7 @@
       "workbench": "首页",
       "aiResources": "模型与供应商",
       "agentApps": "智能体与应用",
+      "monitoring": "监控与排障",
       "organization": "组织与访问",
       "devices": "设备与终端",
       "operations": "运行与运维",
@@ -445,8 +446,10 @@
       "usage": "用量分析",
       "quotas": "预算与配额",
       "exchangeRates": "汇率",
-      "capabilityPolicies": "能力策略",
+      "resourceGrants": "资源授权",
       "audit": "审计日志",
+      "enterpriseUsage": "企业用量分析",
+      "enterpriseAudit": "企业审计日志",
       "enterpriseIntegration": "企业集成",
       "tags": "标签"
     }
@@ -1209,6 +1212,7 @@
     "network_unavailable": "网络请求失败，请检查网络连接后重试。",
     "authentication_required": "请先登录。",
     "terminal_unavailable": "当前环境未提供本机终端。",
+    "terminal_plugin_unavailable": "本机终端插件不可用，请检查插件启用状态。",
     "terminal_control_lost": "当前窗口没有输入控制权，请重新接管。",
     "terminal_request_conflict": "此创建请求已用于另一终端。",
     "terminal_closed": "终端已结束，请新建终端。",

@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-translation
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 翻译
+  description: 使用系统翻译指定文字，语言包由你决定是否下载。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Translation
+      description: Translate text with the system translator and choose whether to download language packs.
+  tags:
+    zh-CN:
+      - iOS
+      - 翻译
+      - 文字翻译
+    en:
+      - iOS
+      - Translation
+      - Translate text
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-translation
+        name: '@keeco/plugins/ios-translation'
+  platforms: [ios]
+  operations:
+    text.translate:
+      kind: application
+      entry: keeco-system-ios-translation
+      version: 1.0.0
+      title: 翻译文本
+      description: 在支持的 iOS 设备上使用系统翻译，将指定文本从源语言翻译成目标语言。
+      operation: text.translate
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/text.translate
+      permissions:
+        device:
+          resourceType: device
+          action: text.translate

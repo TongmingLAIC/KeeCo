@@ -16,6 +16,7 @@ export interface TurnRuntimeSummary {
   readonly modelName?: string | undefined;
   readonly inputTokens?: number | undefined;
   readonly outputTokens?: number | undefined;
+  readonly reasoningTokens?: number | undefined;
 }
 
 /** A tool call the model is still writing, e.g. a page being authored. */
@@ -210,15 +211,17 @@ export function TurnLiveStatus({
   }
   const status = liveTaskStatus(live);
   const label =
-    live.kind === 'starting'
-      ? interfaceCopy('准备开始任务')
-      : live.kind === 'connection'
-        ? interfaceCopy('等待你连接服务')
-        : live.kind === 'approval'
-          ? interfaceCopy('等待你确认操作')
-          : live.kind === 'question'
-            ? interfaceCopy('等待你回答')
-            : undefined;
+    live.kind === 'model' && live.thinking
+      ? interfaceCopy('正在思考')
+      : live.kind === 'starting'
+        ? interfaceCopy('准备开始任务')
+        : live.kind === 'connection'
+          ? interfaceCopy('等待你连接服务')
+          : live.kind === 'approval'
+            ? interfaceCopy('等待你确认操作')
+            : live.kind === 'question'
+              ? interfaceCopy('等待你回答')
+              : undefined;
   if (compact && !showProgress && !label) return null;
   const { modelName, inputTokens, outputTokens } =
     runtime ??

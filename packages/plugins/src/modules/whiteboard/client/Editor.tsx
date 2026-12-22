@@ -14,6 +14,7 @@ import { Alert, Button, ContentState, Dropdown, Modal } from '@keeco/components/
 import { drawingHistory } from './history';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import {
   Undo2,
   Redo2,
@@ -934,6 +935,9 @@ export default function WhiteboardEditor({
               <MoreHorizontal size={20} />
             </Button>
           </Dropdown>
+          <time className="wb-updated" dateTime={board.updatedAt}>
+            {formatDateTime(board.updatedAt)}
+          </time>
           <span
             role="status"
             className="wb-save-state"
@@ -1395,6 +1399,8 @@ export default function WhiteboardEditor({
             .map((o) => (
               <div key={o.id}>
                 <span>
+                  <time dateTime={o.at}>{formatDateTime(o.at)}</time>
+                  {' · '}
                   {o.source === 'agent' ? '智能体' : '你'} · 修改{' '}
                   {o.after.length || o.before.length} 项 · 版本 {o.version}
                 </span>

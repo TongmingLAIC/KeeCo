@@ -180,7 +180,14 @@ export async function mountPublicRoutes(d: LifecycleScope) {
   if (pool)
     d.product.capabilityPermissions(
       new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
-      hasTenantPermission
+      hasTenantPermission,
+      nativePluginAdmission
+        ? {
+            workspaceId: config.runtime.workspaceId,
+            plugins: nativePluginAdmission,
+            requestable: sessionCatalog.requestable
+          }
+        : undefined
     );
   if (coreMemory) {
     await mountMemoryOrganization(runtime.context);

@@ -42,6 +42,10 @@ export interface GatewayApiKeyStore {
   findByHashes(tokenHashes: readonly string[]): Promise<GatewayApiKeyRecord | undefined>;
   /** Tenant-scoped fetch by id (never cross-tenant). */
   findById(tenantId: string, id: string): Promise<GatewayApiKeyRecord | undefined>;
+  issueTransfer(key: GatewayApiKeyRecord, hash: string, expiresAt: string): Promise<boolean>;
+  cancelTransfer(tenantId: string, id: string, accountId: string, hash: string): Promise<boolean>;
+  /** Consume exactly once and return that key version, even if a rotation follows. */
+  takeTransfer(hash: string, now: string): Promise<GatewayApiKeyRecord | undefined>;
   update(tenantId: string, id: string, patch: GatewayApiKeyPatch): Promise<void>;
   list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyRecord[]>;
   /**

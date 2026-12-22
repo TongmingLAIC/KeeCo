@@ -38,6 +38,32 @@ describe('remote node pairing and revocation (WP10 steps 1–2)', () => {
     expect(refused).toEqual({ status: 'refused', reason: 'credential_unknown' });
   });
 
+  it('refuses 64-character non-hex proofs without throwing RangeError from timingSafeEqual', async () => {
+    const { authority, claims, secret } = await pairedCredential();
+    const nonce = 'nonce-non-hex';
+    const valid = possessionProof(secret, nonce);
+
+    for (const badProof of ['z'.repeat(valid.length), `${valid.slice(0, -2)}zz`]) {
+      expect(
+        authority.verifyPossession({
+          nodeId: claims.nodeId,
+          nonce,
+          proof: badProof,
+          now: 2_000
+        })
+      ).toEqual({ status: 'refused', reason: 'credential_unknown' });
+
+      expect(
+        authority.verifyDelegation({
+          nodeId: claims.nodeId,
+          material: nonce,
+          proof: badProof,
+          now: 2_000
+        })
+      ).toEqual({ status: 'refused', reason: 'credential_unknown' });
+    }
+  });
+
   it('revocation refuses possession and moves the account epoch', async () => {
     const { authority, claims, secret } = await pairedCredential();
     const before = await authority.accountEpoch(claims.accountId);
@@ -147,6 +173,108 @@ describe('remote node pairing and revocation (WP10 steps 1–2)', () => {
     // The schema literal (v1) rejects the v2 message outright; the internal
     // protocol branch exists for explicitly versioned evolution.
     expect(result).toEqual({ handled: false, refusal: { kind: 'unknown_message' } });
+    expect(harness.executor.calls).toHaveLength(0);
+  });
+
+  it('credentialSecret fails closed after revocation', async () => {
+    const { authority, claims } = await pairedCredential();
+    expect(authority.credentialSecret(claims.nodeId)).not.toBeNull();
+    expect(
+      await authority.revoke({ nodeId: claims.nodeId, reason: 'device_blocked', now: 3_000 })
+    ).toBe(true);
+    expect(authority.credentialSecret(claims.nodeId)).toBeNull();
+    expect(authority.credentialSecret(claims.nodeId, 3_000)).toBeNull();
+  });
+
+  it('narrowScope refuses revoked credentials without mutating stored claims and rejects account/device rebinding', async () => {
+    const { authority, claims } = await pairedCredential();
+    expect(
+      await authority.narrowScope({
+        nodeId: claims.nodeId,
+        accountId: 'foreign-account',
+        deviceId: claims.deviceId,
+        kinds: claims.kinds,
+        providers: claims.providers,
+        authorityDomain: claims.authorityDomain
+      })
+    ).toBeNull();
+    expect(
+      await authority.narrowScope({
+        nodeId: claims.nodeId,
+        accountId: claims.accountId,
+        deviceId: 'other-device',
+        kinds: claims.kinds,
+        providers: claims.providers,
+        authorityDomain: claims.authorityDomain
+      })
+    ).toBeNull();
+    expect(authority.nodeOverview(claims.nodeId)?.claims.accountId).toBe(claims.accountId);
+    expect(authority.nodeOverview(claims.nodeId)?.claims.deviceId).toBe(claims.deviceId);
+
+    expect(await authority.revoke({ nodeId: claims.nodeId, reason: 'user', now: 3_000 })).toBe(
+      true
+    );
+    const narrowedAfterRevoke = await authority.narrowScope({
+      nodeId: claims.nodeId,
+      accountId: claims.accountId,
+      deviceId: claims.deviceId,
+      kinds: claims.kinds,
+      providers: ['mutated-provider'],
+      authorityDomain: 'mutated.domain'
+    });
+    expect(narrowedAfterRevoke).toBeNull();
+    expect(authority.nodeOverview(claims.nodeId)?.claims.providers).toEqual(claims.providers);
+    expect(authority.nodeOverview(claims.nodeId)?.claims.authorityDomain).toBe(
+      claims.authorityDomain
+    );
+  });
+
+  it('fails closed on non-finite timestamps during pairing, possession verification, and secret lookup', async () => {
+    const { authority, claims, secret } = await pairedCredential();
+    await expect(
+      authority.issuePairing({
+        accountId: claims.accountId,
+        deviceId: claims.deviceId,
+        kinds: claims.kinds,
+        providers: claims.providers,
+        authorityDomain: claims.authorityDomain,
+        ttlMs: Number.NaN,
+        now: 1_000
+      })
+    ).rejects.toThrow();
+
+    await authority.revoke({ nodeId: claims.nodeId, reason: 'compromised', now: 3_000 });
+    const proof = possessionProof(secret, 'nonce-nan');
+    expect(
+      authority.verifyPossession({
+        nodeId: claims.nodeId,
+        nonce: 'nonce-nan',
+        proof,
+        now: Number.NaN
+      })
+    ).toEqual({ status: 'refused', reason: 'credential_revoked' });
+    expect(authority.credentialSecret(claims.nodeId, Number.NaN)).toBeNull();
+
+    const issued = await authority.issuePairing({
+      accountId: claims.accountId,
+      deviceId: claims.deviceId,
+      kinds: claims.kinds,
+      providers: claims.providers,
+      authorityDomain: claims.authorityDomain,
+      ttlMs: 1_000,
+      now: 1_000
+    });
+    expect(
+      await authority.consumePairing({ code: issued.code, nodeId: 'node-nan', now: Number.NaN })
+    ).toEqual({ status: 'refused', reason: 'pairing_expired' });
+  });
+
+  it('fails closed on deadline check when node clock returns a non-finite timestamp', async () => {
+    const harness = makeLink();
+    harness.nowMs.value = Number.NaN;
+    const envelope = makeEnvelope({ secret: harness.secret });
+    const result = await harness.link.handle({ type: 'envelope', envelope });
+    expect(result).toEqual({ handled: false, refusal: { kind: 'deadline' } });
     expect(harness.executor.calls).toHaveLength(0);
   });
 });

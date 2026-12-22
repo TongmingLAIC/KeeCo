@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type { SessionPluginSelection } from './session-plugins.js';
 
 const id = z.uuidv7().regex(/^[0-9a-f-]+$/);
+/** How many days back a brief looks. The worker's own default when a plan says nothing. */
+export const subscriptionPlanDays = z.number().int().min(1).max(90);
+export const subscriptionPlanDefaultDays = 5;
+export const subscriptionPlanOrientations = ['follow', 'landscape', 'portrait'] as const;
 export const subscriptionPlanFields = z.strictObject({
   name: z.string().trim().min(1).max(80),
   sources: z
@@ -9,7 +13,9 @@ export const subscriptionPlanFields = z.strictObject({
     .min(1)
     .max(12)
     .refine((names) => new Set(names).size === names.length),
-  focus: z.string().trim().max(1200)
+  focus: z.string().trim().max(1200),
+  days: subscriptionPlanDays.default(subscriptionPlanDefaultDays),
+  orientation: z.enum(subscriptionPlanOrientations).default('follow')
 });
 export const subscriptionPlanSchema = subscriptionPlanFields.extend({
   id,
@@ -34,10 +40,56 @@ export const knowledgeSourcePreview = z.object({
 });
 export type KnowledgeSourcePreview = z.infer<typeof knowledgeSourcePreview>;
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
+const date = z.iso.datetime({ offset: true });
+const text = z.string().trim().min(1);
+const source = z.object({
+  source: text.max(256),
+  title: text.max(512),
+  description: text.max(4000),
+  url: z
+    .url({ protocol: /^https$/, abort: true })
+    .max(2048)
+    .refine((value) => {
+      const link = new URL(value);
+      return isPublicHost(link.hostname) && !link.username && !link.password;
+    })
+});
+export const linkeeIssueSchema = z
+  .object({
+    id: z.uuid().optional(),
+    periodEnd: z.iso.date().optional(),
+    number: z.number().int().positive().optional(),
+    publishedAt: date.optional(),
+    title: text.max(512),
+    topic: text.max(80),
+    summary: text.max(4000),
+    articles: z.array(source).min(1).max(100),
+    production: z
+      .array(
+        z.object({
+          agent: text.max(100),
+          completedAt: date,
+          description: text.max(4000)
+        })
+      )
+      .max(32)
+      .optional()
+  })
+  .refine((issue) => Boolean(issue.publishedAt || (issue.periodEnd && issue.id)));
+
+export type LinkeeIssue = z.infer<typeof linkeeIssueSchema>;
+export interface LinkeeBriefing {
+  linkeeBrief: LinkeeIssue | null;
+  receiving: boolean;
+  sessionId?: string;
+  unavailable?: boolean;
+  paused?: boolean;
+}
 export type SubscriptionPlanDirectory = {
   sources: string[];
   plans: SubscriptionPlan[];
   videoAvailable: boolean;
+  builtinSources?: { name: string; hostname: string }[];
   customSources?: { id: string; name: string; listing: string }[];
 };
 
@@ -68,3 +120,20 @@ export function isKnowledgeSubscription(
     selection.cordis.packageKey === 'knowledge-subscription'
   );
 }
+const briefHistoryEntrySchema = z.object({
+  id: z.string(),
+  sessionId: id,
+  itemId: z.string(),
+  artifactId: id,
+  publishedAt: z.iso.datetime(),
+  title: z.string(),
+  headlines: z.array(z.string())
+});
+
+export const briefHistoryPageSchema = z.object({
+  issues: z.array(briefHistoryEntrySchema),
+  next: z.string().nullable()
+});
+
+export type BriefHistoryEntry = z.infer<typeof briefHistoryEntrySchema>;
+export type BriefHistoryPage = z.infer<typeof briefHistoryPageSchema>;

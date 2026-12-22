@@ -1,6 +1,36 @@
 .mobile-directory > footer .mobile-plugin-done {
   flex: 1;
 }
+.mobile-plugin-replacements {
+  padding-block: var(--keeco-space-4);
+  > p {
+    margin: 0 0 var(--keeco-space-3);
+    font-size: var(--keeco-font-body);
+    color: var(--keeco-mobile-secondary);
+    line-height: var(--keeco-leading-body);
+  }
+  .mobile-directory-item small {
+    -webkit-line-clamp: 2;
+  }
+  .mobile-directory-item > svg {
+    flex: none;
+    color: var(--keeco-mobile-secondary);
+  }
+}
+.mobile-plugin-install-review {
+  overflow-wrap: anywhere;
+  strong {
+    display: block;
+    text-wrap: balance;
+    color: var(--keeco-mobile-ink);
+    font-size: var(--keeco-mobile-section);
+    font-weight: var(--keeco-weight-medium);
+  }
+  p {
+    margin: var(--keeco-space-1) 0 0;
+    color: var(--keeco-mobile-secondary);
+  }
+}
 .mobile-plugin-facts {
   .mobile-plugin-state {
     flex-wrap: wrap;
@@ -35,7 +65,7 @@
     a {
       padding-block: var(--keeco-space-3);
     }
-    span {
+    > :is(a, div) > span {
       min-width: 0;
       color: var(--keeco-mobile-ink);
       font-weight: var(--keeco-weight-medium);

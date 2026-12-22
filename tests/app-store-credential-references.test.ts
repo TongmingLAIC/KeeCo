@@ -1,5 +1,5 @@
 import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,10 +42,7 @@ for (const engine of ['sqlite', 'postgres'] as const)
         query = (sql, params = []) => db!.query(sql, params);
       } else {
         pg = await isolatedAppStorePg();
-        await pg.pool
-          .query(`CREATE TABLE credential_records (tenant_id TEXT NOT NULL, scope TEXT NOT NULL,
-        record_id TEXT NOT NULL, sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
-        PRIMARY KEY(tenant_id,scope,record_id))`);
+        await pg.pool.query(await readFile('migrations/0201_credential_records.sql', 'utf8'));
         store = new AppStoreCredentialReferences(postgresEngine(pg.pool));
         credentials = new SqlCredentialStore(postgresIsolatedEngine(pg.pool), box);
         query = (sql, params = []) => {

@@ -143,8 +143,8 @@ export function nativeProviderWireOperation(
   };
 }
 
-const GATEWAY_V1 = '/api/gateway/v1';
-const GATEWAY_ANTHROPIC = '/api/gateway/anthropic';
+const GATEWAY_V1 = '/api/llm/v1';
+const GATEWAY_ANTHROPIC = '/api/llm/anthropic';
 const SELF_GATEWAY = '/api/self/v1/gateway';
 
 function languageIngress(path: string): ProtocolIngress[] {

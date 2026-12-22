@@ -401,8 +401,8 @@ it('coalesces a slow publication backlog while sharing the answer and tool name'
           id: 'fast-model-slow-publisher',
           async generate(request) {
             request.onDelta?.({ reasoning: '开始'.repeat(32) });
-            request.onDelta?.({ text: text.slice(0, 64) });
             await firstPublication;
+            request.onDelta?.({ text: text.slice(0, 64) });
             for (let i = 0; i < reasoning.length; i += 64)
               request.onDelta?.({ reasoning: reasoning.slice(i, i + 64) });
             for (let i = 64; i < text.length; i += 64)
@@ -445,12 +445,18 @@ it('coalesces a slow publication backlog while sharing the answer and tool name'
     expect(content('text')).toBe(text);
     expect(content('tool')).toBe('');
     expect(frames.find((frame) => frame.contentKind === 'tool')?.toolCall?.name).toBe('fixture');
-    expect([...new Set(frames.map((f) => f.contentKind))]).toEqual(['text', 'tool']);
+    expect(
+      frames.filter((f) => f.modelThinking !== undefined).map(sessionModelDeltaToPreviewFrame)
+    ).toMatchObject([
+      { modelThinking: true, chunkIndex: 0, delta: '' },
+      { modelThinking: false, chunkIndex: 1, delta: '' }
+    ]);
+    expect(JSON.stringify(frames)).not.toContain('开始');
     const order = frames.map((f) => ['reasoning', 'text', 'tool'].indexOf(f.contentKind!));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(frames.every((f) => f.delta.length <= 8192)).toBe(true);
     expect(frames.length).toBeLessThanOrEqual(10);
-    const messageFrames = frames.filter((f) => f.contentKind !== 'tool');
+    const messageFrames = frames.filter((f) => f.contentKind === 'text');
     expect(messageFrames.map((f) => f.chunkIndex)).toEqual(messageFrames.map((_, i) => i));
     const toolFrames = frames.filter((f) => f.contentKind === 'tool');
     expect(toolFrames.map((f) => f.chunkIndex)).toEqual(toolFrames.map((_, i) => i));
@@ -591,12 +597,21 @@ it.each([64, 9000])(
               };
             }
           },
-          []
+          [
+            {
+              id: 'catalog.search',
+              version: '1.0.0',
+              sideEffect: 'none',
+              async run() {
+                return {};
+              }
+            }
+          ]
         )
       ]
     });
     const submitted = await service.submit(
-      { idempotencyKey: 'session-stream', prompt: 'test', tools: [] },
+      { idempotencyKey: 'session-stream', prompt: '搜索资料', tools: ['catalog.search'] },
       {
         principal: null,
         sessionContext: {

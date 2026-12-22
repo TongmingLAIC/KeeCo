@@ -24,6 +24,8 @@ import {
 import type { AgendaCapabilities } from '@keeco/contracts';
 import { Button, Dropdown, InlineTabs, Select } from '@keeco/components/basic';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
 import { CalendarConnectionDialog } from './calendar-connection';
@@ -59,15 +61,13 @@ const message = (cause: unknown) =>
     ? cause.message
     : interfaceCopy('日程操作失败，请重试。');
 
-function sourceProblem(source: AgendaSource) {
+function sourceProblem(source: AgendaSource, installed = false) {
   if (!source.enabled) return 'off' as const;
-  if (
-    source.syncErrorKind === 'authorization' ||
-    source.connection === 'disconnected' ||
-    (source.connection === 'error' && !source.providerCalendar)
-  )
-    return 'authorization' as const;
-  if (source.syncError || source.connection === 'error') return 'sync' as const;
+  if (source.syncErrorKind === 'authorization') return 'authorization' as const;
+  if (source.syncErrorKind || source.syncError || source.connection === 'error')
+    return 'sync' as const;
+  if (installed && !source.lastSyncedAt) return 'pending' as const;
+  if (source.connection === 'disconnected') return 'authorization' as const;
   return 'ok' as const;
 }
 
@@ -90,7 +90,8 @@ export default function AgendaPage({
   const navigate = useNavigate();
   const mobile = useMobileForm();
   const deviceActions = useCalendarActions(mobile);
-  const { state: routeState } = useLocation();
+  const location = useLocation();
+  const routeState = location.state;
   const [params, setParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState<AgendaSnapshot>();
   const [syncingSourceId, setSyncingSourceId] = useState<string>();
@@ -299,12 +300,28 @@ export default function AgendaPage({
   }
   const localSource = snapshot?.sources.find((source) => source.provider === 'keeco');
   const localName = agendaSourceName(localSource ?? { provider: 'keeco', label: 'KeeCo 日程' });
+  const installedFeishu = (source: AgendaSource) =>
+    !!capabilities?.installedCalendarSources &&
+    source.provider === 'feishu' &&
+    source.connection !== 'manual' &&
+    !source.providerCalendar;
+  const canSync = (source: AgendaSource) => !!source.providerCalendar || installedFeishu(source);
+  const openPlugin = (provider: AgendaProvider) => {
+    const plugin = provider === 'feishu' ? '@keeco/plugins/feishu' : '@keeco/plugins/agenda';
+    void navigate(capabilityHref(new URLSearchParams(), { plugin }, '/market/plugins'), {
+      state: marketDetailOrigin(location)
+    });
+  };
+  const connect = (provider: 'feishu' | 'tencent-meeting') => {
+    if (provider === 'feishu' && capabilities?.installedCalendarSources) openPlugin(provider);
+    else setConnectionForm(provider);
+  };
   const failed = (snapshot?.sources ?? []).filter((source) => {
-    const problem = sourceProblem(source);
+    const problem = sourceProblem(source, installedFeishu(source));
     return problem === 'authorization' || problem === 'sync';
   });
   const retryable = failed.filter(
-    (source) => sourceProblem(source) === 'sync' && source.providerCalendar
+    (source) => canSync(source) && sourceProblem(source, installedFeishu(source)) === 'sync'
   );
   const days = Array.from({ length: 7 }, (_, index) => addDays(week, index));
   const sources = [...(snapshot?.sources ?? [])].sort(
@@ -667,6 +684,16 @@ export default function AgendaPage({
                                     {event.location.name}
                                   </span>
                                 )}
+                                {event.participants?.length ? (
+                                  // The home card and the schedule detail both
+                                  // surface the participants; the list row must
+                                  // not drop them.
+                                  <span className="keeco-agenda-event-meta">
+                                    {interfaceCopy('{{count}} 位参与人', {
+                                      count: event.participants.length
+                                    })}
+                                  </span>
+                                ) : null}
                                 <span className="keeco-agenda-event-source">
                                   {group.members.length > 1 ? (
                                     <AgendaProviderLabel providers={providers} />
@@ -708,11 +735,18 @@ export default function AgendaPage({
                         <AlertCircle size={20} aria-hidden />
                         <div>
                           <p>
-                            {failed.every((source) => source.provider === 'feishu')
-                              ? interfaceCopy('飞书日历暂时无法同步')
-                              : interfaceCopy('{{v0}}暂时无法同步', {
-                                  v0: failed.map((source) => agendaSourceName(source)).join('、')
-                                })}
+                            {failed.every(
+                              (source) =>
+                                installedFeishu(source) &&
+                                source.lastSyncedAt &&
+                                source.syncErrorKind === 'network'
+                            )
+                              ? interfaceCopy('飞书日历连接中断，当前显示上次同步的日程。')
+                              : failed.every((source) => source.provider === 'feishu')
+                                ? interfaceCopy('飞书日历暂时无法同步')
+                                : interfaceCopy('{{v0}}暂时无法同步', {
+                                    v0: failed.map((source) => agendaSourceName(source)).join('、')
+                                  })}
                           </p>
                           <p>
                             {failed.some((source) => source.lastSyncedAt)
@@ -731,7 +765,7 @@ export default function AgendaPage({
                         </div>
                         {retryable.length > 0 && (
                           <Button
-                            type="text"
+                            type="primary"
                             disabled={busy}
                             onClick={() =>
                               void run(async () => {
@@ -753,14 +787,14 @@ export default function AgendaPage({
                               })
                             }
                           >
-                            {interfaceCopy('重试')}
+                            {interfaceCopy('重试同步')}
                           </Button>
                         )}
                       </div>
                     )}
                     {shownSources.map((source) => {
                       const provider = source.provider;
-                      const problem = sourceProblem(source);
+                      const problem = sourceProblem(source, installedFeishu(source));
                       const real = snapshot?.sources.some((item) => item.id === source.id);
                       const subtitle =
                         syncingSourceId === source.id
@@ -781,7 +815,13 @@ export default function AgendaPage({
                                         })
                                       : interfaceCopy('尚未完成首次同步');
                       const status = interfaceCopy(
-                        problem === 'off' ? '已关闭' : problem === 'ok' ? '可用' : '同步失败'
+                        problem === 'off'
+                          ? '已关闭'
+                          : problem === 'ok'
+                            ? '可用'
+                            : problem === 'pending'
+                              ? '未同步'
+                              : '同步失败'
                       );
                       return (
                         <div className="keeco-agenda-source" key={source.id}>
@@ -792,7 +832,9 @@ export default function AgendaPage({
                           </div>
                           <p
                             className={
-                              problem === 'ok' || problem === 'off' ? undefined : 'is-failed'
+                              problem === 'authorization' || problem === 'sync'
+                                ? 'is-failed'
+                                : undefined
                             }
                           >
                             {status}
@@ -818,15 +860,16 @@ export default function AgendaPage({
                             <Button
                               variant="outlined"
                               disabled={busy}
-                              onClick={() => setConnectionForm(provider)}
+                              onClick={() => connect(provider)}
                             >
                               {interfaceCopy('重新授权')}
                             </Button>
                           ) : (
                             <Dropdown
+                              trigger={['click']}
                               menu={{
                                 items: [
-                                  ...(real && source.provider !== 'keeco' && source.providerCalendar
+                                  ...(real && canSync(source)
                                     ? [
                                         {
                                           key: 'sync',
@@ -835,7 +878,9 @@ export default function AgendaPage({
                                         }
                                       ]
                                     : []),
-                                  ...(real
+                                  ...(real &&
+                                  capabilities?.externalSourcesAvailable !== false &&
+                                  !installedFeishu(source)
                                     ? [
                                         {
                                           key: 'hide',
@@ -848,9 +893,7 @@ export default function AgendaPage({
                                 ],
                                 onClick: ({ key }) => {
                                   if (key === 'store') {
-                                    void navigate(
-                                      '/market/plugins?plugin=%40keeco%2Fplugins%2Fagenda'
-                                    );
+                                    openPlugin(provider);
                                     return;
                                   }
                                   if (!real) return;
@@ -907,24 +950,28 @@ export default function AgendaPage({
                             </div>
                             <Button
                               variant="outlined"
-                              disabled={capabilities?.externalSourcesAvailable === false}
+                              disabled={
+                                capabilities?.externalSourcesAvailable === false &&
+                                !(provider === 'feishu' && capabilities.installedCalendarSources)
+                              }
                               aria-label={
                                 provider === 'feishu'
                                   ? interfaceCopy('添加飞书日历')
                                   : interfaceCopy('添加腾讯会议来源')
                               }
-                              onClick={() => setConnectionForm(provider)}
+                              onClick={() => connect(provider)}
                             >
                               {interfaceCopy('添加')}
                             </Button>
                           </div>
                         )
                       )}
-                    {capabilities?.externalSourcesAvailable === false && (
-                      <StatusNotice as="p" tone="warning" className="keeco-agenda-sources-note">
-                        {interfaceCopy('外部应用授权尚未接通')}
-                      </StatusNotice>
-                    )}
+                    {capabilities?.externalSourcesAvailable === false &&
+                      !capabilities.installedCalendarSources && (
+                        <StatusNotice as="p" tone="warning" className="keeco-agenda-sources-note">
+                          {interfaceCopy('外部应用授权尚未接通')}
+                        </StatusNotice>
+                      )}
                     {capabilities?.nativeReminders === 'failed' && (
                       <StatusNotice
                         as="p"

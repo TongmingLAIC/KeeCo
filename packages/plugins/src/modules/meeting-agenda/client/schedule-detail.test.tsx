@@ -1,0 +1,51 @@
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { App } from 'antd';
+import { i18n } from '@keeco/shared/i18n';
+import type { AgendaEvent } from '@keeco/contracts';
+import { ScheduleDetail } from './schedule-detail';
+
+const event: AgendaEvent = {
+  id: 'e1',
+  sourceId: 's1',
+  externalId: 'x1',
+  title: '季度评审',
+  startsAt: '2026-12-20T02:00:00.000Z',
+  endsAt: '2026-12-20T03:00:00.000Z',
+  joinUrl: null,
+  status: 'scheduled',
+  evidence: 'manual',
+  observedAt: '2026-12-18T00:00:00.000Z',
+  revisionAt: '2026-12-18T00:00:00.000Z',
+  dismissedUntil: null,
+  location: { name: '总部大楼', address: '北京市朝阳区建国路 1 号' }
+};
+
+function renderDetail() {
+  return render(
+    <App>
+      <ScheduleDetail
+        event={event}
+        due={false}
+        busy={false}
+        canOpenSession={false}
+        onClose={() => {}}
+        onEdit={() => {}}
+        onOpenSession={() => {}}
+        onChanged={async () => {}}
+      />
+    </App>
+  );
+}
+
+afterEach(async () => {
+  await act(() => i18n.changeLanguage('zh-CN'));
+});
+
+it('shows the location street address beneath the place name', async () => {
+  renderDetail();
+  expect(await screen.findByText('总部大楼')).toBeTruthy();
+  // The address is a real location field (provider calendars and personal
+  // entries carry it) and must not be dropped from the detail view.
+  expect(screen.getByText('北京市朝阳区建国路 1 号')).toBeTruthy();
+});

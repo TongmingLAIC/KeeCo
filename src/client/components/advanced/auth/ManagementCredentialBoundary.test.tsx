@@ -478,6 +478,26 @@ describe('independent Web management credential boundary', () => {
     expect(apiRequest).toHaveBeenCalledTimes(2);
     expect(credentialAudienceFor('/api/v1/users')).toBe('use');
   });
+  it('does not expire the new console when a previous console finishes leaving', async () => {
+    let finish!: () => void;
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce({ scopes: [scope], active: scope })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({});
+          })
+      )
+      .mockResolvedValueOnce({ scopes: [scope], active: scope });
+    const first = mount();
+    fireEvent.click(await screen.findByRole('button', { name: /退出管理/ }));
+    first.unmount();
+    mount();
+    await screen.findByText('account:member:enterprise');
+    await act(async () => finish());
+    expect(apiRequest).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('account:member:enterprise')).toBeTruthy();
+  });
   it('releases the management selection when closed', async () => {
     vi.mocked(apiRequest).mockResolvedValueOnce({ scopes: [scope], active: scope });
     const view = mount();

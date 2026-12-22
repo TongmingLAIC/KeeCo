@@ -8,6 +8,8 @@ import type { OfficeSession } from './useOfficeSession';
 /** Common caption labels; the engine numbers them per label independently. */
 export const WORD_CAPTION_LABELS = ['图', '表', '公式'] as const;
 export const WORD_CAPTION_TEXT_MAX = 1024;
+/** Sentinel choice that clears the label so the free-text field takes over. */
+const CUSTOM_CAPTION_LABEL = '__custom';
 
 export function OfficeWordCaptionDialog({
   session,

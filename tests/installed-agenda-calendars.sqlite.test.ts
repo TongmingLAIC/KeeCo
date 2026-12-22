@@ -522,13 +522,14 @@ it('runs installed-only Cordis synchronization with revocation recovery, one fli
     return originalInterval(handler, timeout, ...args);
   });
   let completed = 0;
+  const calendarAccount = vi.fn(async () => w.owner.ownerId);
   const ctx = new Context();
   const fiber = ctx.plugin(
     createMeetingAgendaPlugin({
       store: await openSqliteAgendaStore(w.db()),
       manualLocalOnly: true,
       now: () => new Date(now),
-      calendarAccount: async () => w.owner.ownerId,
+      calendarAccount,
       backgroundInvocation: async () => invocation,
       validateAccount: async (id) => {
         if (id !== w.owner.ownerId) throw new Error('wrong_owner');
@@ -548,6 +549,9 @@ it('runs installed-only Cordis synchronization with revocation recovery, one fli
   cleanup.push(() => fiber.dispose());
   const service = ctx.meetingAgenda;
   expect(tick).toBeTypeOf('function');
+  expect(calendarAccount).not.toHaveBeenCalled();
+  expect(w.reads()).toBe(0);
+  tick!();
   await expect.poll(() => completed, { timeout: 1500 }).toBe(1);
   expect(w.reads()).toBe(1);
   const original = (await service.forInvocation(invocation).snapshot(w.owner.ownerId)).events[0]!;

@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-print
+  version: 1.1.0
+  icon: icon.svg
+  title: iOS 隔空打印
+  description: 一次将最多 8 份 PDF 交给系统隔空打印面板，合计不超过 16 MiB。由你选择打印机和份数。提交后无法确认是否出纸。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS AirPrint
+      description: Choose a printer and copies in AirPrint for up to 8 PDFs totaling up to 16 MiB. KeeCo can confirm submission but cannot verify physical output.
+  tags:
+    zh-CN:
+      - iOS
+      - 打印
+      - PDF
+    en:
+      - iOS
+      - AirPrint
+      - PDF
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-print
+        name: '@keeco/plugins/ios-print'
+  platforms: [ios]
+  operations:
+    print.pdf:
+      kind: application
+      entry: keeco-system-ios-print
+      version: 1.0.0
+      title: 打印 PDF
+      description: 在隔空打印面板中核对最多 8 份 PDF，合计不超过 16 MiB。由你选择打印机和份数。提交后无法确认是否出纸。
+      operation: print.pdf
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/print.pdf
+      permissions:
+        device:
+          resourceType: device
+          action: print.pdf

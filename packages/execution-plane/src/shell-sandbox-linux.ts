@@ -122,14 +122,23 @@ export async function bubblewrapArguments(input: {
       KEECO_PROXY_FORWARDER: forwarder
     });
     argv = [
-      '/bin/sh',
+      '/bin/bash',
       '-c',
       'node -e "$KEECO_PROXY_FORWARDER" & i=0; while [ ! -e "$KEECO_PROXY_READY" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done; unset KEECO_PROXY_FORWARDER KEECO_PROXY_READY KEECO_PROXY_SOCKET; exec "$@"',
       'keeco-proxy',
       ...argv
     ];
   }
-  args.push('--chdir', input.cwd, '--', '/bin/sh', '-c', linuxLauncher, 'keeco-launcher', ...argv);
+  args.push(
+    '--chdir',
+    input.cwd,
+    '--',
+    '/bin/bash',
+    '-c',
+    linuxLauncher,
+    'keeco-launcher',
+    ...argv
+  );
   return { args, env };
 }
 

@@ -1,0 +1,105 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-downloads
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 下载
+  description: 在 Android 10 及以上版本保存附件或从公开 HTTPS 直链下载文件。可查看进度、请求取消或打开系统下载目录。仅管理本账号由 KeeCo 发起的下载。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android downloads
+      description: On Android 10 or later, save attachments or download from public HTTPS links. Check or cancel your KeeCo downloads and open the system Downloads screen.
+  tags:
+    zh-CN:
+      - Android
+      - 下载目录
+      - 附件副本
+    en:
+      - Android
+      - Downloads
+      - Attachment copy
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-downloads
+        name: '@keeco/plugins/android-downloads'
+  platforms: [android]
+  operations:
+    downloads.save:
+      kind: application
+      entry: keeco-system-android-downloads
+      version: 1.0.0
+      title: 保存附件到下载目录
+      description: 确认后，将授权附件的副本保存到 Android 系统下载目录。需要 Android 10 及以上版本。
+      operation: downloads.save
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/downloads.save
+      permissions:
+        device:
+          resourceType: device
+          action: downloads.save
+    downloads.open:
+      kind: application
+      entry: keeco-system-android-downloads
+      version: 1.0.0
+      title: 打开系统下载界面
+      description: 确认后，请求打开系统「下载」界面，不读取下载历史。
+      operation: downloads.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/downloads.open
+      permissions:
+        device:
+          resourceType: device
+          action: downloads.open
+    downloads.start:
+      kind: application
+      entry: keeco-system-android-downloads
+      version: 1.0.0
+      title: 下载公开文件
+      description: 核对 HTTPS 直链和文件名后交给系统调度，最多 128 MiB。保存在本机下载目录。
+      operation: downloads.start
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/downloads.start
+      permissions:
+        device:
+          resourceType: device
+          action: downloads.start
+    downloads.list:
+      kind: application
+      entry: keeco-system-android-downloads
+      version: 1.0.0
+      title: 查看下载进度
+      description: 查看本账号由 KeeCo 发起的下载任务、字节进度和失败原因。
+      operation: downloads.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/downloads.list
+      permissions:
+        device:
+          resourceType: device
+          action: downloads.list
+    downloads.cancel:
+      kind: application
+      entry: keeco-system-android-downloads
+      version: 1.0.0
+      title: 取消下载任务
+      description: 核对后停止指定下载。已经保存的文件不会被删除。
+      operation: downloads.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/downloads.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: downloads.cancel

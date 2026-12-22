@@ -163,6 +163,13 @@ export function RepositoryFetchControls({
           <StatusNotice as="p" tone="info" role="status">
             {interfaceCopy('已获取 ')}
             {result.branch} · {result.commit.slice(0, 10)}
+            {result.previousCommit && result.previousCommit !== result.commit && (
+              <>
+                {' · '}
+                {interfaceCopy('此前观察 ')}
+                {result.previousCommit.slice(0, 10)}
+              </>
+            )}
           </StatusNotice>
           <p>
             {result.localCommit

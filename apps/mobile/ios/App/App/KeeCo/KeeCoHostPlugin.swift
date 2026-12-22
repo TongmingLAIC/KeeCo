@@ -277,9 +277,10 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
       // preparation budget as the client while other operations keep their deadline.
       let deadline: Int
       switch operation {
-      case "model.check", "model.provider.discover", "plugin.packages.list", "plugin.installations.list":
+      case "model.check", "model.provider.discover", "model.provider.importGateway",
+        "plugin.packages.list", "plugin.installations.list":
         deadline = 35_000
-      case "account.resources":
+      case "account.resources", "feishu.personal":
         deadline = 130_000
       case "peer.command":
         let command = envelopeObject["payload"] as? [String: Any]

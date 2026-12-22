@@ -26,6 +26,7 @@ import type {
   RevokePeerInput,
   UpdatePeerInput
 } from './peers.js';
+import { canonicalPeerCardJson } from './peers.js';
 import type {
   A2APeerCredentialRecord,
   A2APeerCredentialVault,
@@ -226,9 +227,9 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
   }): Promise<A2AInboundIntentRecord | null> {
     const [row] = await this.rows(
       `UPDATE a2a_inbound_intents SET
-         state = ?,
-         external_task_id = COALESCE(?, external_task_id),
-         run_id = COALESCE(?, run_id),
+         state = CASE WHEN state = 'submitted' THEN state ELSE ? END,
+         external_task_id = COALESCE(external_task_id, ?),
+         run_id = COALESCE(run_id, ?),
          refusal_reason = COALESCE(?, refusal_reason),
          updated_at = ?
        WHERE intent_id = ?
@@ -317,15 +318,18 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
     workspaceId: string;
     ownerSubjectId: string;
     ownerSubjectKind: 'user' | 'service';
+    agentKey?: string;
     contextId?: string;
     limit: number;
   }): Promise<A2ATaskBindingRecord[]> {
+    const agentKey = input.agentKey ?? null;
     const contextId = input.contextId ?? null;
     return (
       await this.rows(
         `SELECT * FROM a2a_task_bindings
          WHERE tenant_id = ? AND workspace_id = ? AND owner_subject_id = ?
            AND owner_subject_kind = ?
+           AND (CAST(? AS TEXT) IS NULL OR agent_key = ?)
            AND (CAST(? AS TEXT) IS NULL OR external_context_id = ?)
          ORDER BY created_at ASC
          LIMIT ?`,
@@ -334,6 +338,8 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
           input.workspaceId,
           input.ownerSubjectId,
           input.ownerSubjectKind,
+          agentKey,
+          agentKey,
           contextId,
           contextId,
           input.limit
@@ -648,7 +654,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
             input.peerId,
             input.tenantId,
             input.workspaceId,
-            JSON.stringify(input.cardJson),
+            canonicalPeerCardJson(input.cardJson),
             input.cardVersion,
             input.baseUrl,
             input.credentialRef,
@@ -681,7 +687,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
       sets.push(`${column} = ?`);
       params.push(value);
     };
-    if (input.cardJson !== undefined) add('card_json', JSON.stringify(input.cardJson));
+    if (input.cardJson !== undefined) add('card_json', canonicalPeerCardJson(input.cardJson));
     if (input.cardVersion !== undefined) add('card_version', input.cardVersion);
     if (input.baseUrl !== undefined) add('base_url', input.baseUrl);
     if (input.credentialRef !== undefined) add('credential_ref', input.credentialRef);
@@ -764,42 +770,51 @@ export class SqlA2APeerCredentialVault implements A2APeerCredentialVault {
     // the writer observed. Losing either race is a conflict, never a silent
     // overwrite of a concurrent rotation.
     const now = input.now.toISOString();
-    const values: EngineValue[] = [
-      input.tenantId,
-      input.workspaceId,
-      input.peerId,
-      input.credentialRef,
-      input.origin,
-      input.sealedHeaders,
-      input.sealedByKeyId,
-      input.createdBy,
-      now,
-      now
-    ];
-    const insert = `INSERT INTO a2a_peer_credentials (
-         tenant_id, workspace_id, peer_id, credential_ref, origin,
-         sealed_headers, sealed_by_key_id, revision, revoked_at,
-         created_by, created_at, updated_at
-       ) VALUES (?,?,?,?,?,?,?,1,NULL,?,?,?)`;
     const { rows } =
       input.expectedPriorRevision === null
         ? await this.engine.query(
-            `${insert} ON CONFLICT (tenant_id, workspace_id, peer_id) DO NOTHING RETURNING *`,
-            values
+            `INSERT INTO a2a_peer_credentials (
+               tenant_id, workspace_id, peer_id, credential_ref, origin,
+               sealed_headers, sealed_by_key_id, revision, revoked_at,
+               created_by, created_at, updated_at
+             ) VALUES (?,?,?,?,?,?,?,1,NULL,?,?,?)
+             ON CONFLICT (tenant_id, workspace_id, peer_id) DO NOTHING
+             RETURNING *`,
+            [
+              input.tenantId,
+              input.workspaceId,
+              input.peerId,
+              input.credentialRef,
+              input.origin,
+              input.sealedHeaders,
+              input.sealedByKeyId,
+              input.createdBy,
+              now,
+              now
+            ]
           )
         : await this.engine.query(
-            `${insert}
-             ON CONFLICT (tenant_id, workspace_id, peer_id) DO UPDATE SET
-               credential_ref = EXCLUDED.credential_ref,
-               origin = EXCLUDED.origin,
-               sealed_headers = EXCLUDED.sealed_headers,
-               sealed_by_key_id = EXCLUDED.sealed_by_key_id,
-               revision = a2a_peer_credentials.revision + 1,
+            `UPDATE a2a_peer_credentials SET
+               credential_ref = ?,
+               origin = ?,
+               sealed_headers = ?,
+               sealed_by_key_id = ?,
+               revision = revision + 1,
                revoked_at = NULL,
-               updated_at = EXCLUDED.updated_at
-             WHERE a2a_peer_credentials.revision = ?
+               updated_at = ?
+             WHERE ${CREDENTIAL_KEY} AND revision = ?
              RETURNING *`,
-            [...values, input.expectedPriorRevision]
+            [
+              input.credentialRef,
+              input.origin,
+              input.sealedHeaders,
+              input.sealedByKeyId,
+              now,
+              input.tenantId,
+              input.workspaceId,
+              input.peerId,
+              input.expectedPriorRevision
+            ]
           );
     const [row] = rows;
     if (!row) throw new A2APeerCredentialConflictError(input.peerId, input.expectedPriorRevision);

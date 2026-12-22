@@ -4,7 +4,7 @@ export * from './local-plugin.js';
 export * from './local-execution.js';
 export * from './local-environments.js';
 export * from './local-files.js';
-export { discardLocalWriteStage } from './local-write-evidence.js';
+export { discardLocalWriteStage, type LocalWriteDispatch } from './local-write-evidence.js';
 export * from './local-changes.js';
 export * from './local-repository-clones.js';
 export * from './repository-clone-runner.js';

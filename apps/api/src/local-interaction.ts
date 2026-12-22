@@ -80,6 +80,11 @@ export function mountLocalInteraction(
         !('refused' in (await guard({ subjectId, resourceId }))),
       onError: () => app.log.warn('电脑操作窗口预览失败')
     });
+  const removeComputerRevocation = computer?.onRevoked(async (id) => {
+    const resource = await store.getResource(id);
+    if (resource) gateway.fenceMoved(id, Number(resource.fence));
+    hub.fenceMoved(id, true);
+  });
   registerInteractionComputerUseStatusRoute(app, {
     localDirectory: local.directory,
     computerUse: computer
@@ -90,28 +95,11 @@ export function mountLocalInteraction(
         }
       : null,
     driverFailure: null,
-    plugin: computer?.provider ?? null,
+    get plugin() {
+      return computer?.available() ? computer : null;
+    },
     composeBlockers: [],
-    ...(computer
-      ? {
-          setting: {
-            read: computer.setting.read,
-            async set(subjectId: string, enabled: boolean, revision: number) {
-              const ids = computer.provider.activeResourceIds();
-              const next = await computer.setting.set(subjectId, enabled, revision);
-              if (!enabled)
-                for (const id of ids) {
-                  const resource = await store.getResource(id);
-                  if (resource) {
-                    gateway.fenceMoved(id, Number(resource.fence));
-                    hub.fenceMoved(id, true);
-                  }
-                }
-              return next;
-            }
-          }
-        }
-      : {})
+    ...(computer ? { setting: computer.setting } : {})
   });
   const control = new ControlChannel(store, human, human);
   const frames = new BrowserFrameSource(
@@ -133,6 +121,7 @@ export function mountLocalInteraction(
   };
   frames.start();
   app.addHook('preClose', async () => {
+    removeComputerRevocation?.();
     await stopComputerFrames?.();
     await frames.stop();
   });
@@ -152,15 +141,19 @@ export function mountLocalInteraction(
     protocolVersion: { major: 1, minor: 0 },
     ...(computer
       ? {
-          apps: async (subjectId: string) => {
-            const access = await computer.grant(subjectId);
-            if (access !== 'granted')
-              throw new ClientPortError('resource_use_forbidden', computerGrantMessage(access));
-            const apps = await computer.provider.applications();
-            if ((await computer.grant(subjectId)) !== 'granted')
-              throw new ClientPortError('resource_use_forbidden', computerGrantMessage('revoked'));
-            return apps;
-          }
+          apps: (subjectId: string) =>
+            computer.withOpen(async () => {
+              const access = await computer.grant(subjectId);
+              if (access !== 'granted')
+                throw new ClientPortError('resource_use_forbidden', computerGrantMessage(access));
+              const apps = await computer.provider.applications();
+              if ((await computer.grant(subjectId)) !== 'granted')
+                throw new ClientPortError(
+                  'resource_use_forbidden',
+                  computerGrantMessage('revoked')
+                );
+              return apps;
+            })
         }
       : {}),
     ...(afterHandback ? { afterHandback } : {}),
@@ -200,8 +193,9 @@ export function mountLocalInteraction(
     },
     launch: async (principal, request) => {
       if (request.kind === 'computer') {
-        const opened = await launch(principal, request);
-        if (request.sessionId) computer?.activeResources.set(request.sessionId, opened.resourceId);
+        if (!computer) throw new ClientPortError('not_implemented', '此主机尚未配置电脑操作。');
+        const opened = await computer.withOpen(() => launch(principal, request));
+        if (request.sessionId) computer.activeResources.set(request.sessionId, opened.resourceId);
         return opened;
       }
       if (!request.replacesResourceId) return launch(principal, request);

@@ -51,6 +51,9 @@ export function managementRequestHeaders(path: string, audience: string, enterpr
 let managementActive = false;
 let selectionGeneration = 0;
 export const MANAGEMENT_SESSION_EXPIRED = 'keeco:management-session-expired';
+export function getManagementGeneration(): number {
+  return selectionGeneration;
+}
 export function setManagementCredentialActive(active: boolean): void {
   selectionGeneration++;
   managementActive = active;
@@ -63,6 +66,7 @@ export function beginManagementCredentialSelection(tenantId?: string): () => voi
   selectedTenant = tenantId;
   return () => {
     if (generation === selectionGeneration) {
+      selectionGeneration++;
       managementActive = false;
       selectedTenant = undefined;
     }
@@ -73,9 +77,17 @@ export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'us
   if (!managementActive) return 'use';
   if (/^\/api\/(?:center\/)?v1\/(?:auth|me)(?:\/|$)/.test(path)) return 'use';
   if (/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path)) return 'use';
+  // Session-facing computer-use reads mirror the server's management-gate
+  // carve-out: sessionPrincipal-keyed and read-only, so the use credential
+  // reaches them; the enabled toggle and ops stay on the management audience.
+  if (/^\/api\/v1\/interactions\/computer-use\/(?:apps|status)$/.test(path)) return 'use';
   if (connectionSetupOperation(path) || /^\/api\/v1\/starmap\/agent-groups(?:\/|$)/.test(path))
     return 'management';
-  if (enterpriseId && enterpriseAuthoringOperation(path)) return 'management';
+  if (
+    enterpriseId &&
+    (enterpriseAuthoringOperation(path) || path === '/api/v1/model-services/connections')
+  )
+    return 'management';
   return path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
     path === '/api/v1/plugin-harness/lifecycle-status' ||
@@ -86,7 +98,7 @@ export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'us
     /^\/api\/v1\/interactions\/(?:ops|enterprise-attach-endpoints|enterprise-devices|computer-use)(?:\/|$)/.test(
       path
     ) ||
-    /^\/api\/v1\/(?:identity|users|teams|org|quota|billing|websearch|gateway|gateway-keys|audit|login-events|usage|ops|observability|monitor|sandboxes|settings|capability-permission-policies|agent-center|model-specs|model-hub|protocol-specs|a2a-peers|tags|knowledge|model-providers|model-grants|model-routes|models|skills|skill|skill-imports|standard-plugins|plugin-packages|plugin-installations|runtime-plugins|runtime-compositions|plugin-configuration|service-accounts)(?:\/|$)/.test(
+    /^\/api\/v1\/(?:identity|users|teams|org|quota|billing|websearch|gateway|gateway-keys|audit|login-events|usage|ops|observability|monitor|sandboxes|settings|enterprise-resource-grants|agent-center|model-specs|model-hub|protocol-specs|a2a-peers|tags|knowledge|model-providers|model-grants|model-routes|models|skills|skill|skill-imports|standard-plugins|plugin-packages|plugin-installations|runtime-plugins|runtime-compositions|plugin-configuration|service-accounts)(?:\/|$)/.test(
       path
     )
     ? 'management'

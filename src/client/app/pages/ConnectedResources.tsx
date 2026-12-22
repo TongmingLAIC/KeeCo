@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Input, Modal, Skeleton, UnifiedSearchInput } from '@keeco/components/basic';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { ToolApprovalDetails } from '@keeco/components/advanced/ToolApprovalDetails';
 import { Bot, Cloud, RefreshCw, Send, Server } from 'lucide-react';
 import type { AccountResourceCatalogEntry } from '@keeco/contracts';
 import { useAccountConnection } from '@keeco/shared/hooks/useAccountConnection';
@@ -361,35 +362,39 @@ export function ConnectedResourceDialog({
             className="connected-resource-result"
             aria-label={interfaceCopy('待确认操作')}
           >
-            <h4>
-              {interfaceCopy('智能体请求执行：')}
-              {approval.name}
-            </h4>
-            <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
+            <ToolApprovalDetails
+              key={approval.requestDigest}
+              heading={interfaceCopy('智能体请求执行：')}
+              tool={approval.name}
+              input={approval.arguments}
+            />
             <p>{interfaceCopy('仅确认这一次操作，仍受企业授权和资源策略约束。')}</p>
-            {(['rejected', 'approved'] as const).map((decision) => (
-              <Button
-                key={decision}
-                type={decision === 'approved' ? 'primary' : 'text'}
-                disabled={!available || busy}
-                onClick={() => {
-                  setBusy(true);
-                  void requestResource(connectionId, 'approval', {
-                    executionId,
-                    callId: approval.callId,
-                    requestDigest: approval.requestDigest,
-                    decision
-                  })
-                    .then(() => execution.refetch())
-                    .catch((cause) =>
-                      setError(cause instanceof Error ? cause.message : '确认未完成，请重试。')
-                    )
-                    .finally(() => setBusy(false));
-                }}
-              >
-                {decision === 'approved' ? interfaceCopy('允许本次操作') : interfaceCopy('拒绝')}
-              </Button>
-            ))}
+            <div className="keeco-decision-actions">
+              {(['rejected', 'approved'] as const).map((decision) => (
+                <Button
+                  key={decision}
+                  className={decision === 'rejected' ? 'keeco-decision-cancel' : undefined}
+                  type={decision === 'approved' ? 'primary' : 'text'}
+                  disabled={!available || busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void requestResource(connectionId, 'approval', {
+                      executionId,
+                      callId: approval.callId,
+                      requestDigest: approval.requestDigest,
+                      decision
+                    })
+                      .then(() => execution.refetch())
+                      .catch((cause) =>
+                        setError(cause instanceof Error ? cause.message : '确认未完成，请重试。')
+                      )
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  {decision === 'approved' ? interfaceCopy('允许本次操作') : interfaceCopy('拒绝')}
+                </Button>
+              ))}
+            </div>
           </section>
         ))}
         {text && (
@@ -422,7 +427,7 @@ export function ConnectedResourceDialog({
                     ? selected.source.name
                     : receipt.fundingKind === 'account'
                       ? interfaceCopy('本人账号')
-                      : receipt.fundingOwnerId || interfaceCopy('待确认')}
+                      : interfaceCopy('待确认')}
                 </span>
                 <span>
                   {receipt.totalTokens} tokens ·{' '}

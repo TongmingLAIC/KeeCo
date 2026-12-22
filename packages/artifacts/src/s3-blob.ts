@@ -90,34 +90,55 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const key = stagingKeyForId(stagingId);
     const hash = createHash('sha256');
     let sizeBytes = 0;
-    let buffer: Buffer = Buffer.alloc(0);
+    let chunks: Buffer[] = [];
+    let bufferedBytes = 0;
     let uploadId: string | null = null;
     const parts: CompletedPart[] = [];
+    const flushBuffered = (): Buffer => {
+      if (bufferedBytes === 0) return Buffer.alloc(0);
+      const merged = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bufferedBytes);
+      chunks = [];
+      bufferedBytes = 0;
+      return merged;
+    };
     try {
       for await (const chunk of content) {
+        if (chunk.byteLength === 0) continue;
         hash.update(chunk);
         sizeBytes += chunk.byteLength;
-        buffer = buffer.byteLength === 0 ? Buffer.from(chunk) : Buffer.concat([buffer, chunk]);
-        while (buffer.byteLength >= this.partSizeBytes) {
-          uploadId ??= await this.createMultipartUpload(key);
-          parts.push(
-            await this.uploadPart(
-              key,
-              uploadId,
-              parts.length + 1,
-              buffer.subarray(0, this.partSizeBytes)
-            )
-          );
-          buffer = buffer.subarray(this.partSizeBytes);
+        // Copy incoming chunks so callers that reuse a single scratch buffer
+        // cannot overwrite buffered bytes before a part is uploaded.
+        chunks.push(Buffer.from(chunk));
+        bufferedBytes += chunk.byteLength;
+        if (bufferedBytes >= this.partSizeBytes) {
+          let pending = flushBuffered();
+          while (pending.byteLength >= this.partSizeBytes) {
+            uploadId ??= await this.createMultipartUpload(key);
+            parts.push(
+              await this.uploadPart(
+                key,
+                uploadId,
+                parts.length + 1,
+                pending.subarray(0, this.partSizeBytes)
+              )
+            );
+            pending = pending.subarray(this.partSizeBytes);
+          }
+          if (pending.byteLength > 0) {
+            // Detach the remainder from the larger part buffer so it can be GC'd.
+            chunks.push(Buffer.from(pending));
+            bufferedBytes = pending.byteLength;
+          }
         }
       }
+      const remaining = flushBuffered();
       if (uploadId === null) {
         // Below one part (or zero bytes): a plain PUT — multipart is never
         // started, so nothing can leak on the provider.
-        await this.putObject(key, buffer);
+        await this.putObject(key, remaining);
       } else {
-        if (buffer.byteLength > 0) {
-          parts.push(await this.uploadPart(key, uploadId, parts.length + 1, buffer));
+        if (remaining.byteLength > 0) {
+          parts.push(await this.uploadPart(key, uploadId, parts.length + 1, remaining));
         }
         await this.completeMultipartUpload(key, uploadId, parts);
       }
@@ -157,12 +178,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   async discardStaging(stagingId: string): Promise<void> {
     const key = stagingKeyForId(stagingId);
+    const errors: unknown[] = [];
     for (const upload of await this.listMultipartUploads(key)) {
       if (upload.key === key) {
-        await this.abortMultipartUpload(key, upload.uploadId).catch(() => {});
+        try {
+          await this.abortMultipartUpload(key, upload.uploadId);
+        } catch (error) {
+          errors.push(error);
+        }
       }
     }
-    await this.deleteObject(key);
+    try {
+      await this.deleteObject(key);
+    } catch (error) {
+      errors.push(error);
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(errors, `S3 discardStaging failed for ${stagingId}`);
+    }
   }
 
   async listStaging(): Promise<string[]> {
@@ -332,7 +366,11 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       Buffer.alloc(0),
       {}
     );
-    await response.arrayBuffer().catch(() => {});
+    if (response.ok || response.status === 404) {
+      await response.arrayBuffer().catch(() => {});
+      return;
+    }
+    throw await this.error('abort_multipart_upload', key, response);
   }
 
   // --- listing -----------------------------------------------------------
@@ -347,13 +385,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     yield* this.iterateKeys('objects/');
   }
   async *scanStaging(): AsyncGenerator<string> {
-    for await (const key of this.iterateKeys('staging/'))
-      if (key.endsWith('.part')) yield key.slice(8, -5);
-    for await (const upload of this.iterateMultipartUploads('staging/'))
-      if (upload.key.endsWith('.part')) yield upload.key.slice(8, -5);
+    const seen = new Set<string>();
+    for await (const key of this.iterateKeys('staging/')) {
+      if (!key.endsWith('.part')) continue;
+      const id = key.slice(8, -5);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      yield id;
+    }
+    for await (const upload of this.iterateMultipartUploads('staging/')) {
+      if (!upload.key.endsWith('.part')) continue;
+      const id = upload.key.slice(8, -5);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      yield id;
+    }
   }
   private async *iterateKeys(logicalPrefix: string): AsyncGenerator<string> {
-    const strip = this.config.prefix.replace(/\/$/, '') + '/';
+    const storePrefix = this.normalizedPrefix();
+    const strip = storePrefix ? `${storePrefix}/` : '';
     let continuationToken: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = {
@@ -366,7 +416,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       if (!response.ok) throw await this.error('list', logicalPrefix, response);
       const text = await response.text();
       for (const match of text.matchAll(/<Key>([^<]+)<\/Key>/g)) {
-        yield decodeXmlEntities(match[1]!).slice(strip.length);
+        const key = decodeXmlEntities(match[1]!);
+        yield strip && key.startsWith(strip) ? key.slice(strip.length) : key;
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
@@ -384,7 +435,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     return out;
   }
   private async *iterateMultipartUploads(logicalPrefix: string): AsyncGenerator<PendingUpload> {
-    const strip = this.config.prefix.replace(/\/$/, '') + '/';
+    const storePrefix = this.normalizedPrefix();
+    const strip = storePrefix ? `${storePrefix}/` : '';
     let keyMarker: string | undefined;
     let uploadIdMarker: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
@@ -402,19 +454,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
         const key = /<Key>([^<]+)<\/Key>/.exec(match[1]!)?.[1];
         const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(match[1]!)?.[1];
         if (key && uploadId) {
+          const decodedKey = decodeXmlEntities(key);
           yield {
-            key: decodeXmlEntities(key).slice(strip.length),
+            key:
+              strip && decodedKey.startsWith(strip) ? decodedKey.slice(strip.length) : decodedKey,
             uploadId: decodeXmlEntities(uploadId)
           };
         }
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       if (!truncated) return;
-      keyMarker = /<NextKeyMarker>([^<]+)<\/NextKeyMarker>/.exec(text)?.[1];
-      uploadIdMarker = /<NextUploadIdMarker>([^<]+)<\/NextUploadIdMarker>/.exec(text)?.[1];
-      if (!keyMarker || !uploadIdMarker) {
+      const nextKeyMarker = /<NextKeyMarker>([^<]+)<\/NextKeyMarker>/.exec(text)?.[1];
+      const nextUploadIdMarker = /<NextUploadIdMarker>([^<]+)<\/NextUploadIdMarker>/.exec(
+        text
+      )?.[1];
+      if (!nextKeyMarker || !nextUploadIdMarker) {
         throw new Error('S3 multipart-upload list truncated without markers');
       }
+      keyMarker = decodeXmlEntities(nextKeyMarker);
+      uploadIdMarker = decodeXmlEntities(nextUploadIdMarker);
     }
     throw new Error(`S3 multipart-upload list exceeded ${MAX_LIST_PAGES} pages`);
   }
@@ -424,7 +482,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   private objectUrl(key: string): string {
     const encoded = encodeKeyPath(key);
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}/${encoded}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}/${encoded}`;
     }
     const host = this.endpointUrl.host;
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${host}/${encoded}`;
@@ -432,7 +490,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   private bucketUrl(): string {
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}`;
     }
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${this.endpointUrl.host}`;
   }
@@ -446,9 +504,13 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     };
   }
 
+  private normalizedPrefix(): string {
+    return this.config.prefix.replace(/^\/+|\/+$/g, '');
+  }
+
   private fullKey(key: string): string {
-    const prefix = this.config.prefix.replace(/\/$/, '');
-    return `${prefix}/${key}`;
+    const prefix = this.normalizedPrefix();
+    return prefix ? `${prefix}/${key}` : key;
   }
 
   /**
@@ -552,9 +614,7 @@ async function confirmS3Result(
   if (!response.ok)
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
   const root = new DOMParser({
-    // `errorHandler` is supported by both the workspace's 0.8.x resolution and
-    // the artifacts package's 0.9.x dependency; throwing keeps malformed S3 XML fail-closed.
-    errorHandler: () => {
+    onError: () => {
       throw new Error('Malformed S3 XML response');
     }
   }).parseFromString(text.trimStart(), 'application/xml').documentElement;
@@ -562,8 +622,9 @@ async function confirmS3Result(
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
   if (
     root?.localName !== expectedRoot ||
-    !Array.from(root.children).some(
-      (child) => child.localName === 'ETag' && child.textContent?.trim()
+    !Array.from(root.childNodes).some(
+      (child) =>
+        child.nodeType === 1 && child.localName === 'ETag' && (child.textContent ?? '').trim()
     )
   )
     throw new Error(`S3 returned an invalid ${expectedRoot}`);
@@ -574,11 +635,32 @@ function parseS3ErrorCode(body: string): string {
   return match ? (match[1] ?? 'unknown') : 'unknown';
 }
 
+const XML_NAMED_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&'
+};
+
 function decodeXmlEntities(text: string): string {
-  return text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+  return text.replace(
+    /&(lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#[0-9]+);/g,
+    (match, entity: string) => {
+      if (entity.startsWith('#')) {
+        const code = entity.startsWith('#x')
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10);
+        const validXmlChar =
+          Number.isSafeInteger(code) &&
+          ((code >= 0x20 && code <= 0xd7ff) ||
+            code === 0x09 ||
+            code === 0x0a ||
+            code === 0x0d ||
+            (code >= 0xe000 && code <= 0x10ffff));
+        return validXmlChar ? String.fromCodePoint(code) : match;
+      }
+      return XML_NAMED_ENTITIES[entity] ?? match;
+    }
+  );
 }

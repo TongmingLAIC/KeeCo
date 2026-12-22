@@ -33,7 +33,7 @@ export function setPresenceLocationHrefReaderForTest(reader: (() => string) | nu
   readLocationHref = reader ?? defaultLocationHrefReader;
 }
 
-export function useLoginDevicePresence(signedIn: boolean) {
+export function useLoginDevicePresence(signedIn: boolean, accountId?: string) {
   useEffect(() => {
     if (!signedIn || typeof WebSocket === 'undefined') return;
     // A native bridge carrier means the trusted host owns presence (today by
@@ -93,5 +93,5 @@ export function useLoginDevicePresence(signedIn: boolean) {
       clearTimeout(retry);
       socket?.close();
     };
-  }, [signedIn]);
+  }, [signedIn, accountId]);
 }

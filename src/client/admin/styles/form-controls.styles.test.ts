@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import postcss from 'postcss';
+import type { Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
@@ -23,8 +25,22 @@ describe('shared form control style boundaries', () => {
   });
   it('keeps one Ant boundary for standalone and form searches', () => {
     const styles = read('../../components/basic/UnifiedSearchInput.css');
-    expect(styles).not.toMatch(/border:|box-shadow:|background:|!important/);
+    expect(styles).not.toMatch(/\bborder\s*:|!important/);
     expect(styles).not.toContain('tm-search-input-field');
+    const mobile = '.tm-search-input.tm-search-input-mobile';
+    const mobileRule = postcss
+      .parse(styles)
+      .nodes.find((node) => node.type === 'rule' && node.selector === mobile) as Rule | undefined;
+    expect(mobileRule).toBeTruthy();
+    expect(
+      mobileRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'background')
+    ).toBe(true);
+    const focusRule = mobileRule?.nodes.find(
+      (node) => node.type === 'rule' && node.selector === '&:focus-within'
+    ) as Rule | undefined;
+    expect(
+      focusRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'box-shadow')
+    ).toBe(true);
   });
   it('loads the common controls stylesheet once', () => {
     expect(read('../styles.css')).not.toContain("@import './styles/form-controls.css'");

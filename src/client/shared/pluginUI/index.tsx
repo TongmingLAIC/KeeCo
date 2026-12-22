@@ -27,6 +27,7 @@ type RegistrationScope = SlotSource & { [activation]?: Activation };
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {
   pluginPackage?: string;
+  installationId?: string;
   connection?: SessionConnectionRequiredCardProps;
   settings?: {
     subjectId?: string;
@@ -40,6 +41,7 @@ export interface SurfaceProps {
 
 export interface UIContribution {
   id: string;
+  installationId?: string;
   slot: string;
   pluginKey: string;
   version: string;

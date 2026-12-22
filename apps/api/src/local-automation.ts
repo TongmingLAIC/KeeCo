@@ -22,6 +22,7 @@ import {
   automationRunNotifier,
   AutomationError,
   type AutomationActor,
+  type AutomationWork,
   type ResolveAutomationResources,
   type AutomationExecutionPort,
   type AutomationNotifySink
@@ -65,6 +66,7 @@ export async function openLocalAutomation(options: {
   >;
   workspaceId: string;
   signals?: ReturnType<typeof automationSignals>;
+  readFeishuInbox?: (work: AutomationWork) => Promise<string>;
   /** Host tools an owner-review run may be granted. */
   reviewTools?: readonly string[];
   kick(): void;
@@ -167,6 +169,14 @@ export async function openLocalAutomation(options: {
     if (!runs) throw new Error('automation_execution_unavailable');
     return new NativeAutomationExecution({
       ...review,
+      ...(review && options.readFeishuInbox
+        ? {
+            deliveryContext: (work: AutomationWork) =>
+              work.input.reviewSources?.some((key) => key.startsWith('feishu.inbox@1:'))
+                ? options.readFeishuInbox!(work)
+                : review.deliveryContext(work)
+          }
+        : {}),
       records,
       sessionEntry: () => entry,
       ledger: options.ledger,

@@ -173,6 +173,13 @@ export async function migrateSqliteProjects(database: SessionSqliteDatabase) {
         CHECK(auxiliary_folders IS NULL OR (local_path IS NOT NULL AND json_type(auxiliary_folders)='array'))`
     }
   ]);
+  await database.migrate('project-workspace-source', 1, [
+    {
+      sql:
+        'ALTER TABLE projects ADD COLUMN workspace_source TEXT CHECK(workspace_source IS NULL ' +
+        "OR workspace_source IN ('configured-root','d-drive','largest-drive','data-root-fallback','user-selected'))"
+    }
+  ]);
 }
 
 /**
@@ -186,12 +193,27 @@ const deviceOwnerKind = (database: SessionSqliteDatabase) => async (): Promise<P
 
 /** The device host's projects over a database whose schema is already current. */
 export function sqliteProjects(database: ProjectsSqliteDatabase): SqlProjects {
+  // Recheck the migration receipt on each open. Keep neither the initiating
+  // request's async context nor any actor's authority after preparation.
+  let preparation: Promise<void> | 'ready' | undefined;
   return new SqlProjects(sqliteEngine(database), {
     owner: deviceOwnerKind(database),
-    prepare: () =>
-      migrateLocalOwnerTables(database, 'projects', [
-        { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }
-      ]),
+    // The device host owns the workspace folders on disk, so it answers deletion.
+    deletion: true,
+    async prepare() {
+      if (preparation === 'ready') return;
+      if (preparation) return preparation;
+      try {
+        preparation = migrateLocalOwnerTables(database, 'projects', [
+          { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }
+        ]);
+        await preparation;
+        preparation = 'ready';
+      } catch (error) {
+        preparation = undefined;
+        throw error;
+      }
+    },
     ...(database.withCommitGuard
       ? {
           fence: sqliteCommitFence(

@@ -206,7 +206,7 @@ describe('current Run Office evidence source authority', () => {
     }
   );
 
-  it('fails closed on scoped receipts, including a newly inherited delegation restriction', async () => {
+  it('leaves a scoped receipt to the current revision owner and fails closed when the selection changes', async () => {
     const f = await fixture();
     const restricted = [
       {

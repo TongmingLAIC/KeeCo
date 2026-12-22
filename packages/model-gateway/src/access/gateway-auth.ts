@@ -7,7 +7,7 @@ import type { GatewayApiKeyView } from './types.js';
 /**
  * Gateway Bearer authentication + scope enforcement + quota.
  * A gateway key is a tenant-scoped machine credential, orthogonal to user
- * sessions: `authenticate` maps `Authorization: Bearer lkdg_…` to a
+ * sessions: `authenticate` maps a Bearer token to a
  * GatewayPrincipal; it never mints or impersonates a user session. Scope
  * arrays in the key's `scopes` jsonb restrict endpoints/models/workspaces —
  * an absent array means unrestricted for that dimension, `'*'` matches all.

@@ -85,6 +85,7 @@ import { z } from 'zod';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import {
   dataApplicationAccess,
+  dataApprovalCallId,
   dataSessionOperations,
   withDataApplicationPolicy
 } from './data-application-policy.js';
@@ -101,7 +102,7 @@ import {
   createNativeDataModelSourceValidator,
   type DataModelSourcePorts
 } from './local-data-model-sources.js';
-import { dataGenerationBody, localDataGateway } from './local-data-models.js';
+import { boundDataGenerationBody, localDataGateway } from './local-data-models.js';
 import { applyDataModelBudgetSchema, applyDataDeliverySchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 const DATA_PACKAGE_NAME = 'keeco-data';
@@ -252,6 +253,7 @@ export async function mountLocalDataChat(options: {
   type DataCallAuthority = {
     runId: string;
     callId: string;
+    approvalCallId: string;
     parent: Parameters<CapabilityPermissions['assertApplicationDependency']>[1];
     validateResult?: () => Promise<void>;
     sourceEvidence?: (result: Record<string, unknown>) => DataSourceEvidence;
@@ -506,7 +508,7 @@ export async function mountLocalDataChat(options: {
         run,
         input.tool,
         input.args as Record<string, unknown>,
-        call?.runId === run.id ? call.callId : undefined
+        call?.runId === run.id ? call.approvalCallId : undefined
       );
       await requirePlugin().assert(pin.actor, application);
     };
@@ -596,19 +598,7 @@ export async function mountLocalDataChat(options: {
         prepareGeneration: async (body) => {
           const current = await runFor(pin.actor, pin.runId);
           const bound = current.binding!.model!;
-          const record = bound.modelCatalogId
-            ? await deps.catalog.getModel(actor.tenantId, bound.modelCatalogId)
-            : null;
-          if (bound.modelCatalogId && !record) throw Error('data_generation_model_unavailable');
-          return dataGenerationBody({
-            protocol: bound.routeProtocol,
-            capabilities: record?.protocolCapabilities,
-            ...(bound.parameterProfileDigest
-              ? { profileDigest: bound.parameterProfileDigest }
-              : {}),
-            ...(bound.parameters ? { selections: bound.parameters } : {}),
-            body
-          });
+          return boundDataGenerationBody(deps.catalog, actor, bound, body);
         },
         models: {
           generation,
@@ -777,9 +767,27 @@ export async function mountLocalDataChat(options: {
       let completed = false;
       try {
         signal.throwIfAborted();
-        const invocation = z
-          .object({ runId: z.string(), bindingDigest: z.string(), generation: z.number().int() })
+        const suppliedInvocation = z
+          .object({
+            runId: z.string(),
+            callId: z.string().optional(),
+            attemptId: z.string().optional(),
+            bindingDigest: z.string(),
+            generation: z.number().int()
+          })
           .parse(command.input.invocation);
+        if (
+          (suppliedInvocation.callId !== undefined &&
+            suppliedInvocation.callId !== command.callId) ||
+          (suppliedInvocation.attemptId !== undefined &&
+            suppliedInvocation.attemptId !== command.attemptId)
+        )
+          throw new Error('data_command_mismatch');
+        const invocation = {
+          ...suppliedInvocation,
+          callId: command.callId,
+          attemptId: command.attemptId
+        };
         const run = await runs.getRun(invocation.runId);
         if (!run?.binding) throw new Error('data_run_binding_missing');
         const actor = actorOf(run.binding.principal);
@@ -807,7 +815,8 @@ export async function mountLocalDataChat(options: {
           throw new Error('data_operation_not_granted');
         const { invocation: _internal, ...args } = command.input;
         dataChatSchemas[command.capabilityId as DataChatTool].parse(args);
-        await options.permissions.assertCall(run, command.capabilityId, args, command.callId);
+        const approvalCallId = dataApprovalCallId(command, invocation);
+        await options.permissions.assertCall(run, command.capabilityId, args, approvalCallId);
         const application = await validateDataPluginBinding(requirePlugin(), actor, entry);
         const context = {
           installationId: application.installationId,
@@ -825,6 +834,7 @@ export async function mountLocalDataChat(options: {
         const callScope: DataCallAuthority = {
           runId: run.id,
           callId: command.callId,
+          approvalCallId,
           parent: {
             capability: command.capabilityId,
             arguments: args,
@@ -1338,9 +1348,7 @@ export async function mountLocalDataChat(options: {
     if (principal.subject.kind !== 'user') return [];
     const actor = actorOf(principal);
     if (!options.plugin) return [];
-    const application = metadataOnly
-      ? await options.plugin.context(actor)
-      : await options.plugin.resolve(actor);
+    const application = await options.plugin.context(actor);
     if (!application) return [];
     if (metadataOnly)
       return [
@@ -1368,9 +1376,7 @@ export async function mountLocalDataChat(options: {
     metadataOnly = false
   ): Promise<CordisPluginDocument[]> => {
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    const application = options.plugin
-      ? await (metadataOnly ? options.plugin.context(actor) : options.plugin.resolve(actor))
-      : null;
+    const application = await options.plugin?.context(actor);
     if (application && !metadataOnly) await requirePlugin().assert(actor, application);
     const enabled = !!application;
     publish(enabled);

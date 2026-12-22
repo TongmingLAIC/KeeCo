@@ -10,11 +10,11 @@ CodeBuddy 的特点是通过 `models.json` 管理模型。它不像 Cursor 那�
 CodeBuddy - 本机终端
 ```
 
-准备下面三个值：
+将 `<authorized-model-id>` 替换为该密钥「接入信息」中的模型调用标识，格式为 `provider/model`。
 
 ```text
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
+Chat URL: {{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
@@ -72,7 +72,7 @@ $EDITOR ~/.codebuddy/models.json
       "name": "{{PRODUCT_NAME}} <authorized-model-id>",
       "vendor": "{{PRODUCT_NAME}}",
       "apiKey": "${KEECO_MAAS_API_KEY}",
-      "url": "{{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions",
+      "url": "{{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions",
       "maxInputTokens": 128000,
       "maxOutputTokens": 8192,
       "supportsToolCall": true,
@@ -142,10 +142,10 @@ echo $env:KEECO_MAAS_API_KEY
 CodeBuddy 一般需要完整接口地址：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+{{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 ```
 
-如果只填到 `/api/gateway/v1`，可能会请求失败。
+如果只填到 `/api/llm/v1`，可能会请求失败。
 
 ## 使用建议
 

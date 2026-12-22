@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_launcher">KeeCo 快捷入口</string>
+    <string name="widget_description">打开 KeeCo，拍照、选照片或选文件加入新草稿。</string>
+    <string name="widget_home">打开 KeeCo</string>
+    <string name="widget_name" translatable="false">KeeCo</string>
+    <string name="entry_photo">拍照</string>
+    <string name="tile_photo">KeeCo 拍照</string>
+    <string name="entry_photos">选照片</string>
+    <string name="tile_photos">KeeCo 选照片</string>
+    <string name="entry_file">选文件</string>
+    <string name="tile_file">KeeCo 选文件</string>
+</resources>

@@ -139,9 +139,17 @@ it('keeps the previous access on save failure and retries using the existing gra
   expect(screen.getByRole('button', { name: '更改权限：/reference' }).textContent).toContain(
     '只读'
   );
-  fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
+  const retry = screen.getByRole<HTMLButtonElement>('button', { name: '确认授权' });
+  await waitFor(() => {
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+  });
+  fireEvent.click(retry);
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(api.updateAuxiliary).toHaveBeenCalledWith(linked, [{ id: 'existing', access: 'write' }]);
+  expect(api.updateAuxiliary).toHaveBeenCalledTimes(2);
+  expect(api.updateAuxiliary).toHaveBeenLastCalledWith(linked, [
+    { id: 'existing', access: 'write' }
+  ]);
   expect(api.chooseAuxiliary).not.toHaveBeenCalled();
 });
 it('confirms removal without touching the main folder', async () => {

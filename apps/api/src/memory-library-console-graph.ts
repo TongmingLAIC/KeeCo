@@ -20,7 +20,7 @@ function graphQuery(profile: string) {
   return new URLSearchParams({ full: '1', workspace: profile }).toString();
 }
 
-const platformOrigin = 'https://platform.tlaic.ac.cn';
+const platformOrigin = 'https://keeco.tlaic.ac.cn';
 const enterpriseGraphPath = (profile: string) =>
   '/linkeemem-admin/api/workspaces/' + encodeURIComponent(profile) + '/view/graph';
 

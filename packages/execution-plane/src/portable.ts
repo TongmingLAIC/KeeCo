@@ -31,6 +31,12 @@ export {
   type PersonalLocalSessionLoopOptions
 } from './personal-local-session-execution.js';
 export { createAgentRunSessionExecutionPort } from './session-run-port.js';
+export { SessionTitleGeneration } from './session-title-generation.js';
+export {
+  sessionTitleSourceSnapshot,
+  sessionTitleSourceSnapshotStatements,
+  type SessionTitleDispatchInput
+} from './session-title-source.js';
 export { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 export { PortableSessionTools } from './portable-session-tools.js';
 export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
@@ -104,4 +110,5 @@ export {
   type ConnectedSpeechModelView
 } from './local-connected-speech.js';
 
+export { createSessionAttachmentReader } from './session-attachment-reader.js';
 export { PortableDocumentHostAttachments } from './document-attachment-owner.js';

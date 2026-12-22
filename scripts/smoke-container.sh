@@ -16,6 +16,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # All data and credentials are disposable. No host ports or shared volumes.
+# The isolated database is empty and has no concurrent writers.
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$postgres" --network "$network" --network-alias postgres \
   --tmpfs /var/lib/postgresql/data:rw,size=512m \
@@ -33,12 +34,12 @@ until docker exec "$postgres" pg_isready -h 127.0.0.1 -U keeco -d keeco >/dev/nu
 done
 
 docker run --rm --network "$network" "$image" \
-  node apps/cli/dist/index.js db migrate --config deploy/container.yaml >/dev/null
+  node apps/cli/dist/index.js db migrate --allow-runtime-identity-rename --config deploy/container.yaml >/dev/null
 docker run -d --name "$api" --network "$network" --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges --init \
   -e SMOKE_COOKIE="$name" "$image" sh -ec '
     cp deploy/container.yaml /tmp/review.yaml
-    printf "\\nidentity:\\n  cookieName: %s\\nartifacts:\\n  directory: /tmp/attachments\\n" "$SMOKE_COOKIE" >> /tmp/review.yaml
+    printf "\\nidentity:\\n  cookieName: %s\\nartifacts:\\n  directory: /tmp/attachments\\nconsolePlugins: { builtin: true }\\n" "$SMOKE_COOKIE" >> /tmp/review.yaml
     exec node apps/api/dist/index.js --config /tmp/review.yaml' >/dev/null
 
 if ! docker exec -i "$api" node --input-type=module <<'NODE'
@@ -46,6 +47,23 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
+import { managementPlugins } from './apps/api/dist/management-plugins.js';
+import { loadConfig } from '@keeco/config';
+
+const { consolePlugins } = await loadConfig('/tmp/review.yaml');
+assert.equal(consolePlugins.builtin, true);
+const plugins = managementPlugins(undefined, consolePlugins);
+const releases = await plugins.releases.list();
+assert.deepEqual(releases.map(r => r.key), ['platform-console', 'tenant-console']);
+for (const plugin of await plugins.consoles()) {
+  assert.equal(plugin.installer, undefined);
+  assert.equal((await plugin.authorize([], '')).active.size, 0);
+  const grant = plugin.catalog.installationScope === 'deployment'
+    ? { tenantId: '' } : { tenantId: 'tenant', kind: 'organization' };
+  const { active } = await plugin.authorize([grant], '');
+  assert.equal(active.get(grant)?.digest, plugin.catalog.digest);
+  assert.ok(active.get(grant)?.installationId);
+}
 
 const receipt = JSON.parse(readFileSync('release-manifest.json', 'utf8'));
 assert.match(receipt.release, /^keeco-[a-f0-9]{12}$/);

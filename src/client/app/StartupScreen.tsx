@@ -63,7 +63,7 @@ export function prepareStartup(language: string) {
   if (language !== 'zh-CN' || !isStartupEntry()) return;
   const native = readNativeBridgeCarrier() !== null;
   return startupPromotion(native)
-    .then(async (candidate) => {
+    ?.then(async (candidate) => {
       if (!candidate) return;
       const image = new Image();
       image.fetchPriority = 'high';

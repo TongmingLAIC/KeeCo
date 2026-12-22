@@ -274,20 +274,22 @@ export class SqlRunCompletionRouteStore implements RunCompletionRouteStore {
     nextCheckAt: Date,
     releasedAt: Date
   ): Promise<boolean> {
+    const owned = ownsExecution(this.engine, 'execution_scope');
     const { changes } = await this.engine.query(
       `UPDATE channel_run_completion_routes SET state='pending', next_check_at=?, updated_at=?
-       WHERE run_id=? AND fence_token=? AND state='checking'`,
-      [nextCheckAt.toISOString(), releasedAt.toISOString(), runId, fenceToken]
+       WHERE run_id=? AND fence_token=? AND state='checking' AND ${owned.sql}`,
+      [nextCheckAt.toISOString(), releasedAt.toISOString(), runId, fenceToken, ...owned.params]
     );
     return changes === 1;
   }
 
   async complete(runId: string, fenceToken: number, completedAt: Date): Promise<boolean> {
+    const owned = ownsExecution(this.engine, 'execution_scope');
     const at = completedAt.toISOString();
     const { changes } = await this.engine.query(
       `UPDATE channel_run_completion_routes SET state='completed', completed_at=?, updated_at=?
-       WHERE run_id=? AND fence_token=? AND state='checking'`,
-      [at, at, runId, fenceToken]
+       WHERE run_id=? AND fence_token=? AND state='checking' AND ${owned.sql}`,
+      [at, at, runId, fenceToken, ...owned.params]
     );
     return changes === 1;
   }

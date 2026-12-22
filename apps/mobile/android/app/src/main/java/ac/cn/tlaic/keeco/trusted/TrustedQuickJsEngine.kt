@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
+import java.io.InputStream
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -72,7 +73,7 @@ class TrustedQuickJsEngine private constructor(
     /** Pending-value slot read (once) by the fixed dispatch script. */
     private val pendingJson = AtomicReference<String?>(null)
     private var peerTls: TrustedPeerTls? = null
-    private val device = ac.cn.tlaic.keeco.KeecoDeviceFacilities()
+    private val device = ac.cn.tlaic.keeco.KeecoDeviceFacilities(appContext)
     private var sockets: TrustedSocket? = null
     private var socketSslFactory: javax.net.ssl.SSLSocketFactory? = null
     @VisibleForTesting
@@ -94,6 +95,7 @@ class TrustedQuickJsEngine private constructor(
         var readPending = false
         @Volatile
         var received: Long = 0
+        var source: InputStream? = null
 
         /** Exactly-once release guard for the aggregate request budget. */
         val budgetReleased = AtomicBoolean(false)
@@ -129,6 +131,7 @@ class TrustedQuickJsEngine private constructor(
         val terminal = AtomicBoolean(false)
     }
 
+    private val httpReadBuffer = ThreadLocal<ByteArray>()
     private val httpExecutor = ThreadPoolExecutor(
         2, 2, 30L, TimeUnit.SECONDS,
         // BOUNDED work queue: a fixed thread count with the default
@@ -482,6 +485,18 @@ class TrustedQuickJsEngine private constructor(
             appContext: android.content.Context? = null,
             useCache: Boolean = true,
             onSettlement: (callId: String, envelopeJson: String) -> Unit
+        ): TrustedQuickJsEngine = create(
+            TrustedScript(bundleSource), dispatchSource, rawBinding, secretBox, appContext, useCache, onSettlement
+        )
+
+        internal fun create(
+            bundleSource: TrustedScript,
+            dispatchSource: String,
+            rawBinding: KeecoSqliteBinding,
+            secretBox: KeecoSecretBox,
+            appContext: android.content.Context?,
+            useCache: Boolean = true,
+            onSettlement: (callId: String, envelopeJson: String) -> Unit
         ): TrustedQuickJsEngine {
             val executor = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, JS_OWNER_THREAD).apply { isDaemon = true }
@@ -501,10 +516,12 @@ class TrustedQuickJsEngine private constructor(
                 else null
                 var generated: ByteArray? = null
                 if (cache == null) {
-                    engine.evaluateFixed(bundleSource, filename)
+                    engine.evaluateFixed(bundleSource.text(), filename)
                 } else {
                     evaluatingBytecode = true
-                    val compiled = cache.load() ?: quickJs.compile(bundleSource, filename).also { generated = it }
+                    val compiled = cache.packaged()
+                        ?: cache.load()
+                        ?: quickJs.compile(bundleSource.text(), filename).also { generated = it }
                     kotlinx.coroutines.runBlocking { quickJs.evaluate<Any?>(compiled) }
                     evaluatingBytecode = false
                 }
@@ -527,6 +544,12 @@ class TrustedQuickJsEngine private constructor(
     // -- adoption -----------------------------------------------------------
 
     private fun installBindings() {
+        quickJs.function("__keecoSessionChanged") { args: Array<Any?> ->
+            val preview = args.singleOrNull() as? Boolean
+                ?: throw IllegalArgumentException("expected a session change hint")
+            ac.cn.tlaic.keeco.KeecoBridgePlugin.pushSessionChange(preview)
+            null
+        }
         quickJs.function("__keecoAsyncFail") { args: Array<Any?> ->
             if (args.size != 1 || args[0] != "unhandled_rejection") throw IllegalArgumentException("invalid async failure reason")
             lastAsyncFailureForTest = "unhandled_rejection"
@@ -1163,12 +1186,16 @@ class TrustedQuickJsEngine private constructor(
                     if (job.ended) return@execute // raced terminal already spoke
                     val connection = job.connection
                         ?: throw IOException("the job has no connection")
-                    val source = if (connection.responseCode in 200..299) {
-                        connection.inputStream
-                    } else {
-                        connection.errorStream ?: connection.inputStream
+                    val source = job.source ?: run {
+                        val stream = if (connection.responseCode in 200..299) {
+                            connection.inputStream
+                        } else {
+                            connection.errorStream ?: connection.inputStream
+                        }
+                        job.source = stream
+                        stream
                     }
-                    val buffer = ByteArray(HTTP_CHUNK_BYTES)
+                    val buffer = httpReadBuffer.get() ?: ByteArray(HTTP_CHUNK_BYTES).also(httpReadBuffer::set)
                     val read = source.read(buffer)
                     when {
                         read < 0 -> finishTerminal(job, "http_end", null)
@@ -1177,6 +1204,15 @@ class TrustedQuickJsEngine private constructor(
                             if (job.received > HTTP_MAX_RESPONSE_BYTES) {
                                 finishTerminal(job, "http_error", "too_large")
                             } else {
+                                // Copy only the returned bytes, one code unit per byte, before
+                                // taking the publish lock so cancellation never waits for encoding.
+                                val event = TrustedWire.write(
+                                    mapOf(
+                                        "kind" to "http_chunk",
+                                        "jobId" to job.id,
+                                        "b" to String(buffer, 0, read, Charsets.ISO_8859_1)
+                                    )
+                                )
                                 // Publish under the publish fence: a cancel that
                                 // raced this read can never be followed by its
                                 // chunk event.
@@ -1185,23 +1221,8 @@ class TrustedQuickJsEngine private constructor(
                                         runCatching { connection.disconnect() }
                                         return@execute
                                     }
-                                    // Byte string: code unit i IS byte i — stays
-                                    // inside the wire's node budget (see
-                                    // TrustedAsyncEvent).
-                                    val byteString = StringBuilder(read)
-                                    for (index in 0 until read) {
-                                        byteString.append((buffer[index].toInt() and 0xFF).toChar())
-                                    }
                                     job.readPending = false
-                                    enqueueEvent(
-                                        TrustedWire.write(
-                                            mapOf(
-                                                "kind" to "http_chunk",
-                                                "jobId" to job.id,
-                                                "b" to byteString.toString()
-                                            )
-                                        )
-                                    )
+                                    enqueueEvent(event)
                                 }
                             }
                         }
@@ -1449,6 +1470,8 @@ class TrustedQuickJsEngine private constructor(
      */
     private fun abortAsyncLane() {
         if (!closed) quarantined = true
+        val failure = lastAsyncFailureForTest?.substringBefore(':') ?: "event_queue_overflow"
+        android.util.Log.e("KeeCoTrustedHost", "trusted async lane stopped: $failure")
         // The host learns NOW: admitted waiters resolve as outcome-unknown
         // instead of hanging until their own deadlines, and readiness is
         // revoked. Never fabricated completions.

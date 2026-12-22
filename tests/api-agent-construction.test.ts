@@ -84,12 +84,19 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     };
   }
 
-  async function createAgent(server: FastifyInstance, session: string): Promise<string> {
+  async function createAgent(
+    server: FastifyInstance,
+    session: string,
+    name = 'Support Bot'
+  ): Promise<string> {
     const created = await server.inject({
       method: 'POST',
       url: '/api/v1/agents',
       headers: { cookie: session },
-      payload: { name: 'Support Bot', spec: SPEC }
+      payload: {
+        name,
+        spec: { ...SPEC, metadata: { ...SPEC.metadata, name } }
+      }
     });
     expect(created.statusCode).toBe(201);
     return (created.json() as { id: string }).id;
@@ -209,7 +216,13 @@ describePg('agent construction wiring (PostgreSQL)', () => {
         url: url + '?agentId=' + agentId,
         headers: { cookie: session, 'x-keeco-credential-audience': 'management' }
       });
-      expect(response.statusCode, url + ': ' + response.body).toBe(404);
+      if (url.startsWith('/api/v1/agent-center/')) {
+        // A retired route has no session principal for the enterprise management scope.
+        expect(response.statusCode, response.body).toBe(403);
+        expect(response.json().error.code).toBe('management_scope_mismatch');
+      } else {
+        expect(response.statusCode, url + ': ' + response.body).toBe(404);
+      }
     }
     for (const acquisition of ['registry', 'local-daemon', 'docker-archive']) {
       const response = await server.inject({
@@ -275,7 +288,7 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     });
     expect(own.statusCode, own.body).toBe(202);
     expect(own.json().status).toBe('succeeded');
-    const agentId = await createAgent(server, await adminCookie());
+    const agentId = await createAgent(server, await adminCookie(), 'Admin Support Bot');
     const denied = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/construction-runs?agentId=${encodeURIComponent(agentId)}`,

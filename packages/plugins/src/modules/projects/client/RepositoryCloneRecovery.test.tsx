@@ -73,6 +73,26 @@ it('separates checking from confirmed recovery and preserves the exact reviewed 
     confirm: true
   });
 });
+it('shows when the retained download was created and last progressed', async () => {
+  catalog();
+  vi.mocked(apiCommand).mockResolvedValue({});
+  const timed = {
+    ...job,
+    createdAt: '2026-11-02T03:04:00.000Z',
+    updatedAt: '2026-11-02T05:06:07.000Z'
+  } as RepositoryCloneView;
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RepositoryCloneRecovery job={timed} onRecovered={vi.fn(async () => {})} />
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '检查保留的下载' }));
+  expect(document.querySelector('time[datetime="2026-11-02T03:04:00.000Z"]')).not.toBeNull();
+  expect(document.querySelector('time[datetime="2026-11-02T05:06:07.000Z"]')).not.toBeNull();
+});
+
 it('does not offer recovery for an incomplete download or a host without the capability', async () => {
   catalog(false);
   show();

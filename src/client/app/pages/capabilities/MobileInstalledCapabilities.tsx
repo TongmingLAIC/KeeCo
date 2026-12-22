@@ -1,3 +1,5 @@
+import { settingsEntryState } from '../../settings/settingsNavigation';
+import { useDirectoryReturn } from './useDirectoryReturn';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { ContentState, LoadFailure } from '@keeco/components/basic';
@@ -17,7 +19,7 @@ import {
 import type { CatalogCategory } from '../../workspace/capabilitySections';
 import { pluginInventory } from '../capabilityInventory';
 import { catalogTagLabels } from '../pluginLibraryPresentation';
-import { usePluginCatalog } from '../usePluginCatalog';
+import { usePluginCatalog, useSessionGrantRequired } from '../usePluginCatalog';
 import { capabilityHref } from './capabilityNavigation';
 import { pluginEntries, memberEntry, type MemberCategory } from './mobileCatalogEntries';
 import {
@@ -50,7 +52,7 @@ function NativeAgents() {
   const [params] = useSearchParams();
   const agents = useAgentCatalog(undefined, { retry: false });
   const defaults = useUserDefaultModel();
-  const settingsState = { settingsReturnTo: location.pathname + location.search };
+  const settingsState = settingsEntryState(location);
   const settings = (
     <Link to="/settings/models" state={settingsState}>
       {copy('模型设置')}
@@ -262,11 +264,13 @@ export function MobileMemberDetail({ category }: { category: MemberCategory }) {
 }
 
 export function MobileInstalledCapabilities({ category }: { category: CatalogCategory }) {
+  const returnToDirectory = useDirectoryReturn();
   const { user } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
   const language = useInterfaceLanguage();
   const catalog = usePluginCatalog(null, false, category !== 'agents');
+  const needsSessionGrant = useSessionGrantRequired(category === 'plugins');
   if (category === 'agents')
     return user?.unavailableFeatures?.includes('agentCatalog') ? (
       <CapabilityScreen title={copy('智能体')} fallback={marketRootPath}>
@@ -281,7 +285,8 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
       ? pluginEntries(
           catalog.data,
           language,
-          location.pathname.startsWith('/settings/') || params.get('view') === 'installed'
+          location.pathname.startsWith('/settings/') || params.get('view') === 'installed',
+          needsSessionGrant
         )
       : pluginInventory(category, catalog.data.packages, catalog.data.installations, language).map(
           (row) => memberEntry(category, row)
@@ -290,7 +295,8 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
     category === 'plugins' ? (
       <Link
         to="/settings/capabilities/plugins"
-        state={{ settingsReturnTo: location.pathname + location.search }}
+        onClick={(event) => returnToDirectory('/settings/capabilities/plugins', event)}
+        state={settingsEntryState(location)}
       >
         {copy('管理插件')}
       </Link>

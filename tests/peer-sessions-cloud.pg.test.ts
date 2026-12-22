@@ -10,6 +10,7 @@ import { revalidateSessionRun } from '../packages/agent-runtime/src/store/pg.js'
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
   const world = await cloudCredentialWorld({
+    maxConnections: 3,
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   let modelCalls = 0;

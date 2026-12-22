@@ -16,5 +16,10 @@ export const brandingAssetDefines = {
 export function startupStyles(): string {
   const styles = readFileSync(new URL('../../public/keeco-startup.css', import.meta.url), 'utf8');
   const logo = readFileSync(new URL('../../public/logo.svg', import.meta.url), 'base64');
-  return `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${logo}); --keeco-startup-silk: url("/startup/silk.webp"); }\n${styles}`;
+  const brush = readFileSync(new URL('../../public/startup/brush.svg', import.meta.url), 'base64');
+  return `:root {
+    --keeco-startup-logo: url(data:image/svg+xml;base64,${logo});
+    --keeco-startup-brush: url(data:image/svg+xml;base64,${brush});
+    --keeco-startup-silk: url("/startup/silk.webp");
+  }\n${styles}`;
 }

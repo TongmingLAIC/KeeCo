@@ -107,6 +107,25 @@ it('rejects a lifetime that cannot be represented as a timestamp', async () => {
       fetch
     })
   ).rejects.toThrow('GitHub token refresh unavailable');
+  const overflowRefreshFetch = fetchOf(
+    new Response(
+      JSON.stringify({
+        access_token: 'new',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+        refresh_token_expires_in: 1e20
+      })
+    )
+  );
+  await expect(
+    githubProviderDefinition().hooks.refresh!({
+      ...refreshContext,
+      credential,
+      app,
+      grantedScopes: [],
+      fetch: overflowRefreshFetch
+    })
+  ).rejects.toThrow('GitHub token refresh unavailable');
 });
 
 it('does not convert provider outages into expired grants', async () => {

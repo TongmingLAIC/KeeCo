@@ -32,6 +32,40 @@
   line-height: var(--keeco-leading-body);
   margin-block: var(--keeco-space-3);
 }
+.matter-history-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3) var(--keeco-space-5);
+  margin-block: var(--keeco-space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+.matter-history-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3) var(--keeco-space-5);
+  margin-block: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+}
+.matter-history-workspace div {
+  display: flex;
+  gap: var(--keeco-space-1);
+}
+.matter-history-workspace dt {
+  color: var(--keeco-color-text-secondary);
+}
+.matter-history-workspace dd {
+  margin: 0;
+  color: var(--keeco-color-text-body);
+}
+.matter-history-latest {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
+  margin-block: var(--keeco-space-2);
+}
 .matter-history-section {
   padding-block: var(--keeco-space-5);
   border-bottom: 1px solid var(--keeco-color-split);
@@ -49,9 +83,30 @@
   margin: 0;
   line-height: var(--keeco-leading-body);
 }
+.matter-history-member-role,
+.matter-history-member-joined,
+.matter-history-member-added-by,
+.matter-history-member-left {
+  margin-left: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.matter-history-member-left {
+  font-style: italic;
+}
 .matter-history-events {
   list-style: none;
   padding: 0;
+}
+.matter-history-fact {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.matter-history-fact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
 }
 .matter-history-events li {
   display: flex;
@@ -60,7 +115,8 @@
   align-items: baseline;
   gap: var(--keeco-space-2) var(--keeco-space-4);
 }
-.matter-history-events time {
+.matter-history-events time,
+.matter-history-event-actor {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }

@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import { hashGatewayToken } from './hashing.js';
+import { generateGatewayToken } from './hashing.js';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -194,8 +193,8 @@ function cleanScopeStrings(values: readonly string[]): string[] {
 /** Legacy subsetOrInherited, per dimension. */
 function subsetOrInherited(requested: readonly string[], allowed: readonly string[]): string[] {
   const cleanedAllowed = cleanScopeStrings(allowed);
-  if (requested.length === 0) return [...cleanedAllowed];
   const cleanedRequested = cleanScopeStrings(requested);
+  if (cleanedRequested.length === 0) return [...cleanedAllowed];
   const allowedSet = new Set(cleanedAllowed);
   for (const value of cleanedRequested) {
     if (!allowedSet.has(value)) {
@@ -206,14 +205,6 @@ function subsetOrInherited(requested: readonly string[], allowed: readonly strin
     }
   }
   return cleanedRequested;
-}
-
-function generateToken(): string {
-  return `lkdg_${randomBytes(24).toString('base64url')}`;
-}
-
-function previewOf(token: string): string {
-  return `${token.slice(0, 9)}…${token.slice(-4)}`;
 }
 
 /**
@@ -337,7 +328,7 @@ export class GovernedGatewayKeyService {
       // IP allowlist narrows the account grant but is enforced by the wire
       // path, not by scopeAllows; stored verbatim (legacy parity).
       const ipAllowlist = subsetOrInherited(command.ipAllowlist ?? [], grant.ipAllowlist);
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const id = newEntityId();
       const record: GatewayApiKeyRecord = {
@@ -346,8 +337,8 @@ export class GovernedGatewayKeyService {
         // Attribution: the grant's owner, never the acting principal.
         userId: grant.ownerUserId,
         name,
-        tokenPreview: previewOf(token),
-        tokenHash: hashGatewayToken(token),
+        tokenPreview,
+        tokenHash,
         scopes:
           ipAllowlist.length > 0
             ? { ...scopeArraysToJsonb(resolved), ipAllowlist }
@@ -432,6 +423,9 @@ export class GovernedGatewayKeyService {
     options: { readonly overlapHours?: number; readonly reason?: string } = {}
   ): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
+      if (options.overlapHours !== undefined && !Number.isFinite(options.overlapHours)) {
+        throw new GatewayKeyError('gateway_key_invalid', 'Gateway API key request is invalid.');
+      }
       let hours = options.overlapHours ?? 0;
       if (hours <= 0) hours = 24;
       if (hours > 720) {
@@ -441,7 +435,7 @@ export class GovernedGatewayKeyService {
       const grant = await this.authorizeManagement(actor, serviceAccountId);
       const now = this.now();
       const deadline = new Date(now.getTime() + hours * 3_600_000);
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const successorId = newEntityId();
       const rotated = await this.transactor.within(async (tx) => {
         // Round 20 FK ordering: gateway_api_keys_replacement_key_id_fkey is
@@ -452,12 +446,14 @@ export class GovernedGatewayKeyService {
         // transactor rolls the insert back, preserving one-transaction
         // atomicity exactly as before.
         const held = await this.store.findKey(actor.tenantId, keyId, tx);
+        const heldExpiresAtMs = held?.expiresAt == null ? null : Date.parse(held.expiresAt);
         if (
           !held ||
           held.serviceAccountId !== serviceAccountId ||
           held.rotationDueAt ||
           held.status !== 'active' ||
-          (held.expiresAt && Date.parse(held.expiresAt) <= now.getTime())
+          (heldExpiresAtMs !== null &&
+            (!Number.isFinite(heldExpiresAtMs) || heldExpiresAtMs <= now.getTime()))
         ) {
           throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
         }
@@ -468,8 +464,8 @@ export class GovernedGatewayKeyService {
           tenantId: actor.tenantId,
           userId: grant.ownerUserId,
           name: held.name,
-          tokenPreview: previewOf(token),
-          tokenHash: hashGatewayToken(token),
+          tokenPreview,
+          tokenHash,
           scopes: held.scopes,
           status: 'active',
           expiresAt: held.expiresAt,

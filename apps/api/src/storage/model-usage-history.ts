@@ -4,7 +4,7 @@ import type {
   ModelUsageHistoryRow
 } from '@keeco/contracts/model-usage';
 import { modelUsageFailureReasons } from '@keeco/contracts/model-usage';
-import type { EngineValue, StorageEngine } from '@keeco/storage';
+import { utcTimestampCursor, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 import { formatPicos } from '@keeco/usage';
 import {
   usageLabelKey,
@@ -79,7 +79,8 @@ export async function readModelUsageHistory(
   }
   const records = (
     await engine.query(
-      `SELECT e.id,e.request_id,e.subject_user_id,e.created_at,e.status,e.attempt_index,e.error_code,
+      `SELECT e.id,e.request_id,e.subject_user_id,e.created_at,CAST(e.created_at AS TEXT) AS cursor_at,
+         e.status,e.attempt_index,e.error_code,
          e.legacy_has_usage,e.prompt_tokens,e.completion_tokens,e.total_tokens,e.protocol,e.usage_detail,
          e.legacy_cached_tokens,e.legacy_implicit_cache_hit_tokens,e.legacy_explicit_cache_read_tokens,
          e.legacy_cache_creation_tokens,e.legacy_explicit_cache_create_5m_tokens,
@@ -162,7 +163,12 @@ export async function readModelUsageHistory(
     models,
     rows,
     next:
-      records.length > rows.length && last ? { before: last.createdAt, beforeId: last.id } : null
+      records.length > rows.length && last
+        ? {
+            before: utcTimestampCursor(last.createdAt, String(page.at(-1)?.['cursor_at'])),
+            beforeId: last.id
+          }
+        : null
   };
 }
 
@@ -183,7 +189,7 @@ async function subjectChoices(
   return (
     await engine.query(
       `SELECT DISTINCT provider_id,model_catalog_id,model_id FROM usage_rollups
-        WHERE tenant_id=? AND ${filter.sql}`,
+        WHERE tenant_id=? AND request_count>0 AND ${filter.sql}`,
       [tenantId, ...filter.params]
     )
   ).rows.map((row) => ({

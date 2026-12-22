@@ -116,6 +116,27 @@ export const KNOWN_VIOLATIONS = [
     owner: 'memory-plugin',
     reason:
       'Node host process spawns uv and propagates process.env to the child; service config itself stays in YAML'
+  },
+  {
+    // The external-agent discovery process manager spawns provider executables:
+    // it inherits the user environment and resolves cmd.exe through ComSpec so
+    // provider CLIs launch the way the user's shell would. No service config
+    // is read from the environment.
+    match:
+      'packages/plugins/src/modules/external-agents/executable-discovery.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'external-agents',
+    reason:
+      'discovery host spawns provider executables with process.env and ComSpec; no service configuration is read'
+  },
+  {
+    // Dev-only rcedit shim: resolving the Electron runtime binary is the
+    // script's whole purpose (stamping the dev taskbar identity). It is a
+    // maintainer tool, never shipped or imported by product code.
+    match:
+      'scripts/setup-dev-shell.mjs:51: desktop-boundary: Electron may only be imported from apps/desktop/src, not scripts/setup-dev-shell.mjs ("electron")',
+    owner: 'desktop',
+    reason:
+      'dev-shell setup resolves the electron binary path to stamp the dev executable identity; maintainer tooling only'
   }
 ];
 
@@ -277,6 +298,15 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       browserEntries.push(resolved.browserTarget);
     }
   }
+  // Vite resolves the system UI globs at build time. Include those clients and
+  // their dependency closure even when no literal import names a given view.
+  const systemClient =
+    /^packages\/plugins\/src\/modules\/(?:system\/(?:android|ios|macos|windows|linux)\/[^/]+|system-shared)\/client\//;
+  for (const file of allFiles) {
+    const rel = relPath(rootDir, file);
+    if (systemClient.test(rel) && isSourceFileName(file) && !CLIENT_TEST_NOISE.test(rel))
+      browserEntries.push(file);
+  }
   const browserOwnedEntries = new Set(browserEntries.map((file) => relPath(rootDir, file)));
   const browserOwnedDirectories = [...browserOwnedEntries]
     .filter((file) => /\/index\.[cm]?[jt]sx?$/.test(file))
@@ -284,7 +314,9 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   const browserOwned = (file) => {
     const path = relPath(rootDir, file);
     return (
-      browserOwnedEntries.has(path) || browserOwnedDirectories.some((dir) => path.startsWith(dir))
+      (systemClient.test(path) && path.endsWith('.css')) ||
+      browserOwnedEntries.has(path) ||
+      browserOwnedDirectories.some((dir) => path.startsWith(dir))
     );
   };
   const clientAliasConfigs = aliasConfigs.filter(
@@ -521,6 +553,8 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       rel === 'src/client/app/pages/PluginLibraryPage.tsx' ||
       rel === 'src/client/app/pages/McpRegistry.tsx' ||
       rel === 'src/client/app/pages/PluginLibraryRecord.tsx' ||
+      rel === 'src/client/app/pages/capabilities/MobileDeviceAccess.tsx' ||
+      rel === 'src/client/app/pages/capabilities/MobilePluginDetail.tsx' ||
       rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
       rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
       rel === 'src/client/app/plugins/catalog/PluginBundledContents.tsx';
@@ -542,6 +576,48 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     // aliasing randomUUID must not evade the frontend identity boundary.
     const clientChecked =
       inClientClosure || (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel));
+    const runtimeHost = [
+      'apps/api/src/desktop-file-plugins.ts',
+      'apps/api/src/desktop-system-plugins.ts',
+      'apps/api/src/desktop-notification-plugin.ts',
+      'apps/api/src/desktop-system-audio.ts',
+      'apps/api/src/personal/applications.ts',
+      'apps/mobile/host/trusted-device-entries.ts',
+      'apps/mobile/host/trusted-device-bundles.ts',
+      'apps/mobile/host/device-handoffs.ts',
+      'apps/mobile/host/mobile-device-discovery.ts',
+      'apps/mobile/host/mobile-device-catalog.ts'
+    ].includes(rel);
+    const sharedView = [
+      'src/client/app/mobileSystemEntry.ts',
+      'src/client/app/pages/pluginDirectory.ts',
+      'src/client/app/plugins/deviceSettings.tsx',
+      'src/client/app/plugins/deviceRuntime.tsx',
+      'src/client/app/plugins/devicePresentations.ts',
+      'src/client/app/session/callPresentation.ts',
+      'src/client/app/session/RunTree.tsx',
+      'src/client/app/session/SessionTimeline.tsx',
+      'src/client/app/genui/deviceApproval.ts'
+    ].includes(rel);
+    if (runtimeHost || sharedView) {
+      const source = sourcesByFile.get(file);
+      const visit = (node) => {
+        if (
+          ts.isStringLiteralLike(node) &&
+          ((sharedView && /^device\.[a-zA-Z]+\./u.test(node.text)) ||
+            /^(?:@keeco\/plugins\/)?(?:ios|android|windows|macos|linux)-[a-z]/u.test(node.text))
+        ) {
+          push(
+            rel,
+            source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+            'system-plugin-owner',
+            'Register system-specific behavior on the owning plugin. Shared hosts and views consume its declared contribution.'
+          );
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
     if (clientChecked) {
       const sf = sourcesByFile.get(file);
       const zodBindings = new Set(
@@ -621,8 +697,27 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       visit(sf);
     }
 
+    const systemOwner =
+      /^packages\/plugins\/src\/modules\/(system-shared|system\/[^/]+\/[^/]+)\//.exec(rel)?.[1];
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      if (
+        (systemOwner || runtimeHost || sharedView) &&
+        resolved?.target &&
+        !CLIENT_TEST_NOISE.test(rel)
+      ) {
+        const target = relPath(rootDir, resolved.target);
+        const owner = /^packages\/plugins\/src\/modules\/(system\/[^/]+\/[^/]+)\//.exec(
+          target
+        )?.[1];
+        if (owner && owner !== systemOwner)
+          push(
+            rel,
+            ref.line,
+            'system-plugin-dependency',
+            'Use the generated registry for system contributions. Share implementations through system-shared.'
+          );
+      }
       if (
         rel.startsWith('packages/plugins/src/') &&
         (spec === '@keeco/execution-plane' ||

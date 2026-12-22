@@ -1,5 +1,7 @@
+import { mountDesktopSystemPlugins } from '../desktop-system-plugins.js';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { openSqliteEgressAuditStore } from '@keeco/connections';
+import { Inject } from '@keeco/cordis';
 import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
 import {
   openSqliteVideoJobStore,
@@ -89,6 +91,7 @@ import {
   createSyncRuntime,
   sqliteTimeParam
 } from '@keeco/session';
+import { applyPersonalDiskWriteReservation } from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
 import type { FastifyRequest } from 'fastify';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -115,6 +118,7 @@ type Later = {
 export async function composeRuntime(d: BootScope) {
   const {
     actorResolution,
+    capacity,
     catalogAccounts,
     catalogServices,
     config,
@@ -136,6 +140,23 @@ export async function composeRuntime(d: BootScope) {
     options.admissionRuns && options.hostProfile !== 'mobile'
       ? await options.hostKey?.nativeComputer?.()
       : null;
+  const permissionPolicy: import('@keeco/harness/runtime/tools').ToolDecisionPolicy = {
+    async decide(facts) {
+      const owner = await d.memoizedOwner();
+      if (!owner) throw new PluginUnavailableError();
+      const actor = {
+        tenantId: owner.tenantId,
+        subjectKind: 'user' as const,
+        subjectId: owner.userId
+      };
+      const binding = await d.permissionPlugin.resolve(actor);
+      const policy = runtime.context.get('permissionControl');
+      if (!binding || !policy) throw new PluginUnavailableError();
+      const decision = await policy.decide(facts);
+      await d.permissionPlugin.assert(actor, binding);
+      return decision;
+    }
+  };
   const runtime = await createLocalPlatformRuntime({
     patches: config.composition.api.filter((entry) => entry.id === 'keeco-websearch'),
     workspaceEntries: [
@@ -147,6 +168,12 @@ export async function composeRuntime(d: BootScope) {
     beforeDatabaseMigrations: async (db) => {
       await pinLegacyOwnerDatabase(db, layout.backupsDir);
       db.beginInitialSchema();
+      // EC-08 wiring (feat/disk-policy): set the preflight's write reservation
+      // after the boot's own schema writes — the reservation admits mutating
+      // batches against free space, and the boot's own writes must never be
+      // gated by it. warn/critical reserve min(256 MiB, ⌊free/4⌋); ok stays
+      // 0/disabled.
+      applyPersonalDiskWriteReservation(db, capacity);
     },
     localOwner: {
       sessionTtlMs: config.identity.sessionTtlMs,
@@ -183,7 +210,7 @@ export async function composeRuntime(d: BootScope) {
                     ]
                   }),
                   d.localPermissions,
-                  runtime.context.get('permissionControl')
+                  permissionPolicy
                 )
               ).decide(input);
             }
@@ -689,38 +716,42 @@ export async function composeRuntime(d: BootScope) {
     links: remoteCloudLinks,
     trust: deviceTrust
   });
-  await runtime.composition.mount({
-    name: '@keeco/plugins/connections',
-    projection: connectionsProjection,
-    plugin: createConnectionsPlugin({
-      ...(credentialStore ? {} : { store: null }),
-      ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
-      egress: runtime.context.egress,
-      hostFacts: localHostFacts,
-      authorization: runtime.context.authorization,
-      evaluatorPort: runtime.context.authorization,
-      remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
-      remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
-      legacyOwner: async (accountId, reader) => {
-        const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
-        const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
-        if (!row) return null;
-        const ownerId = String(row.owner_id);
-        requireOwnerAtCommit(sql + ' AND owner_id=?', [accountId, ownerId]);
-        return ownerId;
-      },
-      resolveOwnerId: async (tenantId, userId, reader) => {
-        const sql = `SELECT h.owner_id FROM host_owners h
+  const connections = createConnectionsPlugin({
+    ...(credentialStore ? {} : { store: null }),
+    ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
+    egress: runtime.context.egress,
+    hostFacts: localHostFacts,
+    authorization: runtime.context.authorization,
+    evaluatorPort: runtime.context.authorization,
+    remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
+    remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
+    legacyOwner: async (accountId, reader) => {
+      const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
+      const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
+      if (!row) return null;
+      const ownerId = String(row.owner_id);
+      requireOwnerAtCommit(sql + ' AND owner_id=?', [accountId, ownerId]);
+      return ownerId;
+    },
+    resolveOwnerId: async (tenantId, userId, reader) => {
+      const sql = `SELECT h.owner_id FROM host_owners h
           JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
           JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
           WHERE h.singleton=1 AND u.status='active' AND h.tenant_id=? AND u.id=?`;
-        const row = (await (reader ?? database).query(sql, [tenantId, userId])).rows[0];
-        if (!row) return null;
-        const ownerId = String(row.owner_id);
-        requireOwnerAtCommit(sql + ' AND h.owner_id=?', [tenantId, userId, ownerId]);
-        return ownerId;
-      }
-    })
+      const row = (await (reader ?? database).query(sql, [tenantId, userId])).rows[0];
+      if (!row) return null;
+      const ownerId = String(row.owner_id);
+      requireOwnerAtCommit(sql + ' AND h.owner_id=?', [tenantId, userId, ownerId]);
+      return ownerId;
+    }
+  });
+  await runtime.composition.mount({
+    name: '@keeco/plugins/connections',
+    projection: connectionsProjection,
+    plugin: {
+      ...connections,
+      inject: Inject.resolve(connections.inject, { sqliteDatabase: null })
+    }
   });
   // 认证方式（§12）：桌面/移动发起授权（含 CLI）；设备码与秘密表单常备。
   await runtime.composition.mount(
@@ -789,10 +820,21 @@ export async function composeRuntime(d: BootScope) {
       projection: starmapProjection
     }
   ]);
+  const desktopSystem = await mountDesktopSystemPlugins({
+    platform: d.hostPlatform,
+    composition: runtime.composition,
+    channel: options.hostProfile === 'mobile' ? undefined : options.hostKey,
+    nativeComputer: !!nativeComputer,
+    authority: d.localHostPlugin,
+    installationId: (key) => d.hostInstallationIds.get(key),
+    owner: () => owners.current()
+  });
   return {
     runtime,
+    desktopSystem,
     nativeComputer,
     commandPlugins,
+    permissionPolicy,
     database,
     localProviderFetch,
     ownerSettings,

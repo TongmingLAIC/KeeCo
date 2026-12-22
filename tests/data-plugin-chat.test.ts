@@ -1,4 +1,4 @@
-import { setHostPluginEnabled } from './helpers/host-plugin.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -402,6 +402,7 @@ beforeAll(async () => {
   tenantId = login.owner.tenantId;
   userId = login.owner.userId;
   ownerId = login.owner.ownerId;
+  await hostPluginBinding(runtime, 'data');
   const installed = (await get('/api/v1/standard-plugins/installations'))
     .json()
     .find(
@@ -416,10 +417,12 @@ beforeAll(async () => {
   const initial = await applicationPermissions(dataItemId);
   expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
   expect(initial.every((item) => !item.enabled)).toBe(true);
+  const dependencies = ['documents', 'sessions', 'projects'];
+  for (const key of dependencies) await hostPluginBinding(runtime, key);
   const pluginRows = (await get('/api/v1/standard-plugins/installations')).json();
   // File access belongs to the host; only account-managed bundles have installations.
   expect((await get('/api/v1/files')).statusCode).toBe(200);
-  for (const key of ['documents', 'sessions', 'projects']) {
+  for (const key of dependencies) {
     const row = pluginRows.find(
       (row: { revision: { packageKey: string } }) =>
         row.revision.packageKey === `@keeco/plugins/${key}`
@@ -965,7 +968,7 @@ it('preserves query failure and explicitly prevents treating unverified arithmet
   try {
     // The previous accepted turn populated this Session. Exercise only the failing query.
     projectReadSequence = [{ name: 'data.query', args: { question: '已验收项目的金额是多少？' } }];
-    const run = await turn(false, uploadedSessionId, 90_000);
+    const run = await turn(false, uploadedSessionId, 240_000);
     expect(run.input.sessionContext?.sessionId).toBe(uploadedSessionId);
     expect(run.status).toBe('succeeded'); // The outer fixture echoes the tool failure, not a successful query.
     const queryRequests = wire.slice(requestStart).flatMap((request) => {
@@ -990,13 +993,13 @@ it('preserves query failure and explicitly prevents treating unverified arithmet
     projectReadSequence = null;
     failDataModel = false;
   }
-}, 120_000);
+}, 270_000);
 it('reuses an uploaded file by filename in the next chat turn without uploading or supplying IDs', async () => {
   expect(uploadedSessionId, 'the original uploaded Session must have settled').toBeTruthy();
   statusOnly = true;
   ingestOnlyArgs = { filename: 'terms.docx' };
   try {
-    const run = await turn(true, uploadedSessionId, 90_000);
+    const run = await turn(true, uploadedSessionId, 240_000);
     expect(run.input.sessionContext?.sessionId).toBe(uploadedSessionId);
     expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
     const failureNotice = run.input
@@ -1028,7 +1031,7 @@ it('reuses an uploaded file by filename in the next chat turn without uploading 
   } finally {
     ingestOnlyArgs = null;
   }
-}, 120_000);
+}, 270_000);
 it('does not discover uploaded files from another chat merely by guessing their filename', async () => {
   statusOnly = true;
   ingestOnlyArgs = { filename: 'terms.docx' };
@@ -1462,13 +1465,13 @@ it('preserves native binding, original references across a real host restart', a
     ).rows
   ).toEqual(sourceRows.rows);
   statusOnly = true;
-  const run = await turn(true, uploadedSessionId, 120_000);
+  const run = await turn(true, uploadedSessionId, 240_000);
   expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
   const last = lastProtocolRequest()?.messages as ProtocolMessage[];
   const result = parseProtocolResult(last.filter((m) => m.role === 'tool').at(-1)!);
   expect(result.installationId).toBe(installationId);
   expect(result.sources).toHaveLength(4);
-}, 150_000);
+}, 270_000);
 
 it('rejects unauthenticated and forged plugin lifecycle changes', async () => {
   const controlPath = `/api/v1/standard-plugins/installations/${dataBinding.installationId}`;

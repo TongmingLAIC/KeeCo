@@ -1,6 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -84,12 +85,18 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
           → {pull.base.ref || interfaceCopy('目标分支不可用')}{' '}
           <code>{pull.base.sha?.slice(0, 8)}</code>
         </p>
+        {pull.updatedAt && (
+          <p>
+            {interfaceCopy('最近更新：')}
+            <time dateTime={pull.updatedAt}>{formatDateTime(pull.updatedAt)}</time>
+          </p>
+        )}
+        {/* The pull list always names the author; the detail must keep it even
+            when there is no description to disclose. */}
+        <p>{interfaceCopy('作者 · {{v0}}', { v0: pull.author || interfaceCopy('未知作者') })}</p>
         {pull.body && (
           <Disclosure>
-            <Disclosure.Summary>
-              {interfaceCopy('说明 · ')}
-              {pull.author || interfaceCopy('未知作者')}
-            </Disclosure.Summary>
+            <Disclosure.Summary>{interfaceCopy('查看说明')}</Disclosure.Summary>
             <p className="repository-review-body">{pull.body}</p>
             {pull.bodyTruncated && <p>{interfaceCopy('说明较长，完整内容请在仓库中查看。')}</p>}
           </Disclosure>

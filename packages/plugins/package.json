@@ -6,6 +6,434 @@
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
+    "./system-ios-scheduled-notifications/icon.svg": {
+      "browser": "./src/modules/system/ios/scheduled-notifications/icon.svg",
+      "import": "./src/modules/system/ios/scheduled-notifications/icon.svg"
+    },
+    "./system-android-alarms/icon.svg": {
+      "browser": "./src/modules/system/android/alarms/icon.svg",
+      "import": "./src/modules/system/android/alarms/icon.svg"
+    },
+    "./system-app-usage/icon.svg": {
+      "browser": "./src/modules/system/android/app-usage/icon.svg",
+      "import": "./src/modules/system/android/app-usage/icon.svg"
+    },
+    "./system-ios-bluetooth/icon.svg": {
+      "browser": "./src/modules/system/ios/bluetooth/icon.svg",
+      "import": "./src/modules/system/ios/bluetooth/icon.svg"
+    },
+    "./system-android-bluetooth/icon.svg": {
+      "browser": "./src/modules/system/android/bluetooth/icon.svg",
+      "import": "./src/modules/system/android/bluetooth/icon.svg"
+    },
+    "./system-calendar/icon.svg": {
+      "browser": "./src/modules/system/macos/calendar/icon.svg",
+      "import": "./src/modules/system/macos/calendar/icon.svg"
+    },
+    "./system-calls/icon.svg": {
+      "browser": "./src/modules/system/android/calls/icon.svg",
+      "import": "./src/modules/system/android/calls/icon.svg"
+    },
+    "./system-ios-contacts/icon.svg": {
+      "browser": "./src/modules/system/ios/contacts/icon.svg",
+      "import": "./src/modules/system/ios/contacts/icon.svg"
+    },
+    "./system-android-contacts/icon.svg": {
+      "browser": "./src/modules/system/android/contacts/icon.svg",
+      "import": "./src/modules/system/android/contacts/icon.svg"
+    },
+    "./system-ios-device-actions/icon.svg": {
+      "browser": "./src/modules/system/ios/device-actions/icon.svg",
+      "import": "./src/modules/system/ios/device-actions/icon.svg"
+    },
+    "./system-android-device-actions/icon.svg": {
+      "browser": "./src/modules/system/android/device-actions/icon.svg",
+      "import": "./src/modules/system/android/device-actions/icon.svg"
+    },
+    "./system-ios-clipboard/icon.svg": {
+      "browser": "./src/modules/system/ios/clipboard/icon.svg",
+      "import": "./src/modules/system/ios/clipboard/icon.svg"
+    },
+    "./system-android-clipboard/icon.svg": {
+      "browser": "./src/modules/system/android/clipboard/icon.svg",
+      "import": "./src/modules/system/android/clipboard/icon.svg"
+    },
+    "./system-ios-dial/icon.svg": {
+      "browser": "./src/modules/system/ios/dial/icon.svg",
+      "import": "./src/modules/system/ios/dial/icon.svg"
+    },
+    "./system-android-dial/icon.svg": {
+      "browser": "./src/modules/system/android/dial/icon.svg",
+      "import": "./src/modules/system/android/dial/icon.svg"
+    },
+    "./system-ios-browser/icon.svg": {
+      "browser": "./src/modules/system/ios/browser/icon.svg",
+      "import": "./src/modules/system/ios/browser/icon.svg"
+    },
+    "./system-android-browser/icon.svg": {
+      "browser": "./src/modules/system/android/browser/icon.svg",
+      "import": "./src/modules/system/android/browser/icon.svg"
+    },
+    "./system-ios-mail/icon.svg": {
+      "browser": "./src/modules/system/ios/mail/icon.svg",
+      "import": "./src/modules/system/ios/mail/icon.svg"
+    },
+    "./system-android-mail/icon.svg": {
+      "browser": "./src/modules/system/android/mail/icon.svg",
+      "import": "./src/modules/system/android/mail/icon.svg"
+    },
+    "./system-ios-nfc-reader/icon.svg": {
+      "browser": "./src/modules/system/ios/nfc-reader/icon.svg",
+      "import": "./src/modules/system/ios/nfc-reader/icon.svg"
+    },
+    "./system-android-nfc-reader/icon.svg": {
+      "browser": "./src/modules/system/android/nfc-reader/icon.svg",
+      "import": "./src/modules/system/android/nfc-reader/icon.svg"
+    },
+    "./system-ios-wifi-info/icon.svg": {
+      "browser": "./src/modules/system/ios/wifi-info/icon.svg",
+      "import": "./src/modules/system/ios/wifi-info/icon.svg"
+    },
+    "./system-android-wifi-info/icon.svg": {
+      "browser": "./src/modules/system/android/wifi-info/icon.svg",
+      "import": "./src/modules/system/android/wifi-info/icon.svg"
+    },
+    "./system-ios-reading-list/icon.svg": {
+      "browser": "./src/modules/system/ios/reading-list/icon.svg",
+      "import": "./src/modules/system/ios/reading-list/icon.svg"
+    },
+    "./system-ios-document-scanner/icon.svg": {
+      "browser": "./src/modules/system/ios/document-scanner/icon.svg",
+      "import": "./src/modules/system/ios/document-scanner/icon.svg"
+    },
+    "./system-ios-translation/icon.svg": {
+      "browser": "./src/modules/system/ios/translation/icon.svg",
+      "import": "./src/modules/system/ios/translation/icon.svg"
+    },
+    "./system-android-signals/icon.svg": {
+      "browser": "./src/modules/system/android/signals/icon.svg",
+      "import": "./src/modules/system/android/signals/icon.svg"
+    },
+    "./system-ios-camera/icon.svg": {
+      "browser": "./src/modules/system/ios/camera/icon.svg",
+      "import": "./src/modules/system/ios/camera/icon.svg"
+    },
+    "./system-ios-speech/icon.svg": {
+      "browser": "./src/modules/system/ios/speech/icon.svg",
+      "import": "./src/modules/system/ios/speech/icon.svg"
+    },
+    "./system-ios-recording/icon.svg": {
+      "browser": "./src/modules/system/ios/recording/icon.svg",
+      "import": "./src/modules/system/ios/recording/icon.svg"
+    },
+    "./system-ios-shortcuts/icon.svg": {
+      "browser": "./src/modules/system/ios/shortcuts/icon.svg",
+      "import": "./src/modules/system/ios/shortcuts/icon.svg"
+    },
+    "./system-ios-focus/icon.svg": {
+      "browser": "./src/modules/system/ios/focus/icon.svg",
+      "import": "./src/modules/system/ios/focus/icon.svg"
+    },
+    "./system-ios-notifications/icon.svg": {
+      "browser": "./src/modules/system/ios/notifications/icon.svg",
+      "import": "./src/modules/system/ios/notifications/icon.svg"
+    },
+    "./system-ios-alarms/icon.svg": {
+      "browser": "./src/modules/system/ios/alarms/icon.svg",
+      "import": "./src/modules/system/ios/alarms/icon.svg"
+    },
+    "./system-android-camera/icon.svg": {
+      "browser": "./src/modules/system/android/camera/icon.svg",
+      "import": "./src/modules/system/android/camera/icon.svg"
+    },
+    "./system-android-speech/icon.svg": {
+      "browser": "./src/modules/system/android/speech/icon.svg",
+      "import": "./src/modules/system/android/speech/icon.svg"
+    },
+    "./system-android-recording/icon.svg": {
+      "browser": "./src/modules/system/android/recording/icon.svg",
+      "import": "./src/modules/system/android/recording/icon.svg"
+    },
+    "./system-android-notifications/icon.svg": {
+      "browser": "./src/modules/system/android/notifications/icon.svg",
+      "import": "./src/modules/system/android/notifications/icon.svg"
+    },
+    "./system-android-notes/icon.svg": {
+      "browser": "./src/modules/system/android/notes/icon.svg",
+      "import": "./src/modules/system/android/notes/icon.svg"
+    },
+    "./system-android-apps/icon.svg": {
+      "browser": "./src/modules/system/android/apps/icon.svg",
+      "import": "./src/modules/system/android/apps/icon.svg"
+    },
+    "./system-android-clock/icon.svg": {
+      "browser": "./src/modules/system/android/clock/icon.svg",
+      "import": "./src/modules/system/android/clock/icon.svg"
+    },
+    "./system-android-maps/icon.svg": {
+      "browser": "./src/modules/system/android/maps/icon.svg",
+      "import": "./src/modules/system/android/maps/icon.svg"
+    },
+    "./system-android-steps/icon.svg": {
+      "browser": "./src/modules/system/android/steps/icon.svg",
+      "import": "./src/modules/system/android/steps/icon.svg"
+    },
+    "./system-android-usb/icon.svg": {
+      "browser": "./src/modules/system/android/usb/icon.svg",
+      "import": "./src/modules/system/android/usb/icon.svg"
+    },
+    "./system-android-media/icon.svg": {
+      "browser": "./src/modules/system/android/media/icon.svg",
+      "import": "./src/modules/system/android/media/icon.svg"
+    },
+    "./system-android-launcher/icon.svg": {
+      "browser": "./src/modules/system/android/launcher/icon.svg",
+      "import": "./src/modules/system/android/launcher/icon.svg"
+    },
+    "./system-ios-launcher/icon.svg": {
+      "browser": "./src/modules/system/ios/launcher/icon.svg",
+      "import": "./src/modules/system/ios/launcher/icon.svg"
+    },
+    "./system-android-provider/icon.svg": {
+      "browser": "./src/modules/system/android/provider/icon.svg",
+      "import": "./src/modules/system/android/provider/icon.svg"
+    },
+    "./system-ios-provider/icon.svg": {
+      "browser": "./src/modules/system/ios/provider/icon.svg",
+      "import": "./src/modules/system/ios/provider/icon.svg"
+    },
+    "./system-ios-print/icon.svg": {
+      "browser": "./src/modules/system/ios/print/icon.svg",
+      "import": "./src/modules/system/ios/print/icon.svg"
+    },
+    "./system-ios-health/icon.svg": {
+      "browser": "./src/modules/system/ios/health/icon.svg",
+      "import": "./src/modules/system/ios/health/icon.svg"
+    },
+    "./system-ios-screen-time/icon.svg": {
+      "browser": "./src/modules/system/ios/screen-time/icon.svg",
+      "import": "./src/modules/system/ios/screen-time/icon.svg"
+    },
+    "./system-android-print/icon.svg": {
+      "browser": "./src/modules/system/android/print/icon.svg",
+      "import": "./src/modules/system/android/print/icon.svg"
+    },
+    "./system-android-health/icon.svg": {
+      "browser": "./src/modules/system/android/health/icon.svg",
+      "import": "./src/modules/system/android/health/icon.svg"
+    },
+    "./system-android-assistant/icon.svg": {
+      "browser": "./src/modules/system/android/assistant/icon.svg",
+      "import": "./src/modules/system/android/assistant/icon.svg"
+    },
+    "./system-android-nfc/icon.svg": {
+      "browser": "./src/modules/system/android/nfc/icon.svg",
+      "import": "./src/modules/system/android/nfc/icon.svg"
+    },
+    "./system-android-wifi/icon.svg": {
+      "browser": "./src/modules/system/android/wifi/icon.svg",
+      "import": "./src/modules/system/android/wifi/icon.svg"
+    },
+    "./system-ios-wifi/icon.svg": {
+      "browser": "./src/modules/system/ios/wifi/icon.svg",
+      "import": "./src/modules/system/ios/wifi/icon.svg"
+    },
+    "./system-android-bluetooth-le/icon.svg": {
+      "browser": "./src/modules/system/android/bluetooth-le/icon.svg",
+      "import": "./src/modules/system/android/bluetooth-le/icon.svg"
+    },
+    "./system-android-accessibility/icon.svg": {
+      "browser": "./src/modules/system/android/accessibility/icon.svg",
+      "import": "./src/modules/system/android/accessibility/icon.svg"
+    },
+    "./system-android-device-policy/icon.svg": {
+      "browser": "./src/modules/system/android/device-policy/icon.svg",
+      "import": "./src/modules/system/android/device-policy/icon.svg"
+    },
+    "./system-android-phone/icon.svg": {
+      "browser": "./src/modules/system/android/phone/icon.svg",
+      "import": "./src/modules/system/android/phone/icon.svg"
+    },
+    "./system-android-messaging/icon.svg": {
+      "browser": "./src/modules/system/android/messaging/icon.svg",
+      "import": "./src/modules/system/android/messaging/icon.svg"
+    },
+    "./system-ios-carrier-messaging/icon.svg": {
+      "browser": "./src/modules/system/ios/carrier-messaging/icon.svg",
+      "import": "./src/modules/system/ios/carrier-messaging/icon.svg"
+    },
+    "./system-android-call-screening/icon.svg": {
+      "browser": "./src/modules/system/android/call-screening/icon.svg",
+      "import": "./src/modules/system/android/call-screening/icon.svg"
+    },
+    "./system-android-package-installer/icon.svg": {
+      "browser": "./src/modules/system/android/package-installer/icon.svg",
+      "import": "./src/modules/system/android/package-installer/icon.svg"
+    },
+    "./system-ios-dialer/icon.svg": {
+      "browser": "./src/modules/system/ios/dialer/icon.svg",
+      "import": "./src/modules/system/ios/dialer/icon.svg"
+    },
+    "./system-android-downloads/icon.svg": {
+      "browser": "./src/modules/system/android/downloads/icon.svg",
+      "import": "./src/modules/system/android/downloads/icon.svg"
+    },
+    "./system-ios-files/icon.svg": {
+      "browser": "./src/modules/system/ios/files/icon.svg",
+      "import": "./src/modules/system/ios/files/icon.svg"
+    },
+    "./system-ios-share/icon.svg": {
+      "browser": "./src/modules/system/ios/share/icon.svg",
+      "import": "./src/modules/system/ios/share/icon.svg"
+    },
+    "./system-android-files/icon.svg": {
+      "browser": "./src/modules/system/android/files/icon.svg",
+      "import": "./src/modules/system/android/files/icon.svg"
+    },
+    "./system-android-share/icon.svg": {
+      "browser": "./src/modules/system/android/share/icon.svg",
+      "import": "./src/modules/system/android/share/icon.svg"
+    },
+    "./system-macos-computer/icon.svg": {
+      "browser": "./src/modules/system/macos/computer/icon.svg",
+      "import": "./src/modules/system/macos/computer/icon.svg"
+    },
+    "./system-windows-computer/icon.svg": {
+      "browser": "./src/modules/system/windows/computer/icon.svg",
+      "import": "./src/modules/system/windows/computer/icon.svg"
+    },
+    "./system-macos-terminal/icon.svg": {
+      "browser": "./src/modules/system/macos/terminal/icon.svg",
+      "import": "./src/modules/system/macos/terminal/icon.svg"
+    },
+    "./system-windows-terminal/icon.svg": {
+      "browser": "./src/modules/system/windows/terminal/icon.svg",
+      "import": "./src/modules/system/windows/terminal/icon.svg"
+    },
+    "./system-macos-search/icon.svg": {
+      "browser": "./src/modules/system/macos/search/icon.svg",
+      "import": "./src/modules/system/macos/search/icon.svg"
+    },
+    "./system-windows-search/icon.svg": {
+      "browser": "./src/modules/system/windows/search/icon.svg",
+      "import": "./src/modules/system/windows/search/icon.svg"
+    },
+    "./system-macos-system-audio/icon.svg": {
+      "browser": "./src/modules/system/macos/system-audio/icon.svg",
+      "import": "./src/modules/system/macos/system-audio/icon.svg"
+    },
+    "./system-windows-system-audio/icon.svg": {
+      "browser": "./src/modules/system/windows/system-audio/icon.svg",
+      "import": "./src/modules/system/windows/system-audio/icon.svg"
+    },
+    "./system-macos-notifications/icon.svg": {
+      "browser": "./src/modules/system/macos/notifications/icon.svg",
+      "import": "./src/modules/system/macos/notifications/icon.svg"
+    },
+    "./system-windows-notifications/icon.svg": {
+      "browser": "./src/modules/system/windows/notifications/icon.svg",
+      "import": "./src/modules/system/windows/notifications/icon.svg"
+    },
+    "./system-macos-files/icon.svg": {
+      "browser": "./src/modules/system/macos/files/icon.svg",
+      "import": "./src/modules/system/macos/files/icon.svg"
+    },
+    "./system-macos-share/icon.svg": {
+      "browser": "./src/modules/system/macos/share/icon.svg",
+      "import": "./src/modules/system/macos/share/icon.svg"
+    },
+    "./system-windows-files/icon.svg": {
+      "browser": "./src/modules/system/windows/files/icon.svg",
+      "import": "./src/modules/system/windows/files/icon.svg"
+    },
+    "./system-windows-share/icon.svg": {
+      "browser": "./src/modules/system/windows/share/icon.svg",
+      "import": "./src/modules/system/windows/share/icon.svg"
+    },
+    "./system-linux-files/icon.svg": {
+      "browser": "./src/modules/system/linux/files/icon.svg",
+      "import": "./src/modules/system/linux/files/icon.svg"
+    },
+    "./system-linux-share/icon.svg": {
+      "browser": "./src/modules/system/linux/share/icon.svg",
+      "import": "./src/modules/system/linux/share/icon.svg"
+    },
+    "./system-home/icon.svg": {
+      "browser": "./src/modules/system/ios/home/icon.svg",
+      "import": "./src/modules/system/ios/home/icon.svg"
+    },
+    "./system-ios-location/icon.svg": {
+      "browser": "./src/modules/system/ios/location/icon.svg",
+      "import": "./src/modules/system/ios/location/icon.svg"
+    },
+    "./system-android-location/icon.svg": {
+      "browser": "./src/modules/system/android/location/icon.svg",
+      "import": "./src/modules/system/android/location/icon.svg"
+    },
+    "./system-motion/icon.svg": {
+      "browser": "./src/modules/system/ios/motion/icon.svg",
+      "import": "./src/modules/system/ios/motion/icon.svg"
+    },
+    "./system-ios-music/icon.svg": {
+      "browser": "./src/modules/system/ios/music/icon.svg",
+      "import": "./src/modules/system/ios/music/icon.svg"
+    },
+    "./system-android-music/icon.svg": {
+      "browser": "./src/modules/system/android/music/icon.svg",
+      "import": "./src/modules/system/android/music/icon.svg"
+    },
+    "./system-notification-access/icon.svg": {
+      "browser": "./src/modules/system/android/notification-access/icon.svg",
+      "import": "./src/modules/system/android/notification-access/icon.svg"
+    },
+    "./system-ios-phone-settings/icon.svg": {
+      "browser": "./src/modules/system/ios/phone-settings/icon.svg",
+      "import": "./src/modules/system/ios/phone-settings/icon.svg"
+    },
+    "./system-android-phone-settings/icon.svg": {
+      "browser": "./src/modules/system/android/phone-settings/icon.svg",
+      "import": "./src/modules/system/android/phone-settings/icon.svg"
+    },
+    "./system-ios-photos/icon.svg": {
+      "browser": "./src/modules/system/ios/photos/icon.svg",
+      "import": "./src/modules/system/ios/photos/icon.svg"
+    },
+    "./system-android-photos/icon.svg": {
+      "browser": "./src/modules/system/android/photos/icon.svg",
+      "import": "./src/modules/system/android/photos/icon.svg"
+    },
+    "./system-reminders/icon.svg": {
+      "browser": "./src/modules/system/ios/reminders/icon.svg",
+      "import": "./src/modules/system/ios/reminders/icon.svg"
+    },
+    "./system-ios-calendar/icon.svg": {
+      "browser": "./src/modules/system/ios/calendar/icon.svg",
+      "import": "./src/modules/system/ios/calendar/icon.svg"
+    },
+    "./system-android-calendar/icon.svg": {
+      "browser": "./src/modules/system/android/calendar/icon.svg",
+      "import": "./src/modules/system/android/calendar/icon.svg"
+    },
+    "./system-ios-sms/icon.svg": {
+      "browser": "./src/modules/system/ios/sms/icon.svg",
+      "import": "./src/modules/system/ios/sms/icon.svg"
+    },
+    "./system-android-sms/icon.svg": {
+      "browser": "./src/modules/system/android/sms/icon.svg",
+      "import": "./src/modules/system/android/sms/icon.svg"
+    },
+    "./system-weather/icon.svg": {
+      "browser": "./src/modules/system/ios/weather/icon.svg",
+      "import": "./src/modules/system/ios/weather/icon.svg"
+    },
+    "./device-execution/icon.svg": {
+      "browser": "./src/modules/device-execution/icon.svg",
+      "import": "./src/modules/device-execution/icon.svg"
+    },
+    "./wechat/icon.svg": {
+      "browser": "./src/modules/wechat/icon.svg",
+      "import": "./src/modules/wechat/icon.svg"
+    },
     "./compatibility/dsh": {
       "types": "./dist/compatibility/dsh/client-target.d.ts",
       "import": "./dist/compatibility/dsh/client-target.js"
@@ -13,6 +441,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./platform-links": {
+      "types": "./dist/platform-links.d.ts",
+      "import": "./dist/platform-links.js"
     },
     "./composition": {
       "keeco-source": "./src/composition/index.ts",
@@ -22,6 +454,11 @@
     "./catalog": {
       "types": "./dist/modules/index.d.ts",
       "import": "./dist/modules/index.js"
+    },
+    "./catalog/portable": {
+      "keeco-source": "./src/modules/catalog.ts",
+      "types": "./dist/modules/catalog.d.ts",
+      "import": "./dist/modules/catalog.js"
     },
     "./agents": {
       "keeco-source": "./src/modules/agents/index.ts",
@@ -33,6 +470,22 @@
       "import": "./src/modules/appweave/icon.svg"
     },
     "./authoring": "./dist/modules/authoring/index.js",
+    "./authoring/agent-creator/icon.svg": {
+      "browser": "./src/modules/authoring/agent-creator/icon.svg",
+      "import": "./src/modules/authoring/agent-creator/icon.svg"
+    },
+    "./authoring/agent-optimizer/icon.svg": {
+      "browser": "./src/modules/authoring/agent-optimizer/icon.svg",
+      "import": "./src/modules/authoring/agent-optimizer/icon.svg"
+    },
+    "./authoring/skill-creator/icon.svg": {
+      "browser": "./src/modules/authoring/skill-creator/icon.svg",
+      "import": "./src/modules/authoring/skill-creator/icon.svg"
+    },
+    "./authoring/skill-optimizer/icon.svg": {
+      "browser": "./src/modules/authoring/skill-optimizer/icon.svg",
+      "import": "./src/modules/authoring/skill-optimizer/icon.svg"
+    },
     "./authoring/icon.svg": {
       "browser": "./src/modules/authoring/icon.svg",
       "import": "./src/modules/authoring/icon.svg"
@@ -324,6 +777,26 @@
       "browser": "./src/modules/starmap/identity.ts",
       "import": "./dist/modules/starmap/identity.js"
     },
+    "./calendar/identity": {
+      "types": "./src/modules/system/macos/calendar/identity.ts",
+      "browser": "./src/modules/system/macos/calendar/identity.ts",
+      "import": "./dist/modules/system/macos/calendar/identity.js"
+    },
+    "./calendar/client": {
+      "types": "./src/modules/system/macos/calendar/client/index.tsx",
+      "browser": "./src/modules/system/macos/calendar/client/index.tsx",
+      "import": "./src/modules/system/macos/calendar/client/index.tsx"
+    },
+    "./computer/identity": {
+      "types": "./src/modules/device-execution/identity.ts",
+      "browser": "./src/modules/device-execution/identity.ts",
+      "import": "./dist/modules/device-execution/identity.js"
+    },
+    "./computer/client": {
+      "types": "./src/modules/device-execution/client/index.tsx",
+      "browser": "./src/modules/device-execution/client/index.tsx",
+      "import": "./src/modules/device-execution/client/index.tsx"
+    },
     "./starmap/client": {
       "types": "./src/modules/starmap/client/index.tsx",
       "browser": "./src/modules/starmap/client/index.tsx",
@@ -336,10 +809,31 @@
     },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
-    "./workspace-files/local-path-search": {
-      "types": "./dist/modules/workspace-files/local-path-search.d.ts",
-      "keeco-source": "./src/modules/workspace-files/local-path-search.ts",
-      "import": "./dist/modules/workspace-files/local-path-search.js"
+    "./system-shared/desktop-file-copy": {
+      "keeco-source": "./src/modules/system-shared/desktop-file-copy.ts",
+      "browser": "./src/modules/system-shared/desktop-file-copy.ts",
+      "types": "./dist/modules/system-shared/desktop-file-copy.d.ts",
+      "import": "./dist/modules/system-shared/desktop-file-copy.js"
+    },
+    "./system-shared/desktop-files": {
+      "types": "./dist/modules/system-shared/desktop-files.d.ts",
+      "keeco-source": "./src/modules/system-shared/desktop-files.ts",
+      "import": "./dist/modules/system-shared/desktop-files.js"
+    },
+    "./system-shared/desktop-files/client": {
+      "types": "./src/modules/system-shared/client/NativeFileActions.tsx",
+      "browser": "./src/modules/system-shared/client/NativeFileActions.tsx",
+      "import": "./src/modules/system-shared/client/NativeFileActions.tsx"
+    },
+    "./system-shared/desktop-files/client/NativeFileActions.css": {
+      "types": "./src/modules/system-shared/client/NativeFileActions.css",
+      "browser": "./src/modules/system-shared/client/NativeFileActions.css",
+      "import": "./src/modules/system-shared/client/NativeFileActions.css"
+    },
+    "./system-shared/local-path-search": {
+      "types": "./dist/modules/system-shared/local-path-search.d.ts",
+      "keeco-source": "./src/modules/system-shared/local-path-search.ts",
+      "import": "./dist/modules/system-shared/local-path-search.js"
     },
     "./workspace-files": {
       "types": "./dist/modules/workspace-files/index.d.ts",
@@ -402,6 +896,11 @@
       "keeco-source": "./src/modules/meeting/portable.ts",
       "types": "./dist/modules/meeting/portable.d.ts",
       "import": "./dist/releases/meeting/dist/portable.mjs"
+    },
+    "./meeting/tool-contract": {
+      "types": "./src/modules/meeting/tool-contract.ts",
+      "browser": "./src/modules/meeting/tool-contract.ts",
+      "import": "./dist/modules/meeting/tool-contract.js"
     },
     "./meeting/client": {
       "types": "./src/modules/meeting/client/index.tsx",
@@ -501,6 +1000,38 @@
       "types": "./dist/modules/memory/portable.d.ts",
       "import": "./dist/modules/memory/portable.js"
     },
+    "./composition/system-device": {
+      "keeco-source": "./src/composition/system-device.generated.ts",
+      "types": "./dist/composition/system-device.generated.d.ts",
+      "import": "./dist/composition/system-device.generated.js"
+    },
+    "./system-shared/recorded-device": {
+      "types": "./src/modules/system-shared/client/recordedDevice.tsx",
+      "browser": "./src/modules/system-shared/client/recordedDevice.tsx",
+      "import": "./src/modules/system-shared/client/recordedDevice.tsx"
+    },
+    "./system-shared/reviews": {
+      "types": "./src/modules/system-shared/client/reviews/core.tsx",
+      "browser": "./src/modules/system-shared/client/reviews/core.tsx",
+      "import": "./src/modules/system-shared/client/reviews/core.tsx"
+    },
+    "./composition/system-ui": {
+      "keeco-source": "./src/composition/system-ui.generated.ts",
+      "browser": "./src/composition/system-ui.generated.ts",
+      "types": "./dist/composition/system-ui.generated.d.ts",
+      "import": "./dist/composition/system-ui.generated.js"
+    },
+    "./system-shared/discovery": {
+      "keeco-source": "./src/modules/system-shared/discovery/index.ts",
+      "types": "./dist/modules/system-shared/discovery/index.d.ts",
+      "import": "./dist/modules/system-shared/discovery/index.js"
+    },
+    "./system-shared/health": {
+      "keeco-source": "./src/modules/system-shared/health.ts",
+      "browser": "./src/modules/system-shared/health.ts",
+      "types": "./dist/modules/system-shared/health.d.ts",
+      "import": "./dist/modules/system-shared/health.js"
+    },
     "./composition/ui-state": {
       "types": "./dist/composition/ui-state.d.ts",
       "import": "./dist/composition/ui-state.js"
@@ -523,6 +1054,11 @@
       "keeco-source": "./src/modules/office/portable.ts",
       "types": "./dist/modules/office/portable.d.ts",
       "import": "./dist/releases/documents/dist/portable.mjs"
+    },
+    "./documents/write-operations": {
+      "types": "./src/modules/office/write-operations.ts",
+      "browser": "./src/modules/office/write-operations.ts",
+      "import": "./dist/modules/office/write-operations.js"
     },
     "./directory/personal-repository": {
       "types": "./dist/modules/directory/personal-repository.d.ts",
@@ -1215,11 +1751,6 @@
       "browser": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
       "default": "./src/modules/feishu/src/client/FeishuCalendarField.tsx"
     },
-    "./agenda/client/SystemCalendarAccess": {
-      "types": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
-      "browser": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
-      "import": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx"
-    },
     "./connections/client/FeishuPermissions": {
       "types": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
       "browser": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
@@ -1239,6 +1770,11 @@
       "types": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "browser": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/api/agentLifecycle.ts"
+    },
+    "./authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
     },
     "./knowledge/client/api/knowledge": {
       "types": "./src/modules/knowledge/client/api/knowledge.ts",
@@ -1481,17 +2017,28 @@
       "import": "./dist/releases/linkee-community/dist/plugin.mjs"
     },
     "./linkee-community/package.json": "./dist/releases/linkee-community/package.json",
-    "./photos": {
-      "keeco-source": "./src/modules/system-photos/entry.ts",
-      "types": "./dist/modules/system-photos/entry.d.ts",
-      "import": "./dist/releases/photos/dist/plugin.mjs"
+    "./ios-photos": {
+      "keeco-source": "./src/modules/system/ios/photos/entry.ts",
+      "types": "./dist/modules/system/ios/photos/entry.d.ts",
+      "import": "./dist/releases/ios-photos/dist/plugin.mjs"
     },
-    "./photos/mobile": {
-      "keeco-source": "./src/modules/system-photos/mobile.ts",
-      "types": "./dist/modules/system-photos/mobile.d.ts",
-      "import": "./dist/releases/photos/dist/mobile.mjs"
+    "./android-photos": {
+      "keeco-source": "./src/modules/system/android/photos/entry.ts",
+      "types": "./dist/modules/system/android/photos/entry.d.ts",
+      "import": "./dist/releases/android-photos/dist/plugin.mjs"
     },
-    "./photos/package.json": "./dist/releases/photos/package.json",
+    "./ios-photos/mobile": {
+      "keeco-source": "./src/modules/system/ios/photos/mobile.ts",
+      "types": "./dist/modules/system/ios/photos/mobile.d.ts",
+      "import": "./dist/releases/ios-photos/dist/mobile.mjs"
+    },
+    "./android-photos/mobile": {
+      "keeco-source": "./src/modules/system/android/photos/mobile.ts",
+      "types": "./dist/modules/system/android/photos/mobile.d.ts",
+      "import": "./dist/releases/android-photos/dist/mobile.mjs"
+    },
+    "./ios-photos/package.json": "./dist/releases/ios-photos/package.json",
+    "./android-photos/package.json": "./dist/releases/android-photos/package.json",
     "./documents": {
       "keeco-source": "./src/modules/office/entry.ts",
       "types": "./dist/modules/office/entry.d.ts",
@@ -1512,6 +2059,11 @@
       "types": "./src/modules/feishu/src/client/index.tsx",
       "browser": "./src/modules/feishu/src/client/index.tsx",
       "default": "./src/modules/feishu/src/client/index.tsx"
+    },
+    "./feishu/mobile": {
+      "keeco-source": "./src/modules/feishu/mobile.ts",
+      "types": "./dist/modules/feishu/mobile.d.ts",
+      "import": "./dist/releases/feishu/dist/mobile.mjs"
     },
     "./feishu/authorization-url": {
       "keeco-source": "./src/modules/feishu/src/authorization-url.ts",
@@ -1578,17 +2130,204 @@
       "import": "./dist/releases/directory/dist/mobile.mjs"
     },
     "./directory/package.json": "./dist/releases/directory/package.json",
-    "./device-actions": {
-      "keeco-source": "./src/modules/system-device-actions/entry.ts",
-      "types": "./dist/modules/system-device-actions/entry.d.ts",
-      "import": "./dist/releases/device-actions/dist/plugin.mjs"
+    "./ios-device-actions": {
+      "keeco-source": "./src/modules/system/ios/device-actions/entry.ts",
+      "types": "./dist/modules/system/ios/device-actions/entry.d.ts",
+      "import": "./dist/releases/ios-device-actions/dist/plugin.mjs"
     },
-    "./device-actions/mobile": {
-      "keeco-source": "./src/modules/system-device-actions/mobile.ts",
-      "types": "./dist/modules/system-device-actions/mobile.d.ts",
-      "import": "./dist/releases/device-actions/dist/mobile.mjs"
+    "./android-device-actions": {
+      "keeco-source": "./src/modules/system/android/device-actions/entry.ts",
+      "types": "./dist/modules/system/android/device-actions/entry.d.ts",
+      "import": "./dist/releases/android-device-actions/dist/plugin.mjs"
     },
-    "./device-actions/package.json": "./dist/releases/device-actions/package.json",
+    "./ios-clipboard": {
+      "keeco-source": "./src/modules/system/ios/clipboard/entry.ts",
+      "types": "./dist/modules/system/ios/clipboard/entry.d.ts",
+      "import": "./dist/releases/ios-clipboard/dist/plugin.mjs"
+    },
+    "./android-clipboard": {
+      "keeco-source": "./src/modules/system/android/clipboard/entry.ts",
+      "types": "./dist/modules/system/android/clipboard/entry.d.ts",
+      "import": "./dist/releases/android-clipboard/dist/plugin.mjs"
+    },
+    "./ios-dial": {
+      "keeco-source": "./src/modules/system/ios/dial/entry.ts",
+      "types": "./dist/modules/system/ios/dial/entry.d.ts",
+      "import": "./dist/releases/ios-dial/dist/plugin.mjs"
+    },
+    "./android-dial": {
+      "keeco-source": "./src/modules/system/android/dial/entry.ts",
+      "types": "./dist/modules/system/android/dial/entry.d.ts",
+      "import": "./dist/releases/android-dial/dist/plugin.mjs"
+    },
+    "./ios-browser": {
+      "keeco-source": "./src/modules/system/ios/browser/entry.ts",
+      "types": "./dist/modules/system/ios/browser/entry.d.ts",
+      "import": "./dist/releases/ios-browser/dist/plugin.mjs"
+    },
+    "./android-browser": {
+      "keeco-source": "./src/modules/system/android/browser/entry.ts",
+      "types": "./dist/modules/system/android/browser/entry.d.ts",
+      "import": "./dist/releases/android-browser/dist/plugin.mjs"
+    },
+    "./ios-mail": {
+      "keeco-source": "./src/modules/system/ios/mail/entry.ts",
+      "types": "./dist/modules/system/ios/mail/entry.d.ts",
+      "import": "./dist/releases/ios-mail/dist/plugin.mjs"
+    },
+    "./android-mail": {
+      "keeco-source": "./src/modules/system/android/mail/entry.ts",
+      "types": "./dist/modules/system/android/mail/entry.d.ts",
+      "import": "./dist/releases/android-mail/dist/plugin.mjs"
+    },
+    "./ios-nfc-reader": {
+      "keeco-source": "./src/modules/system/ios/nfc-reader/entry.ts",
+      "types": "./dist/modules/system/ios/nfc-reader/entry.d.ts",
+      "import": "./dist/releases/ios-nfc-reader/dist/plugin.mjs"
+    },
+    "./android-nfc-reader": {
+      "keeco-source": "./src/modules/system/android/nfc-reader/entry.ts",
+      "types": "./dist/modules/system/android/nfc-reader/entry.d.ts",
+      "import": "./dist/releases/android-nfc-reader/dist/plugin.mjs"
+    },
+    "./ios-wifi-info": {
+      "keeco-source": "./src/modules/system/ios/wifi-info/entry.ts",
+      "types": "./dist/modules/system/ios/wifi-info/entry.d.ts",
+      "import": "./dist/releases/ios-wifi-info/dist/plugin.mjs"
+    },
+    "./android-wifi-info": {
+      "keeco-source": "./src/modules/system/android/wifi-info/entry.ts",
+      "types": "./dist/modules/system/android/wifi-info/entry.d.ts",
+      "import": "./dist/releases/android-wifi-info/dist/plugin.mjs"
+    },
+    "./ios-reading-list": {
+      "keeco-source": "./src/modules/system/ios/reading-list/entry.ts",
+      "types": "./dist/modules/system/ios/reading-list/entry.d.ts",
+      "import": "./dist/releases/ios-reading-list/dist/plugin.mjs"
+    },
+    "./ios-document-scanner": {
+      "keeco-source": "./src/modules/system/ios/document-scanner/entry.ts",
+      "types": "./dist/modules/system/ios/document-scanner/entry.d.ts",
+      "import": "./dist/releases/ios-document-scanner/dist/plugin.mjs"
+    },
+    "./ios-translation": {
+      "keeco-source": "./src/modules/system/ios/translation/entry.ts",
+      "types": "./dist/modules/system/ios/translation/entry.d.ts",
+      "import": "./dist/releases/ios-translation/dist/plugin.mjs"
+    },
+    "./android-signals": {
+      "keeco-source": "./src/modules/system/android/signals/entry.ts",
+      "types": "./dist/modules/system/android/signals/entry.d.ts",
+      "import": "./dist/releases/android-signals/dist/plugin.mjs"
+    },
+    "./ios-device-actions/mobile": {
+      "keeco-source": "./src/modules/system/ios/device-actions/mobile.ts",
+      "types": "./dist/modules/system/ios/device-actions/mobile.d.ts",
+      "import": "./dist/releases/ios-device-actions/dist/mobile.mjs"
+    },
+    "./android-device-actions/mobile": {
+      "keeco-source": "./src/modules/system/android/device-actions/mobile.ts",
+      "types": "./dist/modules/system/android/device-actions/mobile.d.ts",
+      "import": "./dist/releases/android-device-actions/dist/mobile.mjs"
+    },
+    "./ios-clipboard/mobile": {
+      "keeco-source": "./src/modules/system/ios/clipboard/mobile.ts",
+      "types": "./dist/modules/system/ios/clipboard/mobile.d.ts",
+      "import": "./dist/releases/ios-clipboard/dist/mobile.mjs"
+    },
+    "./android-clipboard/mobile": {
+      "keeco-source": "./src/modules/system/android/clipboard/mobile.ts",
+      "types": "./dist/modules/system/android/clipboard/mobile.d.ts",
+      "import": "./dist/releases/android-clipboard/dist/mobile.mjs"
+    },
+    "./ios-dial/mobile": {
+      "keeco-source": "./src/modules/system/ios/dial/mobile.ts",
+      "types": "./dist/modules/system/ios/dial/mobile.d.ts",
+      "import": "./dist/releases/ios-dial/dist/mobile.mjs"
+    },
+    "./android-dial/mobile": {
+      "keeco-source": "./src/modules/system/android/dial/mobile.ts",
+      "types": "./dist/modules/system/android/dial/mobile.d.ts",
+      "import": "./dist/releases/android-dial/dist/mobile.mjs"
+    },
+    "./ios-browser/mobile": {
+      "keeco-source": "./src/modules/system/ios/browser/mobile.ts",
+      "types": "./dist/modules/system/ios/browser/mobile.d.ts",
+      "import": "./dist/releases/ios-browser/dist/mobile.mjs"
+    },
+    "./android-browser/mobile": {
+      "keeco-source": "./src/modules/system/android/browser/mobile.ts",
+      "types": "./dist/modules/system/android/browser/mobile.d.ts",
+      "import": "./dist/releases/android-browser/dist/mobile.mjs"
+    },
+    "./ios-mail/mobile": {
+      "keeco-source": "./src/modules/system/ios/mail/mobile.ts",
+      "types": "./dist/modules/system/ios/mail/mobile.d.ts",
+      "import": "./dist/releases/ios-mail/dist/mobile.mjs"
+    },
+    "./android-mail/mobile": {
+      "keeco-source": "./src/modules/system/android/mail/mobile.ts",
+      "types": "./dist/modules/system/android/mail/mobile.d.ts",
+      "import": "./dist/releases/android-mail/dist/mobile.mjs"
+    },
+    "./ios-nfc-reader/mobile": {
+      "keeco-source": "./src/modules/system/ios/nfc-reader/mobile.ts",
+      "types": "./dist/modules/system/ios/nfc-reader/mobile.d.ts",
+      "import": "./dist/releases/ios-nfc-reader/dist/mobile.mjs"
+    },
+    "./android-nfc-reader/mobile": {
+      "keeco-source": "./src/modules/system/android/nfc-reader/mobile.ts",
+      "types": "./dist/modules/system/android/nfc-reader/mobile.d.ts",
+      "import": "./dist/releases/android-nfc-reader/dist/mobile.mjs"
+    },
+    "./ios-wifi-info/mobile": {
+      "keeco-source": "./src/modules/system/ios/wifi-info/mobile.ts",
+      "types": "./dist/modules/system/ios/wifi-info/mobile.d.ts",
+      "import": "./dist/releases/ios-wifi-info/dist/mobile.mjs"
+    },
+    "./android-wifi-info/mobile": {
+      "keeco-source": "./src/modules/system/android/wifi-info/mobile.ts",
+      "types": "./dist/modules/system/android/wifi-info/mobile.d.ts",
+      "import": "./dist/releases/android-wifi-info/dist/mobile.mjs"
+    },
+    "./ios-reading-list/mobile": {
+      "keeco-source": "./src/modules/system/ios/reading-list/mobile.ts",
+      "types": "./dist/modules/system/ios/reading-list/mobile.d.ts",
+      "import": "./dist/releases/ios-reading-list/dist/mobile.mjs"
+    },
+    "./ios-document-scanner/mobile": {
+      "keeco-source": "./src/modules/system/ios/document-scanner/mobile.ts",
+      "types": "./dist/modules/system/ios/document-scanner/mobile.d.ts",
+      "import": "./dist/releases/ios-document-scanner/dist/mobile.mjs"
+    },
+    "./ios-translation/mobile": {
+      "keeco-source": "./src/modules/system/ios/translation/mobile.ts",
+      "types": "./dist/modules/system/ios/translation/mobile.d.ts",
+      "import": "./dist/releases/ios-translation/dist/mobile.mjs"
+    },
+    "./android-signals/mobile": {
+      "keeco-source": "./src/modules/system/android/signals/mobile.ts",
+      "types": "./dist/modules/system/android/signals/mobile.d.ts",
+      "import": "./dist/releases/android-signals/dist/mobile.mjs"
+    },
+    "./ios-device-actions/package.json": "./dist/releases/ios-device-actions/package.json",
+    "./android-device-actions/package.json": "./dist/releases/android-device-actions/package.json",
+    "./ios-clipboard/package.json": "./dist/releases/ios-clipboard/package.json",
+    "./android-clipboard/package.json": "./dist/releases/android-clipboard/package.json",
+    "./ios-dial/package.json": "./dist/releases/ios-dial/package.json",
+    "./android-dial/package.json": "./dist/releases/android-dial/package.json",
+    "./ios-browser/package.json": "./dist/releases/ios-browser/package.json",
+    "./android-browser/package.json": "./dist/releases/android-browser/package.json",
+    "./ios-mail/package.json": "./dist/releases/ios-mail/package.json",
+    "./android-mail/package.json": "./dist/releases/android-mail/package.json",
+    "./ios-nfc-reader/package.json": "./dist/releases/ios-nfc-reader/package.json",
+    "./android-nfc-reader/package.json": "./dist/releases/android-nfc-reader/package.json",
+    "./ios-wifi-info/package.json": "./dist/releases/ios-wifi-info/package.json",
+    "./android-wifi-info/package.json": "./dist/releases/android-wifi-info/package.json",
+    "./ios-reading-list/package.json": "./dist/releases/ios-reading-list/package.json",
+    "./ios-document-scanner/package.json": "./dist/releases/ios-document-scanner/package.json",
+    "./ios-translation/package.json": "./dist/releases/ios-translation/package.json",
+    "./android-signals/package.json": "./dist/releases/android-signals/package.json",
     "./sessions": {
       "keeco-source": "./src/modules/sessions/entry.ts",
       "types": "./dist/modules/sessions/entry.d.ts",
@@ -1629,14 +2368,9 @@
     },
     "./appweave/package.json": "./dist/releases/appweave/package.json",
     "./calendar": {
-      "keeco-source": "./src/modules/system-calendar/entry.ts",
-      "types": "./dist/modules/system-calendar/entry.d.ts",
+      "keeco-source": "./src/modules/system/macos/calendar/entry.ts",
+      "types": "./dist/modules/system/macos/calendar/entry.d.ts",
       "import": "./dist/releases/calendar/dist/plugin.mjs"
-    },
-    "./calendar/mobile": {
-      "keeco-source": "./src/modules/system-calendar/mobile.ts",
-      "types": "./dist/modules/system-calendar/mobile.d.ts",
-      "import": "./dist/releases/calendar/dist/mobile.mjs"
     },
     "./calendar/package.json": "./dist/releases/calendar/package.json",
     "./knowledge-subscription": {
@@ -1645,171 +2379,850 @@
       "import": "./dist/releases/knowledge-subscription/dist/plugin.mjs"
     },
     "./knowledge-subscription/package.json": "./dist/releases/knowledge-subscription/package.json",
-    "./location": {
-      "keeco-source": "./src/modules/system-location/entry.ts",
-      "types": "./dist/modules/system-location/entry.d.ts",
-      "import": "./dist/releases/location/dist/plugin.mjs"
+    "./ios-location": {
+      "keeco-source": "./src/modules/system/ios/location/entry.ts",
+      "types": "./dist/modules/system/ios/location/entry.d.ts",
+      "import": "./dist/releases/ios-location/dist/plugin.mjs"
     },
-    "./location/mobile": {
-      "keeco-source": "./src/modules/system-location/mobile.ts",
-      "types": "./dist/modules/system-location/mobile.d.ts",
-      "import": "./dist/releases/location/dist/mobile.mjs"
+    "./android-location": {
+      "keeco-source": "./src/modules/system/android/location/entry.ts",
+      "types": "./dist/modules/system/android/location/entry.d.ts",
+      "import": "./dist/releases/android-location/dist/plugin.mjs"
     },
-    "./location/package.json": "./dist/releases/location/package.json",
+    "./ios-location/mobile": {
+      "keeco-source": "./src/modules/system/ios/location/mobile.ts",
+      "types": "./dist/modules/system/ios/location/mobile.d.ts",
+      "import": "./dist/releases/ios-location/dist/mobile.mjs"
+    },
+    "./android-location/mobile": {
+      "keeco-source": "./src/modules/system/android/location/mobile.ts",
+      "types": "./dist/modules/system/android/location/mobile.d.ts",
+      "import": "./dist/releases/android-location/dist/mobile.mjs"
+    },
+    "./ios-location/package.json": "./dist/releases/ios-location/package.json",
+    "./android-location/package.json": "./dist/releases/android-location/package.json",
     "./reminders": {
-      "keeco-source": "./src/modules/system-reminders/entry.ts",
-      "types": "./dist/modules/system-reminders/entry.d.ts",
+      "keeco-source": "./src/modules/system/ios/reminders/entry.ts",
+      "types": "./dist/modules/system/ios/reminders/entry.d.ts",
       "import": "./dist/releases/reminders/dist/plugin.mjs"
     },
     "./reminders/mobile": {
-      "keeco-source": "./src/modules/system-reminders/mobile.ts",
-      "types": "./dist/modules/system-reminders/mobile.d.ts",
+      "keeco-source": "./src/modules/system/ios/reminders/mobile.ts",
+      "types": "./dist/modules/system/ios/reminders/mobile.d.ts",
       "import": "./dist/releases/reminders/dist/mobile.mjs"
     },
     "./reminders/package.json": "./dist/releases/reminders/package.json",
-    "./alarms": {
-      "keeco-source": "./src/modules/system-alarms/entry.ts",
-      "types": "./dist/modules/system-alarms/entry.d.ts",
-      "import": "./dist/releases/alarms/dist/plugin.mjs"
+    "./ios-scheduled-notifications": {
+      "keeco-source": "./src/modules/system/ios/scheduled-notifications/entry.ts",
+      "types": "./dist/modules/system/ios/scheduled-notifications/entry.d.ts",
+      "import": "./dist/releases/ios-scheduled-notifications/dist/plugin.mjs"
     },
-    "./alarms/mobile": {
-      "keeco-source": "./src/modules/system-alarms/mobile.ts",
-      "types": "./dist/modules/system-alarms/mobile.d.ts",
-      "import": "./dist/releases/alarms/dist/mobile.mjs"
+    "./android-alarms": {
+      "keeco-source": "./src/modules/system/android/alarms/entry.ts",
+      "types": "./dist/modules/system/android/alarms/entry.d.ts",
+      "import": "./dist/releases/android-alarms/dist/plugin.mjs"
     },
-    "./alarms/package.json": "./dist/releases/alarms/package.json",
+    "./ios-scheduled-notifications/mobile": {
+      "keeco-source": "./src/modules/system/ios/scheduled-notifications/mobile.ts",
+      "types": "./dist/modules/system/ios/scheduled-notifications/mobile.d.ts",
+      "import": "./dist/releases/ios-scheduled-notifications/dist/mobile.mjs"
+    },
+    "./android-alarms/mobile": {
+      "keeco-source": "./src/modules/system/android/alarms/mobile.ts",
+      "types": "./dist/modules/system/android/alarms/mobile.d.ts",
+      "import": "./dist/releases/android-alarms/dist/mobile.mjs"
+    },
+    "./ios-scheduled-notifications/package.json": "./dist/releases/ios-scheduled-notifications/package.json",
+    "./android-alarms/package.json": "./dist/releases/android-alarms/package.json",
     "./calls": {
-      "keeco-source": "./src/modules/system-calls/entry.ts",
-      "types": "./dist/modules/system-calls/entry.d.ts",
+      "keeco-source": "./src/modules/system/android/calls/entry.ts",
+      "types": "./dist/modules/system/android/calls/entry.d.ts",
       "import": "./dist/releases/calls/dist/plugin.mjs"
     },
     "./calls/mobile": {
-      "keeco-source": "./src/modules/system-calls/mobile.ts",
-      "types": "./dist/modules/system-calls/mobile.d.ts",
+      "keeco-source": "./src/modules/system/android/calls/mobile.ts",
+      "types": "./dist/modules/system/android/calls/mobile.d.ts",
       "import": "./dist/releases/calls/dist/mobile.mjs"
     },
     "./calls/package.json": "./dist/releases/calls/package.json",
     "./notification-access": {
-      "keeco-source": "./src/modules/system-notification-access/entry.ts",
-      "types": "./dist/modules/system-notification-access/entry.d.ts",
+      "keeco-source": "./src/modules/system/android/notification-access/entry.ts",
+      "types": "./dist/modules/system/android/notification-access/entry.d.ts",
       "import": "./dist/releases/notification-access/dist/plugin.mjs"
     },
     "./notification-access/mobile": {
-      "keeco-source": "./src/modules/system-notification-access/mobile.ts",
-      "types": "./dist/modules/system-notification-access/mobile.d.ts",
+      "keeco-source": "./src/modules/system/android/notification-access/mobile.ts",
+      "types": "./dist/modules/system/android/notification-access/mobile.d.ts",
       "import": "./dist/releases/notification-access/dist/mobile.mjs"
     },
     "./notification-access/package.json": "./dist/releases/notification-access/package.json",
-    "./phone-settings": {
-      "keeco-source": "./src/modules/system-phone-settings/entry.ts",
-      "types": "./dist/modules/system-phone-settings/entry.d.ts",
-      "import": "./dist/releases/phone-settings/dist/plugin.mjs"
+    "./ios-phone-settings": {
+      "keeco-source": "./src/modules/system/ios/phone-settings/entry.ts",
+      "types": "./dist/modules/system/ios/phone-settings/entry.d.ts",
+      "import": "./dist/releases/ios-phone-settings/dist/plugin.mjs"
     },
-    "./phone-settings/mobile": {
-      "keeco-source": "./src/modules/system-phone-settings/mobile.ts",
-      "types": "./dist/modules/system-phone-settings/mobile.d.ts",
-      "import": "./dist/releases/phone-settings/dist/mobile.mjs"
+    "./android-phone-settings": {
+      "keeco-source": "./src/modules/system/android/phone-settings/entry.ts",
+      "types": "./dist/modules/system/android/phone-settings/entry.d.ts",
+      "import": "./dist/releases/android-phone-settings/dist/plugin.mjs"
     },
-    "./phone-settings/package.json": "./dist/releases/phone-settings/package.json",
+    "./ios-phone-settings/mobile": {
+      "keeco-source": "./src/modules/system/ios/phone-settings/mobile.ts",
+      "types": "./dist/modules/system/ios/phone-settings/mobile.d.ts",
+      "import": "./dist/releases/ios-phone-settings/dist/mobile.mjs"
+    },
+    "./android-phone-settings/mobile": {
+      "keeco-source": "./src/modules/system/android/phone-settings/mobile.ts",
+      "types": "./dist/modules/system/android/phone-settings/mobile.d.ts",
+      "import": "./dist/releases/android-phone-settings/dist/mobile.mjs"
+    },
+    "./ios-phone-settings/package.json": "./dist/releases/ios-phone-settings/package.json",
+    "./android-phone-settings/package.json": "./dist/releases/android-phone-settings/package.json",
     "./app-usage": {
-      "keeco-source": "./src/modules/system-app-usage/entry.ts",
-      "types": "./dist/modules/system-app-usage/entry.d.ts",
+      "keeco-source": "./src/modules/system/android/app-usage/entry.ts",
+      "types": "./dist/modules/system/android/app-usage/entry.d.ts",
       "import": "./dist/releases/app-usage/dist/plugin.mjs"
     },
     "./app-usage/mobile": {
-      "keeco-source": "./src/modules/system-app-usage/mobile.ts",
-      "types": "./dist/modules/system-app-usage/mobile.d.ts",
+      "keeco-source": "./src/modules/system/android/app-usage/mobile.ts",
+      "types": "./dist/modules/system/android/app-usage/mobile.d.ts",
       "import": "./dist/releases/app-usage/dist/mobile.mjs"
     },
     "./app-usage/package.json": "./dist/releases/app-usage/package.json",
-    "./bluetooth": {
-      "keeco-source": "./src/modules/system-bluetooth/entry.ts",
-      "types": "./dist/modules/system-bluetooth/entry.d.ts",
-      "import": "./dist/releases/bluetooth/dist/plugin.mjs"
+    "./ios-bluetooth": {
+      "keeco-source": "./src/modules/system/ios/bluetooth/entry.ts",
+      "types": "./dist/modules/system/ios/bluetooth/entry.d.ts",
+      "import": "./dist/releases/ios-bluetooth/dist/plugin.mjs"
     },
-    "./bluetooth/mobile": {
-      "keeco-source": "./src/modules/system-bluetooth/mobile.ts",
-      "types": "./dist/modules/system-bluetooth/mobile.d.ts",
-      "import": "./dist/releases/bluetooth/dist/mobile.mjs"
+    "./android-bluetooth": {
+      "keeco-source": "./src/modules/system/android/bluetooth/entry.ts",
+      "types": "./dist/modules/system/android/bluetooth/entry.d.ts",
+      "import": "./dist/releases/android-bluetooth/dist/plugin.mjs"
     },
-    "./bluetooth/package.json": "./dist/releases/bluetooth/package.json",
+    "./ios-bluetooth/mobile": {
+      "keeco-source": "./src/modules/system/ios/bluetooth/mobile.ts",
+      "types": "./dist/modules/system/ios/bluetooth/mobile.d.ts",
+      "import": "./dist/releases/ios-bluetooth/dist/mobile.mjs"
+    },
+    "./android-bluetooth/mobile": {
+      "keeco-source": "./src/modules/system/android/bluetooth/mobile.ts",
+      "types": "./dist/modules/system/android/bluetooth/mobile.d.ts",
+      "import": "./dist/releases/android-bluetooth/dist/mobile.mjs"
+    },
+    "./ios-bluetooth/package.json": "./dist/releases/ios-bluetooth/package.json",
+    "./android-bluetooth/package.json": "./dist/releases/android-bluetooth/package.json",
     "./weather": {
-      "keeco-source": "./src/modules/system-weather/entry.ts",
-      "types": "./dist/modules/system-weather/entry.d.ts",
+      "keeco-source": "./src/modules/system/ios/weather/entry.ts",
+      "types": "./dist/modules/system/ios/weather/entry.d.ts",
       "import": "./dist/releases/weather/dist/plugin.mjs"
     },
     "./weather/mobile": {
-      "keeco-source": "./src/modules/system-weather/mobile.ts",
-      "types": "./dist/modules/system-weather/mobile.d.ts",
+      "keeco-source": "./src/modules/system/ios/weather/mobile.ts",
+      "types": "./dist/modules/system/ios/weather/mobile.d.ts",
       "import": "./dist/releases/weather/dist/mobile.mjs"
     },
     "./weather/package.json": "./dist/releases/weather/package.json",
     "./home": {
-      "keeco-source": "./src/modules/system-home/entry.ts",
-      "types": "./dist/modules/system-home/entry.d.ts",
+      "keeco-source": "./src/modules/system/ios/home/entry.ts",
+      "types": "./dist/modules/system/ios/home/entry.d.ts",
       "import": "./dist/releases/home/dist/plugin.mjs"
     },
     "./home/mobile": {
-      "keeco-source": "./src/modules/system-home/mobile.ts",
-      "types": "./dist/modules/system-home/mobile.d.ts",
+      "keeco-source": "./src/modules/system/ios/home/mobile.ts",
+      "types": "./dist/modules/system/ios/home/mobile.d.ts",
       "import": "./dist/releases/home/dist/mobile.mjs"
     },
     "./home/package.json": "./dist/releases/home/package.json",
     "./motion": {
-      "keeco-source": "./src/modules/system-motion/entry.ts",
-      "types": "./dist/modules/system-motion/entry.d.ts",
+      "keeco-source": "./src/modules/system/ios/motion/entry.ts",
+      "types": "./dist/modules/system/ios/motion/entry.d.ts",
       "import": "./dist/releases/motion/dist/plugin.mjs"
     },
     "./motion/mobile": {
-      "keeco-source": "./src/modules/system-motion/mobile.ts",
-      "types": "./dist/modules/system-motion/mobile.d.ts",
+      "keeco-source": "./src/modules/system/ios/motion/mobile.ts",
+      "types": "./dist/modules/system/ios/motion/mobile.d.ts",
       "import": "./dist/releases/motion/dist/mobile.mjs"
     },
     "./motion/package.json": "./dist/releases/motion/package.json",
-    "./music": {
-      "keeco-source": "./src/modules/system-music/entry.ts",
-      "types": "./dist/modules/system-music/entry.d.ts",
-      "import": "./dist/releases/music/dist/plugin.mjs"
+    "./ios-music": {
+      "keeco-source": "./src/modules/system/ios/music/entry.ts",
+      "types": "./dist/modules/system/ios/music/entry.d.ts",
+      "import": "./dist/releases/ios-music/dist/plugin.mjs"
     },
-    "./music/mobile": {
-      "keeco-source": "./src/modules/system-music/mobile.ts",
-      "types": "./dist/modules/system-music/mobile.d.ts",
-      "import": "./dist/releases/music/dist/mobile.mjs"
+    "./android-music": {
+      "keeco-source": "./src/modules/system/android/music/entry.ts",
+      "types": "./dist/modules/system/android/music/entry.d.ts",
+      "import": "./dist/releases/android-music/dist/plugin.mjs"
     },
-    "./music/package.json": "./dist/releases/music/package.json",
-    "./folders": {
-      "keeco-source": "./src/modules/system-folders/entry.ts",
-      "types": "./dist/modules/system-folders/entry.d.ts",
-      "import": "./dist/releases/folders/dist/plugin.mjs"
+    "./ios-music/mobile": {
+      "keeco-source": "./src/modules/system/ios/music/mobile.ts",
+      "types": "./dist/modules/system/ios/music/mobile.d.ts",
+      "import": "./dist/releases/ios-music/dist/mobile.mjs"
     },
-    "./folders/mobile": {
-      "keeco-source": "./src/modules/system-folders/mobile.ts",
-      "types": "./dist/modules/system-folders/mobile.d.ts",
-      "import": "./dist/releases/folders/dist/mobile.mjs"
+    "./android-music/mobile": {
+      "keeco-source": "./src/modules/system/android/music/mobile.ts",
+      "types": "./dist/modules/system/android/music/mobile.d.ts",
+      "import": "./dist/releases/android-music/dist/mobile.mjs"
     },
-    "./folders/package.json": "./dist/releases/folders/package.json",
-    "./sms": {
-      "keeco-source": "./src/modules/system-sms/entry.ts",
-      "types": "./dist/modules/system-sms/entry.d.ts",
-      "import": "./dist/releases/sms/dist/plugin.mjs"
+    "./ios-music/package.json": "./dist/releases/ios-music/package.json",
+    "./android-music/package.json": "./dist/releases/android-music/package.json",
+    "./ios-camera": {
+      "keeco-source": "./src/modules/system/ios/camera/entry.ts",
+      "types": "./dist/modules/system/ios/camera/entry.d.ts",
+      "import": "./dist/releases/ios-camera/dist/plugin.mjs"
     },
-    "./sms/mobile": {
-      "keeco-source": "./src/modules/system-sms/mobile.ts",
-      "types": "./dist/modules/system-sms/mobile.d.ts",
-      "import": "./dist/releases/sms/dist/mobile.mjs"
+    "./ios-camera/mobile": {
+      "keeco-source": "./src/modules/system/ios/camera/mobile.ts",
+      "types": "./dist/modules/system/ios/camera/mobile.d.ts",
+      "import": "./dist/releases/ios-camera/dist/mobile.mjs"
     },
-    "./sms/package.json": "./dist/releases/sms/package.json",
-    "./contacts": {
-      "keeco-source": "./src/modules/system-contacts/entry.ts",
-      "types": "./dist/modules/system-contacts/entry.d.ts",
-      "import": "./dist/releases/contacts/dist/plugin.mjs"
+    "./ios-camera/package.json": "./dist/releases/ios-camera/package.json",
+    "./ios-speech": {
+      "keeco-source": "./src/modules/system/ios/speech/entry.ts",
+      "types": "./dist/modules/system/ios/speech/entry.d.ts",
+      "import": "./dist/releases/ios-speech/dist/plugin.mjs"
     },
-    "./contacts/mobile": {
-      "keeco-source": "./src/modules/system-contacts/mobile.ts",
-      "types": "./dist/modules/system-contacts/mobile.d.ts",
-      "import": "./dist/releases/contacts/dist/mobile.mjs"
+    "./ios-speech/mobile": {
+      "keeco-source": "./src/modules/system/ios/speech/mobile.ts",
+      "types": "./dist/modules/system/ios/speech/mobile.d.ts",
+      "import": "./dist/releases/ios-speech/dist/mobile.mjs"
     },
-    "./contacts/package.json": "./dist/releases/contacts/package.json",
+    "./ios-speech/package.json": "./dist/releases/ios-speech/package.json",
+    "./ios-recording": {
+      "keeco-source": "./src/modules/system/ios/recording/entry.ts",
+      "types": "./dist/modules/system/ios/recording/entry.d.ts",
+      "import": "./dist/releases/ios-recording/dist/plugin.mjs"
+    },
+    "./ios-recording/mobile": {
+      "keeco-source": "./src/modules/system/ios/recording/mobile.ts",
+      "types": "./dist/modules/system/ios/recording/mobile.d.ts",
+      "import": "./dist/releases/ios-recording/dist/mobile.mjs"
+    },
+    "./ios-recording/package.json": "./dist/releases/ios-recording/package.json",
+    "./ios-shortcuts": {
+      "keeco-source": "./src/modules/system/ios/shortcuts/entry.ts",
+      "types": "./dist/modules/system/ios/shortcuts/entry.d.ts",
+      "import": "./dist/releases/ios-shortcuts/dist/plugin.mjs"
+    },
+    "./ios-shortcuts/mobile": {
+      "keeco-source": "./src/modules/system/ios/shortcuts/mobile.ts",
+      "types": "./dist/modules/system/ios/shortcuts/mobile.d.ts",
+      "import": "./dist/releases/ios-shortcuts/dist/mobile.mjs"
+    },
+    "./ios-shortcuts/package.json": "./dist/releases/ios-shortcuts/package.json",
+    "./ios-focus": {
+      "keeco-source": "./src/modules/system/ios/focus/entry.ts",
+      "types": "./dist/modules/system/ios/focus/entry.d.ts",
+      "import": "./dist/releases/ios-focus/dist/plugin.mjs"
+    },
+    "./ios-focus/mobile": {
+      "keeco-source": "./src/modules/system/ios/focus/mobile.ts",
+      "types": "./dist/modules/system/ios/focus/mobile.d.ts",
+      "import": "./dist/releases/ios-focus/dist/mobile.mjs"
+    },
+    "./ios-focus/package.json": "./dist/releases/ios-focus/package.json",
+    "./ios-notifications": {
+      "keeco-source": "./src/modules/system/ios/notifications/entry.ts",
+      "types": "./dist/modules/system/ios/notifications/entry.d.ts",
+      "import": "./dist/releases/ios-notifications/dist/plugin.mjs"
+    },
+    "./ios-notifications/mobile": {
+      "keeco-source": "./src/modules/system/ios/notifications/mobile.ts",
+      "types": "./dist/modules/system/ios/notifications/mobile.d.ts",
+      "import": "./dist/releases/ios-notifications/dist/mobile.mjs"
+    },
+    "./ios-notifications/package.json": "./dist/releases/ios-notifications/package.json",
+    "./ios-alarms": {
+      "keeco-source": "./src/modules/system/ios/alarms/entry.ts",
+      "types": "./dist/modules/system/ios/alarms/entry.d.ts",
+      "import": "./dist/releases/ios-alarms/dist/plugin.mjs"
+    },
+    "./ios-alarms/mobile": {
+      "keeco-source": "./src/modules/system/ios/alarms/mobile.ts",
+      "types": "./dist/modules/system/ios/alarms/mobile.d.ts",
+      "import": "./dist/releases/ios-alarms/dist/mobile.mjs"
+    },
+    "./ios-alarms/package.json": "./dist/releases/ios-alarms/package.json",
+    "./android-camera": {
+      "keeco-source": "./src/modules/system/android/camera/entry.ts",
+      "types": "./dist/modules/system/android/camera/entry.d.ts",
+      "import": "./dist/releases/android-camera/dist/plugin.mjs"
+    },
+    "./android-camera/mobile": {
+      "keeco-source": "./src/modules/system/android/camera/mobile.ts",
+      "types": "./dist/modules/system/android/camera/mobile.d.ts",
+      "import": "./dist/releases/android-camera/dist/mobile.mjs"
+    },
+    "./android-camera/package.json": "./dist/releases/android-camera/package.json",
+    "./android-speech": {
+      "keeco-source": "./src/modules/system/android/speech/entry.ts",
+      "types": "./dist/modules/system/android/speech/entry.d.ts",
+      "import": "./dist/releases/android-speech/dist/plugin.mjs"
+    },
+    "./android-speech/mobile": {
+      "keeco-source": "./src/modules/system/android/speech/mobile.ts",
+      "types": "./dist/modules/system/android/speech/mobile.d.ts",
+      "import": "./dist/releases/android-speech/dist/mobile.mjs"
+    },
+    "./android-speech/package.json": "./dist/releases/android-speech/package.json",
+    "./android-recording": {
+      "keeco-source": "./src/modules/system/android/recording/entry.ts",
+      "types": "./dist/modules/system/android/recording/entry.d.ts",
+      "import": "./dist/releases/android-recording/dist/plugin.mjs"
+    },
+    "./android-recording/mobile": {
+      "keeco-source": "./src/modules/system/android/recording/mobile.ts",
+      "types": "./dist/modules/system/android/recording/mobile.d.ts",
+      "import": "./dist/releases/android-recording/dist/mobile.mjs"
+    },
+    "./android-recording/package.json": "./dist/releases/android-recording/package.json",
+    "./android-notifications": {
+      "keeco-source": "./src/modules/system/android/notifications/entry.ts",
+      "types": "./dist/modules/system/android/notifications/entry.d.ts",
+      "import": "./dist/releases/android-notifications/dist/plugin.mjs"
+    },
+    "./android-notifications/mobile": {
+      "keeco-source": "./src/modules/system/android/notifications/mobile.ts",
+      "types": "./dist/modules/system/android/notifications/mobile.d.ts",
+      "import": "./dist/releases/android-notifications/dist/mobile.mjs"
+    },
+    "./android-notifications/package.json": "./dist/releases/android-notifications/package.json",
+    "./android-notes": {
+      "keeco-source": "./src/modules/system/android/notes/entry.ts",
+      "types": "./dist/modules/system/android/notes/entry.d.ts",
+      "import": "./dist/releases/android-notes/dist/plugin.mjs"
+    },
+    "./android-notes/mobile": {
+      "keeco-source": "./src/modules/system/android/notes/mobile.ts",
+      "types": "./dist/modules/system/android/notes/mobile.d.ts",
+      "import": "./dist/releases/android-notes/dist/mobile.mjs"
+    },
+    "./android-notes/package.json": "./dist/releases/android-notes/package.json",
+    "./android-apps": {
+      "keeco-source": "./src/modules/system/android/apps/entry.ts",
+      "types": "./dist/modules/system/android/apps/entry.d.ts",
+      "import": "./dist/releases/android-apps/dist/plugin.mjs"
+    },
+    "./android-apps/mobile": {
+      "keeco-source": "./src/modules/system/android/apps/mobile.ts",
+      "types": "./dist/modules/system/android/apps/mobile.d.ts",
+      "import": "./dist/releases/android-apps/dist/mobile.mjs"
+    },
+    "./android-apps/package.json": "./dist/releases/android-apps/package.json",
+    "./android-clock": {
+      "keeco-source": "./src/modules/system/android/clock/entry.ts",
+      "types": "./dist/modules/system/android/clock/entry.d.ts",
+      "import": "./dist/releases/android-clock/dist/plugin.mjs"
+    },
+    "./android-clock/mobile": {
+      "keeco-source": "./src/modules/system/android/clock/mobile.ts",
+      "types": "./dist/modules/system/android/clock/mobile.d.ts",
+      "import": "./dist/releases/android-clock/dist/mobile.mjs"
+    },
+    "./android-clock/package.json": "./dist/releases/android-clock/package.json",
+    "./android-maps": {
+      "keeco-source": "./src/modules/system/android/maps/entry.ts",
+      "types": "./dist/modules/system/android/maps/entry.d.ts",
+      "import": "./dist/releases/android-maps/dist/plugin.mjs"
+    },
+    "./android-maps/mobile": {
+      "keeco-source": "./src/modules/system/android/maps/mobile.ts",
+      "types": "./dist/modules/system/android/maps/mobile.d.ts",
+      "import": "./dist/releases/android-maps/dist/mobile.mjs"
+    },
+    "./android-maps/package.json": "./dist/releases/android-maps/package.json",
+    "./android-steps": {
+      "keeco-source": "./src/modules/system/android/steps/entry.ts",
+      "types": "./dist/modules/system/android/steps/entry.d.ts",
+      "import": "./dist/releases/android-steps/dist/plugin.mjs"
+    },
+    "./android-steps/mobile": {
+      "keeco-source": "./src/modules/system/android/steps/mobile.ts",
+      "types": "./dist/modules/system/android/steps/mobile.d.ts",
+      "import": "./dist/releases/android-steps/dist/mobile.mjs"
+    },
+    "./android-steps/package.json": "./dist/releases/android-steps/package.json",
+    "./android-usb": {
+      "keeco-source": "./src/modules/system/android/usb/entry.ts",
+      "types": "./dist/modules/system/android/usb/entry.d.ts",
+      "import": "./dist/releases/android-usb/dist/plugin.mjs"
+    },
+    "./android-usb/mobile": {
+      "keeco-source": "./src/modules/system/android/usb/mobile.ts",
+      "types": "./dist/modules/system/android/usb/mobile.d.ts",
+      "import": "./dist/releases/android-usb/dist/mobile.mjs"
+    },
+    "./android-usb/package.json": "./dist/releases/android-usb/package.json",
+    "./android-media": {
+      "keeco-source": "./src/modules/system/android/media/entry.ts",
+      "types": "./dist/modules/system/android/media/entry.d.ts",
+      "import": "./dist/releases/android-media/dist/plugin.mjs"
+    },
+    "./android-media/mobile": {
+      "keeco-source": "./src/modules/system/android/media/mobile.ts",
+      "types": "./dist/modules/system/android/media/mobile.d.ts",
+      "import": "./dist/releases/android-media/dist/mobile.mjs"
+    },
+    "./android-media/package.json": "./dist/releases/android-media/package.json",
+    "./android-launcher": {
+      "keeco-source": "./src/modules/system/android/launcher/entry.ts",
+      "types": "./dist/modules/system/android/launcher/entry.d.ts",
+      "import": "./dist/releases/android-launcher/dist/plugin.mjs"
+    },
+    "./ios-launcher": {
+      "keeco-source": "./src/modules/system/ios/launcher/entry.ts",
+      "types": "./dist/modules/system/ios/launcher/entry.d.ts",
+      "import": "./dist/releases/ios-launcher/dist/plugin.mjs"
+    },
+    "./android-launcher/mobile": {
+      "keeco-source": "./src/modules/system/android/launcher/mobile.ts",
+      "types": "./dist/modules/system/android/launcher/mobile.d.ts",
+      "import": "./dist/releases/android-launcher/dist/mobile.mjs"
+    },
+    "./ios-launcher/mobile": {
+      "keeco-source": "./src/modules/system/ios/launcher/mobile.ts",
+      "types": "./dist/modules/system/ios/launcher/mobile.d.ts",
+      "import": "./dist/releases/ios-launcher/dist/mobile.mjs"
+    },
+    "./android-launcher/package.json": "./dist/releases/android-launcher/package.json",
+    "./ios-launcher/package.json": "./dist/releases/ios-launcher/package.json",
+    "./android-provider": {
+      "keeco-source": "./src/modules/system/android/provider/entry.ts",
+      "types": "./dist/modules/system/android/provider/entry.d.ts",
+      "import": "./dist/releases/android-provider/dist/plugin.mjs"
+    },
+    "./android-provider/mobile": {
+      "keeco-source": "./src/modules/system/android/provider/mobile.ts",
+      "types": "./dist/modules/system/android/provider/mobile.d.ts",
+      "import": "./dist/releases/android-provider/dist/mobile.mjs"
+    },
+    "./android-provider/package.json": "./dist/releases/android-provider/package.json",
+    "./ios-provider": {
+      "keeco-source": "./src/modules/system/ios/provider/entry.ts",
+      "types": "./dist/modules/system/ios/provider/entry.d.ts",
+      "import": "./dist/releases/ios-provider/dist/plugin.mjs"
+    },
+    "./ios-provider/mobile": {
+      "keeco-source": "./src/modules/system/ios/provider/mobile.ts",
+      "types": "./dist/modules/system/ios/provider/mobile.d.ts",
+      "import": "./dist/releases/ios-provider/dist/mobile.mjs"
+    },
+    "./ios-provider/package.json": "./dist/releases/ios-provider/package.json",
+    "./ios-print": {
+      "keeco-source": "./src/modules/system/ios/print/entry.ts",
+      "types": "./dist/modules/system/ios/print/entry.d.ts",
+      "import": "./dist/releases/ios-print/dist/plugin.mjs"
+    },
+    "./ios-health": {
+      "keeco-source": "./src/modules/system/ios/health/entry.ts",
+      "types": "./dist/modules/system/ios/health/entry.d.ts",
+      "import": "./dist/releases/ios-health/dist/plugin.mjs"
+    },
+    "./ios-screen-time": {
+      "keeco-source": "./src/modules/system/ios/screen-time/entry.ts",
+      "types": "./dist/modules/system/ios/screen-time/entry.d.ts",
+      "import": "./dist/releases/ios-screen-time/dist/plugin.mjs"
+    },
+    "./ios-print/mobile": {
+      "keeco-source": "./src/modules/system/ios/print/mobile.ts",
+      "types": "./dist/modules/system/ios/print/mobile.d.ts",
+      "import": "./dist/releases/ios-print/dist/mobile.mjs"
+    },
+    "./ios-health/mobile": {
+      "keeco-source": "./src/modules/system/ios/health/mobile.ts",
+      "types": "./dist/modules/system/ios/health/mobile.d.ts",
+      "import": "./dist/releases/ios-health/dist/mobile.mjs"
+    },
+    "./ios-screen-time/mobile": {
+      "keeco-source": "./src/modules/system/ios/screen-time/mobile.ts",
+      "types": "./dist/modules/system/ios/screen-time/mobile.d.ts",
+      "import": "./dist/releases/ios-screen-time/dist/mobile.mjs"
+    },
+    "./ios-print/package.json": "./dist/releases/ios-print/package.json",
+    "./ios-health/package.json": "./dist/releases/ios-health/package.json",
+    "./ios-screen-time/package.json": "./dist/releases/ios-screen-time/package.json",
+    "./android-print": {
+      "keeco-source": "./src/modules/system/android/print/entry.ts",
+      "types": "./dist/modules/system/android/print/entry.d.ts",
+      "import": "./dist/releases/android-print/dist/plugin.mjs"
+    },
+    "./android-health": {
+      "keeco-source": "./src/modules/system/android/health/entry.ts",
+      "types": "./dist/modules/system/android/health/entry.d.ts",
+      "import": "./dist/releases/android-health/dist/plugin.mjs"
+    },
+    "./android-assistant": {
+      "keeco-source": "./src/modules/system/android/assistant/entry.ts",
+      "types": "./dist/modules/system/android/assistant/entry.d.ts",
+      "import": "./dist/releases/android-assistant/dist/plugin.mjs"
+    },
+    "./android-nfc": {
+      "keeco-source": "./src/modules/system/android/nfc/entry.ts",
+      "types": "./dist/modules/system/android/nfc/entry.d.ts",
+      "import": "./dist/releases/android-nfc/dist/plugin.mjs"
+    },
+    "./android-wifi": {
+      "keeco-source": "./src/modules/system/android/wifi/entry.ts",
+      "types": "./dist/modules/system/android/wifi/entry.d.ts",
+      "import": "./dist/releases/android-wifi/dist/plugin.mjs"
+    },
+    "./ios-wifi": {
+      "keeco-source": "./src/modules/system/ios/wifi/entry.ts",
+      "types": "./dist/modules/system/ios/wifi/entry.d.ts",
+      "import": "./dist/releases/ios-wifi/dist/plugin.mjs"
+    },
+    "./android-bluetooth-le": {
+      "keeco-source": "./src/modules/system/android/bluetooth-le/entry.ts",
+      "types": "./dist/modules/system/android/bluetooth-le/entry.d.ts",
+      "import": "./dist/releases/android-bluetooth-le/dist/plugin.mjs"
+    },
+    "./android-accessibility": {
+      "keeco-source": "./src/modules/system/android/accessibility/entry.ts",
+      "types": "./dist/modules/system/android/accessibility/entry.d.ts",
+      "import": "./dist/releases/android-accessibility/dist/plugin.mjs"
+    },
+    "./android-device-policy": {
+      "keeco-source": "./src/modules/system/android/device-policy/entry.ts",
+      "types": "./dist/modules/system/android/device-policy/entry.d.ts",
+      "import": "./dist/releases/android-device-policy/dist/plugin.mjs"
+    },
+    "./android-phone": {
+      "keeco-source": "./src/modules/system/android/phone/entry.ts",
+      "types": "./dist/modules/system/android/phone/entry.d.ts",
+      "import": "./dist/releases/android-phone/dist/plugin.mjs"
+    },
+    "./android-messaging": {
+      "keeco-source": "./src/modules/system/android/messaging/entry.ts",
+      "types": "./dist/modules/system/android/messaging/entry.d.ts",
+      "import": "./dist/releases/android-messaging/dist/plugin.mjs"
+    },
+    "./ios-carrier-messaging": {
+      "keeco-source": "./src/modules/system/ios/carrier-messaging/entry.ts",
+      "types": "./dist/modules/system/ios/carrier-messaging/entry.d.ts",
+      "import": "./dist/releases/ios-carrier-messaging/dist/plugin.mjs"
+    },
+    "./android-call-screening": {
+      "keeco-source": "./src/modules/system/android/call-screening/entry.ts",
+      "types": "./dist/modules/system/android/call-screening/entry.d.ts",
+      "import": "./dist/releases/android-call-screening/dist/plugin.mjs"
+    },
+    "./android-package-installer": {
+      "keeco-source": "./src/modules/system/android/package-installer/entry.ts",
+      "types": "./dist/modules/system/android/package-installer/entry.d.ts",
+      "import": "./dist/releases/android-package-installer/dist/plugin.mjs"
+    },
+    "./ios-dialer": {
+      "keeco-source": "./src/modules/system/ios/dialer/entry.ts",
+      "types": "./dist/modules/system/ios/dialer/entry.d.ts",
+      "import": "./dist/releases/ios-dialer/dist/plugin.mjs"
+    },
+    "./android-print/mobile": {
+      "keeco-source": "./src/modules/system/android/print/mobile.ts",
+      "types": "./dist/modules/system/android/print/mobile.d.ts",
+      "import": "./dist/releases/android-print/dist/mobile.mjs"
+    },
+    "./android-health/mobile": {
+      "keeco-source": "./src/modules/system/android/health/mobile.ts",
+      "types": "./dist/modules/system/android/health/mobile.d.ts",
+      "import": "./dist/releases/android-health/dist/mobile.mjs"
+    },
+    "./android-assistant/mobile": {
+      "keeco-source": "./src/modules/system/android/assistant/mobile.ts",
+      "types": "./dist/modules/system/android/assistant/mobile.d.ts",
+      "import": "./dist/releases/android-assistant/dist/mobile.mjs"
+    },
+    "./android-nfc/mobile": {
+      "keeco-source": "./src/modules/system/android/nfc/mobile.ts",
+      "types": "./dist/modules/system/android/nfc/mobile.d.ts",
+      "import": "./dist/releases/android-nfc/dist/mobile.mjs"
+    },
+    "./android-wifi/mobile": {
+      "keeco-source": "./src/modules/system/android/wifi/mobile.ts",
+      "types": "./dist/modules/system/android/wifi/mobile.d.ts",
+      "import": "./dist/releases/android-wifi/dist/mobile.mjs"
+    },
+    "./ios-wifi/mobile": {
+      "keeco-source": "./src/modules/system/ios/wifi/mobile.ts",
+      "types": "./dist/modules/system/ios/wifi/mobile.d.ts",
+      "import": "./dist/releases/ios-wifi/dist/mobile.mjs"
+    },
+    "./android-bluetooth-le/mobile": {
+      "keeco-source": "./src/modules/system/android/bluetooth-le/mobile.ts",
+      "types": "./dist/modules/system/android/bluetooth-le/mobile.d.ts",
+      "import": "./dist/releases/android-bluetooth-le/dist/mobile.mjs"
+    },
+    "./android-accessibility/mobile": {
+      "keeco-source": "./src/modules/system/android/accessibility/mobile.ts",
+      "types": "./dist/modules/system/android/accessibility/mobile.d.ts",
+      "import": "./dist/releases/android-accessibility/dist/mobile.mjs"
+    },
+    "./android-device-policy/mobile": {
+      "keeco-source": "./src/modules/system/android/device-policy/mobile.ts",
+      "types": "./dist/modules/system/android/device-policy/mobile.d.ts",
+      "import": "./dist/releases/android-device-policy/dist/mobile.mjs"
+    },
+    "./android-phone/mobile": {
+      "keeco-source": "./src/modules/system/android/phone/mobile.ts",
+      "types": "./dist/modules/system/android/phone/mobile.d.ts",
+      "import": "./dist/releases/android-phone/dist/mobile.mjs"
+    },
+    "./android-messaging/mobile": {
+      "keeco-source": "./src/modules/system/android/messaging/mobile.ts",
+      "types": "./dist/modules/system/android/messaging/mobile.d.ts",
+      "import": "./dist/releases/android-messaging/dist/mobile.mjs"
+    },
+    "./ios-carrier-messaging/mobile": {
+      "keeco-source": "./src/modules/system/ios/carrier-messaging/mobile.ts",
+      "types": "./dist/modules/system/ios/carrier-messaging/mobile.d.ts",
+      "import": "./dist/releases/ios-carrier-messaging/dist/mobile.mjs"
+    },
+    "./android-call-screening/mobile": {
+      "keeco-source": "./src/modules/system/android/call-screening/mobile.ts",
+      "types": "./dist/modules/system/android/call-screening/mobile.d.ts",
+      "import": "./dist/releases/android-call-screening/dist/mobile.mjs"
+    },
+    "./android-package-installer/mobile": {
+      "keeco-source": "./src/modules/system/android/package-installer/mobile.ts",
+      "types": "./dist/modules/system/android/package-installer/mobile.d.ts",
+      "import": "./dist/releases/android-package-installer/dist/mobile.mjs"
+    },
+    "./ios-dialer/mobile": {
+      "keeco-source": "./src/modules/system/ios/dialer/mobile.ts",
+      "types": "./dist/modules/system/ios/dialer/mobile.d.ts",
+      "import": "./dist/releases/ios-dialer/dist/mobile.mjs"
+    },
+    "./android-print/package.json": "./dist/releases/android-print/package.json",
+    "./android-health/package.json": "./dist/releases/android-health/package.json",
+    "./android-assistant/package.json": "./dist/releases/android-assistant/package.json",
+    "./android-nfc/package.json": "./dist/releases/android-nfc/package.json",
+    "./android-wifi/package.json": "./dist/releases/android-wifi/package.json",
+    "./ios-wifi/package.json": "./dist/releases/ios-wifi/package.json",
+    "./android-bluetooth-le/package.json": "./dist/releases/android-bluetooth-le/package.json",
+    "./android-accessibility/package.json": "./dist/releases/android-accessibility/package.json",
+    "./android-device-policy/package.json": "./dist/releases/android-device-policy/package.json",
+    "./android-phone/package.json": "./dist/releases/android-phone/package.json",
+    "./android-messaging/package.json": "./dist/releases/android-messaging/package.json",
+    "./ios-carrier-messaging/package.json": "./dist/releases/ios-carrier-messaging/package.json",
+    "./android-call-screening/package.json": "./dist/releases/android-call-screening/package.json",
+    "./android-package-installer/package.json": "./dist/releases/android-package-installer/package.json",
+    "./ios-dialer/package.json": "./dist/releases/ios-dialer/package.json",
+    "./android-downloads": {
+      "keeco-source": "./src/modules/system/android/downloads/entry.ts",
+      "types": "./dist/modules/system/android/downloads/entry.d.ts",
+      "import": "./dist/releases/android-downloads/dist/plugin.mjs"
+    },
+    "./android-downloads/mobile": {
+      "keeco-source": "./src/modules/system/android/downloads/mobile.ts",
+      "types": "./dist/modules/system/android/downloads/mobile.d.ts",
+      "import": "./dist/releases/android-downloads/dist/mobile.mjs"
+    },
+    "./android-downloads/package.json": "./dist/releases/android-downloads/package.json",
+    "./ios-files": {
+      "keeco-source": "./src/modules/system/ios/files/entry.ts",
+      "types": "./dist/modules/system/ios/files/entry.d.ts",
+      "import": "./dist/releases/ios-files/dist/plugin.mjs"
+    },
+    "./ios-files/mobile": {
+      "keeco-source": "./src/modules/system/ios/files/mobile.ts",
+      "types": "./dist/modules/system/ios/files/mobile.d.ts",
+      "import": "./dist/releases/ios-files/dist/mobile.mjs"
+    },
+    "./ios-files/package.json": "./dist/releases/ios-files/package.json",
+    "./ios-share": {
+      "keeco-source": "./src/modules/system/ios/share/entry.ts",
+      "types": "./dist/modules/system/ios/share/entry.d.ts",
+      "import": "./dist/releases/ios-share/dist/plugin.mjs"
+    },
+    "./ios-share/mobile": {
+      "keeco-source": "./src/modules/system/ios/share/mobile.ts",
+      "types": "./dist/modules/system/ios/share/mobile.d.ts",
+      "import": "./dist/releases/ios-share/dist/mobile.mjs"
+    },
+    "./ios-share/package.json": "./dist/releases/ios-share/package.json",
+    "./android-files": {
+      "keeco-source": "./src/modules/system/android/files/entry.ts",
+      "types": "./dist/modules/system/android/files/entry.d.ts",
+      "import": "./dist/releases/android-files/dist/plugin.mjs"
+    },
+    "./android-files/mobile": {
+      "keeco-source": "./src/modules/system/android/files/mobile.ts",
+      "types": "./dist/modules/system/android/files/mobile.d.ts",
+      "import": "./dist/releases/android-files/dist/mobile.mjs"
+    },
+    "./android-files/package.json": "./dist/releases/android-files/package.json",
+    "./android-share": {
+      "keeco-source": "./src/modules/system/android/share/entry.ts",
+      "types": "./dist/modules/system/android/share/entry.d.ts",
+      "import": "./dist/releases/android-share/dist/plugin.mjs"
+    },
+    "./android-share/mobile": {
+      "keeco-source": "./src/modules/system/android/share/mobile.ts",
+      "types": "./dist/modules/system/android/share/mobile.d.ts",
+      "import": "./dist/releases/android-share/dist/mobile.mjs"
+    },
+    "./android-share/package.json": "./dist/releases/android-share/package.json",
+    "./macos-computer": {
+      "keeco-source": "./src/modules/system/macos/computer/entry.ts",
+      "types": "./dist/modules/system/macos/computer/entry.d.ts",
+      "import": "./dist/releases/macos-computer/dist/plugin.mjs"
+    },
+    "./macos-computer/package.json": "./dist/releases/macos-computer/package.json",
+    "./windows-computer": {
+      "keeco-source": "./src/modules/system/windows/computer/entry.ts",
+      "types": "./dist/modules/system/windows/computer/entry.d.ts",
+      "import": "./dist/releases/windows-computer/dist/plugin.mjs"
+    },
+    "./windows-computer/package.json": "./dist/releases/windows-computer/package.json",
+    "./macos-terminal": {
+      "keeco-source": "./src/modules/system/macos/terminal/entry.ts",
+      "types": "./dist/modules/system/macos/terminal/entry.d.ts",
+      "import": "./dist/releases/macos-terminal/dist/plugin.mjs"
+    },
+    "./macos-terminal/package.json": "./dist/releases/macos-terminal/package.json",
+    "./windows-terminal": {
+      "keeco-source": "./src/modules/system/windows/terminal/entry.ts",
+      "types": "./dist/modules/system/windows/terminal/entry.d.ts",
+      "import": "./dist/releases/windows-terminal/dist/plugin.mjs"
+    },
+    "./windows-terminal/package.json": "./dist/releases/windows-terminal/package.json",
+    "./macos-search": {
+      "keeco-source": "./src/modules/system/macos/search/entry.ts",
+      "types": "./dist/modules/system/macos/search/entry.d.ts",
+      "import": "./dist/releases/macos-search/dist/plugin.mjs"
+    },
+    "./macos-search/package.json": "./dist/releases/macos-search/package.json",
+    "./windows-search": {
+      "keeco-source": "./src/modules/system/windows/search/entry.ts",
+      "types": "./dist/modules/system/windows/search/entry.d.ts",
+      "import": "./dist/releases/windows-search/dist/plugin.mjs"
+    },
+    "./windows-search/package.json": "./dist/releases/windows-search/package.json",
+    "./macos-system-audio": {
+      "keeco-source": "./src/modules/system/macos/system-audio/entry.ts",
+      "types": "./dist/modules/system/macos/system-audio/entry.d.ts",
+      "import": "./dist/releases/macos-system-audio/dist/plugin.mjs"
+    },
+    "./macos-system-audio/package.json": "./dist/releases/macos-system-audio/package.json",
+    "./windows-system-audio": {
+      "keeco-source": "./src/modules/system/windows/system-audio/entry.ts",
+      "types": "./dist/modules/system/windows/system-audio/entry.d.ts",
+      "import": "./dist/releases/windows-system-audio/dist/plugin.mjs"
+    },
+    "./windows-system-audio/package.json": "./dist/releases/windows-system-audio/package.json",
+    "./macos-notifications": {
+      "keeco-source": "./src/modules/system/macos/notifications/entry.ts",
+      "types": "./dist/modules/system/macos/notifications/entry.d.ts",
+      "import": "./dist/releases/macos-notifications/dist/plugin.mjs"
+    },
+    "./macos-notifications/package.json": "./dist/releases/macos-notifications/package.json",
+    "./windows-notifications": {
+      "keeco-source": "./src/modules/system/windows/notifications/entry.ts",
+      "types": "./dist/modules/system/windows/notifications/entry.d.ts",
+      "import": "./dist/releases/windows-notifications/dist/plugin.mjs"
+    },
+    "./windows-notifications/package.json": "./dist/releases/windows-notifications/package.json",
+    "./macos-files": {
+      "keeco-source": "./src/modules/system/macos/files/entry.ts",
+      "types": "./dist/modules/system/macos/files/entry.d.ts",
+      "import": "./dist/releases/macos-files/dist/plugin.mjs"
+    },
+    "./macos-files/package.json": "./dist/releases/macos-files/package.json",
+    "./macos-share": {
+      "keeco-source": "./src/modules/system/macos/share/entry.ts",
+      "types": "./dist/modules/system/macos/share/entry.d.ts",
+      "import": "./dist/releases/macos-share/dist/plugin.mjs"
+    },
+    "./macos-share/package.json": "./dist/releases/macos-share/package.json",
+    "./windows-files": {
+      "keeco-source": "./src/modules/system/windows/files/entry.ts",
+      "types": "./dist/modules/system/windows/files/entry.d.ts",
+      "import": "./dist/releases/windows-files/dist/plugin.mjs"
+    },
+    "./windows-files/package.json": "./dist/releases/windows-files/package.json",
+    "./windows-share": {
+      "keeco-source": "./src/modules/system/windows/share/entry.ts",
+      "types": "./dist/modules/system/windows/share/entry.d.ts",
+      "import": "./dist/releases/windows-share/dist/plugin.mjs"
+    },
+    "./windows-share/package.json": "./dist/releases/windows-share/package.json",
+    "./linux-files": {
+      "keeco-source": "./src/modules/system/linux/files/entry.ts",
+      "types": "./dist/modules/system/linux/files/entry.d.ts",
+      "import": "./dist/releases/linux-files/dist/plugin.mjs"
+    },
+    "./linux-files/package.json": "./dist/releases/linux-files/package.json",
+    "./linux-share": {
+      "keeco-source": "./src/modules/system/linux/share/entry.ts",
+      "types": "./dist/modules/system/linux/share/entry.d.ts",
+      "import": "./dist/releases/linux-share/dist/plugin.mjs"
+    },
+    "./linux-share/package.json": "./dist/releases/linux-share/package.json",
+    "./ios-calendar": {
+      "keeco-source": "./src/modules/system/ios/calendar/entry.ts",
+      "types": "./dist/modules/system/ios/calendar/entry.d.ts",
+      "import": "./dist/releases/ios-calendar/dist/plugin.mjs"
+    },
+    "./ios-calendar/mobile": {
+      "keeco-source": "./src/modules/system/ios/calendar/mobile.ts",
+      "types": "./dist/modules/system/ios/calendar/mobile.d.ts",
+      "import": "./dist/releases/ios-calendar/dist/mobile.mjs"
+    },
+    "./ios-calendar/package.json": "./dist/releases/ios-calendar/package.json",
+    "./android-calendar": {
+      "keeco-source": "./src/modules/system/android/calendar/entry.ts",
+      "types": "./dist/modules/system/android/calendar/entry.d.ts",
+      "import": "./dist/releases/android-calendar/dist/plugin.mjs"
+    },
+    "./android-calendar/mobile": {
+      "keeco-source": "./src/modules/system/android/calendar/mobile.ts",
+      "types": "./dist/modules/system/android/calendar/mobile.d.ts",
+      "import": "./dist/releases/android-calendar/dist/mobile.mjs"
+    },
+    "./android-calendar/package.json": "./dist/releases/android-calendar/package.json",
+    "./ios-sms": {
+      "keeco-source": "./src/modules/system/ios/sms/entry.ts",
+      "types": "./dist/modules/system/ios/sms/entry.d.ts",
+      "import": "./dist/releases/ios-sms/dist/plugin.mjs"
+    },
+    "./ios-sms/mobile": {
+      "keeco-source": "./src/modules/system/ios/sms/mobile.ts",
+      "types": "./dist/modules/system/ios/sms/mobile.d.ts",
+      "import": "./dist/releases/ios-sms/dist/mobile.mjs"
+    },
+    "./ios-sms/package.json": "./dist/releases/ios-sms/package.json",
+    "./android-sms": {
+      "keeco-source": "./src/modules/system/android/sms/entry.ts",
+      "types": "./dist/modules/system/android/sms/entry.d.ts",
+      "import": "./dist/releases/android-sms/dist/plugin.mjs"
+    },
+    "./android-sms/mobile": {
+      "keeco-source": "./src/modules/system/android/sms/mobile.ts",
+      "types": "./dist/modules/system/android/sms/mobile.d.ts",
+      "import": "./dist/releases/android-sms/dist/mobile.mjs"
+    },
+    "./android-sms/package.json": "./dist/releases/android-sms/package.json",
+    "./ios-contacts": {
+      "keeco-source": "./src/modules/system/ios/contacts/entry.ts",
+      "types": "./dist/modules/system/ios/contacts/entry.d.ts",
+      "import": "./dist/releases/ios-contacts/dist/plugin.mjs"
+    },
+    "./android-contacts": {
+      "keeco-source": "./src/modules/system/android/contacts/entry.ts",
+      "types": "./dist/modules/system/android/contacts/entry.d.ts",
+      "import": "./dist/releases/android-contacts/dist/plugin.mjs"
+    },
+    "./ios-contacts/mobile": {
+      "keeco-source": "./src/modules/system/ios/contacts/mobile.ts",
+      "types": "./dist/modules/system/ios/contacts/mobile.d.ts",
+      "import": "./dist/releases/ios-contacts/dist/mobile.mjs"
+    },
+    "./android-contacts/mobile": {
+      "keeco-source": "./src/modules/system/android/contacts/mobile.ts",
+      "types": "./dist/modules/system/android/contacts/mobile.d.ts",
+      "import": "./dist/releases/android-contacts/dist/mobile.mjs"
+    },
+    "./ios-contacts/package.json": "./dist/releases/ios-contacts/package.json",
+    "./android-contacts/package.json": "./dist/releases/android-contacts/package.json",
     "./data": {
       "keeco-source": "./src/modules/data/entry.ts",
       "types": "./dist/modules/data/entry.d.ts",
@@ -2808,11 +4221,6 @@
       "browser": "./src/modules/feishu/src/client/FeishuCalendarField.tsx",
       "import": "./src/modules/feishu/src/client/FeishuCalendarField.tsx"
     },
-    "./builtin/meeting-agenda/client/AppStoreSystemCalendarAccess": {
-      "types": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
-      "browser": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx",
-      "import": "./src/modules/meeting-agenda/client/SystemCalendarAccess.tsx"
-    },
     "./builtin/connections/client/AppStoreFeishuPermissions": {
       "types": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
       "browser": "./src/modules/feishu/src/client/FeishuPermissions.tsx",
@@ -2832,6 +4240,11 @@
       "types": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "browser": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/api/agentLifecycle.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
     },
     "./builtin/knowledge/client/api/knowledge": {
       "types": "./src/modules/knowledge/client/api/knowledge.ts",
@@ -3568,6 +4981,10 @@
     "src/modules/projects/client",
     "src/modules/authoring/client",
     "src/modules/authoring/keeco.yaml",
+    "src/modules/authoring/agent-creator/icon.svg",
+    "src/modules/authoring/agent-optimizer/icon.svg",
+    "src/modules/authoring/skill-creator/icon.svg",
+    "src/modules/authoring/skill-optimizer/icon.svg",
     "src/modules/authoring/icon.svg",
     "src/modules/authoring/skills",
     "src/modules/command-plan/keeco.yaml",
@@ -3593,6 +5010,8 @@
     "src/modules/klein/client",
     "src/modules/catalog/client",
     "src/modules/*/catalog-display.json",
+    "src/modules/system/*/*/catalog-display.json",
+    "src/modules/system/*/*/icon.svg",
     "src/compatibility/legacy/authorization-window.ts",
     "src/modules/interactions/keeco.yaml",
     "src/modules/skills/keeco.yaml",

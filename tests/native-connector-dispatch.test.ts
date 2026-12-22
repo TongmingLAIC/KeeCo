@@ -810,7 +810,7 @@ it.each([false, true])(
           ]
         }),
         settings: async () => [],
-        policies: async () => [],
+        resourceAccess: async () => [],
         updateSettings: vi.fn(),
         executors: async () => [],
         list: async () => [],

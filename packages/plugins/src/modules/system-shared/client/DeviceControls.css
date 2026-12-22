@@ -1,0 +1,26 @@
+.mobile-personal-settings {
+  overflow-wrap: anywhere;
+  .mobile-directory-facts strong:has(> bdi) {
+    max-width: 100%;
+    text-wrap: balance;
+  }
+  .mobile-personal-buttons .keeco-button {
+    flex: 1 1 auto;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    min-height: var(--keeco-touch-target);
+  }
+  .mobile-directory-facts + .mobile-directory-facts,
+  h3:not(:first-child) {
+    margin-top: var(--keeco-space-3);
+  }
+  small {
+    display: block;
+  }
+  .mobile-personal-input {
+    min-height: var(--keeco-touch-target);
+    width: min(100%, 13em);
+    min-width: 0;
+  }
+}

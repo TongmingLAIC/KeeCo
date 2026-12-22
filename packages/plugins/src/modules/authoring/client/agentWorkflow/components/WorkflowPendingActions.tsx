@@ -34,7 +34,7 @@ const { Text } = Typography;
 
 export function runtimeActionErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return '登录状态已失效，请重新登录后再试';
+    if (error.status === 401) return '本次操作未获授权，请检查访问权限后重试';
     if (error.status === 403) return '你没有权限处理这项任务';
     if (error.status === 404) return '这项待办已不存在，请刷新执行详情';
     if (error.status === 409) return '这项待办的状态已经变化，请刷新后查看最新结果';

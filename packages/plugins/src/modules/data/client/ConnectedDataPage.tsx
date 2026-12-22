@@ -1,3 +1,8 @@
+import {
+  WorkspaceDialog,
+  WorkspaceForm,
+  workspaceModal
+} from '@keeco/components/advanced/market/PluginSessionWorkspace';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './ConnectedDataPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -80,7 +85,7 @@ function sourceReason(reason: string) {
     : interfaceCopy(reason);
 }
 
-export default function ConnectedDataPage() {
+export default function ConnectedDataPage({ workspace = false }: { workspace?: boolean }) {
   useInterfaceLanguage();
   const { user } = useAuth();
   const readOnly = useFileReadOnlyPresentation();
@@ -112,27 +117,94 @@ export default function ConnectedDataPage() {
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const unavailable = [404, 501].includes((query.error as { status?: number } | null)?.status ?? 0);
+  const searchBox = (
+    <UnifiedSearchInput
+      allowClear
+      aria-label={interfaceCopy('搜索已接入资料')}
+      placeholder={interfaceCopy('搜索资料名称')}
+      value={search}
+      onChange={setSearch}
+    />
+  );
+  function openSource(source: Source) {
+    setSelected(source);
+    setConfirming(false);
+    remove.reset();
+  }
+  const sourceDetails = selected && (
+    <>
+      {' '}
+      {selected.reason && <p className="materials-detail-note">{sourceReason(selected.reason)}</p>}
+      <h3>{interfaceCopy('相关会话')}</h3>
+      {selected.sessionIds.length ? (
+        <ul className="connected-data-sessions">
+          {selected.sessionIds.map((id) => (
+            <SourceSession key={id} id={id} />
+          ))}
+        </ul>
+      ) : (
+        <StatusNotice as="p" tone="neutral" className="connected-data-muted">
+          {interfaceCopy('暂无相关会话')}
+        </StatusNotice>
+      )}
+    </>
+  );
   return (
     <section className="connected-data-page" aria-label={interfaceCopy('已接入资料')}>
-      {!unavailable && (
-        <MaterialsHeadingTools>
-          <UnifiedSearchInput
-            allowClear
-            aria-label={interfaceCopy('搜索已接入资料')}
-            placeholder={interfaceCopy('搜索资料名称')}
-            value={search}
-            onChange={(e) => setSearch(e)}
-          />
-        </MaterialsHeadingTools>
-      )}
+      {!unavailable &&
+        (workspace ? searchBox : <MaterialsHeadingTools>{searchBox}</MaterialsHeadingTools>)}
       {notice && (
-        <StatusNotice as="p" tone="info" role="status" className="materials-detail-note">
+        <StatusNotice
+          as="p"
+          tone={workspace ? 'success' : 'info'}
+          role="status"
+          className="materials-detail-note"
+        >
           {interfaceCopy(notice)}
         </StatusNotice>
+      )}
+      {workspace && selected && !confirming && (
+        <WorkspaceDialog
+          drawer
+          title={selected.name}
+          onCancel={() => setSelected(undefined)}
+          footer={
+            <>
+              {!readOnly && (
+                <Button onClick={() => setConfirming(true)}>{interfaceCopy('移除资料')}</Button>
+              )}
+              <Button type="primary" onClick={() => setSelected(undefined)}>
+                {interfaceCopy('返回资料列表')}
+              </Button>
+            </>
+          }
+        >
+          <div className="plugin-workspace-draft">
+            <p>{interfaceCopy('已接入资料')}</p>
+            <dl className="plugin-stage-facts">
+              <div>
+                <dt>{interfaceCopy('来源')}</dt>
+                <dd>{interfaceCopy(sourceNames[selected.source] ?? '外部资料')}</dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('状态')}</dt>
+                <dd>
+                  <ProductStatus domain="data" value={selected.status} />
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('相关会话')}</dt>
+                <dd>{selected.sessionIds.length}</dd>
+              </div>
+            </dl>
+            {sourceDetails}
+          </div>
+        </WorkspaceDialog>
       )}
       <MaterialPreviewLayout
         onReturn={() => setSelected(undefined)}
         preview={
+          !workspace &&
           selected && (
             <>
               <MaterialDetailHeader
@@ -147,23 +219,7 @@ export default function ConnectedDataPage() {
                   </>
                 }
               />
-              <div className="materials-detail-body">
-                {selected.reason && (
-                  <p className="materials-detail-note">{sourceReason(selected.reason)}</p>
-                )}
-                <h3>{interfaceCopy('相关会话')}</h3>
-                {selected.sessionIds.length ? (
-                  <ul className="connected-data-sessions">
-                    {selected.sessionIds.map((id) => (
-                      <SourceSession key={id} id={id} />
-                    ))}
-                  </ul>
-                ) : (
-                  <StatusNotice as="p" tone="neutral" className="connected-data-muted">
-                    {interfaceCopy('暂无相关会话')}
-                  </StatusNotice>
-                )}
-              </div>
+              <div className="materials-detail-body">{sourceDetails}</div>
               {!readOnly && (
                 <div className="materials-detail-actions">
                   <Button
@@ -213,31 +269,66 @@ export default function ConnectedDataPage() {
               />
             )
           )}
-          <ul className="connected-data-list">
-            {items.map((source) => (
-              <li key={source.id}>
-                <ListItemButton
-                  type="button"
-                  className="connected-data-row"
-                  data-material-entry
-                  aria-pressed={selected?.id === source.id}
-                  onClick={() => {
-                    setSelected(source);
-                    setConfirming(false);
-                    remove.reset();
-                  }}
-                >
-                  <SourceArtwork source={source} size={24} />
-                  <span className="connected-data-copy">
-                    <strong>{source.name}</strong>
-                    <small>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</small>
-                    {source.reason && <small>{sourceReason(source.reason)}</small>}
-                  </span>
-                  <ProductStatus domain="data" value={source.status} />
-                </ListItemButton>
-              </li>
-            ))}
-          </ul>
+          {workspace && items.length ? (
+            <table className="plugin-workspace-grid">
+              <thead>
+                <tr>
+                  {['资料', '来源', '相关会话', '状态', '操作'].map((key) => (
+                    <th key={key}>{interfaceCopy(key)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((source) => (
+                  <tr key={source.id}>
+                    <td>
+                      <span className="data-source-name">
+                        <SourceArtwork source={source} size={24} />
+                        {source.name}
+                      </span>
+                    </td>
+                    <td>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</td>
+                    <td>{source.sessionIds.length}</td>
+                    <td>
+                      <ProductStatus domain="data" value={source.status} />
+                    </td>
+                    <td>
+                      <Button
+                        data-material-entry
+                        type="link"
+                        aria-label={interfaceCopy('查看详情') + ' · ' + source.name}
+                        onClick={() => openSource(source)}
+                      >
+                        {interfaceCopy('查看详情')}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <ul className="connected-data-list">
+              {items.map((source) => (
+                <li key={source.id}>
+                  <ListItemButton
+                    type="button"
+                    className="connected-data-row"
+                    data-material-entry
+                    aria-pressed={selected?.id === source.id}
+                    onClick={() => openSource(source)}
+                  >
+                    <SourceArtwork source={source} size={24} />
+                    <span className="connected-data-copy">
+                      <strong>{source.name}</strong>
+                      <small>{interfaceCopy(sourceNames[source.source] ?? '外部资料')}</small>
+                      {source.reason && <small>{sourceReason(source.reason)}</small>}
+                    </span>
+                    <ProductStatus domain="data" value={source.status} />
+                  </ListItemButton>
+                </li>
+              ))}
+            </ul>
+          )}
           {!query.isPending && !query.isError && !items.length && (
             <ProductStatus
               domain="load"
@@ -260,10 +351,10 @@ export default function ConnectedDataPage() {
       <Modal
         title={interfaceCopy('移除资料？')}
         open={confirming && !!selected}
-        overlaySize="compact"
+        {...(workspace ? workspaceModal : { overlaySize: 'compact' as const })}
         okText={interfaceCopy('移除资料')}
         cancelText={interfaceCopy('保留资料')}
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger: true, className: 'plugin-remove-confirm' }}
         confirmLoading={remove.isPending}
         closable={!remove.isPending}
         mask={{ closable: !remove.isPending }}
@@ -276,16 +367,40 @@ export default function ConnectedDataPage() {
         }}
       >
         {selected && (
-          <div className="connected-data-removal">
-            <div className="connected-data-removal-file">
-              <SourceArtwork source={selected} size={24} />
-              <strong>{selected.name}</strong>
-            </div>
-            <p>
-              {interfaceCopy(
-                '移除后，所有会话将不再自动使用这份资料。原文件及已有结果中的引用会保留。'
-              )}
-            </p>
+          <div className={workspace ? 'data-removal-dialog' : 'connected-data-removal'}>
+            {workspace ? (
+              <WorkspaceForm description={interfaceCopy('这份资料将从已接入资料中移除。')}>
+                <dl className="plugin-stage-facts">
+                  <div>
+                    <dt>{interfaceCopy('来源文件')}</dt>
+                    <dd>{selected.name}</dd>
+                  </div>
+                  <div>
+                    <dt>{interfaceCopy('来源')}</dt>
+                    <dd>{interfaceCopy(sourceNames[selected.source] ?? '外部资料')}</dd>
+                  </div>
+                  <div>
+                    <dt>{interfaceCopy('相关会话')}</dt>
+                    <dd>{selected.sessionIds.length}</dd>
+                  </div>
+                </dl>
+                <StatusNotice tone="warning">
+                  {interfaceCopy('不再自动引用此资料，原文件及已有结果中的引用会保留。')}
+                </StatusNotice>
+              </WorkspaceForm>
+            ) : (
+              <>
+                <div className="connected-data-removal-file">
+                  <SourceArtwork source={selected} size={24} />
+                  <strong>{selected.name}</strong>
+                </div>
+                <p>
+                  {interfaceCopy(
+                    '移除后，所有会话将不再自动使用这份资料。原文件及已有结果中的引用会保留。'
+                  )}
+                </p>
+              </>
+            )}
             {remove.isError && (
               <StatusNotice as="p" tone="warning" role="alert">
                 {interfaceCopy('暂时无法确认是否移除，请刷新列表后查看。')}{' '}

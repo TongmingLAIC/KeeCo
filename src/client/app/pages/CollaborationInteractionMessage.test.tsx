@@ -236,6 +236,37 @@ describe('CollaborationInteractionMessage', () => {
     expect(card.querySelector('button')).toBeNull();
   });
 
+  it('keeps the operation impact on a decided approval card', () => {
+    const item = decidedApproval(true);
+    item.decision!.risk = '将覆盖 3 处未保存的段落。';
+    render(<CollaborationInteractionMessage item={item} />);
+    // The pending card names 操作影响 from request.risk; the settled history must
+    // keep the same impact instead of dropping it.
+    expect(screen.getByText(/操作影响/)).toBeTruthy();
+    expect(screen.getByText(/将覆盖 3 处未保存的段落/)).toBeTruthy();
+  });
+
+  it('marks a truncated review preview on a decided approval card', () => {
+    const item = decidedApproval(true);
+    item.decision!.review!.previewTruncated = true;
+    render(<CollaborationInteractionMessage item={item} />);
+    // The pending card notes 预览已截断 when request.review.previewTruncated is
+    // set; the settled history must not present a clipped preview as complete.
+    expect(screen.getByText(/预览已截断/)).toBeTruthy();
+  });
+
+  it('names who answered a settled input and who decided an approval', () => {
+    const { unmount } = render(<CollaborationInteractionMessage item={submittedInput()} />);
+    const inputCard = screen.getByLabelText('信息收集结果');
+    // The settled input records answeredBy; the readonly receipt must name the
+    // submitter instead of dropping the identity it was projected with.
+    expect(within(inputCard).getByText(/回答人.*user-1/)).toBeTruthy();
+    unmount();
+    render(<CollaborationInteractionMessage item={decidedApproval(true)} />);
+    const approvalCard = screen.getByLabelText('授权决定记录');
+    expect(within(approvalCard).getByText(/决定人.*user-1/)).toBeTruthy();
+  });
+
   it('shows a rejected card with the original ask intact', () => {
     render(<CollaborationInteractionMessage item={decidedApproval(false)} />);
     const card = screen.getByLabelText('授权决定记录');

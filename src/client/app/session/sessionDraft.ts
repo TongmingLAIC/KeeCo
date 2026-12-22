@@ -512,6 +512,8 @@ export interface SessionCapabilityDraft {
   /** The unsent draft is sent as a goal; the objective is the draft text itself. */
   goal?: true;
   modelId: string;
+  /** Local model, protocol and profile revision of the explicit control choices. */
+  parameterScope?: string;
   knowledgeBaseIds: string[];
   plugins: SessionPluginSelection[];
   executionOptions: {
@@ -646,6 +648,9 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   }
   return {
     modelId,
+    ...(typeof record['parameterScope'] === 'string' && record['parameterScope'].length <= 2048
+      ? { parameterScope: record['parameterScope'] }
+      : {}),
     knowledgeBaseIds,
     plugins,
     // Older local drafts persisted a budget object here instead of the flag.

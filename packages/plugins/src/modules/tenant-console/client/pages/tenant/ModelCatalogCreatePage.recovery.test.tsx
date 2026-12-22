@@ -2,13 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { catalogApi } from '@keeco/shared/api';
 import ModelCatalogCreatePage from './ModelCatalogCreatePage';
 
-const { create } = vi.hoisted(() => ({ create: vi.fn() }));
+const { create, modelSpecs } = vi.hoisted(() => ({
+  create: vi.fn(),
+  modelSpecs: vi.fn(() => ({}))
+}));
+vi.mock('@keeco/shared/host/useHostFeature', () => ({ useHostFeature: vi.fn(() => true) }));
 vi.mock('@keeco/shared/hooks', () => ({
   useProviders: () => ({}),
-  useModelSpecs: () => ({}),
+  useModelSpecs: modelSpecs,
   useCreateCatalog: () => ({ mutateAsync: create })
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -91,5 +96,20 @@ it('keeps a different tenant’s graph draft out of the current management sessi
   expect(screen.queryByRole('button', { name: '重试保存协议路由' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看模型' }));
   await screen.findByText('saved-model');
+  expect(create).not.toHaveBeenCalled();
+});
+
+it('does not query the standard asset endpoint on a host without the community model hub', () => {
+  vi.mocked(useHostFeature).mockImplementation((feature) => feature !== 'communityModelHub');
+  render(
+    <App>
+      <MemoryRouter initialEntries={['/console/models/new?tid=tenant']}>
+        <ModelCatalogCreatePage />
+      </MemoryRouter>
+    </App>
+  );
+  expect(modelSpecs).toHaveBeenLastCalledWith({ enabled: false });
+  expect(screen.getByText('社区模型库未启用')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '下一步' }).hasAttribute('disabled')).toBe(true);
   expect(create).not.toHaveBeenCalled();
 });

@@ -22,9 +22,10 @@ import {
   IconButton
 } from '@keeco/components/basic';
 import { TenantListToolbar } from './TenantListToolbar';
+import { useActivityTime } from './useActivityTime';
 import { useDebouncedParam } from './agents/monitorControls';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { ArrowLeft, ChevronRight, RefreshCw, UsersRound } from 'lucide-react';
 import { Fragment, useCallback, useContext, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -74,31 +75,18 @@ function MemberStatusTag({ status }: { status: UserDTO['status'] }) {
   );
 }
 
-function pad(value: number) {
-  return String(value).padStart(2, '0');
-}
-
 function memberDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const month = pad(date.getMonth() + 1);
-  const day = pad(date.getDate());
-  const hours = pad(date.getHours());
-  const minutes = pad(date.getMinutes());
-  return {
-    list: `${month}-${day} ${hours}:${minutes}`,
-    detail: `${date.getFullYear()}-${month}-${day} ${hours}:${minutes}`,
-    title: formatFullDateTime(value)
-  };
+  const title = formatFullDateTime(value);
+  return title === '—' ? null : { detail: title.slice(0, 16), title };
 }
 
-function lastLogin(value: UserDTO['lastLoginAt'], variant: 'list' | 'detail' = 'list') {
+function lastLogin(value: UserDTO['lastLoginAt'], activityTime?: (value: string) => string) {
   if (value === null) return { label: '尚未登录' };
   if (!value) return { label: '未提供' };
   const formatted = memberDate(value);
   if (!formatted) return { label: '未提供' };
   return {
-    label: variant === 'list' ? formatted.list : formatted.detail,
+    label: activityTime ? activityTime(value) : formatted.detail,
     title: formatted.title
   };
 }
@@ -382,7 +370,9 @@ export default function UserManagementPage() {
           )}
           {users.length > 0 && (
             <div className="org-list-footer">
-              <span>共 {total} 条</span>
+              <span>
+                {users.length === total ? <>当前显示 {users.length} 条记录</> : <>共 {total} 条</>}
+              </span>
               <Pagination
                 hideOnSinglePage={pageSize === 20 && page === 1}
                 size="small"
@@ -402,39 +392,22 @@ export default function UserManagementPage() {
           )}
         </PagePanel>
         <Drawer
-          title={<RecordOverlayTitle icon={UsersRound}>待加入成员</RecordOverlayTitle>}
+          title={
+            <RecordOverlayTitle icon={UsersRound}>
+              待加入成员<small className="org-drawer-subtitle">{pending?.displayName}</small>
+            </RecordOverlayTitle>
+          }
+          extra={pending && <MemberStatusTag status={pending.status} />}
           rootClassName="org-drawer"
           overlaySize="standard"
           open={Boolean(pending)}
           onClose={() => setPendingId(undefined)}
-        >
-          {pending && (
-            <div className="org-detail">
-              <DetailSummary
-                icon={<NameAvatar fullText={pending.displayName} aria-hidden />}
-                title={pending.displayName}
-                meta={<MemberStatusTag status={pending.status} />}
-                subtitle="批准前，该成员无法使用企业资源。"
-              />
-              <FieldGrid
-                columns={1}
-                items={[
-                  { key: 'email', label: '登录邮箱', value: pending.email },
-                  { key: 'role', label: '企业角色', value: roleText(pending.roles) },
-                  { key: 'team', label: '团队', value: teamPathForUser(pending, teams) },
-                  { key: 'login', label: '上次登录', value: lastLogin(pending.lastLoginAt).label }
-                ]}
-              />
-              <div className="member-detail-actions">
-                <Link
-                  to={withRouteQuery(location.pathname + location.search, {
-                    users_member: pending.id
-                  })}
-                  onClick={() => setPendingId(undefined)}
-                  state={{ usersDetail: pending.id }}
-                >
-                  查看成员详情
-                </Link>
+          footer={
+            pending && (
+              <div className="org-drawer-footer">
+                <Button color="primary" variant="filled" onClick={() => setPendingId(undefined)}>
+                  关闭
+                </Button>
                 {canChangeStatus && operator?.id !== pending.id && (
                   <ConfirmActionButton
                     type="primary"
@@ -473,6 +446,38 @@ export default function UserManagementPage() {
                   </ConfirmActionButton>
                 )}
               </div>
+            )
+          }
+        >
+          {pending && (
+            <div className="org-detail">
+              <span className="org-drawer-caption">批准前，该成员无法使用企业资源。</span>
+              <FieldGrid
+                columns={1}
+                items={[
+                  {
+                    key: 'name',
+                    label: '成员',
+                    value: (
+                      <Link
+                        className="member-team-link"
+                        title="查看成员详情"
+                        to={withRouteQuery(location.pathname + location.search, {
+                          users_member: pending.id
+                        })}
+                        onClick={() => setPendingId(undefined)}
+                        state={{ usersDetail: pending.id }}
+                      >
+                        {pending.displayName}
+                      </Link>
+                    )
+                  },
+                  { key: 'email', label: '登录邮箱', value: pending.email },
+                  { key: 'role', label: '企业角色', value: roleText(pending.roles) },
+                  { key: 'team', label: '团队', value: teamPathForUser(pending, teams) },
+                  { key: 'login', label: '上次登录', value: lastLogin(pending.lastLoginAt).label }
+                ]}
+              />
             </div>
           )}
         </Drawer>
@@ -582,7 +587,8 @@ function UserDetailPage({
     archived: null
   }[memberStatus];
   const canChangeStatus = canSuspend && operator?.id !== user.id && statusAction;
-  const recentLogin = lastLogin(user.lastLoginAt, 'detail');
+  const activityTime = useActivityTime();
+  const recentLogin = lastLogin(user.lastLoginAt, activityTime);
   const changeMemberStatus = async () => {
     const change = memberStatus === 'active' ? suspendUser : restoreUser;
     await change.mutateAsync(user.id);
@@ -914,8 +920,12 @@ function MemberRecords({
   detailHref: (id: string) => string;
   onPending: (id: string) => void;
 }) {
+  const { tid } = useAdminRouteQuery();
+  const { pathname } = useLocation();
+  const activityTime = useActivityTime();
+  const visibleTeamIds = new Set(teams.map((team) => team.id));
   return (
-    <nav className="org-list keeco-member-list" aria-label="成员记录">
+    <nav className="org-list org-directory keeco-member-list" aria-label="成员记录">
       <div className="org-list-row org-list-head" aria-hidden>
         <span>成员</span>
         <span>所属团队</span>
@@ -924,29 +934,29 @@ function MemberRecords({
         <span>状态</span>
       </div>
       {users.map((user) => {
-        const login = lastLogin(user.lastLoginAt);
+        const login = lastLogin(user.lastLoginAt, activityTime);
+        const team = teamPathForUser(user, teams);
         return (
-          <Link
-            key={user.id}
-            className="org-list-row"
-            to={detailHref(user.id)}
-            state={{ usersDetail: user.id }}
-            aria-haspopup={user.status === 'invited' ? 'dialog' : undefined}
-            onClick={(event) => {
-              if (
-                user.status !== 'invited' ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              event.preventDefault();
-              onPending(user.id);
-            }}
-            aria-label={user.displayName}
-          >
-            <span className="member-identity">
+          <div key={user.id} className="org-list-row" title={login.title}>
+            <Link
+              className="org-identity member-identity"
+              to={detailHref(user.id)}
+              state={{ usersDetail: user.id }}
+              aria-haspopup={user.status === 'invited' ? 'dialog' : undefined}
+              onClick={(event) => {
+                if (
+                  user.status !== 'invited' ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                onPending(user.id);
+              }}
+              aria-label={user.displayName}
+            >
               <NameAvatar
                 fullText={Array.from(user.displayName.trim())[0]}
                 title={user.displayName}
@@ -956,23 +966,35 @@ function MemberRecords({
                 <strong title={user.displayName}>{user.displayName}</strong>
                 <small title={user.email}>{user.email}</small>
               </span>
-            </span>
+            </Link>
             <span data-wide>
               <span className="org-list-label">团队：</span>
-              {teamPathForUser(user, teams)}
+              {user.teamId && visibleTeamIds.has(user.teamId) ? (
+                <Link
+                  className="member-team-link"
+                  to={rebaseAdminHref(
+                    tenantRoute(tid, 'teams', { team: user.teamId, teamView: 'manage' }),
+                    pathname
+                  )}
+                >
+                  {team}
+                </Link>
+              ) : (
+                team
+              )}
             </span>
             <span data-wide>
               <span className="org-list-label">企业角色：</span>
               {roleText(user.roles)}
             </span>
-            <span data-wide title={login.title}>
+            <span data-wide>
               <span className="org-list-label">最近登录：</span>
               {login.label}
             </span>
             <span className="member-status">
               <MemberStatusTag status={user.status} />
             </span>
-          </Link>
+          </div>
         );
       })}
     </nav>

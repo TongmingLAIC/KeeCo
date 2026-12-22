@@ -5,17 +5,21 @@ import { loadConfig } from '@keeco/config';
 import { createPool, pgTransaction } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { OrgSyncService, type OrgSyncSourceAuthority } from '@keeco/identity';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
 import { orgSyncTestSource } from './helpers/org-sync-source.js';
 
-const test = existsSync('.local/test-database.yaml') ? it : it.skip;
+const test = existsSync(testDatabaseConfigPath) ? it : it.skip;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const fn of cleanups.splice(0).reverse()) await fn();
 });
 async function world(maxConnections = 1) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw Error('isolated PG required');
   const schema = `org_consumption_${randomBytes(6).toString('hex')}`;
   const pool = createPool(

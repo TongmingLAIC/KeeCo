@@ -1,7 +1,11 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { CommunityHome } from '@keeco/plugins/linkee-community/client';
+import { CommunityHome, CommunityMarkets } from './CommunityHome';
 
-export const communityCatalogDetail: CatalogDetailProvider = ({ pkg }) => {
+export const communityCatalogDetail: CatalogDetailProvider = ({ pkg, management }) => {
   if ((pkg.hostKey ?? pkg.builtin) === 'linkee-community')
-    return { accountLayout: true, body: <CommunityHome /> };
+    return {
+      accountLayout: true,
+      accounts: management ? undefined : <CommunityHome includeMarkets={false} />,
+      body: management ? <CommunityHome /> : <CommunityMarkets />
+    };
 };

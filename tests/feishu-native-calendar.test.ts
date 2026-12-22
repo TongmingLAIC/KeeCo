@@ -14,8 +14,10 @@ import {
   connectionToolPins,
   ConnectorToolTarget,
   HarnessBootstrap,
+  NativeAgentTools,
   sessionPluginComposition
 } from '@keeco/execution-plane';
+import { searchToolCatalog } from '@keeco/plugins/sessions';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
@@ -143,7 +145,7 @@ describe('native Feishu calendar', () => {
     expect(catalog.list(wiki)).toEqual([]);
     expect(f.host.registry.connectorsAll()).toHaveLength(0);
   });
-  it('mounts session calendar, document and wiki tools while retaining historical calendar credentials', async () => {
+  async function sessionTools() {
     const f = await fixture(true);
     f.host.register(createFeishuCalendarConnector());
     const lane = {
@@ -165,10 +167,32 @@ describe('native Feishu calendar', () => {
       keystore: 'keychain',
       clis: {}
     });
+    const scope = new Context();
+    cleanup.push(() => scope.fiber.dispose());
+    await scope.plugin(SystemPrompt, { includeHarnessIdentity: false });
+    await scope.plugin(ToolRuntime);
+    for (const plugin of await sessionPluginComposition(
+      { tools } as unknown as ExecutionBinding,
+      [target],
+      async () => {
+        throw new Error('No tool dispatch in this composition test');
+      },
+      async () => {
+        throw new Error('No module resolution in this composition test');
+      }
+    ))
+      await scope.plugin(plugin);
+    return { tools, scope, lane, target, sent: f.sent };
+  }
+
+  it('mounts session calendar, document and wiki tools while retaining historical calendar credentials', async () => {
+    const { tools, scope, lane, target, sent } = await sessionTools();
     expect([...new Set(tools.map((tool) => tool.connector?.connectorId))].sort()).toEqual([
       'feishu-base',
+      'feishu-bot',
       'feishu-calendar',
       'feishu-drive',
+      'feishu-mcp',
       'feishu-minutes',
       'feishu-sheets',
       'feishu-task',
@@ -182,6 +206,9 @@ describe('native Feishu calendar', () => {
       'connector.feishu-workspace.append-paragraphs'
     );
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-drive.list-files');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-drive.search-documents'
+    );
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-sheets.read-sheet-range'
     );
@@ -199,6 +226,7 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-minutes.read-transcript'
     );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-mcp.add-comments');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.search');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.detail');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.artifacts');
@@ -216,25 +244,55 @@ describe('native Feishu calendar', () => {
         sideEffect: op.effect
       });
     }
-    const scope = new Context();
-    cleanup.push(() => scope.fiber.dispose());
-    await scope.plugin(SystemPrompt, { includeHarnessIdentity: false });
-    await scope.plugin(ToolRuntime);
-    for (const plugin of await sessionPluginComposition(
-      { tools } as unknown as ExecutionBinding,
-      [target],
-      async () => {
-        throw new Error('No tool dispatch in this composition test');
-      },
-      async () => {
-        throw new Error('No module resolution in this composition test');
-      }
-    ))
-      await scope.plugin(plugin);
     expect(scope.tools.schemas().map((tool) => tool.name)).toEqual(
       tools.map((tool) => tool.capability)
     );
-    expect(f.sent).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('discovers personal tasks and meeting notes alongside other session tools', async () => {
+    const native = new NativeAgentTools({ store: new InMemoryRunStore() });
+    const { scope, sent } = await sessionTools();
+    const catalog = [
+      ...native.capabilities.map((id) => native.describeCapability(id)!),
+      ...scope.tools.schemas().map(({ name, description, parameters }) => ({
+        id: name,
+        description,
+        inputSchema: parameters
+      }))
+    ];
+    const discover = (query: string) => searchToolCatalog(catalog, { query }).loadedTools;
+    expect(discover('飞书考勤打卡')).toContain('connector.feishu-mcp.discover');
+    expect(discover('飞书审批和 OKR')).toContain('connector.feishu-mcp.discover');
+    expect(discover('飞书创建任务')).toContain('connector.feishu-mcp.task-v2-task-create');
+    expect(discover('飞书发送文本消息')).toContain('connector.feishu-mcp.im-v1-message-create');
+    expect(discover('用飞书机器人把这张附件图片发到发布群')).toContain(
+      'connector.feishu-bot.send-attachment'
+    );
+    expect(discover('帮我把这张照片发到飞书项目群')).toContain(
+      'connector.feishu-bot.send-attachment'
+    );
+    expect(discover('飞书查询日历忙闲')).toContain(
+      'connector.feishu-mcp.calendar-v4-freebusy-list'
+    );
+    expect(discover('查看飞书本周日程')[0]).toBe('connector.feishu-calendar.read-events');
+    expect(discover('本周到期待办')[0]).toBe('connector.feishu-task.get-my-tasks');
+    expect(discover('飞书妙记的总结和待办')[0]).toBe('connector.feishu-minutes.artifacts');
+    expect(discover('飞书 获取会议纪要')).toEqual(
+      expect.arrayContaining([
+        'connector.feishu-minutes.search',
+        'connector.feishu-minutes.artifacts'
+      ])
+    );
+    expect(discover('飞书清单里的任务和子任务')).toEqual(
+      expect.arrayContaining([
+        'connector.feishu-task.list-tasklists',
+        'connector.feishu-task.list-tasklist-tasks',
+        'connector.feishu-task.list-subtasks'
+      ])
+    );
+    expect(discover('查看子任务')[0]).toBe('connector.feishu-task.list-subtasks');
+    expect(sent).toEqual([]);
   });
 
   it.each([false, true])(

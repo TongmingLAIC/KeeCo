@@ -9,3 +9,10 @@
     scroll-margin-bottom: var(--keeco-safe-bottom);
   }
 }
+
+.agent-home-mobile-options .sess-context-trigger {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-conversation[data-mobile-detail] .sess-turn-files button.sess-file-card:active {
+  background: var(--keeco-mobile-selected);
+}

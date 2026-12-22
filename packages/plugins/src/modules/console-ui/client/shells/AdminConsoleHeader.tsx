@@ -1,5 +1,5 @@
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
-import { Dropdown } from '@keeco/components/basic';
+import { Dropdown, KeeCoLogo } from '@keeco/components/basic';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { useContext, useState, type ReactNode, type Ref } from 'react';
@@ -8,8 +8,6 @@ import { Link } from 'react-router-dom';
 import { Building2, Check, ChevronRight, Menu, Repeat, X } from 'lucide-react';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import enterpriseMark from './enterprise-mark.svg';
-import platformMark from './platform-mark.svg';
 import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
 export interface AdminBreadcrumbItem {
@@ -19,6 +17,7 @@ export interface AdminBreadcrumbItem {
 
 type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel' | 'surface'> & {
   compact: boolean;
+  collapsed: boolean;
   navigationRef: Ref<HTMLButtonElement>;
   navigationOpen: boolean;
   toggleNavigation: () => void;
@@ -31,6 +30,7 @@ export function AdminConsoleHeader({
   rootLabel,
   surface,
   compact,
+  collapsed,
   navigationRef,
   navigationOpen,
   toggleNavigation,
@@ -46,7 +46,11 @@ export function AdminConsoleHeader({
   const grants = useManagementScopes(auth?.user ?? null, choosing);
   const enterprises = grants.scopes.filter((scope) => scope.tenantId);
   const brandName = branding.productShortName || branding.productName;
-  const useDefaultMark = !branding.assets?.logo_mark?.url && brandName === 'KeeCo';
+  const showWordmark = !compact && !collapsed;
+  const useDefaultMark =
+    brandName === 'KeeCo' &&
+    !branding.assets?.logo_mark &&
+    !(showWordmark && branding.assets?.logo);
   const backToApp = t('settings.common.backToApp');
   return (
     <header className="console-global-header" data-navigation-open={navigationOpen || undefined}>
@@ -63,15 +67,22 @@ export function AdminConsoleHeader({
       <div className="console-brand">
         <Link to="/" aria-label={`${brandName} · ${backToApp}`} title={backToApp}>
           {useDefaultMark ? (
+            <KeeCoLogo
+              wordmark={showWordmark}
+              className={showWordmark ? 'console-brand-wordmark' : undefined}
+            />
+          ) : showWordmark && branding.assets?.logo ? (
             <img
-              className="enterprise-brand-mark"
-              src={surface === 'admin' ? enterpriseMark : platformMark}
-              alt=""
+              className="console-brand-wordmark"
+              src={resolveBrandingAsset(branding, 'logo')}
+              alt={brandName}
             />
           ) : (
-            <img src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
+            <>
+              <img src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
+              <strong>{brandName}</strong>
+            </>
           )}
-          <strong>{brandName}</strong>
         </Link>
         <span className="console-surface-name" data-surface={surface}>
           {rootLabel}

@@ -25,6 +25,60 @@ spec:
           protocol: gemini.generate_content
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: gemini.models }
+          parameterProfiles:
+            - models:
+                - gemini-4-argon
+                - gemini-3.8-flash
+                - gemini-3.7-flash
+                - gemini-3.1-pro-preview
+                - gemini-3.1-flash-lite
+                - gemini-3-flash-preview
+              profile:
+                revision: gemini-level-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: low, label: 低 }
+                      - { value: medium, label: 中 }
+                      - { value: high, label: 高 }
+                    bindings:
+                      - target: body
+                        path: generationConfig.thinkingConfig.thinkingLevel
+                        values: { low: LOW, medium: MEDIUM, high: HIGH }
+            - models: [gemini-2.5-flash]
+              profile:
+                revision: gemini-flash-budget-1
+                controls:
+                  - id: thinking.budget
+                    label: 思考预算（Token）
+                    description: 设为 0 可关闭思考。
+                    widget: integer
+                    minimum: 0
+                    maximum: 24576
+                    bindings: &budget
+                      - { target: body, path: generationConfig.thinkingConfig.thinkingBudget }
+            - models: [gemini-2.5-flash-lite]
+              profile:
+                revision: gemini-flash-lite-budget-1
+                controls:
+                  - id: thinking.budget
+                    label: 思考预算（Token）
+                    widget: integer
+                    minimum: 512
+                    maximum: 24576
+                    bindings: *budget
+            - models: [gemini-2.5-pro]
+              profile:
+                revision: gemini-pro-budget-1
+                controls:
+                  - id: thinking.budget
+                    label: 思考预算（Token）
+                    widget: integer
+                    minimum: 128
+                    maximum: 32768
+                    bindings: *budget
           setup:
             order: 8
             suggestedModel: 'gemini-2.5-flash'

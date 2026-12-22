@@ -1,6 +1,7 @@
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { AgendaSource } from '@keeco/contracts';
 import type { ReactElement } from 'react';
-import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import Page from '../../../../packages/plugins/src/modules/meeting-agenda/client/page';
 import {
@@ -50,12 +51,22 @@ const get = vi.hoisted(() => vi.fn());
 const command = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: get, apiCommand: command }));
 
+function PluginDestination() {
+  const location = useLocation();
+  return (
+    <output>
+      {new URLSearchParams(location.search).get('plugin')} {location.state.marketReturnTo.search}
+    </output>
+  );
+}
+
 function render(element: ReactElement, path = '/session/agenda?week=2026-11-02&day=2026-11-06') {
   return renderView(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/session/agenda" element={element} />
         <Route path="/session" element={<p>会话</p>} />
+        <Route path="/market/plugins" element={<PluginDestination />} />
       </Routes>
     </MemoryRouter>
   );
@@ -155,6 +166,83 @@ it('shows an external sync failure and offers reauthorization', async () => {
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
   expect(screen.getByText('同步失败')).toBeTruthy();
 });
+
+function renderInstalled(feishu?: Partial<AgendaSource>) {
+  const installed = {
+    id: source.id,
+    provider: source.provider,
+    label: source.label,
+    enabled: true,
+    createdAt: source.createdAt,
+    ...feishu
+  };
+  command.mockReset().mockResolvedValue({});
+  get.mockImplementation(async (request: string) =>
+    request.endsWith('/capability')
+      ? {
+          available: true,
+          manualCreate: true,
+          externalSourcesAvailable: false,
+          installedCalendarSources: true
+        }
+      : request.endsWith('/due')
+        ? { events: [] }
+        : { sources: feishu ? [installed] : [local], events: feishu?.lastSyncedAt ? [event] : [] }
+  );
+  render(<Page assertActive={() => {}} />, '/session/agenda?tab=sources&day=2026-11-06');
+}
+
+it('retries an installed Feishu source without losing the last synchronized events', async () => {
+  renderInstalled({
+    connection: 'error',
+    syncErrorKind: 'network',
+    syncError: '网络中断',
+    lastSyncedAt: source.lastSyncedAt
+  });
+  expect(await screen.findByText('飞书日历连接中断，当前显示上次同步的日程。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '重新授权' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试同步' }));
+  await waitFor(() =>
+    expect(command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
+      action: 'sync-calendar',
+      sourceId: source.id
+    })
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '日程列表' }));
+  expect(await screen.findByRole('button', { name: /产品晨会/ })).toBeTruthy();
+});
+
+it('allows first sync of an installed calendar without treating it as revoked', async () => {
+  renderInstalled({ connection: 'disconnected' });
+  const row = (await screen.findByText('尚未完成首次同步')).closest<HTMLElement>(
+    '.keeco-agenda-source'
+  )!;
+  expect(screen.queryByText('同步失败')).toBeNull();
+  fireEvent.click(within(row).getByRole('button', { name: '管理' }));
+  const sync = await screen.findByText('同步');
+  expect(screen.queryByText('不在列表中显示')).toBeNull();
+  fireEvent.click(sync);
+  await waitFor(() =>
+    expect(command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
+      action: 'sync-calendar',
+      sourceId: source.id
+    })
+  );
+});
+
+it.each(['添加飞书日历', '重新授权'])(
+  'opens the installed Feishu plugin for %s and preserves the source view',
+  async (name) => {
+    renderInstalled(
+      name === '重新授权' ? { connection: 'error', syncErrorKind: 'authorization' } : undefined
+    );
+    fireEvent.click(await screen.findByRole('button', { name }));
+    expect(
+      await screen.findByText('@keeco/plugins/feishu ?tab=sources&day=2026-11-06')
+    ).toBeTruthy();
+    expect(command).not.toHaveBeenCalled();
+  }
+);
 
 it('uses the chosen day, includes an ongoing multi-day event, and excludes hidden sources', async () => {
   const day = '2026-11-06';

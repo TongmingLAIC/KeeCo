@@ -8,6 +8,8 @@ export interface SseFrame {
 }
 
 function parseBlock(block: string): SseFrame | null {
+  if (block.startsWith('data:') && !block.includes('\n'))
+    return { event: 'message', data: block.slice(block[5] === ' ' ? 6 : 5) };
   let event = 'message';
   const data: string[] = [];
   for (const line of block.split('\n')) {
@@ -27,20 +29,55 @@ function parseBlock(block: string): SseFrame | null {
  * as they complete so callers can abort mid-stream and still keep usage seen
  * so far.
  */
-export async function* iterateSse(
+export function iterateSse(
   response: Response,
   maxBytes: number,
   timeoutMs: number,
   caller?: AbortSignal
 ): AsyncGenerator<SseFrame> {
+  return readSse(response, maxBytes, timeoutMs, caller, (frame) => frame);
+}
+
+export function iterateJsonSse(
+  response: Response,
+  maxBytes: number,
+  timeoutMs: number,
+  caller: AbortSignal,
+  observe: (payload: Record<string, unknown>) => void
+): AsyncGenerator<JsonSseFrame> {
+  return readSse(response, maxBytes, timeoutMs, caller, (frame) => {
+    const payload = parseJsonData(frame.data);
+    if (payload) observe(payload);
+    return { event: frame.event, data: frame.data, payload };
+  });
+}
+
+export interface JsonSseFrame extends SseFrame {
+  payload: Record<string, unknown> | null;
+}
+
+async function* readSse<T>(
+  response: Response,
+  maxBytes: number,
+  timeoutMs: number,
+  caller: AbortSignal | undefined,
+  project: (frame: SseFrame) => T
+): AsyncGenerator<T> {
   const reader = response.body?.getReader();
   if (!reader) {
     const raw = await readResponseLimited(response, maxBytes);
-    yield* framesFromText(decodeUtf8Bytes(raw));
+    for (const frame of framesFromText(decodeUtf8Bytes(raw))) yield project(frame);
     return;
   }
   const decoder = new TextDecoder();
-  let buffer = '';
+  const fragments: string[] = [];
+  const finishBlock = (tail: string) => {
+    if (!fragments.length) return parseBlock(tail);
+    fragments.push(tail);
+    const block = fragments.join('');
+    fragments.length = 0;
+    return parseBlock(block);
+  };
   let previousChunkEndedInCr = false;
   let total = 0;
   const cancel = () => {
@@ -64,19 +101,28 @@ export async function* iterateSse(
       }
       const decoded = decoder.decode(value, { stream: true });
       if (!decoded) continue;
-      const text = previousChunkEndedInCr && decoded.startsWith('\n') ? decoded.slice(1) : decoded;
+      let text = previousChunkEndedInCr && decoded.startsWith('\n') ? decoded.slice(1) : decoded;
       previousChunkEndedInCr = decoded.endsWith('\r');
-      buffer += text.replace(/\r\n?/g, '\n');
-      const parts = buffer.split('\n\n');
-      buffer = parts.pop() ?? '';
-      for (const block of parts) {
-        const frame = parseBlock(block);
-        if (frame) yield frame;
+      if (!text) continue;
+      if (text.includes('\r')) text = text.replace(/\r\n?/g, '\n');
+      let start = 0;
+      // A blank line can straddle two reads. Scan only the newly decoded bytes.
+      if (text.startsWith('\n') && fragments.at(-1)?.endsWith('\n')) {
+        const frame = finishBlock(fragments.pop()!.slice(0, -1));
+        if (frame) yield project(frame);
+        start = 1;
       }
+      for (;;) {
+        const end = text.indexOf('\n\n', start);
+        if (end === -1) break;
+        const frame = finishBlock(text.slice(start, end));
+        if (frame) yield project(frame);
+        start = end + 2;
+      }
+      if (start < text.length) fragments.push(text.slice(start));
     }
-    buffer += decoder.decode();
-    const trailing = parseBlock(buffer);
-    if (trailing) yield trailing;
+    const trailing = finishBlock(decoder.decode());
+    if (trailing) yield project(trailing);
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     if (caller?.aborted) throw classifyAbort(caller, timeoutMs);

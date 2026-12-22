@@ -375,6 +375,7 @@ it('requires authenticated same-origin setup requests and never exposes profile 
     headers: { authorization: 'Bearer test' }
   });
   expect(inventory.statusCode, inventory.body).toBe(200);
+  expect(check).not.toHaveBeenCalled();
   expect(
     inventory
       .json()

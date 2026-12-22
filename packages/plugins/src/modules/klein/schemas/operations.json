@@ -232,7 +232,7 @@
                   "arguments": {
                     "type": "object",
                     "additionalProperties": true,
-                    "description": "Map request arguments to MCPWorkflow expressions. If omitted, a single form body argument gets the form fields by name, such as {\"id\":{\"from\":\"input\",\"path\":\"/id\"}}."
+                    "description": "Map request arguments with {\"from\":\"fields\",\"path\":\"/title\"} for form values or {\"from\":\"input\",\"path\":\"/title\"} for workflow input. For ancestor outputs use the actual ancestor step id as from. An omitted single body argument is derived from the form fields."
                   },
                   "output": {
                     "type": "string",
@@ -278,7 +278,7 @@
                       "arguments": {
                         "type": "object",
                         "additionalProperties": true,
-                        "description": "Map request arguments to MCPWorkflow expressions. If omitted, a single form body argument gets the form fields by name, such as {\"id\":{\"from\":\"input\",\"path\":\"/id\"}}."
+                        "description": "Read back this form submission using the write response. For an id at /id use {\"id\":{\"from\":\"receipt\",\"path\":\"/id\"}}. Each reference has only from and path. Use the observed response pointer."
                       },
                       "pointer": {
                         "type": "string",

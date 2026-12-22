@@ -145,10 +145,10 @@ it('lists declared, direct and nested modules with scoped identities, public fie
     );
     expect(rows).toContainEqual(
       expect.objectContaining({
-        entryId: 'keeco-system-photos',
+        entryId: 'keeco-system-ios-photos',
         state: 'other-host',
         section: 'builtin',
-        localizedTags: { 'zh-CN': ['照片', '视频'], en: ['Photos', 'Videos'] }
+        localizedTags: { 'zh-CN': ['iOS', '照片', '视频'], en: ['iOS', 'Photos', 'Videos'] }
       })
     );
     expect(rows.find((row) => row.parent === declared.id)?.package).toEqual({

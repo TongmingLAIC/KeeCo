@@ -8,6 +8,7 @@ import {
   modelAdapterSource,
   type ModelServiceResource
 } from '@keeco/model-adapters/model-services/compile';
+import { executionPreferenceProfile } from './fixtures/model-parameters.js';
 
 const manifest = readFileSync('examples/model-provider/keeco.yaml', 'utf8');
 const source = readFileSync('examples/model-provider/adapter.js');
@@ -48,6 +49,88 @@ it('rejects missing or invalid package sources and inline code', () => {
   doc.spec.services.language.routes['atlas-chat'].adapter.source = 'inline';
   expect(() => load(doc)).toThrow(/source/);
   expect(() => load({ ...parse(manifest), adapterModules: {} })).toThrow(/adapterModules/);
+});
+
+it('registers model-specific controls and effort discovery without changing connection pins', () => {
+  const doc = parse(manifest);
+  const route = doc.spec.services.language.routes['atlas-chat'];
+  route.parameterProfiles = [
+    { models: ['atlas-chat', 'atlas/v2'], profile: executionPreferenceProfile }
+  ];
+  route.discoverEffort = true;
+  const { declaration } = load(doc);
+  const original = compileModelService(load().declaration, 'installed');
+  for (const source of ['installed', 'builtin'] as const) {
+    const registration = compileModelService(declaration, source);
+    expect(registration.routes[0]).toMatchObject({
+      parameterProfiles: route.parameterProfiles,
+      discoverEffort: true
+    });
+    expect(registration.service.digest).toBe(original.service.digest);
+  }
+});
+
+it('restricts Model controls to unambiguous language models and body fields on import and restore', () => {
+  const profile = executionPreferenceProfile;
+  const group = { models: ['atlas-chat'], profile };
+  const control = profile.controls[0]!;
+  const header = { ...control, bindings: [{ target: 'header', path: 'X-Model-Tier' }] };
+  const partial = {
+    ...control,
+    bindings: [{ target: 'body', path: 'reasoning_effort', values: { low: 'low' } }]
+  };
+  const rule = {
+    when: 'forced_tool_choice',
+    actions: [{ target: 'query', path: 'tier', value: 'x' }]
+  };
+  for (const [role, id, parameterProfiles] of [
+    ['language', 'atlas-chat', []],
+    ['language', 'atlas-chat', [group, group]],
+    ['language', 'atlas-chat', [{ models: ['atlas-*'], profile }]],
+    ['language', 'atlas-chat', [{ models: [], profile }]],
+    ['language', 'atlas-chat', [{ ...group, profile: { ...profile, controls: [header] } }]],
+    ['language', 'atlas-chat', [{ ...group, profile: { ...profile, controls: [partial] } }]],
+    ['language', 'atlas-chat', [{ ...group, profile: { ...profile, compatibilityRules: [rule] } }]],
+    ['extension', 'atlas-topic', [group]]
+  ] as const) {
+    const doc = parse(manifest);
+    doc.spec.services[role].routes[id].parameterProfiles = parameterProfiles;
+    expect(() => load(doc)).toThrow(/parameterProfiles/);
+    const { declaration } = load();
+    Object.assign(declaration.spec.services[role]!.routes[id]!, { parameterProfiles });
+    expect(() => compileModelService(declaration, 'installed')).toThrow(/parameterProfiles/);
+  }
+
+  const doc = parse(manifest);
+  const wrongProtocol = { ...control, bindings: [{ target: 'body', path: 'reasoning.effort' }] };
+  doc.spec.services.language.routes['atlas-chat'].parameterProfiles = [
+    { ...group, profile: { ...profile, controls: [wrongProtocol] } }
+  ];
+  expect(() => compileModelService(load(doc).declaration, 'installed')).toThrow(/openai.chat/);
+});
+
+it('only discovers effort from the chat endpoint’s own OpenAI model directory', () => {
+  const doc = parse(manifest);
+  const route = doc.spec.services.language.routes['atlas-chat'];
+  delete route.adapter.directoryPath;
+  doc.spec.endpoints.other = {
+    ...doc.spec.endpoints.main,
+    baseUrl: 'https://api.atlas.example/v2'
+  };
+  const { declaration } = load(doc);
+  const stored = declaration.spec.services['language']!.routes['atlas-chat']!;
+  for (const patch of [
+    { protocol: 'openai.responses' },
+    { discovery: { mode: 'manual' } },
+    { discovery: { mode: 'list', protocol: 'anthropic.models' } },
+    { discovery: { mode: 'list', protocol: 'openai.models', endpoint: 'other' } }
+  ]) {
+    const invalid = { ...route, discoverEffort: true, ...patch };
+    doc.spec.services.language.routes['atlas-chat'] = invalid;
+    expect(() => load(doc)).toThrow(/discoverEffort/);
+    Object.assign(stored, invalid);
+    expect(() => compileModelService(declaration, 'installed')).toThrow(/discoverEffort/);
+  }
 });
 
 it('checks fixed paths and module names again when restoring a declaration', () => {

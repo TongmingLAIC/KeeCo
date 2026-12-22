@@ -31,6 +31,7 @@ export async function buildSessionGraphFixture(entry: string) {
     define: {
       ...brandingAssetDefines,
       'process.env.NODE_ENV': '"production"',
+      'import.meta.url': 'document.baseURI',
       'import.meta.env': '{}'
     }
   });

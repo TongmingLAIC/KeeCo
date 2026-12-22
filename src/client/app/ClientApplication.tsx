@@ -10,7 +10,7 @@ import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { enforceUserTimingBudget } from './userTimingBudget';
-import { router } from './routes';
+import type { router as appRouter } from './routes';
 import { StartupScreen } from './StartupScreen';
 
 setClientApp('app');
@@ -19,12 +19,12 @@ productMeasurements.beginVisit();
 enforceUserTimingBudget(performance);
 export { reportFrontendError };
 
-export default function ClientApplication() {
+export default function ClientApplication({ router }: { router?: typeof appRouter }) {
   return (
     <QueryClientProvider client={queryClient}>
       <BrandingProvider app="app">
         <AuthProvider startupFallback={<StartupScreen />}>
-          <RouterProvider router={router} />
+          {router ? <RouterProvider router={router} /> : <StartupScreen />}
         </AuthProvider>
       </BrandingProvider>
     </QueryClientProvider>

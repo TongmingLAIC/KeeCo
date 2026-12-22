@@ -21,6 +21,28 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles:
+            - models: [openai/gpt-oss-20b, openai/gpt-oss-120b]
+              profile:
+                revision: groq-gpt-oss-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - &low { value: low, label: 低 }
+                      - &medium { value: medium, label: 中 }
+                      - &high { value: high, label: 高 }
+                    bindings: &chat [{ target: body, path: reasoning_effort }]
+            - models: [qwen/qwen3.8-27b]
+              profile:
+                revision: groq-qwen-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: [{ value: none, label: 关闭 }, *low, *medium, *high]
+                    bindings: *chat
           setup:
             order: 18
             suggestedModel: 'openai/gpt-oss-20b'

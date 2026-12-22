@@ -1,11 +1,11 @@
-import type { CallCorrelationRecord } from '@keeco/harness';
+import type { CallCorrelationRecord, RunLedgerPort } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
-  isRoutineLookup,
   readNativeFinalization,
+  readRunSession,
   type CallRecord,
-  type RunRecord,
+  type RunStore,
   type SessionModelDelta
 } from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
@@ -195,14 +195,20 @@ export class SqlSessionMessageEvidenceSource implements SessionMessageEvidenceSo
   }
 }
 
+type MessageLedger = Pick<RunLedgerPort, 'loadCorrelations' | 'loadProgressCorrelations'>;
+
+// Public message projection needs the receipt and request purpose, never the full prompt.
+function messageReceipts(ledger: MessageLedger, runId: string, callIds?: readonly string[]) {
+  return (
+    ledger.loadProgressCorrelations?.(runId, callIds) ?? ledger.loadCorrelations(runId, callIds)
+  );
+}
+
 /** Shared read/recovery adapter for HTTP and worker composition. */
 export class SessionModelMessages {
   constructor(
     private readonly evidence: SessionMessageEvidenceSource,
-    private readonly ledger: Pick<
-      import('@keeco/harness').RunLedgerPort,
-      'loadCorrelations' | 'loadCorrelationsBatch'
-    >,
+    private readonly ledger: MessageLedger & Pick<RunLedgerPort, 'loadCorrelationsBatch'>,
     private readonly store: SessionStore
   ) {}
 
@@ -425,7 +431,7 @@ export class SessionModelMessages {
     for (;;) {
       const page = await this.evidence.runsAwaitingProjection(scope, sessionId, afterId, 100);
       for (const run of page) {
-        const correlations = await this.ledger.loadCorrelations(run.runId);
+        const correlations = await messageReceipts(this.ledger, run.runId);
         for (const call of correlations)
           await projectSessionModelMessage(this.store, scope, sessionId, run, call);
         const legacy = await this.evidence.terminalModelCalls(run.runId);
@@ -454,6 +460,18 @@ export const sessionModelMessageItemId = (runId: string, callId: string): string
  * previews).
  */
 export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): SessionPreviewFrame {
+  if (frame.modelThinking !== undefined)
+    return {
+      sessionId: frame.sessionId,
+      runId: frame.runId,
+      itemId: `model-thinking:${frame.runId}:${frame.attemptId}`,
+      anchorItemId: `call:${frame.callId}`,
+      attemptId: frame.attemptId,
+      streamEpoch: frame.attemptId,
+      chunkIndex: frame.chunkIndex,
+      modelThinking: frame.modelThinking,
+      delta: ''
+    };
   return {
     sessionId: frame.sessionId,
     runId: frame.runId,
@@ -482,15 +500,8 @@ export function readLegacySessionModelMessage(
     return null;
   const reasoningSummary =
     typeof call.result?.reasoningSummary === 'string' ? call.result.reasoningSummary : '';
-  const calls = call.result?.toolCalls;
-  const lookupOnly =
-    call.status === 'succeeded' &&
-    Array.isArray(calls) &&
-    calls.length > 0 &&
-    calls.every(isRoutineLookup);
-  if (lookupOnly && !reasoningSummary) return null;
   return {
-    text: !lookupOnly && typeof call.result?.content === 'string' ? call.result.content : '',
+    text: typeof call.result?.content === 'string' ? call.result.content : '',
     ...(reasoningSummary ? { reasoningSummary } : {}),
     status:
       call.status === 'canceled'
@@ -585,15 +596,8 @@ export function readSessionModelMessage(
     call.receipt.outcome === 'external-unknown'
   )
     return null;
-  const result = call.receipt.result as
-    { text?: unknown; toolCalls?: { name: string; arguments?: string }[] } | undefined;
+  const result = call.receipt.result as { text?: unknown } | undefined;
   const blocks = call.receipt.blocks;
-  const calls = blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
-  const lookupOnly =
-    call.receipt.outcome === 'succeeded' &&
-    Array.isArray(calls) &&
-    calls.length > 0 &&
-    calls.every(isRoutineLookup);
   const reasoningSummary = blocks
     ?.flatMap((block) =>
       block.type === 'reasoning' && block.publicSummary === true && typeof block.text === 'string'
@@ -601,20 +605,15 @@ export function readSessionModelMessage(
         : []
     )
     .join('');
-  // Catalogue preambles stay out of the reply. The public process summary
-  // has its own timeline content and must survive the receipt handoff.
-  if (lookupOnly && !reasoningSummary) return null;
-  const text = lookupOnly
-    ? ''
-    : Array.isArray(blocks)
-      ? blocks
-          .flatMap((block) =>
-            block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
-          )
-          .join('')
-      : typeof result?.text === 'string'
-        ? result.text
-        : '';
+  const text = Array.isArray(blocks)
+    ? blocks
+        .flatMap((block) =>
+          block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
+        )
+        .join('')
+    : typeof result?.text === 'string'
+      ? result.text
+      : '';
   return {
     text,
     ...(reasoningSummary ? { reasoningSummary } : {}),
@@ -691,14 +690,14 @@ export async function projectSessionModelMessage(
  */
 export function createSessionModelReceiptProjector(
   store: SessionStore,
-  runs: { getRun(id: string): Promise<RunRecord | null> },
-  ledger: Pick<import('@keeco/harness').RunLedgerPort, 'loadCorrelations'>
+  runs: Pick<RunStore, 'getRun' | 'getRunSession'>,
+  ledger: MessageLedger
 ): (runId: string, callId: string) => Promise<boolean> {
   return async (runId, callId) => {
-    const run = await runs.getRun(runId);
+    const run = await readRunSession(runs, runId);
     const context = run?.input.sessionContext;
     if (!run || !context || run.runRole === 'child') return false;
-    const call = (await ledger.loadCorrelations(runId, [callId])).find(
+    const call = (await messageReceipts(ledger, runId, [callId])).find(
       (row) => row.callId === callId
     );
     if (!call || call.kind !== 'model' || call.dispatchState !== 'completed' || !call.receipt)

@@ -37,6 +37,7 @@ function ProcessGroup({
   sessionId,
   group,
   grouped,
+  defaultOpen,
   visible,
   indicator,
   renderEntry,
@@ -45,6 +46,7 @@ function ProcessGroup({
   sessionId: string | undefined;
   group: ConversationProcessGroup;
   grouped: boolean;
+  defaultOpen: boolean;
   visible: boolean;
   indicator?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
@@ -70,6 +72,7 @@ function ProcessGroup({
   return (
     <ChatProcessGroup
       grouped={grouped && !inlineSingle}
+      defaultOpen={defaultOpen}
       inlineSingle={inlineSingle}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
@@ -173,6 +176,7 @@ export default function ConversationProcessFlow({
               key={group.key}
               group={group}
               grouped={!inlineSteps && (foldReplies || groupsSteps(group.turnClosed))}
+              defaultOpen={!foldReplies && open}
               indicator={activeGroup === group ? groupActivity?.indicator : undefined}
               visible={open || group.entries.some(urgent)}
               renderEntry={renderEntry}

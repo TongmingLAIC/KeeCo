@@ -25,6 +25,8 @@ interface Props {
   onChange: (value: string) => void;
   onSelection: (start: number, end: number) => void;
   onMount?: OnMount;
+  /** Runs when the editor instance is destroyed; observers must drop their reference. */
+  onDispose?: () => void;
 }
 
 const CODE_LANGUAGES: Record<string, string> = {
@@ -73,7 +75,8 @@ export function OfficeCodeEditor({
   previewRange,
   onChange,
   onSelection,
-  onMount
+  onMount,
+  onDispose
 }: Props) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -82,8 +85,17 @@ export function OfficeCodeEditor({
   const listener = useRef<MonacoDisposable | null>(null);
   const onSelectionRef = useRef(onSelection);
   onSelectionRef.current = onSelection;
+  const onDisposeRef = useRef(onDispose);
+  onDisposeRef.current = onDispose;
 
-  useEffect(() => () => listener.current?.dispose(), []);
+  useEffect(
+    () => () => {
+      listener.current?.dispose();
+      listener.current = null;
+      onDisposeRef.current?.();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!editor || !previewRange) return;

@@ -19,8 +19,8 @@ export class LocalDataPluginAuthority extends LocalPluginAuthority implements Da
     const binding = await super.context(actor);
     return binding ? this.parse(binding) : null;
   }
-  override async resolve(actor: StandardActor, id?: string) {
-    const binding = await super.resolve(actor, id);
+  override async resolve(actor: StandardActor, id?: string, mode?: 'use' | 'installed') {
+    const binding = await super.resolve(actor, id, mode);
     return binding ? this.parse(binding) : null;
   }
   override async resolveHistorical(actor: StandardActor, binding: DataPluginBinding) {

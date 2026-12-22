@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ClipboardPaste, FileDown, FileUp } from 'lucide-react';
 import { Button, FilePicker, StatusNotice } from '@keeco/components/basic';
 import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/basic/copyText';
@@ -9,11 +9,13 @@ export function InvitationInputActions({
   onCode,
   onError,
   disabled,
+  compactClipboardIcon,
   allowOtherCodes = false
 }: {
   onCode(code: string): void;
   onError(error: string): void;
   disabled: boolean;
+  compactClipboardIcon?: ReactNode;
   allowOtherCodes?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -62,12 +64,14 @@ export function InvitationInputActions({
     <>
       {canReadClipboardText() && (
         <Button
-          icon={<ClipboardPaste size={16} aria-hidden />}
+          icon={compactClipboardIcon ?? <ClipboardPaste size={16} aria-hidden />}
+          aria-label={copy('粘贴连接码')}
+          type={compactClipboardIcon ? 'text' : 'default'}
           disabled={disabled || !!reading}
           loading={reading === 'clipboard'}
           onClick={() => void load()}
         >
-          {copy('粘贴连接码')}
+          {!compactClipboardIcon && copy('粘贴连接码')}
         </Button>
       )}
       <FilePicker
@@ -83,11 +87,13 @@ export function InvitationInputActions({
       />
       <Button
         icon={<FileUp size={16} aria-hidden />}
+        aria-label={copy('导入邀请文件')}
+        type={compactClipboardIcon ? 'text' : 'default'}
         disabled={disabled || !!reading}
         loading={reading === 'file'}
         onClick={() => picker.current?.click()}
       >
-        {copy('导入邀请文件')}
+        {!compactClipboardIcon && copy('导入邀请文件')}
       </Button>
     </>
   );

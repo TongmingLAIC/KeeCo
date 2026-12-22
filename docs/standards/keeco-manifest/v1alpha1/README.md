@@ -82,6 +82,27 @@ spec:
 
 各 `services.<modality>.routes` 声明端点、上游协议和操作版本。`discovery.mode` 使用 `list` 查询目录，或使用 `manual` 录入上游模型 ID。列表端点须同源且声明适用的凭据选项。目录协议包括单页的 `openai.models`、`ark.language-models`、使用 `after_id` 的 `anthropic.models` 和使用 `pageToken` 的 `gemini.models`。`ark.language-models` 从方舟目录发现 LLM 和 VLM。智谱 Coding Plan 的推理和目录各有登记端点。 [智谱清单](../../../../packages/plugins/src/modules/model-services/zhipu/keeco.yaml)
 
+在 `services.language.routes.<路由>` 下用 `parameterProfiles` 声明会话输入框控件。每个上游模型 ID 在同一路由内只能精确匹配一次。宿主渲染 `select`、`toggle` 和 `integer`，按 `bindings` 写入该协议允许的请求体字段。`values` 可将选项值映射为接口值。以下示例适用于 `openai.chat`。
+
+```yaml
+parameterProfiles:
+  - models: [atlas-chat]
+    profile:
+      revision: '1'
+      controls:
+        - id: reasoning.effort
+          label: 推理强度
+          widget: select
+          options:
+            - { value: medium, label: 标准 }
+            - { value: high, label: 高 }
+          bindings: [{ target: body, path: reasoning_effort }]
+```
+
+在同一端点通过 `openai.models` 列出模型的 `openai.chat` 路由可开启 `discoverEffort: true`。宿主优先使用模型手动配置的参数，其次采用目录中该模型的 `effort.supported_levels` 和 `effort.default_level`，最后使用清单中的推理档位。
+
+要单独配置某个模型，在桌面或 Web 的「设置 → 模型」中编辑个人模型，把上例的 `profile` 对象转成 JSON 填入「会话参数（JSON）」。该配置保存在 `protocolCapabilities[协议].parameterProfile`，仅覆盖当前协议。留空可恢复继承，填入 `{"revision":"1","controls":[]}` 可关闭该协议的控件。
+
 `modelQueries` 和 `usageQueries` 分别声明服务的模型目录与用量接口。每项填写 `endpoint`、`credential`、`protocol` 和精确的 `version`。协议注册表定义固定端点、方法、认证、范围和分页。方舟基础模型目录用普通 API Key 查询可见版本，推理接入点查询声明了独立 IAM 凭据和签名。OpenRouter 的 `current-key` 返回当前 Key 的累计及按 UTC 周期报告的积分用量。OpenAI 与 Anthropic 的组织报告声明了管理密钥和各自的时间格式。 [方舟 Models API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/models-api) · [方舟鉴权](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) · [OpenRouter Key API](https://openrouter.ai/docs/api/reference/limits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions) · [Anthropic Usage API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
 `metadata.icon` 可填包内图片路径、内联 SVG 或 base64 图片，安装或构建时转为内联图片，不接受外部 URL。`metadata.i18n.<语言>.title`、`endpoints.<id>.i18n.<语言>.title` 和 `credentials.<id>.i18n.<语言>.label` 提供其他界面语言的服务名、接入方式名和凭据名。`presentation.mark` 引用宿主图标库，`presentation.featured` 让服务排在连接向导前列。
@@ -132,7 +153,7 @@ Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音�
 
 `response({model, operation, taskId, status, body})` 处理 `create`、`status` 和带结果的 `cancel` 响应。返回 `{body: {id, status, progress, url, last_frame_url, usage}}`。必填的 `id` 仅允许字母、数字、下划线和连字符，`status` 接受 `queued`、`running`、`succeeded`、`completed`、`cancelled`、`failed`。用量可含 `video_seconds` 和 `completion_tokens`。成功后通过 `contentPath` 取回视频，或从原始响应中选择公网 HTTPS 视频和尾帧链接。宿主下载这些链接时不附带凭据。
 
-在模型行打开「视频任务」，或向 `POST /api/self/v1/gateway/videos` 发送 `{"model":"<模型 ID>","prompt":"云层移动","seconds":4,"size":"1280x720"}`，同一次创建的重试复用 `Idempotency-Key` 请求头。在该路径后追加 `/{id}` 用 GET 查询，追加 `/{id}/cancel` 用 POST 取消，追加 `/{id}/content` 或 `/{id}/last-frame` 用 GET 取回产物。使用网关密钥时，前缀改为 `/api/gateway/v1`。会话工具 `model.media` 同样支持该协议。
+在模型行打开「视频任务」，或向 `POST /api/self/v1/gateway/videos` 发送 `{"model":"<模型 ID>","prompt":"云层移动","seconds":4,"size":"1280x720"}`，同一次创建的重试复用 `Idempotency-Key` 请求头。在该路径后追加 `/{id}` 用 GET 查询，追加 `/{id}/cancel` 用 POST 取消，追加 `/{id}/content` 或 `/{id}/last-frame` 用 GET 取回产物。使用网关密钥时，请求地址为 `POST /api/llm/v1/videos`，`model` 填写 `{provider}/{model}`。会话工具 `model.media` 同样支持该协议。
 
 ### WebSocket
 
@@ -144,7 +165,7 @@ Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音�
 
 `request` 与 `response` 接收 `{model, protocol, sessionId, body}`。`request` 可返回 `{type:'text',data:'BYE'}` 这样的纯文本控制帧。`request` 另有独立的 `eventId`，`response` 通过 `finishing` 判断宿主是否已请求结束。消息为 `{type:'json',data:对象}` 或 `{type:'binary',data:Base64字符串}`。宿主在建立和结束时分别向 `request` 传入 `{type:'open'}` 和 `{type:'finish'}`。函数可返回转换后的消息、`{type:'skip'}` 或结束信号 `{type:'close'}`。如需等待上游确认，在打开时的返回值上设置 `waitForReady: true`，再由 `response` 返回 `{type:'ready'}`。语音适配器将识别结果转换为带 `kind` 的 JSON 消息，示例包含部分文本、最终文本、音频用量与结束事件。
 
-打开「实时连接」，或使用子协议 `keeco.model.realtime.v1` 连接 `/api/self/v1/gateway/realtime?model=<编码后的模型 ID>`。携带网关密钥的客户端使用 `/api/gateway/v1/realtime` 和 Authorization 请求头。收到 `{"type":"ready"}` 后可收发 JSON 对象和二进制帧，每条消息最多 1 MiB。发送 `{"type":"finish"}` 请求结束并等待剩余结果。会话关闭时释放上游连接。
+打开「实时连接」，或使用子协议 `keeco.model.realtime.v1` 连接 `/api/self/v1/gateway/realtime?model=<编码后的模型 ID>`。携带网关密钥的客户端使用 `/api/llm/v1/realtime?model=<编码后的 {provider}/{model}>` 和 Authorization 请求头。收到 `{"type":"ready"}` 后可收发 JSON 对象和二进制帧，每条消息最多 1 MiB。发送 `{"type":"finish"}` 请求结束并等待剩余结果。会话关闭时释放上游连接。
 
 通用双向流按连接计量，语音识别按音频用量计量。适配器只能连接公网 WSS。启用内容防泄漏、应用防火墙、强制系统提示或禁止工具的环境中，通用双向流无法执行相应的内容检查，网关会拒绝连接。
 

@@ -2872,8 +2872,12 @@ function openMarkup(element: XmlElement, changes: Record<string, string>): strin
   return `<${element.rawName}${rendered}${element.end === element.openEnd ? '/>' : '>'}`;
 }
 
-function columnMarkup(element: XmlElement, changes: Record<string, string>): string {
-  const open = openMarkup(element, changes);
+function columnMarkup(
+  element: XmlElement,
+  changes: Record<string, string>,
+  removed: readonly string[] = []
+): string {
+  const open = openMarkupWithout(element, removed, changes);
   return open.endsWith('/>') ? open : `${open.slice(0, -1)}/>`;
 }
 
@@ -3189,17 +3193,6 @@ function patchRowHidden(
     previous = number;
     existing.set(number, row);
   }
-  // Patch every row that already exists; they may carry heights and styles.
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  for (let number = rows.top; number <= rows.bottom; number += 1) {
-    const row = existing.get(number);
-    if (!row) continue;
-    patches.push({
-      start: row.start,
-      end: row.openEnd,
-      bytes: encode(openMarkup(row, { r: String(number), hidden: hidden ? '1' : '0' }))
-    });
-  }
   // Rows with no element have nothing to inherit, so only hidden ones need one.
   const missing: number[] = [];
   if (hidden)
@@ -3216,15 +3209,37 @@ function patchRowHidden(
         )
       }
     ]);
+  // Patch every existing row in range; they may carry heights and styles. Missing
+  // rows are emitted immediately before the next existing row (or at the end).
+  // When that next row is itself being patched, prepend the new rows to its
+  // replacement rather than a zero-width insert at the same offset, which would
+  // overlap the replacement patch and be rejected.
+  const replaced = new Map<number, { end: number; markup: string }>();
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (!row) continue;
+    replaced.set(row.start, {
+      end: row.openEnd,
+      markup: openMarkup(row, { r: String(number), hidden: hidden ? '1' : '0' })
+    });
+  }
+  const prefixes = new Map<number, number[]>();
   for (const number of missing) {
     const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
     const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
-    patches.push({
-      start: offset,
-      end: offset,
-      bytes: encode(`<${name} r="${number}" hidden="1"/>`)
-    });
+    const list = prefixes.get(offset) ?? [];
+    list.push(number);
+    prefixes.set(offset, list);
   }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [offset, numbers] of prefixes) {
+    const markup = numbers.map((number) => `<${name} r="${number}" hidden="1"/>`).join('');
+    const replacement = replaced.get(offset);
+    if (replacement) replacement.markup = markup + replacement.markup;
+    else patches.push({ start: offset, end: offset, bytes: encode(markup) });
+  }
+  for (const [start, entry] of replaced)
+    patches.push({ start, end: entry.end, bytes: encode(entry.markup) });
   return applyBytePatches(source, patches);
 }
 
@@ -3250,18 +3265,6 @@ function patchRowOutline(
     previous = number;
     existing.set(number, row);
   }
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  for (let number = rows.top; number <= rows.bottom; number += 1) {
-    const row = existing.get(number);
-    if (row)
-      patches.push({
-        start: row.start,
-        end: row.openEnd,
-        bytes: encode(
-          openMarkup(row, level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' })
-        )
-      });
-  }
   const missing: number[] = [];
   if (level > 0)
     for (let number = rows.top; number <= rows.bottom; number += 1)
@@ -3278,15 +3281,42 @@ function patchRowOutline(
         )
       }
     ]);
+  // Existing rows in range are rewritten; missing rows are emitted before the
+  // next existing row. If that next row is itself rewritten, fold the new rows
+  // into its replacement instead of a zero-width insert that would overlap it.
+  // Clearing (level 0) drops the attribute entirely; an empty outlineLevel="" is
+  // invalid.
+  const replaced = new Map<number, { end: number; markup: string }>();
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (!row) continue;
+    replaced.set(row.start, {
+      end: row.openEnd,
+      markup:
+        level > 0
+          ? openMarkup(row, { outlineLevel: String(level) })
+          : openMarkupWithout(row, ['outlineLevel'], {})
+    });
+  }
+  const prefixes = new Map<number, number[]>();
   for (const number of missing) {
     const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
     const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
-    patches.push({
-      start: offset,
-      end: offset,
-      bytes: encode(`<${name} r="${number}" outlineLevel="${level}"/>`)
-    });
+    const list = prefixes.get(offset) ?? [];
+    list.push(number);
+    prefixes.set(offset, list);
   }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [offset, numbers] of prefixes) {
+    const markup = numbers
+      .map((number) => `<${name} r="${number}" outlineLevel="${level}"/>`)
+      .join('');
+    const replacement = replaced.get(offset);
+    if (replacement) replacement.markup = markup + replacement.markup;
+    else patches.push({ start: offset, end: offset, bytes: encode(markup) });
+  }
+  for (const [start, entry] of replaced)
+    patches.push({ start, end: entry.end, bytes: encode(entry.markup) });
   return applyBytePatches(source, patches);
 }
 
@@ -3307,7 +3337,7 @@ function patchColumnOutline(
     : root.prefix
       ? `${root.prefix}:col`
       : 'col';
-  const levelAttr = level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' };
+  const levelAttr = level > 0 ? { outlineLevel: String(level) } : {};
   // Grouping a range that has no `<col>` yet needs one; clearing does not, so a
   // level-0 pass over ungrouped columns leaves the worksheet untouched.
   const plainCol = (min: number, max: number): string =>
@@ -3343,11 +3373,11 @@ function patchColumnOutline(
     const after = Math.min(range.max, columns.right);
     if (before > range.min)
       markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });
-    markup += columnMarkup(range.element, {
-      min: String(before),
-      max: String(after),
-      ...levelAttr
-    });
+    markup += columnMarkup(
+      range.element,
+      { min: String(before), max: String(after), ...levelAttr },
+      level > 0 ? [] : ['outlineLevel']
+    );
     if (after < range.max)
       markup += columnMarkup(range.element, { min: String(after + 1), max: String(range.max) });
     column = after + 1;
@@ -5691,7 +5721,7 @@ function patchDataValidation(
     kind === 'list'
       ? `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
         `<${name('formula1')}>${escapeXmlText(
-          values.map((value) => `"${value.replaceAll('"', '""')}"`).join(',')
+          `"${values.map((value) => value.replaceAll('"', '""')).join(',')}"`
         )}</${name('formula1')}>` +
         `</${name('dataValidation')}>`
       : kind === 'listSource'
@@ -5883,9 +5913,8 @@ function patchConditionalFormat(
   const root = parseXml(sheetSource);
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const blocks = directChildren(root, SHEET, 'conditionalFormatting').filter(
-    (node) => attr(node, 'sqref') === ref
-  );
+  const formatting = directChildren(root, SHEET, 'conditionalFormatting');
+  const blocks = formatting.filter((node) => attr(node, 'sqref') === ref);
   if (rule === 'none') {
     if (!blocks.length) return { sheet: sheetSource, styles: stylesSource };
     return {
@@ -5937,7 +5966,11 @@ function patchConditionalFormat(
     return {
       sheet: applyBytePatches(
         sheetSource,
-        blocks.map((node) => ({ start: node.start, end: node.end, bytes: encode(markup) }))
+        blocks.map((node, index) => ({
+          start: node.start,
+          end: node.end,
+          bytes: index === 0 ? encode(markup) : new Uint8Array()
+        }))
       ),
       styles
     };
@@ -5954,6 +5987,7 @@ const WORKBOOK_CHILD_ORDER = [
   'workbookProtection',
   'bookViews',
   'sheets',
+  'xmlMaps',
   'functionGroups',
   'externalReferences',
   'definedNames',
@@ -6103,8 +6137,19 @@ const PIVOT_TABLE_OWNED_TYPES = new Set(['pivotCacheDefinition']);
 const WORKBOOK_SHARED_TYPES = new Set(['person']);
 
 /** Relationship types a drawing or a chart can own below a worksheet: the
- * drawing's charts and images, and a chart's colors, style and fills. */
-const DRAWING_OWNED_TYPES = new Set(['chart', 'chartEx', 'image', 'chartColorStyle', 'chartStyle']);
+ * drawing's charts, images, slicers and timelines, and a chart's colors,
+ * style and fills. A slicer or timeline shape addresses its workbook-level
+ * cache by NAME, never by relationship, so the cache is recycled separately
+ * once the last shape that names it dies (#378). */
+const DRAWING_OWNED_TYPES = new Set([
+  'chart',
+  'chartEx',
+  'image',
+  'chartColorStyle',
+  'chartStyle',
+  'slicer',
+  'timeline'
+]);
 
 /** The parts a worksheet owns through its own relationships: the objects
  * (drawing, table, comments) with everything they in turn own, plus every
@@ -6431,6 +6476,214 @@ function removeWorkbookConnections(source: Uint8Array, ids: ReadonlySet<string>)
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** Workbook-level slicer and timeline caches a delete recycles once the last
+ *  shape that names them dies with the sheet. A shape addresses its cache by
+ *  NAME (`cache="..."` on the slicer or timeline element), never by
+ *  relationship, so the check walks every shape part: a cache no surviving
+ *  shape names any more leaves with its part, workbook relationship and
+ *  content-type override, the way a connection follows its last query table
+ *  (#378). A cache that never had a shape on this sheet is not this delete's
+ *  to recycle. */
+function recycledSlicerCaches(archive: OoxmlPackage, removed: ReadonlySet<string>): string[] {
+  const names = new Set<string>();
+  for (const part of removed) {
+    if (!part.startsWith('xl/slicers/') && !part.startsWith('xl/timelines/')) continue;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      const cache = attr(element, 'cache');
+      if (cache) names.add(cache);
+    });
+  }
+  if (names.size === 0) return [];
+  const recycled: string[] = [];
+  const rels = 'xl/_rels/workbook.xml.rels';
+  if (!archive.has(rels)) return recycled;
+  const root = parseXml(archive.part(rels));
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return recycled;
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const type = attr(relationship, 'Type') ?? '';
+    const suffix = type.slice(type.lastIndexOf('/') + 1);
+    if (suffix !== 'slicerCache' && suffix !== 'timelineCache') continue;
+    const target = attr(relationship, 'Target');
+    if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+    const part = target.startsWith('/')
+      ? posix.normalize(target).slice(1)
+      : posix.normalize(posix.join('xl', target));
+    if (!archive.has(part)) continue;
+    const definition = parseXml(archive.part(part));
+    const name = attr(definition, 'name');
+    // A cache without a name cannot be addressed by any shape; leave it alone.
+    if (!name || !names.has(name)) continue;
+    let named = false;
+    for (const shape of archive.names()) {
+      if (named) break;
+      if (removed.has(shape)) continue;
+      if (!shape.startsWith('xl/slicers/') && !shape.startsWith('xl/timelines/')) continue;
+      walkElements(parseXml(archive.part(shape)), (element) => {
+        if (attr(element, 'cache') === name) named = true;
+      });
+    }
+    if (!named) recycled.push(part);
+  }
+  return recycled;
+}
+
+/** A table the deleted sheet owns dies with it, but another worksheet's
+ * formula may still use `Table1[Col]`. Excel invalidates such references;
+ * until that rewrite is modelled, the table states its own blocker instead of
+ * leaving every reader with a dangling name. */
+function recycledSlicerAndTimelineCaches(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>
+): { parts: string[]; workbookRelIds: Set<string> } {
+  const candidateSlicers = new Set<string>();
+  const candidateTimelines = new Set<string>();
+  const collectCacheNames = (
+    part: string,
+    itemName: 'slicer' | 'timeline',
+    target: Set<string>
+  ) => {
+    walkElements(parseXml(archive.part(part)), (element) => {
+      if (element.localName !== itemName) return;
+      const cache = attr(element, 'cache');
+      if (cache) target.add(cache);
+    });
+  };
+  for (const part of removed) {
+    if (part.startsWith('xl/slicers/') && part.endsWith('.xml') && archive.has(part))
+      collectCacheNames(part, 'slicer', candidateSlicers);
+    else if (part.startsWith('xl/timelines/') && part.endsWith('.xml') && archive.has(part))
+      collectCacheNames(part, 'timeline', candidateTimelines);
+  }
+  if (candidateSlicers.size === 0 && candidateTimelines.size === 0)
+    return { parts: [], workbookRelIds: new Set() };
+
+  for (const name of archive.names()) {
+    if (removed.has(name) || !name.endsWith('.xml')) continue;
+    if (name.startsWith('xl/slicers/') && candidateSlicers.size > 0) {
+      walkElements(parseXml(archive.part(name)), (element) => {
+        if (element.localName !== 'slicer') return;
+        const cache = attr(element, 'cache');
+        if (cache) candidateSlicers.delete(cache);
+      });
+    } else if (name.startsWith('xl/timelines/') && candidateTimelines.size > 0) {
+      walkElements(parseXml(archive.part(name)), (element) => {
+        if (element.localName !== 'timeline') return;
+        const cache = attr(element, 'cache');
+        if (cache) candidateTimelines.delete(cache);
+      });
+    }
+  }
+  if (candidateSlicers.size === 0 && candidateTimelines.size === 0)
+    return { parts: [], workbookRelIds: new Set() };
+
+  const recycledDefinitions = new Set<string>();
+  const parts = new Set<string>();
+  for (const name of archive.names()) {
+    if (removed.has(name) || !name.endsWith('.xml')) continue;
+    if (name.startsWith('xl/slicerCaches/') && candidateSlicers.size > 0) {
+      const root = parseXml(archive.part(name));
+      const cacheName = attr(root, 'name');
+      if (
+        root.localName === 'slicerCacheDefinition' &&
+        cacheName &&
+        candidateSlicers.has(cacheName)
+      ) {
+        recycledDefinitions.add(name);
+        parts.add(name);
+        const rels = posix.join('xl/slicerCaches/_rels', `${posix.basename(name)}.rels`);
+        if (archive.has(rels)) parts.add(rels);
+      }
+    } else if (name.startsWith('xl/timelineCaches/') && candidateTimelines.size > 0) {
+      const root = parseXml(archive.part(name));
+      const cacheName = attr(root, 'name');
+      if (
+        root.localName === 'timelineCacheDefinition' &&
+        cacheName &&
+        candidateTimelines.has(cacheName)
+      ) {
+        recycledDefinitions.add(name);
+        parts.add(name);
+        const rels = posix.join('xl/timelineCaches/_rels', `${posix.basename(name)}.rels`);
+        if (archive.has(rels)) parts.add(rels);
+      }
+    }
+  }
+  const workbookRelIds = new Set<string>();
+  if (recycledDefinitions.size > 0 && archive.has('xl/_rels/workbook.xml.rels')) {
+    const root = parseXml(archive.part('xl/_rels/workbook.xml.rels'));
+    if (root.ns === PACKAGE_REL && root.localName === 'Relationships')
+      for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+        const target = attr(relationship, 'Target');
+        if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+        const part = target.startsWith('/')
+          ? posix.normalize(target).slice(1)
+          : posix.normalize(posix.join('xl', target));
+        const id = attr(relationship, 'Id');
+        if (recycledDefinitions.has(part) && id) workbookRelIds.add(id);
+      }
+  }
+  return { parts: [...parts], workbookRelIds };
+}
+
+/** Drop the workbook `<extLst>` `<slicerCache>` / `<timelineCache>` entries for
+ * recycled caches, pruning empty groups and empty `<ext>` / `<extLst>` wrappers
+ * without disturbing unrelated workbook extensions (#1027). */
+function removeWorkbookExtensionCaches(
+  source: Uint8Array,
+  relationshipIds: ReadonlySet<string>
+): Uint8Array {
+  if (relationshipIds.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const extLst of directChildren(root, SHEET, 'extLst')) {
+    const exts = directChildren(extLst, SHEET, 'ext');
+    const extPatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+    let droppedExts = 0;
+    for (const ext of exts) {
+      const childElements = ext.children.filter(
+        (node): node is XmlElement => node.kind === 'element'
+      );
+      const groupPatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+      let droppedGroups = 0;
+      for (const group of childElements) {
+        if (group.localName !== 'slicerCaches' && group.localName !== 'timelineCaches') continue;
+        const entryName = group.localName === 'slicerCaches' ? 'slicerCache' : 'timelineCache';
+        const entries = group.children.filter(
+          (node): node is XmlElement => node.kind === 'element' && node.localName === entryName
+        );
+        const dropped = entries.filter((entry) => {
+          const id = attr(entry, 'id', REL);
+          return id !== undefined && relationshipIds.has(id);
+        });
+        if (dropped.length === 0) continue;
+        if (dropped.length === entries.length) {
+          droppedGroups++;
+          groupPatches.push({ start: group.start, end: group.end, bytes: new Uint8Array() });
+        } else {
+          for (const entry of dropped)
+            groupPatches.push({ start: entry.start, end: entry.end, bytes: new Uint8Array() });
+        }
+      }
+      if (groupPatches.length === 0) continue;
+      if (droppedGroups === childElements.length) {
+        droppedExts++;
+        extPatches.push({ start: ext.start, end: ext.end, bytes: new Uint8Array() });
+      } else {
+        extPatches.push(...groupPatches);
+      }
+    }
+    if (extPatches.length === 0) continue;
+    if (droppedExts === exts.length) {
+      patches.push({ start: extLst.start, end: extLst.end, bytes: new Uint8Array() });
+    } else {
+      patches.push(...extPatches);
+    }
+  }
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
 /** A table the deleted sheet owns dies with it, but another worksheet's
  * formula may still use `Table1[Col]`. Excel invalidates such references;
  * until that rewrite is modelled, the table states its own blocker instead of
@@ -6531,6 +6784,23 @@ type SheetDeletionPlan = {
    * workbook relationship leaves too; otherwise the elements are dropped from
    * a surviving part (#378). */
   recycledConnectionIds: string[];
+  recycledExtensionCacheParts: string[];
+  recycledExtensionCacheRelIds: string[];
+  /** `.rels` entries the slicer cascade drops from surviving drawings, and
+   * the anchors that leave the drawing XML with them (#378). */
+  shapeRelationshipDrops: Record<string, string[]>;
+  shapeAnchorDrops: Record<string, string[]>;
+  /** Slicer/timeline shapes this delete cascades off surviving worksheets,
+   * reported to the UI so the user learns what left with the sheet (#1482). */
+  cascadeEntries: SheetDeletionCascadeEntry[];
+};
+
+type SheetDeletionCascadeEntry = {
+  /** Name of the surviving worksheet that hosted the removed shape. */
+  sheet: string;
+  kind: 'slicer' | 'timeline';
+  /** Shape display name (`name`/`caption`), empty when absent. */
+  name: string;
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -6550,7 +6820,12 @@ function sheetDeletionPlan(
     blocker: detail === undefined ? { code } : { code, detail },
     removals: [],
     recycledPivotCaches: [],
-    recycledConnectionIds: []
+    recycledConnectionIds: [],
+    recycledExtensionCacheParts: [],
+    recycledExtensionCacheRelIds: [],
+    shapeRelationshipDrops: {},
+    shapeAnchorDrops: {},
+    cascadeEntries: []
   });
   if (protectedWorkbook) return refuse('protected');
   if (
@@ -6574,6 +6849,18 @@ function sheetDeletionPlan(
     removals.push('xl/connections.xml');
     removed.add('xl/connections.xml');
   }
+  const extensionCaches = recycledSlicerAndTimelineCaches(archive, removed);
+  for (const part of extensionCaches.parts) {
+    removals.push(part);
+    removed.add(part);
+  }
+  // The slicer and timeline shapes this sheet hosted die with it; the
+  // workbook-level caches they named follow once no surviving shape still
+  // names them (#378).
+  for (const part of recycledSlicerCaches(archive, removed)) {
+    removals.push(part);
+    removed.add(part);
+  }
   // Charts that survive the delete follow it like cell formulas: their series,
   // category and title references to the deleted sheet become #REF! (3D spans
   // shrink), and the rendered chart reports the deleted source instead of
@@ -6595,10 +6882,21 @@ function sheetDeletionPlan(
   // phantom blocker, and the cache parts stay whitelisted in the unsupported
   // part scan.
   for (const definition of recycledPivotCaches) {
-    // Extension parts keyed to the cache (slicers, timelines) are not
-    // maintainable here: recycling the definition would leave them dangling.
-    for (const part of pivotCacheExtensionDependents(archive, definition))
+    // Relationships into the recycled closure from parts the engine does not
+    // model still block: rewiring them is not this delete's to guess.
+    for (const part of pivotCacheClosureRelDependents(archive, definition, removed))
       return refuse('unsupported_owned_part', part);
+  }
+  // A recycled pivot cache takes the slicer and timeline caches that name it
+  // by workbook cacheId with it, and those take every shape that names them -
+  // on any worksheet, including a surviving one, the way Excel removes a
+  // slicer with its pivot table. What the cascade cannot trace still refuses,
+  // naming the part (#378).
+  const cascade = slicerCascadePlan(archive, removed, recycledPivotCaches);
+  if (cascade.blocker) return refuse('unsupported_owned_part', cascade.blocker);
+  for (const part of [...cascade.caches, ...cascade.shapes]) {
+    removals.push(part);
+    removed.add(part);
   }
   for (const part of context.unsupportedParts.get(entry.name) ?? []) {
     if (removed.has(part)) continue;
@@ -6611,18 +6909,28 @@ function sheetDeletionPlan(
   }
   const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
   if (table) return refuse('referenced_by_structured_reference', table);
-  return { removals, recycledPivotCaches, recycledConnectionIds: [...connections.ids] };
+  return {
+    removals,
+    recycledPivotCaches,
+    recycledConnectionIds: [...connections.ids],
+    recycledExtensionCacheParts: extensionCaches.parts,
+    recycledExtensionCacheRelIds: [...extensionCaches.workbookRelIds],
+    shapeRelationshipDrops: cascade.relationshipDrops,
+    shapeAnchorDrops: cascade.anchorDrops,
+    cascadeEntries: cascade.entries
+  };
 }
 
-/** Parts keyed to a pivot cache definition that the delete cannot rewire: a
- * slicer or timeline cache addresses the definition, and recycling the
- * definition without them leaves a dangling target. The workbook registration
- * and the pivot tables that use the cache are handled by the plan itself. */
-function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string): string[] {
+/** Slicer and timeline caches that address a pivot cache definition through
+ *  the workbook `cacheId` in XML, without a relationship targeting the
+ *  definition itself. Excel keys these extension parts by ID, so a delete that
+ *  recycles the definition must take them with it (#378). */
+function pivotCacheIdExtensionCaches(
+  archive: OoxmlPackage,
+  definition: string,
+  removed: ReadonlySet<string>
+): string[] {
   const dependents: string[] = [];
-  const closure = new Set(pivotCacheClosure(archive, definition));
-  // Slicer and timeline caches address the workbook cache ID in XML,
-  // without a relationship targeting the cache definition itself.
   const cacheIds = new Set(
     workbookPivotCacheRegistrations(archive, definition)
       .map((registration) => registration.cacheId)
@@ -6630,6 +6938,7 @@ function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string
   );
   for (const name of archive.names()) {
     if (
+      removed.has(name) ||
       !name.endsWith('.xml') ||
       (!name.startsWith('xl/slicerCaches/') && !name.startsWith('xl/timelineCaches/'))
     )
@@ -6644,10 +6953,24 @@ function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string
     });
     if (referencesCache) dependents.push(name);
   }
+  return dependents;
+}
+
+/** Relationships into a recycled pivot cache closure from parts the engine
+ *  does not model. The workbook's own registration and the pivot tables that
+ *  use the cache are handled by the plan itself; anything else still blocks,
+ *  because rewiring it is not this delete's to guess. */
+function pivotCacheClosureRelDependents(
+  archive: OoxmlPackage,
+  definition: string,
+  removed: ReadonlySet<string>
+): string[] {
+  const dependents: string[] = [];
+  const closure = new Set(pivotCacheClosure(archive, definition));
   for (const name of archive.names()) {
-    if (!name.endsWith('.rels')) continue;
+    if (!name.endsWith('.rels') || removed.has(name)) continue;
     const owner = relationshipOwnerPart(name);
-    if (closure.has(owner)) continue;
+    if (closure.has(owner) || removed.has(owner)) continue;
     const root = parseXml(archive.part(name));
     if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
     const directory = owner.slice(0, owner.lastIndexOf('/'));
@@ -6658,13 +6981,210 @@ function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string
         ? posix.normalize(target).slice(1)
         : posix.normalize(posix.join(directory, target));
       if (!closure.has(part)) continue;
-      // The workbook's own registration and the pivot tables that use the
-      // cache are handled by the plan, so only anything else blocks.
       if (owner === 'xl/workbook.xml' || owner.startsWith('xl/pivotTables/')) continue;
       dependents.push(part);
     }
   }
   return dependents;
+}
+
+/** Drop the `<Relationship>` entries with the given Ids from a `.rels` part. */
+function removeRelationshipEntries(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Relationships root is invalid.');
+  const patches = directChildren(root, PACKAGE_REL, 'Relationship')
+    .filter((item) => ids.has(attr(item, 'Id') ?? ''))
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Drop every top-level anchor of a drawing that references one of the given
+ *  relationship Ids. A slicer or timeline shape is anchored through its whole
+ *  `mc:AlternateContent` block, so removing the relationship without the
+ *  anchor would leave the drawing pointing at a relationship that is gone. */
+function removeDrawingAnchors(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  const patches = root.children
+    .filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.end !== node.openEnd &&
+        (() => {
+          let references = false;
+          walkElements(node, (element) => {
+            if (ids.has(attr(element, 'id', REL) ?? '')) references = true;
+          });
+          return references;
+        })()
+    )
+    .map((node) => ({ start: node.start, end: node.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** The slicer and timeline parts that follow a recycled pivot cache: the
+ *  caches that name the cache by workbook `cacheId`, and every shape - on any
+ *  worksheet, including a surviving one - that names one of those caches
+ *  (`cache="..."`, a NAME, never a relationship). Excel removes a slicer with
+ *  its pivot table, so the delete cascades rather than refuse. Everything the
+ *  engine cannot trace - a cache without a name, a shape carrying
+ *  relationships of its own, an anchor shared with an object that stays, a
+ *  surviving relationship into a recycled cache - still refuses with the
+ *  part named, because guessing is not allowed (#378). */
+function slicerCascadePlan(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>,
+  definitions: readonly string[]
+): {
+  blocker?: string;
+  caches: string[];
+  shapes: string[];
+  /** `.rels` part -> relationship Ids to drop (hosting drawings that
+   * survive keep their file, only the shape's entry leaves). */
+  relationshipDrops: Record<string, string[]>;
+  /** drawing part -> the dropped relationship Ids, so the anchored block
+   * leaves the drawing XML together with its entry. */
+  anchorDrops: Record<string, string[]>;
+  /** Shapes on surviving worksheets, with host sheet and display name. */
+  entries: SheetDeletionCascadeEntry[];
+} {
+  const empty = {
+    caches: [],
+    shapes: [],
+    relationshipDrops: {},
+    anchorDrops: {},
+    entries: []
+  };
+  const names = new Set<string>();
+  const caches: string[] = [];
+  for (const definition of definitions) {
+    for (const part of pivotCacheIdExtensionCaches(archive, definition, removed)) {
+      if (caches.includes(part)) continue;
+      const name = attr(parseXml(archive.part(part)), 'name');
+      // Without a name no shape can be traced to the cache: recycling it
+      // would leave its shapes pointing at nothing.
+      if (!name) return { blocker: part, ...empty };
+      caches.push(part);
+      names.add(name);
+    }
+  }
+  if (caches.length === 0) return empty;
+  const shapes: string[] = [];
+  const shapeMeta = new Map<string, { kind: 'slicer' | 'timeline'; name: string }>();
+  for (const part of archive.names()) {
+    if (removed.has(part) || !part.endsWith('.xml')) continue;
+    if (!part.startsWith('xl/slicers/') && !part.startsWith('xl/timelines/')) continue;
+    let named = false;
+    const kind = part.startsWith('xl/timelines/') ? 'timeline' : 'slicer';
+    let label = '';
+    walkElements(parseXml(archive.part(part)), (element) => {
+      if (names.has(attr(element, 'cache') ?? '')) named = true;
+      if (element.localName === kind && !label)
+        label = (attr(element, 'name') ?? attr(element, 'caption') ?? '').trim();
+    });
+    if (!named) continue;
+    // A shape with relationships of its own (real slicers never carry any)
+    // takes unknown targets with it the engine cannot classify.
+    const rels = posix.join(
+      part.slice(0, part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(part)}.rels`
+    );
+    if (archive.has(rels)) return { blocker: part, ...empty };
+    shapes.push(part);
+    shapeMeta.set(part, { kind, name: label });
+  }
+  const shapeSet = new Set(shapes);
+  const cacheSet = new Set(caches);
+  const shapeHosts = new Map<string, string>();
+  const relationshipDrops: Record<string, string[]> = {};
+  for (const name of archive.names()) {
+    if (!name.endsWith('.rels') || removed.has(name)) continue;
+    const owner = relationshipOwnerPart(name);
+    if (removed.has(owner)) continue;
+    const root = parseXml(archive.part(name));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = owner.slice(0, owner.lastIndexOf('/'));
+    const drops: string[] = [];
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      const type = attr(relationship, 'Type') ?? '';
+      const suffix = type.slice(type.lastIndexOf('/') + 1);
+      if (cacheSet.has(part)) {
+        // The workbook's own entry leaves with the part; any other
+        // survivor holding a relationship into a recycled cache is
+        // wiring the engine does not model.
+        if (owner !== 'xl/workbook.xml') return { blocker: part, ...empty };
+        continue;
+      }
+      if (!shapeSet.has(part)) continue;
+      if (suffix !== 'slicer' && suffix !== 'timeline') return { blocker: part, ...empty };
+      const id = attr(relationship, 'Id');
+      if (id) {
+        drops.push(id);
+        shapeHosts.set(part, owner);
+      }
+    }
+    if (drops.length > 0) relationshipDrops[name] = drops;
+  }
+  const anchorDrops: Record<string, string[]> = {};
+  for (const [relsPart, drops] of Object.entries(relationshipDrops)) {
+    const drawing = relationshipOwnerPart(relsPart);
+    const dropped = new Set(drops);
+    const root = parseXml(archive.part(drawing));
+    for (const anchor of root.children) {
+      if (anchor.kind !== 'element') continue;
+      let references = false;
+      const others: string[] = [];
+      walkElements(anchor, (element) => {
+        const id = attr(element, 'id', REL);
+        if (id === undefined) return;
+        if (dropped.has(id)) references = true;
+        else others.push(id);
+      });
+      // An anchor shared with an object that stays cannot leave without
+      // taking that object with it.
+      if (references && others.length > 0) return { blocker: drawing, ...empty };
+    }
+    anchorDrops[drawing] = [...new Set([...(anchorDrops[drawing] ?? []), ...drops])];
+  }
+  const drawingSheets = new Map<string, string>();
+  const hostDrawings = new Set(shapeHosts.values());
+  for (const sheet of workbookSheets(archive)) {
+    const relsPart = posix.join(
+      sheet.part.slice(0, sheet.part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(sheet.part)}.rels`
+    );
+    if (!archive.has(relsPart)) continue;
+    const root = parseXml(archive.part(relsPart));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = sheet.part.slice(0, sheet.part.lastIndexOf('/'));
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const targetPart = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      if (!hostDrawings.has(targetPart)) continue;
+      drawingSheets.set(targetPart, sheet.name);
+    }
+  }
+  const entries: SheetDeletionCascadeEntry[] = [];
+  for (const part of shapes) {
+    const drawing = shapeHosts.get(part);
+    const sheet = drawing ? drawingSheets.get(drawing) : undefined;
+    if (!sheet) continue;
+    const meta = shapeMeta.get(part) ?? { kind: 'slicer' as const, name: '' };
+    entries.push({ sheet, kind: meta.kind, name: meta.name });
+  }
+  return { caches, shapes, relationshipDrops, anchorDrops, entries };
 }
 
 /** Every part replacement a worksheet delete needs beyond the workbook part
@@ -8727,38 +9247,7 @@ function workbookCalcMode(archive: OoxmlPackage): 'auto' | 'manual' {
 }
 
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
-  const root = parseXml(source);
-  if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
-  const settings = directChildren(root, SHEET, 'calcPr');
-  if (settings.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
-  const values = { calcMode: 'auto', fullCalcOnLoad: '1', forceFullCalc: '1' };
-  const existing = settings[0];
-  if (existing) {
-    const open = openMarkup(existing, values);
-    if (existing.children.length === 0) {
-      // Empty element: collapse to self-closing, as before.
-      return applyBytePatches(source, [
-        {
-          start: existing.start,
-          end: existing.end,
-          bytes: new TextEncoder().encode(open.endsWith('/>') ? open : `${open.slice(0, -1)}/>`)
-        }
-      ]);
-    }
-    // Iterative-calculation settings and other calcPr children are meaningful
-    // configuration, not unsupported content: keep them and mark the workbook
-    // dirty. Patch only the opening tag so the children survive the refresh.
-    return applyBytePatches(source, [
-      {
-        start: existing.start,
-        end: existing.openEnd,
-        bytes: new TextEncoder().encode(open)
-      }
-    ]);
-  }
-  return insertWorkbookChild(source, root, 'calcPr', childMarkup(root.prefix, 'calcPr', values));
+  return patchWorkbookCalcMode(source, 'auto', true);
 }
 
 /** Write calcPr@calcMode and, when `markDirty` is set, ask Excel to recompute
@@ -8779,19 +9268,27 @@ function patchWorkbookCalcMode(
     throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
   const existing = settings[0];
   if (existing) {
-    if (existing.children.length > 0)
-      throw new OfficeError('operationUnsupported', 'Workbook calculation settings are complex.');
-    // Switching to manual clears any stale recalc flag; every other calcPr
-    // attribute (calcId, iterate, …) is preserved. Setting automatic mode
-    // without markDirty keeps the element exactly as it is.
+    if (
+      existing.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'iterate'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationInvalid', 'Workbook calculation settings are complex.');
     const removed = markDirty ? [] : ['fullCalcOnLoad', 'forceFullCalc'];
     const changes = markDirty
       ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' }
       : { calcMode: mode };
     const markup = openMarkupWithout(existing, removed, changes);
-    const rendered = markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`;
+    if (existing.children.length === 0) {
+      const rendered = markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`;
+      return applyBytePatches(source, [
+        { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(rendered) }
+      ]);
+    }
     return applyBytePatches(source, [
-      { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(rendered) }
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(markup) }
     ]);
   }
   return insertWorkbookChild(
@@ -11231,6 +11728,31 @@ function pivotDefinitionSummary(definition: XmlElement, cacheRoot?: XmlElement):
   };
 }
 
+function relatedPivotParts(
+  archive: OoxmlPackage,
+  relationshipsPart: string,
+  kind: 'pivotTable' | 'pivotCacheDefinition'
+): string[] {
+  if (!archive.has(relationshipsPart)) return [];
+  const owner = relationshipOwnerPart(relationshipsPart);
+  const directory = owner.slice(0, owner.lastIndexOf('/'));
+  const root = parseXml(archive.part(relationshipsPart));
+  const parts: string[] = [];
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const target = attr(relationship, 'Target');
+    if (
+      !target ||
+      attr(relationship, 'TargetMode') === 'External' ||
+      !attr(relationship, 'Type')?.endsWith(`/${kind}`)
+    )
+      continue;
+    parts.push(
+      target.startsWith('/') ? posix.normalize(target).slice(1) : posix.join(directory, target)
+    );
+  }
+  return parts;
+}
+
 function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
@@ -11288,19 +11810,17 @@ function linkedSheetParts(
     part: string;
     summary?: PivotSummary;
   }> = [];
-  for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
-    const part = resolve('xl/worksheets', match[1] ?? '');
+  for (const part of relatedPivotParts(archive, relPart, 'pivotTable')) {
     if (!archive.has(part)) continue;
     const root = parseXml(archive.part(part));
     const definition = root.localName === 'pivotTableDefinition' ? root : undefined;
     const location = definition ? child(definition, 'location') : undefined;
-    const pivotRels = posix.join('xl/pivotTables/_rels', `${posix.basename(part)}.rels`);
-    let cacheId = '';
-    if (archive.has(pivotRels)) {
-      const inner = new TextDecoder().decode(archive.part(pivotRels));
-      const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
-      if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
-    }
+    const pivotRels = posix.join(
+      part.slice(0, part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(part)}.rels`
+    );
+    const cacheId = relatedPivotParts(archive, pivotRels, 'pivotCacheDefinition')[0] ?? '';
     const cacheRoot = cacheId && archive.has(cacheId) ? parseXml(archive.part(cacheId)) : undefined;
     const summary =
       definition && cacheRoot ? pivotDefinitionSummary(definition, cacheRoot) : undefined;
@@ -13661,6 +14181,7 @@ export class XlsxFormatEngine {
 
   apply(content: Uint8Array, rawCommands: unknown, sheetDraft?: string): XlsxResult {
     const commands = parseCellEdits(rawCommands);
+    const sheetDeletionCascade: SheetDeletionCascadeEntry[] = [];
     const initial = sheetDraft ? new OoxmlPackage(content) : undefined;
     const draft =
       initial?.has('docProps/core.xml') &&
@@ -13776,6 +14297,8 @@ export class XlsxFormatEngine {
               'operationUnsupported',
               SHEET_DELETE_BLOCKERS[plan.blocker.code].message(plan.blocker.detail)
             );
+          for (const removedCascade of plan.cascadeEntries)
+            sheetDeletionCascade.push(removedCascade);
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
           // References to the deleted sheet become #REF! and 3D spans shrink
           // toward the surviving neighbour, exactly like Excel does;
@@ -13830,10 +14353,21 @@ export class XlsxFormatEngine {
               workbookRelationships,
               'xl/connections.xml'
             );
+          // A slicer or timeline cache leaves its workbook relationship
+          // behind once the last shape that named it died with the sheet.
+          for (const part of removals)
+            if (part.startsWith('xl/slicerCaches/') || part.startsWith('xl/timelineCaches/'))
+              workbookRelationships = removeOptionalWorkbookRelationship(
+                workbookRelationships,
+                part
+              );
           const replacements: Record<string, Uint8Array> = {
-            'xl/workbook.xml': removeWorkbookPivotCaches(
-              requestWorkbookRecalculation(workbook.document),
-              recycledIds
+            'xl/workbook.xml': removeWorkbookExtensionCaches(
+              removeWorkbookPivotCaches(
+                requestWorkbookRecalculation(workbook.document),
+                recycledIds
+              ),
+              new Set(plan.recycledExtensionCacheRelIds)
             ),
             'xl/_rels/workbook.xml.rels': workbookRelationships,
             '[Content_Types].xml': types,
@@ -13854,6 +14388,22 @@ export class XlsxFormatEngine {
               removals
             )
           };
+          // The slicer cascade drops entries from `.rels` files and anchors
+          // from drawings that survive, so its patches layer on top of the
+          // reference rewrites instead of racing them for the same part.
+          const cascadePart = (part: string): Uint8Array =>
+            replacements[part] ?? archive.part(part);
+          for (const [part, ids] of Object.entries(plan.shapeRelationshipDrops))
+            replacements[part] = removeRelationshipEntries(cascadePart(part), new Set(ids));
+          for (const [part, ids] of Object.entries(plan.shapeAnchorDrops))
+            replacements[part] = removeDrawingAnchors(cascadePart(part), new Set(ids));
+          for (const part of removals)
+            if (part.startsWith('xl/slicerCaches/') || part.startsWith('xl/timelineCaches/'))
+              workbookRelationships = removeOptionalWorkbookRelationship(
+                workbookRelationships,
+                part
+              );
+          replacements['xl/_rels/workbook.xml.rels'] = workbookRelationships;
           const rewritten = archive.replaceParts(replacements);
           const removed = new OoxmlPackage(rewritten);
           updated = removed.removeParts(
@@ -14616,7 +15166,23 @@ export class XlsxFormatEngine {
       Object.assign(replacements, refreshExcelChartCaches(archive, refreshedSheets));
       updated = archive.replaceParts(replacements);
     }
-    return this.inspect(updated);
+    const result = this.inspect(updated);
+    if (sheetDeletionCascade.length === 0) return result;
+    return {
+      ...result,
+      metadata: {
+        ...result.metadata,
+        sheetDeletionCascade: sheetDeletionCascade.filter(
+          (entry, index, all) =>
+            all.findIndex(
+              (other) =>
+                other.sheet === entry.sheet &&
+                other.kind === entry.kind &&
+                other.name === entry.name
+            ) === index
+        )
+      }
+    };
   }
 
   compose(): never {

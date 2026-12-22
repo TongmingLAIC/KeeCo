@@ -41,6 +41,10 @@ import {
 } from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -198,7 +202,7 @@ describePg('production API and worker execution composition', () => {
                 }
               }
             : {}),
-          logging: { level: 'silent' },
+          logging: { level: 'error' },
           secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
         });
         built = await buildApp(config, {
@@ -317,10 +321,10 @@ describePg('production API and worker execution composition', () => {
         expect(copied.statusCode).toBe(200);
         const keyDenied = await built.app.inject({
           method: 'POST',
-          url: '/api/gateway/v1/chat/completions',
+          url: '/api/llm/v1/chat/completions',
           headers: { authorization: `Bearer ${copied.json().token}` },
           payload: {
-            model: 'wire-model',
+            model: 'wire/fixture',
             messages: [{ role: 'user', content: 'blocked' }],
             tools: [{}]
           }

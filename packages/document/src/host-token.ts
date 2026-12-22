@@ -703,7 +703,7 @@ export class HostTokenSigner {
       if (document.version < 2) {
         throw new DocumentError('document_version_conflict', 'document: version conflict');
       }
-      if (request.operation === 'redo' && targetVersion === undefined) {
+      if (request.operation === 'redo' && targetVersion === null) {
         throw invalid('host token: invalid or expired token');
       }
       readVersion = targetVersion ?? document.version - 1;

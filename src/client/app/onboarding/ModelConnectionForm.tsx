@@ -38,6 +38,8 @@ import {
   PrimaryActionButton
 } from '@keeco/components/basic';
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
+import expand from '@keeco/shared/assets/modelSetup/expand.svg';
+import info from '@keeco/shared/assets/modelSetup/info.svg';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -98,6 +100,7 @@ export function ModelSetupWizard({
   onClose,
   storageKey,
   embedded = false,
+  welcome = false,
   mobilePage = false,
   canConfigure = true,
   onConnected,
@@ -114,6 +117,7 @@ export function ModelSetupWizard({
   onClose(): void;
   storageKey: string;
   embedded?: boolean;
+  welcome?: boolean;
   mobilePage?: boolean;
   canConfigure?: boolean;
   onConnected?: (defaultSaved: boolean, provider?: SelfMaasProviderView) => void;
@@ -227,6 +231,7 @@ export function ModelSetupWizard({
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
+  const discoveryMessage = interfaceCopy(discoveryNotice, { count: refreshedCount });
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -329,7 +334,9 @@ export function ModelSetupWizard({
         if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
         setDiscoveryNotice(
-          '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
+          cause instanceof ApiError && cause.message.trim()
+            ? cause.message
+            : '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
         );
       }
     } finally {
@@ -391,7 +398,11 @@ export function ModelSetupWizard({
       if (mounted.current) {
         if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
-        setDiscoveryNotice('模型列表刷新失败，请检查地址、密钥与接口格式后重试。');
+        setDiscoveryNotice(
+          cause instanceof ApiError && cause.message.trim()
+            ? cause.message
+            : '模型列表刷新失败，请检查地址、密钥与接口格式后重试。'
+        );
       }
     } finally {
       saving.current = false;
@@ -565,6 +576,7 @@ export function ModelSetupWizard({
   };
   const saveButton = (
     <PrimaryActionButton
+      presentation={welcome ? 'onboarding' : undefined}
       mobileAction={mobile && embedded ? 'primary' : undefined}
       size="large"
       form={mobilePage ? formId : undefined}
@@ -606,6 +618,7 @@ export function ModelSetupWizard({
   ) : (
     <Form
       form={form}
+      data-welcome={welcome || undefined}
       id={mobilePage ? formId : undefined}
       layout="vertical"
       requiredMark={false}
@@ -726,6 +739,7 @@ export function ModelSetupWizard({
       )}
       {!selectedProvider && !fixedChoice && (
         <ProviderDirectory
+          welcome={welcome}
           disabled={working || !canConfigure}
           onOpenSettings={
             manage
@@ -895,6 +909,7 @@ export function ModelSetupWizard({
           )}
           <ProviderKeyField
             key={selectedProvider ?? providerChoice}
+            welcome={welcome}
             saved={savedConnection}
             required={savedConnection?.credentialStatus !== 'ok'}
             placeholder={panel ? '输入 API Key' : undefined}
@@ -953,14 +968,14 @@ export function ModelSetupWizard({
                   </Button>
                 </div>
               </div>
-              {discoveryNotice && (
+              {discoveryMessage && (
                 <StatusNotice
                   as="p"
                   tone={discoveryFailed ? 'error' : 'info'}
                   className="provider-model-list-notice"
                   role={discoveryFailed ? 'alert' : 'status'}
                 >
-                  {interfaceCopy(discoveryNotice, { count: refreshedCount })}
+                  {discoveryMessage}
                 </StatusNotice>
               )}
               <ul className="provider-model-list">
@@ -1100,8 +1115,14 @@ export function ModelSetupWizard({
             <Form.Item
               label={
                 <span>
-                  {interfaceCopy('默认模型')}{' '}
-                  <span className="model-setup-optional">{interfaceCopy('选填')}</span>
+                  {welcome ? (
+                    interfaceCopy('默认模型（选填）')
+                  ) : (
+                    <>
+                      {interfaceCopy('默认模型')}{' '}
+                      <span className="model-setup-optional">{interfaceCopy('选填')}</span>
+                    </>
+                  )}
                 </span>
               }
               extra={
@@ -1120,7 +1141,7 @@ export function ModelSetupWizard({
                       className="model-setup-discovery-notice"
                       role={discoveryFailed ? 'alert' : 'status'}
                     >
-                      {interfaceCopy(discoveryNotice)}
+                      {discoveryMessage}
                     </StatusNotice>
                   )}
                 </>
@@ -1154,16 +1175,23 @@ export function ModelSetupWizard({
                       size="large"
                       placeholder={interfaceCopy('留空，自动选择可用模型')}
                       autoComplete="off"
-                      suffix={<ChevronDown size={16} aria-hidden />}
+                      suffix={
+                        welcome ? (
+                          <img src={expand} alt="" />
+                        ) : (
+                          <ChevronDown size={16} aria-hidden />
+                        )
+                      }
                     />
                   </AutoComplete>
                 </Form.Item>
                 <Button
                   htmlType="button"
+                  presentation={welcome ? 'onboarding-soft' : undefined}
                   color="default"
                   variant="outlined"
                   size="large"
-                  icon={<RefreshCw size={16} />}
+                  icon={!welcome && <RefreshCw size={16} />}
                   loading={discovering}
                   disabled={busy || !canConfigure}
                   onClick={() => void loadModels()}
@@ -1212,6 +1240,7 @@ export function ModelSetupWizard({
             {leadingAction}
             {!catalogOnly && (
               <p className="model-setup-note">
+                {welcome && <img src={info} alt="" />}
                 {interfaceCopy('验证会产生少量用量，成功后设为默认模型。')}
               </p>
             )}

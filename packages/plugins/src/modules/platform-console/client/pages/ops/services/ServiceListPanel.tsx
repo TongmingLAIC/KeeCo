@@ -1,4 +1,3 @@
-/** 服务清单面板：名称 + 类型 + 采集状态（来自后端真实采集，未知不代表服务停止）。 */
 import { Button, Table, Tag } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import type {
@@ -10,6 +9,7 @@ export const TYPE_LABELS: Record<string, string> = {
   node: '宿主节点',
   api: '应用进程',
   postgres: '数据库',
+  sqlite: '数据库',
   container: '容器'
 };
 
@@ -25,11 +25,32 @@ export const STATUS_TAG_COLORS: Record<ServiceCollectionStatus, 'success' | 'def
   error: 'error'
 };
 
+export function SampleTime({ at, generatedAt }: { at?: string | null; generatedAt: string }) {
+  if (!at || !Number.isFinite(Date.parse(at))) return <>—</>;
+  const seconds = Math.floor((Date.parse(generatedAt) - Date.parse(at)) / 1000);
+  const absolute = formatFullDateTime(at);
+  const relative =
+    seconds < 0 || !Number.isFinite(seconds) || seconds >= 3600
+      ? absolute
+      : seconds < 5
+        ? '刚刚'
+        : seconds < 60
+          ? `${seconds} 秒前`
+          : `${Math.floor(seconds / 60)} 分钟前`;
+  return (
+    <time dateTime={at} title={absolute}>
+      {relative}
+    </time>
+  );
+}
+
 export function ServiceListPanel({
   services,
+  generatedAt,
   onSelect
 }: {
   services: OpsService[];
+  generatedAt: string;
   onSelect: (service: OpsService) => void;
 }) {
   return (
@@ -41,7 +62,7 @@ export function ServiceListPanel({
       columns={[
         {
           title: '服务',
-          width: '31%',
+          width: '32.3%',
           render: (_, service) => (
             <Button type="link" onClick={() => onSelect(service)}>
               {service.name}
@@ -50,23 +71,13 @@ export function ServiceListPanel({
         },
         {
           title: '类型',
-          width: '24%',
+          width: '23.4%',
           render: (_, service) => TYPE_LABELS[service.type] ?? service.type
         },
         {
           title: '最近采集',
           width: '22%',
-          render: (_, service) =>
-            service.lastSampleAt ? (
-              <time
-                dateTime={service.lastSampleAt}
-                title={formatFullDateTime(service.lastSampleAt)}
-              >
-                {new Date(service.lastSampleAt).toLocaleTimeString()}
-              </time>
-            ) : (
-              '—'
-            )
+          render: (_, service) => <SampleTime at={service.lastSampleAt} generatedAt={generatedAt} />
         },
         {
           title: '采集状态',

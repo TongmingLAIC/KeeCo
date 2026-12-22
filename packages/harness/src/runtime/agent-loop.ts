@@ -1,4 +1,5 @@
 import { discardLegacyOutputContinuations } from './output-continuation.js';
+import { planOutputRecovery } from '@keeco/contracts/language-protocol';
 import { startHarnessTiming } from '../timings.js';
 /**
  * Agent loop: the concrete driver factory — creates scoped loop agents,
@@ -340,7 +341,16 @@ export const inboxProjectionDefinition = {
 declare module './types.js' {
   interface MessageSourceMap {
     'runtime-context': { kind: 'runtime-context' } & ContextFormed;
-    'runtime-notice': { kind: 'runtime-notice'; version: 1; name: string };
+    'runtime-notice': {
+      kind: 'runtime-notice';
+      version: 1;
+      name: string;
+      outputRecovery?: {
+        afterMessageId: string;
+        previousOutputTokens?: number;
+        fromBoundarySeq?: number;
+      };
+    };
   }
 }
 
@@ -1888,6 +1898,7 @@ export class ReactLoopAgent implements Agent {
         appendToolCall(this.session, turn, step, block)
       );
       let started = false;
+      let toolStarted = false;
       try {
         this.handoffWindow = true;
         this.notifyHandoffs();
@@ -1897,6 +1908,13 @@ export class ReactLoopAgent implements Agent {
         started = true;
         for await (const chunk of stream) {
           signal.throwIfAborted();
+          if (chunk.type === 'stream-reset') toolStarted = false;
+          if (
+            chunk.type === 'tool-call-delta' ||
+            (chunk.type === 'block-start' && chunk.blockType === 'tool-call') ||
+            (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+          )
+            toolStarted = true;
           streamed.observe(live.push(chunk));
         }
         await this.closeHandoffWindow();
@@ -2046,6 +2064,53 @@ export class ReactLoopAgent implements Agent {
         if (finish.kind === 'max-tokens') {
           await streamed.discard();
           signal.throwIfAborted();
+          if (this.inbox.nextStep.length || this.inbox.nextTurn.length)
+            return { kind: 'max-tokens' };
+          // Compaction can retire a reminder from the prompt, but cannot grant another retry.
+          const events = this.session.workingEvents();
+          const current = events.slice(
+            events.findLastIndex(
+              (event) => event.type === 'user/message' && event.data.source.kind === 'user'
+            ) + 1
+          );
+          const partialText = message.content
+            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+            .join('');
+          const recovery = planOutputRecovery({
+            attempted: current.some(
+              (event) =>
+                event.type === 'user/message' &&
+                event.data.source.kind === 'runtime-notice' &&
+                !!event.data.source.outputRecovery
+            ),
+            partialText,
+            hasToolCall: toolStarted,
+            priorToolResult: current.some((event) => event.type === 'tool/result'),
+            completionTokens: live.usage?.outputTokens
+          });
+          if (recovery) {
+            const { instruction, ...budget } = recovery;
+            this.session.append(
+              'user/message',
+              createUserMessage({
+                source: {
+                  kind: 'runtime-notice',
+                  version: 1,
+                  name: 'output-recovery',
+                  outputRecovery: {
+                    afterMessageId: message.id,
+                    ...(partialText.trim() && !toolStarted && request.requestBoundary
+                      ? { fromBoundarySeq: request.requestBoundary.seq }
+                      : {}),
+                    ...budget
+                  }
+                },
+                content: [{ type: 'text', text: instruction }]
+              }),
+              { surfaceOp: 'append' }
+            );
+            return null;
+          }
           return { kind: 'max-tokens' };
         }
 

@@ -1,0 +1,14 @@
+.keeco-catalog-select.ant-select {
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--keeco-radius-md);
+  border-color: var(--keeco-color-border);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+}
+.keeco-catalog-select-knowledge.ant-select {
+  padding-inline-start: 0;
+  border-color: var(--keeco-catalog-border, var(--keeco-color-border));
+  color: var(--video-ink, var(--keeco-color-text-heading));
+  font-weight: var(--keeco-weight-regular);
+}

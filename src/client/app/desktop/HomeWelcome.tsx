@@ -1,4 +1,4 @@
-import { useId, type ReactElement, type ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { localizedAssetTags, storedBuiltinPackageName } from '@keeco/contracts';
 import { AtSign } from 'lucide-react';
@@ -14,6 +14,11 @@ import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
 import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
+import {
+  keeBotSparklesLogoUrl,
+  meetingRecordsDarkLogoUrl,
+  meetingRecordsLogoUrl
+} from '@keeco/shared/assets/logos';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useAuth } from '@keeco/shared/auth';
@@ -55,6 +60,11 @@ import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+
+const meetingMarkStyle = {
+  '--meeting-mark': `url("${meetingRecordsLogoUrl}")`,
+  '--meeting-mark-dark': `url("${meetingRecordsDarkLogoUrl}")`
+} as CSSProperties;
 
 const recommendedPlugins = [
   { packageKey: '@keeco/plugins/linkee-community', icon: communityIcon },
@@ -182,7 +192,13 @@ export function HomeWelcome({
               key={key}
               name={applicationCatalog.kee.name}
               href={applicationCatalog.kee.href}
-              icon={<span className="home-keebot-mark" aria-hidden />}
+              icon={
+                <span
+                  className="home-keebot-mark"
+                  aria-hidden
+                  style={{ maskImage: `url("${keeBotSparklesLogoUrl}")` }}
+                />
+              }
               description={interfaceCopy(
                 '记住你确认过的偏好和常做的事，跟进你交代的事项、许下的承诺和等待的回复。'
               )}
@@ -207,7 +223,7 @@ export function HomeWelcome({
             key={key}
             name={interfaceCopy('会议记录')}
             href="/files/meetings"
-            icon={<span className="home-meeting-mark" />}
+            icon={<span className="home-meeting-mark" style={meetingMarkStyle} />}
             description={interfaceCopy('记录会议内容，查看原始转写和整理后的纪要。')}
             meta={
               <GlobalTagList labels={[interfaceCopy('转写'), interfaceCopy('纪要')]} size="small" />
@@ -324,7 +340,7 @@ export function HomeWelcome({
       <div className="home-welcome-content">
         <div className="home-welcome-compose">
           <div className="home-welcome-title">
-            <h1>{interfaceCopy('今天，想做点什么？')}</h1>
+            <h1>{interfaceCopy('一念为经，众智为纬')}</h1>
             {loadingCards && (
               <span
                 className="home-welcome-loading"

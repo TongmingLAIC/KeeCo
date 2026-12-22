@@ -175,8 +175,18 @@ function AccountLoginDevices() {
   const details = (device: Device) => (
     <dl className="device-details">
       <div>
+        <dt>{interfaceCopy('首次访问 IP')}</dt>
+        <dd>{device.firstIp ?? interfaceCopy('未能确认来源')}</dd>
+      </div>
+      <div>
         <dt>{interfaceCopy('最近访问 IP')}</dt>
         <dd>{device.lastIp ?? interfaceCopy('未能确认来源')}</dd>
+      </div>
+      <div>
+        <dt>{interfaceCopy('首次登录')}</dt>
+        <dd>
+          <time dateTime={device.firstLoginAt}>{date(device.firstLoginAt)}</time>
+        </dd>
       </div>
       <div>
         <dt>{interfaceCopy('最近登录')}</dt>

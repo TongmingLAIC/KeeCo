@@ -130,6 +130,8 @@ export class ControlChannel {
   async submit(input: {
     token: string;
     action: HumanControlAction;
+    expectedSubjectId?: string;
+    expectedResourceId?: string;
   }): Promise<
     | { receipt: ActionReceipt }
     | { refused: { at: 'control_boundary'; code: ControlRefusal; message: string } }
@@ -137,6 +139,10 @@ export class ControlChannel {
   > {
     const token = this.tokens.get(input.token);
     if (!token) return this.refuse('token_unknown', 'controller token is not known here');
+    if (input.expectedSubjectId !== undefined && token.subjectId !== input.expectedSubjectId)
+      return this.refuse('not_controller', 'controller token does not belong to this account');
+    if (input.expectedResourceId !== undefined && token.resourceId !== input.expectedResourceId)
+      return this.refuse('resource_mismatch', 'controller token does not belong to this resource');
     return this.withResourceControl(token.resourceId, () => this.submitCurrent(input));
   }
 
@@ -178,7 +184,8 @@ export class ControlChannel {
     const lease = await this.store.getLease(token.leaseId);
     if (!lease) return this.refuse('token_unknown', 'lease record vanished');
     if (lease.status !== 'active') return this.refuse('lease_dead', `lease is ${lease.status}`);
-    if (lease.deadlineAt <= this.now().toISOString())
+    const deadlineMs = Date.parse(lease.deadlineAt);
+    if (!Number.isFinite(deadlineMs) || deadlineMs <= this.now().getTime())
       return this.refuse('lease_expired', 'controller lease deadline passed');
     if (lease.resourceId !== token.resourceId)
       return this.refuse('resource_mismatch', 'token resource differs from lease');

@@ -185,6 +185,15 @@ export function GlobalTagList({
   );
 }
 
+export function OverflowTagButton({ count, label }: { count: number; label: string }) {
+  useInterfaceLanguage();
+  return (
+    <Button type="text" className="keeco-tag-overflow" aria-label={label} htmlType="button">
+      +{count}
+    </Button>
+  );
+}
+
 export function GlobalTagSelect({
   value = [],
   onChange,

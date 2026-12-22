@@ -101,6 +101,7 @@ export interface StandardPluginRoutesOptions {
     actor: StandardActor
   ): Promise<import('@keeco/contracts').CordisInventoryEntry[]>;
   syncShippedRevisions?: boolean;
+  onBuiltinInstalled?(packageKey: string, installationId: string): void;
   sharedMcpPackages?: readonly string[] | undefined;
   documents?: Pick<ArtifactService, 'open'> & Partial<Pick<ArtifactService, 'get'>>;
   connections?(): import('@keeco/connections').ConnectionsHost | undefined;
@@ -121,6 +122,8 @@ export interface StandardPluginRoutesOptions {
   >;
   builtins?: readonly (({ bundle: HostBundle } | { agentPlugin: StandardPackageSupply }) & {
     key: string;
+    personalOnly?: boolean;
+    available?(): Promise<boolean>;
     managedService?: ManagedPluginService;
     scope(actor: StandardActor): Promise<'tenant' | 'user'>;
     presentation?(actor: StandardActor): Promise<{
@@ -178,6 +181,19 @@ export function registerStandardPluginRoutes(
     supply: 'bundle' in offer ? offer.bundle.supply : offer.agentPlugin
   }));
   const hostOffers = offers.filter((offer) => 'bundle' in offer);
+  const available = (offer: (typeof offers)[number]) =>
+    offer.available?.().catch(() => false) ?? true;
+  const unavailablePackages = async () => {
+    const unavailable = new Set<string>();
+    await Promise.all(
+      offers
+        .filter((offer) => offer.available)
+        .map(async (offer) => {
+          if (!(await available(offer))) unavailable.add(offer.supply.packageKey);
+        })
+    );
+    return unavailable;
+  };
   const bundles = options.hostBundles ?? hostOffers.map((offer) => offer.bundle);
   const platformProducts = [
     ...platformCatalogBundles.map(({ supply, entries }) => ({
@@ -357,7 +373,25 @@ export function registerStandardPluginRoutes(
       return { import: true, catalog: true };
     })
   );
-  const listPackages = async (actor: StandardActor) => {
+  const personalCatalog = async (actor: StandardActor, request: FastifyRequest) => {
+    const owner = personalCatalogOwner(request);
+    return !!owner && options.service.isCatalogOwner(actor, owner);
+  };
+  const listPackages = async (actor: StandardActor, request: FastifyRequest) => {
+    const personal = offers.some((offer) => offer.personalOnly)
+      ? await personalCatalog(actor, request)
+      : false;
+    const installations = await options.service.listInstallations(actor);
+    const unavailable = await unavailablePackages();
+    const visible = offers.filter(
+      (offer) => (!offer.personalOnly || personal) && !unavailable.has(offer.supply.packageKey)
+    );
+    // Keep installed revisions manageable when a host loses support, not every imported revision.
+    const retained = new Set(
+      installations
+        .filter(({ installation }) => installation.observedState !== 'tombstoned')
+        .map(({ installation }) => installation.packageId)
+    );
     const files = await options.localFiles?.({
       tenantId: actor.tenantId,
       userId: actor.subjectId
@@ -365,6 +399,8 @@ export function registerStandardPluginRoutes(
     const revisions = (await options.service.listRevisions(actor)).filter(
       (revision) =>
         storedBuiltinPackageName(revision.packageKey) !== '@keeco/plugins/files' &&
+        (!unavailable.has(storedBuiltinPackageName(revision.packageKey)) ||
+          retained.has(revision.packageId)) &&
         (!files?.has(revision.packageId) || files.get(revision.packageId)?.state === 'available')
     );
     const previousMemory =
@@ -397,7 +433,7 @@ export function registerStandardPluginRoutes(
         .map((revision) => revision.packageKey)
     );
     // An imported head keeps its own manifest and installation/upgrade path.
-    const catalogOffers = offers.filter((offer) => {
+    const catalogOffers = visible.filter((offer) => {
       if ('bundle' in offer || offer.managedService) return true;
       const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
       return (
@@ -409,7 +445,7 @@ export function registerStandardPluginRoutes(
     const packages = await Promise.all(
       revisions.map(async (revision) => {
         const disk = files?.get(revision.packageId);
-        const host = offers.find(
+        const host = visible.find(
           (row) =>
             row.supply.packageKey === revision.packageKey &&
             (row.supply.digest === revision.digest ||
@@ -435,7 +471,10 @@ export function registerStandardPluginRoutes(
                 ...(await host.presentation?.(actor))
               }
             : {}),
-          ...standardPluginCatalogEntry(publicPluginRevision(revision), bundles, host?.supply)
+          ...standardPluginCatalogEntry(publicPluginRevision(revision), bundles, host?.supply),
+          ...(unavailable.has(storedBuiltinPackageName(revision.packageKey))
+            ? { hostRequirement: 'desktop-host' as const }
+            : {})
         };
       })
     );
@@ -465,7 +504,7 @@ export function registerStandardPluginRoutes(
       )
     ).filter((product) => product !== null);
     // Which connection plugins run for this user decides which sources the catalog offers.
-    const connections = capabilityConnections(await options.service.listInstallations(actor));
+    const connections = capabilityConnections(installations);
     return {
       packages,
       connections,
@@ -517,6 +556,9 @@ export function registerStandardPluginRoutes(
   }
   app.get(
     '/api/v1/standard-plugins/packages/:id/icons/:artifactId',
+    // Binary icon asset download: bytes stay untouched by the response
+    // compression registered in app-core.
+    { compress: false },
     handler(async (actor, request, reply) => {
       const { id, artifactId } = z
         .object({ id: z.uuid(), artifactId: z.uuid() })
@@ -627,13 +669,16 @@ export function registerStandardPluginRoutes(
       handler(async (actor, request, reply) => {
         const { key } = z.object({ key: z.string() }).parse(request.params);
         const host = offers.find((row) => row.key === key);
-        if (!host) throw new StandardPluginError('not_found', 'Unknown shipped plugin');
+        if (!host || (host.personalOnly && !(await personalCatalog(actor, request))))
+          throw new StandardPluginError('not_found', 'Unknown shipped plugin');
         const scopeKind = await host.scope(actor);
         await options.service.assertAction(actor, 'install', {
           packageKey: host.supply.packageKey,
           scopeKind,
           scopeId: scopeKind === 'tenant' ? null : actor.subjectId
         });
+        if (!(await available(host)))
+          throw new StandardPluginError('not_found', 'Unknown shipped plugin');
         if ('agentPlugin' in host) {
           if (actor.subjectKind !== 'user')
             throw new StandardPluginError('unauthorized', 'A personal owner is required');
@@ -748,18 +793,21 @@ export function registerStandardPluginRoutes(
             'conflict',
             'Installed revision differs from the shipped bundle'
           );
+        options.onBuiltinInstalled?.(state.revision.packageKey, state.installation.id);
         return result;
       })
     );
   }
   app.get(
     '/api/v1/standard-plugins/updates',
-    handler(async (actor) => ({
-      packageKeys: await options.service.updatablePackages(
+    handler(async (actor) => {
+      const packageKeys = await options.service.updatablePackages(
         actor,
         new Map(hostOffers.map(({ supply }) => [supply.packageKey, supply.digest]))
-      )
-    }))
+      );
+      const unavailable = await unavailablePackages();
+      return { packageKeys: packageKeys.filter((key) => !unavailable.has(key)) };
+    })
   );
   const listInstallations = async (actor: StandardActor, request: FastifyRequest) => {
     const rows = (await options.service.listInstallations(actor)).filter(
@@ -1333,7 +1381,7 @@ export function registerStandardPluginRoutes(
       return {
         actor,
         service: options.service,
-        packages: () => listPackages(actor),
+        packages: () => listPackages(actor, request),
         installations: () => listInstallations(actor, request),
         cordis: inventory ? () => inventory(actor) : null
       };

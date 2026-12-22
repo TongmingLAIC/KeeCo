@@ -25,6 +25,7 @@ import { Select as AntSelect } from '@keeco/components/basic';
 import type { JSX } from 'react';
 
 import { useAuth } from '@keeco/shared/auth';
+import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
@@ -121,13 +122,13 @@ export default function SurfaceRenderer({ surface, onApplied }: SurfaceRendererP
 }
 
 /** A confirmed action cannot become ready again because an older read arrived. */
-function reconcileSurface(
+export function reconcileSurface(
   current: SessionSurfaceView,
   next: SessionSurfaceView
 ): SessionSurfaceView {
   if (next.surfaceId !== current.surfaceId || next.dataRevision < current.dataRevision)
     return current;
-  return {
+  const reconciled: SessionSurfaceView = {
     ...next,
     actions: next.actions.map((action) => {
       const prior = current.actions.find((entry) => entry.actionToken === action.actionToken);
@@ -136,6 +137,7 @@ function reconcileSurface(
       return action;
     })
   };
+  return keepUnchangedJson(current, reconciled);
 }
 
 function SurfaceContents({
@@ -154,6 +156,8 @@ function SurfaceContents({
   const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('alert');
   const { i18n } = useTranslation();
   const [view, setView] = useState<SessionSurfaceView>(surface);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const sendLock = useRef(false);
   const activeSurface = useRef<string | null>(surface.surfaceId);
   useEffect(() => {
@@ -186,28 +190,47 @@ function SurfaceContents({
     writeDraft(storageKey, draftParams);
   }, [storageKey, draftParams]);
 
+  const readLatestSurface = useCallback(async () => {
+    const fresh = await getSurface(surface.surfaceId);
+    if (activeSurface.current !== surface.surfaceId) return { changed: false, pending: false };
+    const previous = viewRef.current;
+    const next = reconcileSurface(previous, fresh.surface);
+    if (next !== previous) {
+      viewRef.current = next;
+      setView(next);
+    }
+    return {
+      changed: next !== previous,
+      pending: next.actions.some((action) => action.state === 'pending')
+    };
+  }, [surface.surfaceId]);
+
   const refreshSurface = useCallback(async () => {
     try {
-      const fresh = await getSurface(surface.surfaceId);
-      if (activeSurface.current !== surface.surfaceId) return;
-      setView((current) => reconcileSurface(current, fresh.surface));
+      await readLatestSurface();
     } catch {
       // Surface gone (session archived): keep the last admitted view.
     }
-  }, [surface.surfaceId]);
+  }, [readLatestSurface]);
 
   // Mount/reconnect only reads outcomes. No form action is replayed here.
   useEffect(() => {
     void refreshSurface();
   }, [refreshSurface]);
   const hasPending = view.actions.some((action) => action.state === 'pending');
-  useEffect(() => {
-    if (!hasPending) return;
-    const timer = window.setInterval(() => {
-      void refreshSurface();
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [hasPending, refreshSurface]);
+  useIdlePoll({
+    enabled: hasPending,
+    immediate: false,
+    resetKey: surface.surfaceId,
+    intervalMs: 3000,
+    idleIntervalsMs: [3000, 6000, 12000],
+    maxErrorIntervalMs: 15000,
+    poll: async ({ signal }) => {
+      const outcome = await readLatestSurface();
+      if (signal.aborted || !outcome.pending) return 'stop';
+      return outcome.changed ? 'active' : 'idle';
+    }
+  });
 
   const apply = useCallback(
     async (actionKey: string, actionToken: string, params?: Record<string, unknown>) => {

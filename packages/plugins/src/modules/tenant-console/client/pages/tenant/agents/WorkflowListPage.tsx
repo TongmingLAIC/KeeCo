@@ -24,6 +24,7 @@ import {
   presentWorkflowGraphLines,
   presentWorkflowReleaseStatus,
   presentWorkflowUpdatedLine,
+  presentWorkflowUsage,
   workflowMatchesDirectory,
   workflowUsersById,
   type WorkflowAttentionFilter,
@@ -36,7 +37,7 @@ import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { useUsers } from '@keeco/shared/hooks';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { FileUp, Plus, RefreshCw, Workflow as WorkflowIcon } from 'lucide-react';
+import { RefreshCw, Workflow as WorkflowIcon } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
@@ -84,6 +85,16 @@ function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
     <Space size={2} orientation="vertical">
       {graph.count ? <Text>{graph.count}</Text> : null}
       <Text type="secondary">{graph.detail}</Text>
+    </Space>
+  );
+}
+
+export function WorkflowUsageCell({ workflow }: { workflow: Workflow }) {
+  const usage = presentWorkflowUsage(workflow.usage);
+  return (
+    <Space size={2} orientation="vertical">
+      <Text type={usage.color === 'error' ? 'danger' : undefined}>{usage.label}</Text>
+      {usage.detail ? <Text type="secondary">{usage.detail}</Text> : null}
     </Space>
   );
 }
@@ -147,7 +158,7 @@ export default function WorkflowListPage() {
       (previous) => {
         const next = new URLSearchParams(previous);
         for (const [key, value] of Object.entries(values)) {
-          if (value && value !== 'all') next.set(key, value);
+          if (value && (key === 'q' || value !== 'all')) next.set(key, value);
           else next.delete(key);
         }
         next.delete('page');
@@ -183,6 +194,7 @@ export default function WorkflowListPage() {
         actions={[
           {
             key: 'debug',
+            type: 'link',
             label: '调试',
             ariaLabel: `调试 · ${workflow.name}`,
             onClick: () =>
@@ -190,6 +202,7 @@ export default function WorkflowListPage() {
           },
           {
             key: 'release',
+            type: 'link',
             label: '版本',
             ariaLabel: `版本 · ${workflow.name}`,
             onClick: () =>
@@ -200,8 +213,9 @@ export default function WorkflowListPage() {
     );
     const release = (workflow: Workflow) => {
       const status = presentWorkflowReleaseStatus(workflow.releaseStatus);
+      const tone = workflow.releaseStatus === 'beta' ? 'success' : (status.color ?? 'default');
       return (
-        <Tag color={status.color ?? 'default'} variant="filled">
+        <Tag className="tenant-list-badge" data-tone={tone} color={tone} variant="filled">
           {status.label}
         </Tag>
       );
@@ -209,7 +223,7 @@ export default function WorkflowListPage() {
     const updated = (workflow: Workflow) => {
       const actor = presentWorkflowActor(workflow.updatedBy, usersById);
       const time = formatActivityDateTime(workflow.updatedAt);
-      return <Text>{presentWorkflowUpdatedLine(actor.label, time)}</Text>;
+      return presentWorkflowUpdatedLine(actor.label, time);
     };
     const columns: ProColumns<Workflow>[] = [
       {
@@ -217,8 +231,7 @@ export default function WorkflowListPage() {
         dataIndex: 'name',
         key: 'name',
         search: false,
-        width: compact ? '100%' : '25%',
-        ellipsis: !compact,
+        width: compact ? '100%' : undefined,
         render: (_dom, workflow) => (
           <>
             <WorkflowIdentityCell
@@ -230,6 +243,7 @@ export default function WorkflowListPage() {
                 <div>{release(workflow)}</div>
                 <WorkflowDraftCell workflow={workflow} />
                 <WorkflowGraphCell workflow={workflow} />
+                <WorkflowUsageCell workflow={workflow} />
                 {updated(workflow)}
                 {actions(workflow)}
               </div>
@@ -242,7 +256,7 @@ export default function WorkflowListPage() {
         dataIndex: 'releaseStatus',
         key: 'releaseStatus',
         search: false,
-        width: '13%',
+        width: '18.75%',
         render: (_dom, workflow) => release(workflow)
       },
       {
@@ -250,29 +264,33 @@ export default function WorkflowListPage() {
         dataIndex: 'attention',
         key: 'attention',
         search: false,
-        width: '14%',
-        render: (_dom, workflow) => <WorkflowDraftCell workflow={workflow} />
+        width: '18.25%',
+        render: (_dom, workflow) => (
+          <div className="agent-catalog-stack">
+            <WorkflowDraftCell workflow={workflow} />
+            {workflow.updatedAt && <span className="agent-catalog-meta">{updated(workflow)}</span>}
+          </div>
+        )
       },
       {
         title: '节点',
         key: 'graph',
         search: false,
-        width: '16%',
+        width: '17%',
         render: (_dom, workflow) => <WorkflowGraphCell workflow={workflow} />
       },
       {
-        title: '最近更新',
-        dataIndex: 'updatedAt',
-        key: 'updatedAt',
+        title: '运行',
+        key: 'usage',
         search: false,
-        width: '17%',
-        render: (_dom, workflow) => updated(workflow)
+        width: '14%',
+        render: (_dom, workflow) => <WorkflowUsageCell workflow={workflow} />
       },
       {
         title: '操作',
         key: 'actions',
         valueType: 'option',
-        width: '15%',
+        width: '17.75%',
         disable: true,
         render: (_dom, workflow) => actions(workflow)
       }
@@ -281,6 +299,16 @@ export default function WorkflowListPage() {
   }, [compact, href, navigate, tenantId, usersById]);
 
   const ready = workflowList !== undefined;
+  const importAction = (
+    <Button
+      color="primary"
+      variant="filled"
+      className="governance-import"
+      onClick={() => setImportOpen(true)}
+    >
+      导入工作流
+    </Button>
+  );
 
   return (
     <ProPageContainer surface="admin">
@@ -319,11 +347,7 @@ export default function WorkflowListPage() {
           description="编排、调试和发布企业工作流。"
           actions={
             <>
-              <IconButton
-                label="导入"
-                icon={<FileUp size={16} aria-hidden />}
-                onClick={() => setImportOpen(true)}
-              />
+              {compact && importAction}
               <IconButton
                 label="刷新"
                 icon={<RefreshCw size={16} aria-hidden />}
@@ -333,7 +357,7 @@ export default function WorkflowListPage() {
             </>
           }
           primaryAction={
-            <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+            <Button type="primary" onClick={openCreate}>
               新建工作流
             </Button>
           }
@@ -341,8 +365,15 @@ export default function WorkflowListPage() {
         <PagePanel flush aria-label="工作流列表" aria-busy={workflowsQuery.isLoading}>
           <TenantListToolbar
             label="草稿状态"
+            beforeSearch={!compact && importAction}
+            moreFilterCount={releaseFilter === 'all' ? 0 : 1}
             value={attentionFilter}
-            options={ATTENTION_OPTIONS}
+            options={ATTENTION_OPTIONS.filter(
+              ({ value }) =>
+                value !== 'empty' ||
+                attentionFilter === value ||
+                workflows.some((item) => item.attention === value)
+            )}
             onChange={(attention) => setFilter({ attention })}
             onReset={filtersActive ? clearFilters : undefined}
             search={{
@@ -408,13 +439,14 @@ export default function WorkflowListPage() {
           ) : (
             <DataProTable<Workflow>
               rowKey="id"
-              className="workflow-directory-table"
+              className="governance-directory-table workflow-directory-table"
               search={false}
               cardBordered={false}
               columns={columns}
               dataSource={filteredWorkflows}
               loading={workflowsQuery.isLoading}
               columnsStateKey="tenant-workflow-list-v4"
+              scroll={{ x: compact ? '100%' : 700 }}
               tableLayout="fixed"
               pagination={{
                 current: Math.min(

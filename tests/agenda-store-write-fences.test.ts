@@ -157,7 +157,7 @@ it('pg: rolls back earlier writes in the original transaction even when its call
         )
       ).rejects.toMatchObject({ code: 'agenda_write_conflict' });
     })
-  ).rejects.toMatchObject({ code: 'agenda_write_conflict' });
+  ).rejects.toMatchObject({ code: 'engine_expectation_failed' });
   expect(await w.store.sources(w.owner)).toEqual([s]);
   expect(await w.store.events(w.owner)).toEqual([concurrent]);
 });

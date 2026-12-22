@@ -3,7 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse, stringify } from 'yaml';
+import { parse, parseAllDocuments, stringify } from 'yaml';
 import { compileGraphPlan } from '@keeco/agent-runtime/graph';
 import { isGraphAgentSpec } from '@keeco/plugins/agents';
 import { Context } from '@keeco/cordis';
@@ -482,13 +482,31 @@ describe('versioned resource package assembly', () => {
   });
 
   it('indexes native skills under the actual publishing entry and leaves their publication to the host', async () => {
-    for (const [key, entry, count] of [
-      ['documents', 'keeco-office', 7],
-      ['meeting', 'keeco-meeting', 4]
+    for (const [key, entry, skills] of [
+      [
+        'documents',
+        'keeco-office',
+        [
+          'cross-document-review',
+          'excel-table',
+          'finished-check',
+          'goal-decision-review',
+          'official-doc',
+          'report-pptx',
+          'template-pptx',
+          'theme-guide',
+          'word-report'
+        ]
+      ],
+      [
+        'meeting',
+        'keeco-meeting',
+        ['meeting-actions', 'meeting-issues', 'meeting-requirements', 'meeting-review']
+      ]
     ] as const) {
       const { supply } = await readHostBundle(key);
       const native = supply.manifestIndex!.members.filter((m) => m.kind === 'Skill');
-      expect(native).toHaveLength(count);
+      expect(native.map((m) => m.name).sort(), key).toEqual(skills);
       expect(
         native.every((m) => m.hostEntry === entry && m.owner === supply.manifestIndex!.root)
       ).toBe(true);
@@ -554,9 +572,9 @@ describe('versioned resource package assembly', () => {
     expect(standardPluginCatalogEntry(supply, [], supply).icon).toMatch(
       /^data:image\/svg\+xml;base64,/
     );
-    const source = parse(
+    const source = parseAllDocuments(
       read('packages/plugins/src/modules/feishu', 'keeco.yaml').content.toString()
-    );
+    )[0]!.toJSON();
     expect(declaration.connections).toEqual([{ id: 'feishu', ...source.spec.connections.feishu }]);
     expect(declaration.capabilities.map(({ id }) => id).sort()).toEqual(
       Object.keys(source.spec.operations).sort()

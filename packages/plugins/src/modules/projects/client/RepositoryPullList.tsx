@@ -1,6 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryPullCreate } from './RepositoryPullCreate';
 import { useState } from 'react';
@@ -140,6 +141,12 @@ export function RepositoryPullList({
                         ? interfaceCopy('草稿')
                         : interfaceCopy('待合并')}
                 </small>
+                {pull.updatedAt && (
+                  <small>
+                    {interfaceCopy('最近更新：')}
+                    <time dateTime={pull.updatedAt}>{formatDateTime(pull.updatedAt)}</time>
+                  </small>
+                )}
               </span>
             </Button>
           ))}

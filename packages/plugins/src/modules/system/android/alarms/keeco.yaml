@@ -1,0 +1,94 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-alarms
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 定时通知与计时器
+  description: 为当前账户安排一条 KeeCo 通知，或请系统时钟启动倒计时。还可查看、取消 KeeCo 以前设置的闹钟。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Android Scheduled notifications and timers
+      description: Schedule a KeeCo notification for the current account or ask Clock to start a timer. Review or cancel existing KeeCo alarms.
+  tags:
+    zh-CN:
+      - Android
+      - 定时通知
+      - 计时器
+      - 倒计时
+      - 已有闹钟
+    en:
+      - Android
+      - Scheduled notifications
+      - Timer
+      - Countdown
+      - Existing alarms
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-alarms
+        name: '@keeco/plugins/android-alarms'
+  platforms: [android]
+  operations:
+    alarms.read:
+      kind: application
+      entry: keeco-system-android-alarms
+      version: 1.0.0
+      title: 查看已有的 KeeCo 闹钟
+      description: 仅在 Android 上列出当前账户由 KeeCo 在本机设置的已有闹钟，无法查询系统时钟中的闹钟。
+      operation: alarms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/alarms.read
+      permissions:
+        device:
+          resourceType: device
+          action: alarms.read
+    alarm.cancel:
+      kind: application
+      entry: keeco-system-android-alarms
+      version: 1.0.0
+      title: 取消已有的 KeeCo 闹钟
+      description: 仅在 Android 上取消当前账户由 KeeCo 设置的一个已有闹钟。请先核对时间和标签。
+      operation: alarm.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/alarm.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: alarm.cancel
+    notification.schedule:
+      kind: application
+      entry: keeco-system-android-alarms
+      version: 1.0.0
+      title: 定时发送 KeeCo 通知
+      description: 经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。
+      operation: notification.schedule
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/notification.schedule
+      permissions:
+        device:
+          resourceType: device
+          action: notification.schedule
+    timer.start:
+      kind: application
+      entry: keeco-system-android-alarms
+      version: 1.0.0
+      title: 请 Android 系统时钟启动计时器
+      description: 将倒计时秒数和标签交给 Android 时钟应用。请在时钟中核对是否已开始计时。
+      operation: timer.start
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/timer.start
+      permissions:
+        device:
+          resourceType: device
+          action: timer.start

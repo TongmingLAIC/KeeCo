@@ -14,12 +14,16 @@ import {
   verifyPassword
 } from '@keeco/identity';
 import { registerFeishuOAuthRoutes } from '../apps/api/src/feishu-oauth.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
-const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const run = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 run('Feishu authorization bound to a browser and original subject', () => {
   it('uses the sealed secret and user-info endpoint, rejects replay/config drift/inactive tenants, and honors cookie configuration', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(testDatabaseConfigPath);
     if (!loaded.database) throw new Error('Test database required');
     const schema = `feishu_oauth_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...loaded.database, schema }, () => {});
@@ -74,8 +78,8 @@ run('Feishu authorization bound to a browser and original subject', () => {
       const fetchImpl: typeof fetch = async (url, init) => {
         network++;
         if (failedExchange) return Response.json({ code: 1 }, { status: 502 });
-        if (String(url).endsWith('/token')) {
-          expect(JSON.parse(String(init?.body))).toMatchObject({
+        if (String(url) === 'https://accounts.feishu.cn/oauth/v3/token') {
+          expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toMatchObject({
             client_secret: 'test-client-secret',
             client_id: clientId,
             grant_type: 'authorization_code'
@@ -173,6 +177,13 @@ run('Feishu authorization bound to a browser and original subject', () => {
       await pool.query("UPDATE platform_oauth_settings SET client_id='test-app' WHERE host_id=$1", [
         hostId
       ]);
+      const changedScope = await start();
+      await pool.query(
+        "UPDATE platform_oauth_settings SET scope='contact:user.email:readonly' WHERE host_id=$1",
+        [hostId]
+      );
+      expect((await callback(changedScope)).statusCode).toBe(400);
+      expect(network).toBe(2);
       wrongOrg = true;
       expect((await callback(await start())).statusCode).toBe(403);
       wrongOrg = false;

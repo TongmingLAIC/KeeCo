@@ -2,10 +2,11 @@ import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { PageErrorBoundary, RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { useAuth } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { lazy, useEffect } from 'react';
+import { lazy, useEffect, type ReactNode } from 'react';
 import {
   createBrowserRouter,
   Navigate,
@@ -88,13 +89,31 @@ const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage
 const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
 const LegacyAgentLaunchRedirect = lazy(() => import('./pages/LegacyAgentLaunchRedirect'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
-const automationRoute = workspacePage(() => import('./pages/AutomationPage'));
+const automationPage = workspacePage(() => import('./pages/AutomationPage'));
+const automationRoute = {
+  loader: automationPage.loader,
+  element: (
+    <AccountPage title="自动化任务">
+      <automationPage.Component />
+    </AccountPage>
+  )
+};
 const StarmapPage = lazy(() => import('./pages/StarmapPage'));
 const projectsRoute = workspacePage(() => import('./session/ProjectsPage'));
 const capabilitiesRoute = workspacePage(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
+
+function AccountPage({ title, children }: { title: string; children: ReactNode }) {
+  useInterfaceLanguage();
+  const { status } = useAuth();
+  if (status === 'unauthenticated')
+    return (
+      <GuestAccessEmpty description={interfaceCopy(title)} hint={interfaceCopy('登录后查看')} />
+    );
+  return children;
+}
 
 function LegacyCapabilityDetail({ kind }: { kind: 'agent' | 'workflow' }) {
   const location = useLocation();
@@ -187,11 +206,25 @@ const applicationPageRoutes: RouteObject[] = [
     ]
   },
   { path: '/matters', element: <MattersPage /> },
-  { path: '/contacts', element: <PersonalContactsPage /> },
+  {
+    path: '/contacts',
+    element: (
+      <AccountPage title="我的联系人">
+        <PersonalContactsPage />
+      </AccountPage>
+    )
+  },
   { path: '/projects', ...projectsRoute },
   { path: '/matter', element: <MatterPage /> },
   { path: '/automations', ...automationRoute },
-  { path: starmapPath, element: <StarmapPage /> },
+  {
+    path: starmapPath,
+    element: (
+      <AccountPage title="KeeCo 织星">
+        <StarmapPage />
+      </AccountPage>
+    )
+  },
   { path: '/automations/new', ...automationRoute },
   { path: '/automations/edit', ...automationRoute },
   // 2026-11 自动化设计：任务详情页。静态段 new/edit 优先，UUID 段落在此匹配。
@@ -258,7 +291,9 @@ const applicationPageRoutes: RouteObject[] = [
     path: '/files/meetings',
     element: (
       <ResourcesCenter>
-        <MeetingRecordsPage />
+        <AccountPage title="会议记录">
+          <MeetingRecordsPage />
+        </AccountPage>
       </ResourcesCenter>
     )
   },
@@ -266,7 +301,9 @@ const applicationPageRoutes: RouteObject[] = [
     path: '/files/sources',
     element: (
       <ResourcesCenter>
-        <ConnectedDataPage />
+        <AccountPage title="已接入资料">
+          <ConnectedDataPage />
+        </AccountPage>
       </ResourcesCenter>
     )
   },
@@ -295,7 +332,14 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
-  { path: '/permission-control', element: <PermissionActivityRoute /> },
+  {
+    path: '/permission-control',
+    element: (
+      <AccountPage title="权限许可">
+        <PermissionActivityRoute />
+      </AccountPage>
+    )
+  },
   { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },

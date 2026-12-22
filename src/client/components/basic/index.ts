@@ -23,8 +23,12 @@ export {
   type TableActionItem
 } from './ActionComponents';
 export { BrandLoading, type BrandLoadingProps } from './BrandLoading';
+export { KeeCoLogo } from './KeeCoLogo';
 export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
 export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
+export { ButtonPresentationProvider } from './Controls';
+export { CatalogSelect } from './CatalogSelect';
+export { MarketplaceTagFilter, type MarketplaceTagOption } from './MarketplaceTagFilter';
 export { ComponentsProvider } from './ComponentsProvider';
 export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
@@ -62,7 +66,13 @@ export {
   type FormSectionColumns,
   type FormSectionProps
 } from './FormLayout';
-export { GlobalTag, GlobalTagList, GlobalTagSelect, type TagLike } from './GlobalTags';
+export {
+  GlobalTag,
+  GlobalTagList,
+  GlobalTagSelect,
+  OverflowTagButton,
+  type TagLike
+} from './GlobalTags';
 export { ModelTags } from './ModelTags';
 export { NameAvatar, formatNameAvatarText, type NameAvatarProps } from './NameAvatar';
 export { PageErrorBoundary } from './PageErrorBoundary';
@@ -77,6 +87,7 @@ export { ProductTags, type ProductTagKind } from './ProductTags';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { StatusTag } from './StatusTag';
 export { SystemCard, type SystemCardProps } from './SystemCard';
+export { FeatureAction } from './FeatureAction';
 export { createComponentThemeStyle, type ComponentThemeStyle } from './themeStyle';
 export { UnifiedSearchInput, type UnifiedSearchInputProps } from './UnifiedSearchInput';
 export { SearchAutocomplete, type SearchAutocompleteProps } from './SearchAutocomplete';

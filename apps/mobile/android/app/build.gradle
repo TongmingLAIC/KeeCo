@@ -4,9 +4,9 @@ apply plugin: 'kotlin-android'
 def updateOption = { String key, String fallback ->
     providers.gradleProperty(key).orElse(providers.environmentVariable(key)).getOrElse(fallback)
 }
-def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://platform.tlaic.ac.cn')
-def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.6.1')
-def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '61')
+def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://keeco.tlaic.ac.cn')
+def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.7.1')
+def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '71')
 if (releaseName.length() > 64 || !(releaseName ==~ /\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?/) ||
     !(releaseCode ==~ /[1-9]\d{0,9}/) || releaseCode.toLong() > 2100000000L) {
     throw new GradleException('Invalid Android version name or code')
@@ -39,10 +39,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def serviceIdentity = { type, String suffix, String label ->
+        type.applicationIdSuffix suffix
+        type.resValue 'string', 'app_name', label
+        type.resValue 'string', 'title_activity_main', label
+    }
     buildTypes {
         acceptance {
             initWith debug
-            applicationIdSuffix '.acceptance'
+            def feishuQa = project.findProperty('keecoFeishuQa')
+            if (feishuQa != null && !(feishuQa ==~ /[a-z0-9]{4,16}/)) {
+                throw new GradleException('Invalid Feishu acceptance instance')
+            }
+            applicationIdSuffix feishuQa ? ".acceptance.feishuqa${feishuQa}" : '.acceptance'
             matchingFallbacks = ['debug']
         }
         acceptanceShizuku {
@@ -56,6 +65,30 @@ android {
             ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+        // These bundles have disjoint application IDs and component manifests. Neither
+        // a regular update nor installing the other service can inherit an OS role.
+        acceptanceManaged {
+            initWith acceptance
+            serviceIdentity(delegate, '.acceptance.managed', 'KeeCo 受管验收')
+            matchingFallbacks = ['debug']
+            manifestPlaceholders = [keecoPolicyTestOnly: 'true']
+        }
+        managedRelease {
+            initWith release
+            serviceIdentity(delegate, '.managed', 'KeeCo 受管')
+            matchingFallbacks = ['release']
+            manifestPlaceholders = [keecoPolicyTestOnly: 'false']
+        }
+        acceptanceMagnifier {
+            initWith acceptance
+            serviceIdentity(delegate, '.acceptance.magnifier', 'KeeCo 放大验收')
+            matchingFallbacks = ['debug']
+        }
+        magnifierRelease {
+            initWith release
+            serviceIdentity(delegate, '.magnifier', 'KeeCo 放大')
+            matchingFallbacks = ['release']
         }
     }
     // An independently installed app keeps physical-device acceptance out of
@@ -72,6 +105,17 @@ android {
     // noBackupFiles so a device backup can never capture test databases and a
     // test failure can never pollute the production trusted database.
     sourceSets {
+        main.assets.srcDir(layout.buildDirectory.dir('generated/trustedBytecode'))
+        acceptanceManaged.setRoot('src/managed')
+        managedRelease.setRoot('src/managed')
+        acceptanceMagnifier.setRoot('src/magnifier')
+        magnifierRelease.setRoot('src/magnifier')
+        [debug, release, acceptance, acceptanceShizuku, acceptanceMagnifier, magnifierRelease].each {
+            it.java.srcDir('src/unmanaged/java')
+        }
+        [debug, release, acceptance, acceptanceShizuku, acceptanceManaged, managedRelease].each {
+            it.java.srcDir('src/nomagnifier/java')
+        }
         androidTest {
             assets.srcDirs += ['src/androidTest/assets']
         }
@@ -84,12 +128,21 @@ repositories {
     }
 }
 
+configurations {
+    quickJsCompiler {
+        canBeConsumed = false
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+    }
+}
+
 dependencies {
+    quickJsCompiler "io.github.dokar3:quickjs-kt-jvm:$quickjsKtVersion"
     // Fixed official Shizuku API/provider. MIT; see docs/reviews Shizuku acceptance record.
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
     implementation "com.journeyapps:zxing-android-embedded:4.3.0"
     implementation "org.java-websocket:Java-WebSocket:1.6.0"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -219,9 +272,22 @@ def syncSharedUi = tasks.register('syncSharedUi', Exec) {
     commandLine 'sh', '-lc', 'npm run build:ui && npx --no-install cap copy android'
 }
 
+def compileTrustedBundle = tasks.register('compileTrustedBundle', JavaExec) {
+    dependsOn verifyTrustedBundle, syncTrustedBundle
+    def compiler = rootProject.file('CompileTrusted.java')
+    def source = file('src/main/assets/keeco/trusted-identity.js')
+    def output = layout.buildDirectory.file('generated/trustedBytecode/keeco/trusted-identity.qbc')
+    inputs.files compiler, source
+    inputs.property 'quickjsKtVersion', quickjsKtVersion
+    outputs.file output
+    classpath = configurations.quickJsCompiler
+    mainClass = compiler.absolutePath
+    args source.absolutePath, output.get().asFile.absolutePath, quickjsKtVersion
+}
+
 tasks.named('preBuild') {
     dependsOn syncSharedUi
-    dependsOn syncTrustedBundle, verifyTrustedBundle
+    dependsOn compileTrustedBundle
 }
 verifyTrustedBundle.configure {
     mustRunAfter syncTrustedBundle

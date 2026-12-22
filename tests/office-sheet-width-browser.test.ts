@@ -26,7 +26,11 @@ beforeAll(async () => {
         'packages/plugins/src/modules/office/client/api/office.ts'
       )
     },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"'
+    }
   });
   const editorCss = await readFile(
     'packages/plugins/src/modules/office/client/OfficeEditor.css',
@@ -224,7 +228,8 @@ test.each(['', '?wide=1', '?wide=1&styled=1'])(
       expect(Math.abs(inputBounds.width - bounds.width)).toBeLessThan(2);
       expect(await input.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       // The widened portion must contain painted glyphs, not just an expanded empty cell.
-      const png = await cell.screenshot();
+      await page.locator('[role="menu"]:visible').first().waitFor({ state: 'hidden' });
+      const png = await cell.screenshot({ animations: 'disabled' });
       const tailInk = await page.evaluate(
         async ({ base64, clippedAt }) => {
           const image = new Image();

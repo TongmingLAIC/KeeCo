@@ -110,6 +110,17 @@ html .agent-home-composer-palette.is-mobile-add {
   gap: var(--keeco-space-3);
 }
 
+.keeco-composer-add-sources:has(> :nth-child(2):last-child),
+.keeco-composer-add-sources:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.keeco-composer-add-sources:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.keeco-composer-add-panel .keeco-composer-add-icon > svg.lucide {
+  color: var(--keeco-mobile-accent);
+}
+
 .keeco-composer-add-panel button {
   display: flex;
   width: 100%;

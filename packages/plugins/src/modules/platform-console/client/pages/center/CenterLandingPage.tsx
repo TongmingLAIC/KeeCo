@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { House } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Skeleton, Table, Tag } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -140,7 +140,7 @@ export default function CenterLandingPage() {
         <MetricGrid label="平台概况">
           <MetricCard
             label="企业"
-            icon={House}
+            icon={Building2}
             loading={tenantsQuery.isLoading}
             unavailable={!tenants}
             value={tenants?.length.toLocaleString()}
@@ -154,11 +154,7 @@ export default function CenterLandingPage() {
             }
             to={workspaces ? href(workspaces.to) : undefined}
           />
-          <HomeRequestsMetric
-            figures={figures}
-            unit={null}
-            to={usageHref({ metric: 'requests', group: 'byTenant' })}
-          />
+          <HomeRequestsMetric figures={figures} unit={null} to={usageHref({})} />
           <PlatformHomeStatus to={href('/center/instances')} />
         </MetricGrid>
         <HomeTrendPanel
@@ -212,7 +208,7 @@ export default function CenterLandingPage() {
               columns={[
                 {
                   title: '企业',
-                  width: '31%',
+                  width: '32.3%',
                   render: (_, row) => {
                     const tenant = byId.get(row.id);
                     return tenant ? (
@@ -226,7 +222,7 @@ export default function CenterLandingPage() {
                 },
                 {
                   title: '调用次数',
-                  width: '24%',
+                  width: '23.4%',
                   render: (_, row) => row.requestCount.toLocaleString()
                 },
                 {

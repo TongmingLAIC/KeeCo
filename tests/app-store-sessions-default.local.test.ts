@@ -44,6 +44,21 @@ it('prepares the current sessions Bundle and reads its workspace without creatin
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
+    const before = await get('/api/v1/standard-plugins/installations');
+    expect(before.statusCode, before.body).toBe(200);
+    expect(before.json()).not.toContainEqual(
+      expect.objectContaining({
+        revision: expect.objectContaining({ packageKey: '@keeco/plugins/sessions' })
+      })
+    );
+    const initialRead = await get('/api/v1/sessions');
+    expect(initialRead.statusCode, initialRead.body).toBe(200);
+    const activated = await get('/api/v1/standard-plugins/installations');
+    expect(activated.json()).toContainEqual(
+      expect.objectContaining({
+        revision: expect.objectContaining({ packageKey: '@keeco/plugins/sessions' })
+      })
+    );
     const sessions = await hostPluginBinding(host!, 'sessions');
     const permissionPath = `/api/v1/plugins/installations/${sessions.installationId}/permissions`;
     const permissions = await get(permissionPath);
@@ -53,7 +68,14 @@ it('prepares the current sessions Bundle and reads its workspace without creatin
         .json()
         .capabilities.map((c: { id: string }) => c.id)
         .sort()
-    ).toEqual(['sessions.create', 'sessions.manage', 'sessions.read', 'sessions.send']);
+    ).toEqual([
+      'sessions.create',
+      'sessions.files.read',
+      'sessions.files.write',
+      'sessions.manage',
+      'sessions.read',
+      'sessions.send'
+    ]);
     const database = () => host!.runtime.context.sqliteDatabase;
     const businessCounts = async () => {
       const counts: Record<string, number> = {};

@@ -28,6 +28,17 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 const saved = { documentId: 'original-server-id', name: '原稿.docx', format: 'docx', version: 1 };
+
+async function clickRetry(name: RegExp) {
+  const button = await waitFor(() => {
+    const retry = screen.getByRole<HTMLButtonElement>('button', { name });
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+    return retry;
+  });
+  fireEvent.click(button);
+}
+
 it('keeps an uncertain submitted request immutable and retries its original key and arguments', async () => {
   api.invoke.mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(saved);
   const onOpen = vi.fn().mockResolvedValue(true);
@@ -46,10 +57,12 @@ it('keeps an uncertain submitted request immutable and retries its original key 
   fireEvent.click(screen.getByRole('button', { name: /创.*建/ }));
   await screen.findByRole('alert');
   expect(screen.getByRole('textbox', { name: '名称' }).hasAttribute('disabled')).toBe(true);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: /重试创建/ }).hasAttribute('disabled')).toBe(false)
+  expect(api.invoke).toHaveBeenCalledWith(
+    'create',
+    { title: '原稿', format: 'docx' },
+    expect.stringMatching(/\S/)
   );
-  fireEvent.click(screen.getByRole('button', { name: /重试创建/ }));
+  await clickRetry(/重试创建/);
   await waitFor(() =>
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: saved.documentId }))
   );
@@ -73,7 +86,7 @@ it('reopens the saved result without issuing another create after opening fails'
   );
   fireEvent.click(screen.getByRole('button', { name: /创.*建/ }));
   await screen.findByRole('alert');
-  fireEvent.click(await screen.findByRole('button', { name: /打开文档/ }));
+  await clickRetry(/打开文档/);
   await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(2));
   expect(api.invoke).toHaveBeenCalledTimes(1);
   expect(onOpen.mock.calls[1]).toEqual(onOpen.mock.calls[0]);
@@ -110,7 +123,7 @@ it('places the saved document in the originally chosen folder on retry', async (
   fireEvent.click(create);
   await screen.findByRole('alert');
   expect(onOpen).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button', { name: /重试移动/ }));
+  await clickRetry(/重试移动/);
   await waitFor(() =>
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ id: saved.documentId, parentId: 'drafts' })

@@ -1,5 +1,4 @@
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { z } from 'zod';
 
 const storageKey = 'keeco.startup.promotion';
@@ -40,7 +39,11 @@ function poster(products: Products, id: string | null, claim: () => boolean) {
   };
 }
 
-export async function startupPromotion(native: boolean) {
+export function startupPromotion(native: boolean) {
+  if (native) return loadStartupPromotion();
+}
+
+async function loadStartupPromotion() {
   if (!navigator.onLine || window.matchMedia('(forced-colors: active)').matches) return;
   try {
     const theme = localStorage.getItem('tlaic.app.themeMode');
@@ -49,23 +52,12 @@ export async function startupPromotion(native: boolean) {
       (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
     )
       return;
-    const host = readHostBridge();
-    if (host) {
-      if (!host.getStartupPromotion || !host.startupPromotionShown) return;
-      const offer = await host.getStartupPromotion();
-      if (!offer) return;
-      return poster(await loadProducts(), offer, () => {
-        void host.startupPromotionShown?.().catch(() => {});
-        return true;
-      });
-    }
-
     const previous = localStorage.getItem(storageKey);
     const [time, last] = (previous ?? '0').split(':');
     if (!import.meta.env.DEV && previous && Date.now() - Number(time) < day) return;
     const products = await loadProducts();
     if (!products.length) return;
-    const first = native ? (androidPresentation() ? 'guanlan' : 'linkeemem') : 'zhiyu';
+    const first = androidPresentation() ? 'guanlan' : 'linkeemem';
     const id = last
       ? products[(products.findIndex((item) => item.id === last) + 1) % products.length]!.id
       : first;

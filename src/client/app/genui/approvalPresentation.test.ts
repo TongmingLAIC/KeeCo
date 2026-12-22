@@ -96,7 +96,8 @@ describe('describeApproval', () => {
     expect(describeApproval(pending, [])).toMatchObject({
       target: 'src',
       fileContent: script,
-      changes: ['项目 · project', '网络 · github.com'],
+      reason: '脚本将在当前会话的工作范围内执行，文件改动会直接保存。',
+      changes: ['网络 · github.com'],
       more: 0
     });
   });
@@ -406,10 +407,13 @@ describe('describeApproval', () => {
       update
     ]);
     expect(request?.target).toBeUndefined();
+    expect(request?.reviewIdentifiers).toEqual([
+      { label: '定时任务', value: 'task-1' },
+      { label: '执行智能体', value: 'agent-unknown' }
+    ]);
     expect(request?.changes).toEqual([
       '任务名称无法确认',
-      '任务 ID：task-1',
-      '执行智能体名称无法确认，智能体 ID：agent-unknown',
+      '执行智能体名称无法确认',
       '频率：一次性',
       '执行时间：2026-11-01T17:00:00+08:00',
       '时区：Asia/Shanghai',
@@ -474,6 +478,38 @@ describe('describeApproval', () => {
     expect(request?.more).toBe(2);
   });
 
+  it('keeps the plugin and public operation fields separate from private credentials', () => {
+    const title = '修订：' + '发布说明'.repeat(50);
+    const call = item('call:plugin', {
+      tool: 'app.01900000-0000-7000-8000-000000000007',
+      toolDisplay: { provider: 'GitHub', operation: '创建拉取请求' },
+      status: 'intended',
+      runId: 'run-1',
+      callId: 'operation',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: {
+          owner: 'studio',
+          repo: 'portal',
+          head: 'release',
+          base: 'main',
+          title,
+          token: 'do-not-render',
+          headers: { Authorization: 'do-not-render' }
+        }
+      }
+    });
+    const review = describeApproval(call, [call]);
+    expect(review?.provider).toBe('GitHub');
+    expect(review?.fields?.slice(0, 3)).toEqual([
+      { label: '代码仓库', value: 'studio / portal' },
+      { label: '来源分支', value: 'release' },
+      { label: '目标分支', value: 'main' }
+    ]);
+    expect(review?.fileContent).toContain(title);
+    expect(JSON.stringify(review)).not.toContain('do-not-render');
+  });
+
   it('explains an internet call in terms of the always-ask choice', () => {
     const fetch = item('call:web', {
       tool: 'web.fetch',
@@ -521,12 +557,14 @@ describe('pendingApprovals', () => {
     const document = officeEdit(
       Array.from({ length: 5 }, (_, index) => ({
         type: 'insertParagraph',
+        afterBlockId: 'internal-block',
         text: '这一段的修改文字'.repeat(15) + index
       }))
     );
     const [approval] = pendingApprovals([document]);
     expect(approval?.more).toBe(1);
     expect(approval?.fileContent).toContain('这一段的修改文字'.repeat(15) + '4');
+    expect(approval?.fileContent).not.toMatch(/doc-1|internal-block/);
   });
   it('keeps only actionable pending calls', () => {
     const pending = officeEdit([]);
@@ -630,12 +668,354 @@ describe('phone approvals', () => {
       approval: { status: output ? 'approved' : 'pending', requestDigest: digest },
       receipt: { parameters, output }
     });
+  const review = (tool: string, input: unknown) =>
+    describeApproval(phone(`device.${tool}`, input), [])?.device;
+  const resultOf = (tool: string, input: unknown, value: unknown) =>
+    describeApprovalResult(phone(`device.${tool}`, input, { isError: false, value }), []);
+  it('reports only the submitted print or the selected job state without repeating job details', () => {
+    const ref = '019f0000-0000-7000-8000-000000000003';
+    const pdf = { attachmentId: ref };
+    const status = 'completed';
+    expect(resultOf('print.pdf', pdf, { status })?.result).toBe('已提交打印任务');
+    expect(resultOf('print.pdf', pdf, { status, data: { ref, state: 'started' } })?.result).toBe(
+      '已提交打印任务 · 正在打印'
+    );
+    const job = { ref, name: 'private.pdf', state: 'blocked', createdAt: '2026-12-18T05:45:00Z' };
+    const result = resultOf(
+      'print.jobs',
+      { ref },
+      { status, data: { jobs: [job], truncated: false } }
+    );
+    expect(result?.result).toBe('已暂停，等待处理');
+    expect(JSON.stringify(result)).not.toContain(job.name);
+    expect(JSON.stringify(result)).not.toContain(ref);
+    const data = {
+      jobs: [{ ...job, receivedBytes: 7, state: 'failed', reason: 'too_large' }],
+      truncated: false
+    };
+    expect(resultOf('downloads.list', { ref }, { status, data })?.result).toContain('128 MiB');
+    expect(resultOf('downloads.list', {}, { status, data })?.result).toBe('1 条');
+    expect(
+      resultOf('downloads.list', { ref }, { status, data: { jobs: [], truncated: false } })?.result
+    ).toBe('未找到指定任务');
+  });
+  it('reports exact progress only for the requested download and never rounds up to completion', () => {
+    const ref = '019f0000-0000-7000-8000-000000000003';
+    const other = '019f0000-0000-7000-8000-000000000004';
+    const progress = (
+      receivedBytes: number,
+      totalBytes?: number,
+      state = 'running',
+      target = ref
+    ) => {
+      const job = {
+        ref,
+        name: 'private.pdf',
+        createdAt: '2026-12-18T05:45:00Z',
+        receivedBytes,
+        totalBytes,
+        state
+      };
+      return resultOf(
+        'downloads.list',
+        { ref: target },
+        {
+          status: 'completed',
+          data: { jobs: [job], truncated: false }
+        }
+      )?.result;
+    };
+    expect(progress(999, 1000)).toBe('正在下载 · 已下载 999 / 1,000 字节（99%）');
+    expect(progress(1000, 1000)).not.toContain('100%');
+    expect(progress(1000, 1000, 'completed')).toBe('已完成 · 已下载 1,000 / 1,000 字节（100%）');
+    expect(progress(1234)).toBe('正在下载 · 已下载 1,234 字节');
+    expect(progress(0, 0)).toBe('正在下载 · 已下载 0 字节');
+    expect(progress(1, 2, 'running', other)).toBe('未找到指定任务');
+  });
+  it('uses reviewed device fields as the scope and keeps access warnings visible', () => {
+    const pending = phone('device.photos.read', { countOnly: true });
+    const payload = pending.payload as Record<string, unknown>;
+    const explanation = '统计媒体库中的可访问项目。';
+    const approval = {
+      ...(payload.approval as object),
+      mode: 'on_demand',
+      reason: 'operation-confirmation',
+      explanation
+    };
+    payload.approval = approval;
+    expect(describeApproval(pending, [])).toMatchObject({
+      reason: '',
+      device: { reviewNote: explanation, confirmLabel: '允许统计' }
+    });
+    payload.approval = { ...approval, reason: 'delegation-required' };
+    expect(describeApproval(pending, [])?.reason).toBe(explanation);
+  });
+  it('does not offer retired alarm flows and always describes a system clock handoff', () => {
+    const alarm = { hour: 9, minute: 25, label: '晨会' };
+    const timer = { seconds: 3661, label: '倒计时' };
+    expect(review('alarm.set', { at: '2027-01-03T09:25:00+08:00', label: '晨会' })).toBeUndefined();
+    expect(review('clock.alarm', alarm)).toMatchObject({
+      confirmLabel: '打开系统时钟',
+      message: alarm.label,
+      clock: { time: '09:25', handoff: true }
+    });
+    expect(review('timer.start', timer)?.fields.map((field) => field.value)).toEqual([
+      '1 小时 1 分钟 1 秒'
+    ]);
+    for (const [tool, input] of [
+      ['clock.alarm', alarm],
+      ['timer.start', timer]
+    ] as const) {
+      expect(resultOf(tool, input, { status: 'opened' })?.result).toContain('已交给系统时钟');
+      expect(resultOf(tool, input, { status: 'completed' })?.result).toContain('已交给系统时钟');
+    }
+  });
+  it('shows the complete place query and limits search results without asking for an origin', () => {
+    const input = { query: '地址'.repeat(100) };
+    const search = review('maps.search', input);
+    expect(search?.fields.map((field) => field.value)).toEqual([
+      input.query,
+      '最多 5 个地点的名称、地址和经纬度'
+    ]);
+    expect(search?.hint).toContain('不会主动发送你的位置');
+    const result = resultOf('maps.search', input, { status: 'completed' });
+    expect(result?.result).toBe('地点搜索已完成');
+    expect(JSON.stringify(result)).not.toContain(input.query);
+    for (const code of ['maps_unavailable', 'route_unavailable']) {
+      expect(resultOf('maps.search', input, { status: 'failed', code })?.result).toContain(
+        '无法搜索地点'
+      );
+    }
+  });
+  it.each([
+    ['contact.delete', { ref: 'sample' }, 'authentication_unavailable', '锁屏密码'],
+    ['event.delete', { ref: 'sample' }, 'authentication_failed', '重新验证'],
+    ['contact.delete', { ref: 'sample' }, 'target_changed', '重新核对'],
+    ['document.scan', { format: 'pdf' }, 'scan_too_large', '减少页数'],
+    [
+      'print.pdf',
+      { attachmentId: '019f0000-0000-7000-8000-000000000003' },
+      'invalid_pdf',
+      '可打印的 PDF'
+    ]
+  ] as const)('explains %s failure in the reviewed operation', (tool, input, code, hint) => {
+    expect(resultOf(tool, input, { status: 'failed', code })?.result).toContain(hint);
+  });
+  it('shows exact coordinates and distinguishes route estimates from opening Maps', () => {
+    const input = { latitude: 1.23456789, longitude: -103.98765432, mode: 'walk' };
+    expect(review('maps.route', input)?.fields.map((item) => item.value)).toEqual([
+      '当前位置',
+      '1.23456789',
+      '-103.98765432',
+      '步行'
+    ]);
+    expect(review('maps.route', input)?.hint).toContain('预计距离和用时');
+    expect(review('maps.open', { ...input, mode: 'drive' })?.fields.at(-1)?.value).toBe('驾车');
+    expect(resultOf('maps.open', input, { status: 'opened' })?.result).toContain('已打开地图');
+    const link = { url: 'https://example.org/a?key=xyz&lang=en#end', title: '资料' };
+    expect(review('readingList.add', link)?.fields.map((item) => item.value)).toEqual([
+      link.title,
+      link.url
+    ]);
+    expect(review('readingList.add', { url: link.url })?.fields).toHaveLength(1);
+  });
+  it('preserves the full text and blocks approval of an incomplete receipt', () => {
+    const input = { text: '全文'.repeat(1999) + '\n尾', source: 'zh-Hans', target: 'en' };
+    expect(review('text.translate', input)?.fields.map((item) => item.value)).toEqual([
+      input.source,
+      input.target,
+      input.text
+    ]);
+    const request = phone('device.text.translate', input);
+    request.payload = {
+      ...(request.payload as object),
+      receipt: { parameters: input, truncated: true }
+    };
+    expect(describeApproval(request, [])?.unavailable).toBe(true);
+    expect(review('document.scan', { format: 'text' })?.hint).toContain('16,000');
+    expect(review('document.scan', { format: 'pdf' })?.hint).toContain('PDF 附件');
+    expect(review('bluetooth.pick', {})?.hint).toContain('不会连接或配对');
+  });
+  it('shows handoff parameters without putting their values into the outcome', () => {
+    const mail = {
+      to: 'test@example.com',
+      subject: '核对',
+      body: '这是一份草稿',
+      attachmentId: '019f0000-0000-7000-8000-000000000003'
+    };
+    expect(review('mail.compose', mail)?.fields.map((field) => field.value)).toEqual([
+      mail.to,
+      mail.subject,
+      '1 个文件',
+      mail.body
+    ]);
+    const sent = resultOf('mail.compose', mail, { status: 'opened' });
+    expect(sent?.result).toContain('无法确认送达');
+    expect(JSON.stringify(sent)).not.toContain(mail.to);
+    expect(
+      resultOf('mail.compose', mail, { status: 'completed', code: 'draft_saved' })?.result
+    ).toBe('邮件草稿已保存');
+    expect(
+      review('music.control', { command: 'queue', ref: '521' })?.fields.map((field) => field.value)
+    ).toEqual(['加入播放队列末尾']);
+    expect(
+      review('reminder.location', {
+        title: '提醒',
+        place: '公司',
+        latitude: 1,
+        longitude: 2,
+        proximity: 'leave'
+      })?.fields.map((field) => field.value)
+    ).toEqual(['离开时', '公司', '1', '2']);
+  });
+  it.each([
+    ['file.export', '1 个文件', '文件名'],
+    ['file.share', '1 个文件', '分享面板'],
+    ['photo.save', '1 张图片', '相册'],
+    ['print.pdf', '1 个 PDF 文件', '打印面板']
+  ])('reviews %s in the system UI without exposing attachment identifiers', (tool, value, hint) => {
+    const attachmentId = '019f0000-0000-7000-8000-000000000003';
+    const card = review(tool, { attachmentId });
+    expect(card).toMatchObject({
+      fields: expect.arrayContaining([{ label: '附件', value }]),
+      hint: expect.stringContaining(hint)
+    });
+    expect(JSON.stringify(card)).not.toContain(attachmentId);
+  });
+  it('keeps native references out of cards and preserves the actual operation details', () => {
+    const ref = '019f0000-0000-7000-8000-0000abcde012';
+    for (const [tool, input] of [
+      ['photos.read', { album: ref }],
+      ['photo.fetch', { ref }],
+      ['folder.list', { ref }],
+      ['folder.fetch', { ref, path: '合同/报价单.pdf' }],
+      ['folder.revoke', { ref }],
+      ['home.set', { ref, brightness: 65 }],
+      ['contact.delete', { ref }],
+      ['event.delete', { ref }],
+      ['reminder.complete', { ref }],
+      ['alarm.cancel', { ref }],
+      ['music.control', { command: 'play', ref: '12345678901' }]
+    ] as const) {
+      const card = review(tool, input);
+      expect(card).toBeDefined();
+      expect(JSON.stringify(card)).not.toMatch(/abcde012|12345678901|编号/);
+    }
+    expect(review('folder.fetch', { ref, path: '合同/报价单.pdf' })?.fields[0]?.value).toBe(
+      '合同/报价单.pdf'
+    );
+    expect(review('folder.revoke', { ref })).toMatchObject({
+      confirmLabel: '确认撤回',
+      hint: expect.stringContaining('失去对该文件夹的访问权限')
+    });
+    expect(review('music.control', { command: 'play', ref: '12345678901' })?.hint).toContain(
+      '核对曲目'
+    );
+    expect(review('music.control', { command: 'play' })?.fields[0]?.value).toBe('继续播放');
+  });
+  it('shows the exact text before handoff without claiming the destination saved it', () => {
+    const input = { text: '会议纪要\n明天核对报价' };
+    expect(review('share.text', input)).toMatchObject({
+      message: input.text,
+      fields: [{ value: '由你在系统分享面板中选择' }]
+    });
+    expect(resultOf('share.text', input, { status: 'opened' })?.result).toBe('已打开系统分享面板');
+    expect(resultOf('share.text', input, { status: 'cancelled' })?.result).toBe('已取消系统操作');
+    const shared = resultOf('share.text', input, { status: 'completed' });
+    expect(shared?.result).toContain('在所选应用中核对保存结果');
+    expect(JSON.stringify(shared)).not.toContain('会议纪要');
+  });
+  it.each([
+    ['media.pick', '你选择的照片或视频'],
+    ['file.pick', '你选择的文件']
+  ])('limits %s to the items selected in the system picker', (tool, visible) => {
+    expect(review(tool, {})?.fields).toContainEqual({ label: '可见内容', value: visible });
+    expect(review(tool, {})?.hint).toContain('最多选择 8 项，合计不超过 16 MiB');
+    expect(
+      resultOf(
+        tool,
+        {},
+        {
+          status: 'completed',
+          attachmentIds: [
+            '019f0000-0000-7000-8000-000000000003',
+            '019f0000-0000-7000-8000-000000000004'
+          ]
+        }
+      )?.result
+    ).toContain('已添加为附件');
+    expect(
+      resultOf(
+        tool,
+        {},
+        { status: 'completed', attachmentId: '019f0000-0000-7000-8000-000000000003' }
+      )?.result
+    ).toContain('已添加为附件');
+    expect(resultOf(tool, {}, { status: 'cancelled' })?.result).toBe('已取消系统操作');
+  });
+  it('keeps legacy receipts readable without offering the retired write', () => {
+    const input = { at: new Date(Date.now() + 86400000).toISOString(), label: '赶早班车' };
+    const ref = '019f0000-0000-7000-8000-0000abcde012';
+    expect(review('alarm.set', input)).toBeUndefined();
+    expect(resultOf('alarm.set', input, { status: 'completed', ref })?.result).toBe('闹钟已设好');
+    expect(
+      resultOf('alarm.set', input, { status: 'failed', code: 'schedule_expired' })?.result
+    ).toContain('重新选择');
+    expect(
+      resultOf('alarm.set', input, { status: 'failed', code: 'alarm_result_unknown' })?.result
+    ).toContain('避免重复设置');
+    const cancellation = review('alarm.cancel', { ref });
+    expect(cancellation?.fields).toEqual([{ label: '对象', value: '一个闹钟或倒计时' }]);
+    expect(cancellation?.hint).toContain('在手机上核对');
+    expect(
+      resultOf('alarm.cancel', { ref }, { status: 'failed', code: 'alarm_changed' })?.result
+    ).toContain('重新核对');
+  });
+  const period = { startAt: '2026-12-15T10:00:00+08:00', endAt: '2026-12-15T11:00:00+08:00' };
+  it.each([
+    ['calendar.read', period, '仅限你允许的日历'],
+    ['calendars.read', {}, '日历的名称和账户'],
+    ['contacts.read', { name: '小林' }, '小林'],
+    ['photos.read', { ...period, kind: 'video' }, '拍摄时间、尺寸、时长'],
+    ['albums.read', {}, '相簿名称'],
+    ['reminders.read', { completed: true }, '仅已完成'],
+    ['alarms.read', {}, 'KeeCo 设置的闹钟和倒计时'],
+    ['home.read', {}, '在线状态'],
+    ['music.read', { query: '小夜曲' }, '小夜曲']
+  ] as const)('reviews %s by query scope, independently of page size', (tool, input, visible) => {
+    const first = review(tool, { ...input, limit: 1 });
+    expect(first?.hint).toContain('仅限本次任务，可在以上范围内继续读取');
+    const fields = first?.fields.map((field) => field.value).join(' ');
+    expect(fields).toContain(visible);
+    if (tool === 'photos.read') expect(fields).not.toContain('位置坐标');
+    const larger = review(tool, { ...input, limit: 100 });
+    if (first?.readAccess) {
+      expect(first.readAccess.pageSize).toBe(1);
+      expect(first.fields.filter((field) => field.returnedData)).toHaveLength(1);
+      expect(larger).toEqual({ ...first, readAccess: { ...first.readAccess, pageSize: 100 } });
+    } else expect(first).toEqual(larger);
+  });
+  it('distinguishes scoped reads, native target review and attachment previews', () => {
+    expect(review('reminders.read', {})?.fields[0]?.value).toBe('仅未完成');
+    expect(review('contacts.read', { phoneNumber: '13800000612' })?.fields[1]?.masked).toBe(
+      '•••••••0612'
+    );
+    expect(review('photos.read', { album: 'opaque-id', kind: 'photo' })).toMatchObject({
+      hint: expect.stringContaining('在手机上核对相簿'),
+      fields: expect.arrayContaining([expect.objectContaining({ value: '指定相簿' })])
+    });
+    expect(review('photo.fetch', { ref: 'opaque-id' })?.hint).toContain('预览并确认');
+    expect(review('folder.list', { ref: 'opaque-id', path: '项目' })?.hint).toContain(
+      '在手机上核对文件夹'
+    );
+  });
   it('preserves all recipients and full copy for review, but omits both from history', () => {
     const input = {
       body: '确认时间'.repeat(200),
       recipients: ['13800000612', '+1 (202) 555-0123']
     };
     const request = describeApproval(phone('device.sms.compose', input), []);
+    expect(request?.device?.confirmLabel).toBe('打开系统短信');
     expect(request?.device?.message).toBe(input.body);
     expect(request?.device?.fields.map((row) => row.value)).toEqual(input.recipients);
     expect(request?.device?.fields[0]?.masked).toBe('•••••••0612');
@@ -643,7 +1023,7 @@ describe('phone approvals', () => {
       phone('device.sms.compose', input, { status: 'opened' }),
       []
     );
-    expect(result?.result).toBe('已打开短信编辑器');
+    expect(result?.result).toBe('已交给短信应用，无法确认送达');
     expect(JSON.stringify(result)).not.toContain('0612');
     expect(JSON.stringify(result)).not.toContain(input.body);
   });
@@ -660,9 +1040,20 @@ describe('phone approvals', () => {
         (f) => f.value
       )
     ).toEqual(['彩排', expect.any(String), expect.any(String), '三楼', '演示']);
+    expect(
+      review('event.create', {
+        ...event,
+        allDay: true,
+        startAt: '2026-12-15T00:00:00+08:00',
+        endAt: '2026-12-16T00:00:00+08:00'
+      })?.fields[0]
+    ).toEqual({
+      label: '全天',
+      value: '是'
+    });
     for (const [status, result] of [
       ['cancelled', '已取消系统操作'],
-      ['opened', '已打开日历编辑器'],
+      ['opened', '已交给日历应用，请在日历中核对'],
       ['completed', '日程已保存']
     ]) {
       expect(
@@ -674,6 +1065,29 @@ describe('phone approvals', () => {
     }
   });
   it.each([
+    ['device.maps.search', { query: ' ' }],
+    ['device.maps.search', { query: 'a'.repeat(201) }],
+    ['device.maps.search', { query: 'City', latitude: 1, longitude: 2 }],
+    ['device.maps.route', { latitude: 91, longitude: 23, mode: 'drive' }],
+    ['device.maps.open', { latitude: 1, longitude: 2, mode: 'cycle' }],
+    ['device.readingList.add', { url: 'https://name:token@example.org/' }],
+    ['device.text.translate', { source: 'zh', target: 'en', text: 'a'.repeat(4001) }],
+    ['device.music.control', { command: 'queue' }],
+    ['device.music.control', { command: 'play', ref: '521', title: '未经核实的标题' }],
+    ['device.file.share', { attachmentId: 'invalid' }],
+    [
+      'device.file.export',
+      { attachmentId: '019f0000-0000-7000-8000-000000000003', name: '未经核实的文件名' }
+    ],
+    ['device.document.scan', { format: 'image' }],
+    ['device.bluetooth.pick', { connect: true }],
+    ['device.share.text', { text: '内容', app: 'Notes' }],
+    ['device.media.pick', { ref: 'opaque-id' }],
+    ['device.file.pick', { path: '文档' }],
+    ['device.alarm.set', { label: '起床' }],
+    ['device.alarm.cancel', { ref: 'invalid' }],
+    ['device.contacts.read', { name: '小林', phoneNumber: '13800000612' }],
+    ['device.photos.read', { kind: 'asset' }],
     ['device.sms.compose', { body: '正文' }],
     ['device.contact.pick', { all: true }],
     ['device.calendar.create', { title: '彩排' }],

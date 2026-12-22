@@ -230,7 +230,7 @@ it.each([
       true
     );
     expect(protocolRouteIngressEndpoint(protocol)).toBe(
-      `${window.location.origin}/api/gateway/v1/operations`
+      `${window.location.origin}/api/llm/v1/operations`
     );
     expect(protocolRouteUpstreamEndpoint(protocol, { baseUrl })).toBe(`${baseUrl}/score`);
     const capability = vi.spyOn(host, 'hostCapability').mockReturnValue(false);
@@ -337,5 +337,5 @@ it('offers the packaged speech route separately from chat with a manual model ID
   );
   expect(
     protocolRouteIngressEndpoint('model.realtime', { origin: 'https://gateway.example' })
-  ).toBe('wss://gateway.example/api/gateway/v1/realtime');
+  ).toBe('wss://gateway.example/api/llm/v1/realtime');
 });

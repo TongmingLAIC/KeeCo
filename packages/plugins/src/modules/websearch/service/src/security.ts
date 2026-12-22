@@ -7,6 +7,7 @@ for (const [network, prefix] of [
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
   ['127.0.0.0', 8],
+  ['168.63.129.16', 32], // Azure WireServer / IMDS
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
@@ -28,6 +29,9 @@ for (const [network, prefix] of [
   ['fe80::', 10],
   ['fec0::', 10], // deprecated site-local (RFC 3879)
   ['ff00::', 8],
+  ['2001:2::', 48], // benchmarking (RFC 5180)
+  ['2001:10::', 28], // ORCHID (RFC 4843)
+  ['2001:20::', 28], // ORCHIDv2 (RFC 7343)
   ['2001:db8::', 32],
   ['2001::', 32],
   ['2002::', 16],
@@ -35,6 +39,8 @@ for (const [network, prefix] of [
   ['64:ff9b:1::', 48]
 ] as const)
   privateAddresses.addSubnet(network, prefix, 'ipv6');
+const publicV6 = new BlockList();
+publicV6.addSubnet('2000::', 3, 'ipv6');
 export function canonicalAddress(address: string): string {
   if (isIP(address) === 6) {
     const normalized = new URL(`http://[${address}]/`).hostname.slice(1, -1);
@@ -50,7 +56,10 @@ export function canonicalAddress(address: string): string {
 export function nonPublicAddress(address: string): boolean {
   const normalized = canonicalAddress(address);
   const family = isIP(normalized);
-  return family === 0 || privateAddresses.check(normalized, family === 4 ? 'ipv4' : 'ipv6');
+  if (family === 4) return privateAddresses.check(normalized, 'ipv4');
+  if (family === 6)
+    return !publicV6.check(normalized, 'ipv6') || privateAddresses.check(normalized, 'ipv6');
+  return true;
 }
 export function normalizeHost(value: string): string {
   let host = value.trim().toLowerCase().replace(/^\*\./, '').replace(/^\./, '').replace(/\.$/, '');
@@ -100,6 +109,7 @@ export function blockedMetadata(host: string): boolean {
     'metadata.google.internal',
     'metadata',
     'instance-data',
+    '168.63.129.16',
     '169.254.169.254',
     'fd00:ec2::254'
   ].includes(normalizeHost(host));
@@ -211,12 +221,39 @@ function stripHTML(body: string): string {
         cursor = end + 1;
         continue;
       }
-      const closing = lower.indexOf(`</${tag[1]!.toLowerCase()}`, end + 1);
-      if (closing < 0) break;
+      const needle = `</${tag[1]!.toLowerCase()}`;
+      const foldedFrom = lower.length === body.length ? end + 1 : foldedOffset(body, end + 1);
+      const foldedClosing = lower.indexOf(needle, foldedFrom);
+      if (foldedClosing < 0) break;
+      const closing =
+        lower.length === body.length ? foldedClosing : originalIndex(body, foldedClosing);
       const closingEnd = body.indexOf('>', closing);
       if (closingEnd < 0) break;
       cursor = closingEnd + 1;
     } else cursor = end + 1;
   }
   return (main.join('').trim() ? main : output).join('');
+}
+
+function foldedOffset(text: string, original: number): number {
+  let foldedAt = 0;
+  for (let index = 0; index < original && index < text.length;) {
+    const size = text.codePointAt(index)! > 0xffff ? 2 : 1;
+    if (index + size > original) break;
+    foldedAt += text.slice(index, index + size).toLowerCase().length;
+    index += size;
+  }
+  return foldedAt;
+}
+
+function originalIndex(text: string, foldedIndex: number): number {
+  let foldedAt = 0;
+  for (let index = 0; index < text.length;) {
+    const size = text.codePointAt(index)! > 0xffff ? 2 : 1;
+    const lower = text.slice(index, index + size).toLowerCase();
+    if (foldedIndex < foldedAt + lower.length) return index;
+    foldedAt += lower.length;
+    index += size;
+  }
+  return text.length;
 }

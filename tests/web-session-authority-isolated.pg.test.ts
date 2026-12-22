@@ -80,6 +80,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const blocker = await world.pool.connect();
       try {
         await blocker.query('BEGIN');
+        const { pid } = (await blocker.query('SELECT pg_backend_pid() AS pid')).rows[0];
         await blocker.query('SELECT 1 FROM sessions WHERE id=$1 FOR UPDATE', [sessionId]);
         const patch = call('PATCH', path, owner, {
           title: 'Forbidden',
@@ -91,7 +92,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
               Number(
                 (
                   await world.pool.query(
-                    "SELECT count(*) AS count FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND cardinality(pg_blocking_pids(pid))>0 AND query LIKE '%FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE%'"
+                    'SELECT count(*) AS count FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+                    [pid]
                   )
                 ).rows[0].count
               ),

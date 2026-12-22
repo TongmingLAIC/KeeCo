@@ -178,8 +178,8 @@ describePg('P09.1/P09.2 — runtime identity migration shape and cutover gate', 
       const renamed = await columnsOf(pinned.pool, pinned.schema, 'agent_session_mappings');
       expect(renamed).toContain('runtime_session_id');
       expect(renamed).not.toContain('dsh_session_id');
-      const again = await migrateTestSchema(pinned.pool, pinned.schema);
-      expect(again).toEqual([]);
+      // A repeated run reports problems by rejecting; it returns nothing.
+      await expect(migrateTestSchema(pinned.pool, pinned.schema)).resolves.toBeUndefined();
     } finally {
       await dropSchema(pinned);
     }

@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
+import { installedCalendarStatus } from './system-calendar.mjs';
 
 assert.equal(process.platform, 'darwin', 'Development calendar acceptance requires macOS');
 const app = resolve('apps/desktop');
@@ -41,7 +42,6 @@ try {
     encoding: 'utf8'
   });
   assert.equal(permission.status, 0);
-  // This check is specifically for the screenshot's missing authorization entry.
   // Avoid listing real calendars on a host which is already authorized.
   assert.equal(JSON.parse(permission.stdout).permission, 'not-determined');
   host = await _electron.launch({
@@ -79,26 +79,14 @@ try {
     'Local account did not initialize'
   );
   report.checks.push('current_workspace_host_with_isolated_account_and_cookie');
-  // The real host invokes the workspace helper. Only retain permission and count,
-  // never calendar titles, account names or identifiers in the evidence report.
-  report.systemCalendar = await page.evaluate(async () => {
-    const response = await fetch('/api/v1/meeting-agenda/system-calendars');
-    if (!response.ok) throw new Error(`Calendar capability returned ${response.status}`);
-    const result = await response.json();
-    return { permission: result.permission, calendarCount: result.calendars?.length ?? 0 };
-  });
+  report.systemCalendar = await installedCalendarStatus(page);
   assert.equal(report.systemCalendar.permission, 'not-determined');
-  report.discovery = await page.evaluate(async () => {
-    const response = await fetch('/api/v1/meeting-agenda', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'discover-calendars' })
-    });
-    if (!response.ok) throw new Error(`Discovery failed: ${response.status}`);
-    const result = await response.json();
-    return result.providers.find((item) => item.provider === 'system-calendar');
-  });
-  assert.equal(report.discovery.state, 'authorize');
+  await page.goto(origin + '/market/plugins?plugin=%40keeco%2Fplugins%2Fcalendar');
+  await page.getByRole('button', { name: /^(查看系统日历|View system calendar)$/ }).click();
+  await page
+    .getByRole('dialog', { name: /^(系统日历|System Calendar)$/ })
+    .getByRole('button', { name: /^(允许访问|Allow access)$/ })
+    .waitFor();
   report.checks.push('real_workspace_helper_permission_and_authorization_entry_available');
   report.passed = true;
 } catch (error) {

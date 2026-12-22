@@ -22,6 +22,7 @@ import {
 } from './AgentInputComposer';
 
 vi.mock('./ComposerCommandCatalog', () => ({
+  useCommandCatalogDemand: () => {},
   useReservedComposerCommands: () => ['/permission'],
   useComposerCommandCatalog: () => [
     {
@@ -43,6 +44,7 @@ function ComposerHarness({
   onCommandSelect,
   extensionActions,
   actionLayout,
+  folderMentions,
   pluginControl,
   usageMeter
 }: {
@@ -51,7 +53,10 @@ function ComposerHarness({
   commands?: readonly AgentInputComposerCommand[];
   onCommandSelect?: (command: AgentInputComposerCommand) => void;
   extensionActions?: readonly AgentInputComposerExtensionAction[];
-} & Pick<AgentInputComposerProps, 'actionLayout' | 'pluginControl' | 'usageMeter'>) {
+} & Pick<
+  AgentInputComposerProps,
+  'actionLayout' | 'folderMentions' | 'pluginControl' | 'usageMeter'
+>) {
   const [value, setValue] = useState('');
   const [permission, setPermission] = useState<AgentInputComposerPermissionMode>('on_demand');
   const [collaborationMode, setCollaborationMode] =
@@ -71,6 +76,7 @@ function ComposerHarness({
         onCommandSelect={onCommandSelect}
         extensionActions={extensionActions}
         actionLayout={actionLayout}
+        folderMentions={folderMentions}
         pluginControl={pluginControl}
         usageMeter={usageMeter}
         agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
@@ -1080,6 +1086,88 @@ describe('AgentInputComposer', () => {
     expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
   });
 
+  it('offers service defaults, custom effort choices, toggles and a clearable integer budget', async () => {
+    const change = vi.fn();
+    function Controls() {
+      const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({
+        'thinking.enabled': false
+      });
+      return (
+        <AntdApp>
+          <AgentInputComposer
+            value=""
+            onValueChange={vi.fn()}
+            onSubmit={vi.fn()}
+            modelId="model"
+            onModelParameterChange={(id, value) => {
+              change(id, value);
+              const next = { ...parameters };
+              if (value === undefined) delete next[id];
+              else next[id] = value;
+              setParameters(next);
+            }}
+            modelParameters={parameters}
+            models={[
+              {
+                modelId: 'model',
+                sessionProtocol: 'openai.responses',
+                nativeProtocols: ['openai.chat'],
+                protocolCapabilities: {
+                  'openai.chat': { parameterProfile: { revision: 'other', controls: [] } }
+                },
+                sessionParameterProfile: {
+                  revision: 'r1',
+                  controls: [
+                    {
+                      id: 'reasoning.effort',
+                      label: '推理强度',
+                      widget: 'select',
+                      options: [
+                        { value: 'medium', label: '中' },
+                        { value: 'xhigh', label: '极高' }
+                      ],
+                      bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                    },
+                    {
+                      id: 'thinking.enabled',
+                      label: '思考',
+                      widget: 'toggle',
+                      bindings: [{ target: 'body', path: 'thinking' }]
+                    },
+                    {
+                      id: 'thinking.budget',
+                      label: '思考预算',
+                      widget: 'integer',
+                      minimum: 1,
+                      maximum: 1000,
+                      bindings: [{ target: 'body', path: 'thinking.budget' }]
+                    }
+                  ]
+                }
+              }
+            ]}
+          />
+        </AntdApp>
+      );
+    }
+    render(<Controls />);
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const effort = within(await screen.findByRole('group', { name: '推理强度' }));
+    const defaults = effort.getByRole('menuitemradio', { name: '默认', checked: true });
+    fireEvent.click(effort.getByRole('menuitemradio', { name: '极高' }));
+    expect(change).toHaveBeenLastCalledWith('reasoning.effort', 'xhigh');
+    fireEvent.click(defaults);
+    expect(change).toHaveBeenLastCalledWith('reasoning.effort', undefined);
+    expect(screen.getByRole('menuitem', { name: /思考.*关闭/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /思考预算/ }));
+    const budget = await screen.findByRole<HTMLInputElement>('spinbutton', { name: '思考预算' });
+    expect(budget.value).toBe('');
+    fireEvent.change(budget, { target: { value: '250' } });
+    expect(change).toHaveBeenLastCalledWith('thinking.budget', 250);
+    fireEvent.change(budget, { target: { value: '' } });
+    expect(change).toHaveBeenLastCalledWith('thinking.budget', undefined);
+  });
+
   it('keeps a model selectable when no protocol route is configured', async () => {
     const onModelChange = vi.fn();
     render(
@@ -1406,6 +1494,67 @@ describe('AgentInputComposer', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('listbox', { name: '选择智能体' })).toBeNull();
     expect((input as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('finds linked folders by name or path in @ and inserts the chosen full path', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ComposerHarness
+        folderMentions={['/work/KeeCo', '/archive/My Notes', 'C:\\work\\My Notes']}
+        onSubmit={onSubmit}
+      />
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '@' } });
+    const list = screen.getByRole('listbox', { name: '引用上下文' });
+    expect(within(list).getAllByRole('option')[0].textContent).toContain('/work/KeeCo');
+    expect(within(list).getByRole('option', { name: /财务助手/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: '查看 @my notes' } });
+    const matches = within(list).getAllByRole('option');
+    expect(matches).toHaveLength(2);
+    expect(list.textContent).not.toContain('没有匹配');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[0]);
+    fireEvent.keyDown(matches[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[1]);
+    expect(within(matches[1]).getByText('My Notes')).toBeTruthy();
+    fireEvent.click(matches[1]);
+    expect(input.value).toBe('查看 `C:\\work\\My Notes` ');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.change(input, { target: { value: '比较 @/archive/my' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('比较 `/archive/My Notes` ');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('chooses a folder before a matching plugin or agent without selecting either', () => {
+    const select = vi.fn();
+    const onValueChange = vi.fn();
+    render(
+      <AgentInputComposer
+        value="@docs"
+        onValueChange={onValueChange}
+        onSubmit={vi.fn()}
+        folderMentions={['/work/docs']}
+        agents={[{ id: 'agent', name: 'docs' }]}
+        onSelectedParticipantsChange={select}
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [{ id: 'plugin', name: 'docs', description: 'plugin', onSelect: select }],
+            operations: [],
+            loading: false,
+            onBrowse: vi.fn(),
+            onRetry: vi.fn()
+          }
+        }}
+      />
+    );
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(onValueChange).toHaveBeenCalledWith('`/work/docs` ');
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('opens the file picker immediately from the plus attachment item', () => {

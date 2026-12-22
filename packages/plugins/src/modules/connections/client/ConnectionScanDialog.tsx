@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { InvitationInputActions } from './InvitationInputActions';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -7,6 +8,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { nativeCodeScanner, scannerError } from '@keeco/shared/scan/codeScanner';
 import { resolveScanContent, type ScanAction } from '@keeco/shared/scan/scanContent';
 import { ConnectionConfirmation } from './ConnectionConfirmation';
+import { GatewayKeyConfirmation } from './GatewayKeyConfirmation';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 import './ConnectionScanDialog.css';
 
@@ -17,6 +19,7 @@ export type ScanDialogProps = {
   onClose(): void;
   startCamera?: boolean;
   title?: string;
+  renderManualEntry?(preview: (value: string) => void, error: string): ReactNode;
 };
 
 export function ConnectionScanDialog({
@@ -24,6 +27,7 @@ export function ConnectionScanDialog({
   onClose,
   startCamera = true,
   title,
+  renderManualEntry,
   accountOnly = false,
   onAccountConnected,
   renderRemoteDevice
@@ -48,6 +52,7 @@ export function ConnectionScanDialog({
       const next = resolveScanContent(text);
       if (accountOnly && (next.kind !== 'connection' || next.connection.kind === 'device'))
         throw new Error(invalidAccountInput);
+      if (next.kind === 'gateway-key') setValue('');
       setAction(next);
     } catch (cause) {
       setError(accountOnly ? invalidAccountInput : (cause as Error).message);
@@ -88,9 +93,23 @@ export function ConnectionScanDialog({
     };
     // A system scan owns one native request until closed or dispatched.
   }, [open]);
+  const rescan = () => {
+    setAction(null);
+    if (startCamera && nativeCodeScanner()) void scan();
+  };
+  if (action?.kind === 'gateway-key')
+    return (
+      <GatewayKeyConfirmation
+        open={open}
+        transfer={action.transfer}
+        onClose={onClose}
+        onRescan={rescan}
+      />
+    );
   if (action?.kind === 'agent-card')
     return (
       <Modal
+        classNames={pluginDialogSlots}
         open={open}
         title={<span className="connection-flow-title">{interfaceCopy('KeeCo 智能体名片')}</span>}
         onCancel={onClose}
@@ -124,17 +143,18 @@ export function ConnectionScanDialog({
       <ConnectionConfirmation
         open={open}
         connection={action.connection}
+        workspace={Boolean(renderManualEntry)}
         onClose={onClose}
         rescanLabel={startCamera && nativeCodeScanner() ? '重新扫描' : '更换连接码'}
         {...(onAccountConnected ? { onAccountConnected } : {})}
-        onRescan={() => {
-          setAction(null);
-          if (startCamera && nativeCodeScanner()) void scan();
-        }}
+        onRescan={rescan}
       />
     );
+  if (renderManualEntry && manual && !scanning && !accountOnly)
+    return renderManualEntry(accept, error);
   return (
     <Modal
+      classNames={pluginDialogSlots}
       open={open}
       title={
         <span className="connection-flow-title">

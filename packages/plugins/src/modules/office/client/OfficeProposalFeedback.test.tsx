@@ -160,7 +160,13 @@ it('preserves feedback on a failed draft preparation and permits retry without a
     '保留原文里的年份'
   );
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'reject')).toBe(false);
-  fireEvent.click(submit);
+  const retry = await screen.findByRole<HTMLButtonElement>('button', {
+    name: '退回并加入草稿',
+    busy: false
+  });
+  expect(retry.disabled).toBe(false);
+  fireEvent.click(retry);
+  expect(prepareOfficeAnnotation).toHaveBeenCalledTimes(2);
   await waitFor(() => expect(screen.getByTestId('annotations').textContent).toBe('2'));
 });
 

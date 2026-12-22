@@ -82,7 +82,13 @@ import type {
   PluginResolutionRecord,
   WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
-import type { AgentPlatformStore, AuthoringListOptions, WorkflowListOptions } from './store.js';
+import type {
+  AgentDeletionCounts,
+  AgentDeletionSummary,
+  AgentPlatformStore,
+  AuthoringListOptions,
+  WorkflowListOptions
+} from './store.js';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -351,6 +357,113 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       )
       .slice(0, limit);
     return Promise.resolve(structuredClone(rows));
+  }
+
+  previewAgentDeletion(tenantId: string, agentId: string): Promise<AgentDeletionCounts> {
+    return Promise.resolve(this.deletionCounts(tenantId, agentId));
+  }
+
+  deleteAgent(
+    tenantId: string,
+    agentId: string,
+    input: { actor: string; reasonCode: string }
+  ): Promise<AgentDeletionSummary> {
+    if (input.actor.trim() === '' || input.reasonCode.trim() === '')
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'actor and reason are required')
+      );
+    const key = this.key(tenantId, agentId);
+    if (!this.agents.has(key)) {
+      return Promise.resolve({
+        releases: 0,
+        installations: 0,
+        candidates: 0,
+        constructionRuns: 0,
+        revisions: 0,
+        revokedReleases: 0,
+        uninstalledInstallations: 0
+      });
+    }
+    const counts = this.deletionCounts(tenantId, agentId);
+    const runIds = new Set(
+      [...this.constructionRuns.values()]
+        .filter((run) => run.tenantId === tenantId && run.agentId === agentId)
+        .map((run) => run.id)
+    );
+    const installationIds = new Set(
+      [...this.installations.values()]
+        .filter((row) => row.tenantId === tenantId && row.agentId === agentId)
+        .map((row) => row.id)
+    );
+    const revokedReleases = [...this.releases.values()].filter(
+      (release) =>
+        release.tenantId === tenantId &&
+        release.agentId === agentId &&
+        ![...this.revocations.values()].some(
+          (revocation) => revocation.tenantId === tenantId && revocation.releaseId === release.id
+        )
+    ).length;
+    const uninstalledInstallations = [...this.installations.values()].filter(
+      (row) => row.tenantId === tenantId && row.agentId === agentId && row.status === 'installed'
+    ).length;
+    const removeOwned = <T extends { tenantId: string; agentId?: string }>(
+      map: Map<string, T>,
+      owned: (row: T) => boolean = (row) => row.tenantId === tenantId && row.agentId === agentId
+    ) => {
+      for (const [entryKey, row] of map) if (owned(row)) map.delete(entryKey);
+    };
+    removeOwned(
+      this.installationConfigurations,
+      (row) => row.tenantId === tenantId && installationIds.has(row.installationId)
+    );
+    removeOwned(this.evidence);
+    removeOwned(this.pluginResolutions);
+    removeOwned(this.candidateConfigurations);
+    removeOwned(
+      this.constructionSteps,
+      (step) => step.tenantId === tenantId && runIds.has(step.runId)
+    );
+    for (const [entryKey, row] of this.constructionOutputs)
+      if (row.output.tenantId === tenantId && runIds.has(row.output.runId))
+        this.constructionOutputs.delete(entryKey);
+    removeOwned(this.constructionInputs);
+    removeOwned(this.candidateSources);
+    removeOwned(this.constructionArtifacts);
+    removeOwned(this.candidateArtifacts);
+    removeOwned(this.artifactRevisions);
+    removeOwned(this.sourceSnapshots);
+    removeOwned(this.constructionRuns);
+    removeOwned(this.decisions);
+    removeOwned(this.revocations);
+    removeOwned(this.releases);
+    removeOwned(this.installations);
+    removeOwned(this.agentSnapshots);
+    removeOwned(this.candidates);
+    removeOwned(this.revisions);
+    for (const [entryKey, row] of this.serviceLicenses)
+      if (row.scope.tenantId === tenantId && 'agentId' in row && row.agentId === agentId)
+        this.serviceLicenses.delete(entryKey);
+    for (const [entryKey, row] of this.serviceLicenseRevocations)
+      if (row.scope.tenantId === tenantId && 'agentId' in row && row.agentId === agentId)
+        this.serviceLicenseRevocations.delete(entryKey);
+    this.runtimePackageDrafts.delete(key);
+    this.drafts.delete(key);
+    this.editors.delete(key);
+    this.creationEvidence.delete(key);
+    this.agents.delete(key);
+    return Promise.resolve({ ...counts, revokedReleases, uninstalledInstallations });
+  }
+
+  private deletionCounts(tenantId: string, agentId: string): AgentDeletionCounts {
+    const owned = <T extends { tenantId: string; agentId: string }>(rows: Iterable<T>) =>
+      [...rows].filter((row) => row.tenantId === tenantId && row.agentId === agentId).length;
+    return {
+      releases: owned(this.releases.values()),
+      installations: owned(this.installations.values()),
+      candidates: owned(this.candidates.values()),
+      constructionRuns: owned(this.constructionRuns.values()),
+      revisions: owned(this.revisions.values())
+    };
   }
 
   getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null> {

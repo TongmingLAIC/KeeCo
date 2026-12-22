@@ -15,6 +15,7 @@
 
 import type { Pool } from 'pg';
 import { sessionItemVisibleSql } from '@keeco/session';
+import { boundedText } from './bounded-text.js';
 import { HighlightsError, itemTextOf, SqlHighlights } from './store.js';
 
 export interface SemanticCandidate {
@@ -63,8 +64,7 @@ interface ItemRow {
   payload: unknown;
   tenant_id: string;
 }
-const clip = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+const clip = (text: string, max: number): string => boundedText(text, max);
 
 /** Transactional source outbox, with durable per-event retries. No timestamp watermark. */
 export class HighlightsDiscovery {

@@ -6,21 +6,26 @@ import type {
 } from './application-policy.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
   projectFilePathSchema,
+  projectWorkspaceFolderSlug,
   repositoryCloneDirectorySchema,
+  workspaceRootSourceSchema,
+  type ProjectWorkspaceResolution,
+  type WorkspaceRootSource,
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
 import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames, type LocalPathQuery } from '../workspace-files/local-path-search.js';
+import { searchLocalPathNames } from '../system-shared/local-path-names.js';
+import type { LocalPathQuery } from '../system-shared/local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -29,6 +34,19 @@ const within = (root: string, path: string) => {
 };
 const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
+
+async function requireNoWorktreeConfig(gitDir: string) {
+  try {
+    await lstat(join(gitDir, 'config.worktree'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+  }
+  throw new ProjectError(
+    'project_unavailable',
+    '当前 Git 读取仅支持没有独立 config.worktree 文件的工作树。'
+  );
+}
+
 type Folder = { path: string; device: string; inode: string };
 type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
 type SavedAuxiliary = { id: string; access: 'read' | 'write' };
@@ -93,7 +111,9 @@ export class LocalProjectFolders {
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
     private readonly sessions?: SessionFolders,
-    private readonly searchHome = homedir()
+    private readonly searchHome = homedir(),
+    /** Default-workspace ladder resolved by the trusted host; absent = capability off. */
+    private readonly resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -267,6 +287,119 @@ export class LocalProjectFolders {
           this.projects.create(actor, input, { ...folder, auxiliaryFolders })
         );
       });
+    });
+  }
+  /**
+   * Default workspace (feat/project-default-workspace). The client supplies a
+   * folder NAME only — never a path. The root comes from the host's trusted
+   * ladder (personal.workspaceRoot → D: with headroom → largest other volume →
+   * dataRoot/workspaces), so the only client-controlled bytes are the final
+   * segment, validated by repositoryCloneDirectorySchema and re-asserted to
+   * stay inside the root. Existing folders are never overwritten.
+   */
+  private workspaceResolution() {
+    if (!this.resolveWorkspaceRoot)
+      throw new ProjectError('project_unavailable', '此宿主不支持默认工作区，请手动选择文件夹。');
+    return this.resolveWorkspaceRoot();
+  }
+  private toSource(resolution: ProjectWorkspaceResolution): WorkspaceRootSource {
+    return workspaceRootSourceSchema.parse(resolution.source);
+  }
+  /** Ensures the root, joins the name, and re-asserts containment. */
+  private async materializeWorkspaceFolder(
+    resolution: ProjectWorkspaceResolution,
+    folderName: string
+  ): Promise<Folder> {
+    repositoryCloneDirectorySchema.parse(folderName);
+    const root = resolve(resolution.root);
+    if (!isAbsolute(root)) throw unavailable();
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const rootReal = await realpath(root);
+    const target = join(rootReal, folderName);
+    // The schema forbids separators and reserved device names; this assertion
+    // is the defense in depth the design requires before any disk write.
+    if (!within(rootReal, target) || target === rootReal) throw unavailable();
+    const conflict = () =>
+      new ProjectError('project_conflict', '目标文件夹已经存在，请更换名称；已有内容不会被覆盖。');
+    const ensure = async () => {
+      try {
+        await mkdir(target, { mode: 0o700 });
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      // EEXIST: an idempotent command retry (or a lost response) lands here
+      // with the folder it created itself. Adopting an EMPTY directory keeps
+      // that retry safe; any existing content still refuses, never overwrites.
+      const stat = await lstat(target);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+      const entries = await readdir(target);
+      if (entries.length) throw conflict();
+    };
+    try {
+      await ensure();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        // The root was removed between the two mkdirs; recreate it once.
+        await mkdir(rootReal, { recursive: true, mode: 0o700 });
+        await ensure();
+      } else throw error;
+    }
+    const stat = await lstat(target);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+    return { path: target, device: String(stat.dev), inode: String(stat.ino) };
+  }
+  /** Dialog preview: the ladder's choice plus the slug for the current name. */
+  async resolveDefaultWorkspace(actor: ProjectActor, projectName: string) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      return { folderName: projectWorkspaceFolderSlug(projectName), ...resolution };
+    });
+  }
+  /** Create a project with a fresh folder under the default workspace root. */
+  async createWithDefaultWorkspace(
+    actor: ProjectActor,
+    input: z.infer<typeof projectCreateSchema>,
+    folderName: string
+  ) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(resolution, folderName);
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.create');
+      };
+      await validate();
+      const project = await this.projects.create(actor, input, folder, undefined, source);
+      await validate();
+      return project;
+    });
+  }
+  /** Empty-state guide: give an unbound project its default workspace now. */
+  async createWorkspaceForProject(actor: ProjectActor, id: string, expectedRevision: number) {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+      this.owner(actor);
+      const project = await this.projects.get(actor, id);
+      if (project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+      if (project.localFolder) throw new ProjectError('project_conflict', '此项目已有工作目录。');
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(
+        resolution,
+        projectWorkspaceFolderSlug(project.name)
+      );
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      await validate();
+      return this.projects.setLocalFolder(actor, id, expectedRevision, folder, validate, source);
     });
   }
   async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
@@ -596,9 +729,9 @@ export class LocalProjectFolders {
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
-    return this.gitPort(actor, id, work, signal, permission, false);
+    return this.gitPort(actor, id, work, signal, permission, 'operation');
   }
-  async ignoredPaths(actor: ProjectActor, id: string) {
+  async ignoredPaths(actor: ProjectActor, id: string, signal?: AbortSignal) {
     return this.gitPort(
       actor,
       id,
@@ -620,9 +753,9 @@ export class LocalProjectFolders {
             .map((path) => path.replace(/\/$/u, ''))
         );
       },
-      undefined,
+      signal,
       'projects.files.read',
-      true
+      'ignore'
     );
   }
   private async gitPort<T>(
@@ -631,8 +764,9 @@ export class LocalProjectFolders {
     work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
     signal: AbortSignal | undefined,
     permission: ProjectApplicationPermission,
-    readSubmoduleIndex: boolean
+    purpose: 'operation' | 'inspect' | 'ignore'
   ): Promise<T> {
+    const readSubmoduleIndex = purpose === 'ignore';
     const access = await this.access(actor, id, permission);
     const metadata = await localGitMetadata(
       access.path,
@@ -641,6 +775,7 @@ export class LocalProjectFolders {
     );
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;
+    let checkWorktreeConfig = false;
     const readDefaults = async (): Promise<Record<string, string>> => {
       const defaults: Record<string, string> = {};
       // Configuration lookup only: resolve the user's conditional identity/signing settings,
@@ -696,6 +831,8 @@ export class LocalProjectFolders {
         readSubmoduleIndex
       );
       if (!current || current.identity !== metadata.identity) throw unavailable();
+      // The shared config digest does not cover an independent worktree config.
+      if (checkWorktreeConfig) await requireNoWorktreeConfig(current.gitDir);
       if (
         defaultsIdentity !== undefined &&
         JSON.stringify(await readDefaults()) !== defaultsIdentity
@@ -794,15 +931,19 @@ export class LocalProjectFolders {
     };
     // Status/add may invoke executable filters; do not load included configuration.
     const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
+    const keys = configuration.text
+      .split('\0')
+      .map((entry) => entry.split('\n')[0]?.toLowerCase() ?? '');
+    checkWorktreeConfig = keys.includes('extensions.worktreeconfig');
     if (
       configuration.exitCode !== 0 ||
-      configuration.text
-        .split('\0')
-        .some((entry) =>
-          /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/i.test(
-            entry.split('\n')[0] ?? ''
-          )
-        )
+      keys.some((key) =>
+        key === 'extensions.worktreeconfig'
+          ? purpose === 'operation'
+          : /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/.test(
+              key
+            )
+      )
     )
       throw new ProjectError(
         'project_unavailable',
@@ -825,11 +966,35 @@ export class LocalProjectFolders {
       run
     });
   }
-  private async git(actor: ProjectActor, id: string, args: string[], signal?: AbortSignal) {
-    return this.withGit(actor, id, (port) => port.run(args), signal);
+  private async inspectGit(
+    actor: ProjectActor,
+    id: string,
+    args: ['ls-files' | 'status' | 'diff' | 'log', ...string[]],
+    signal?: AbortSignal
+  ) {
+    return this.gitPort(
+      actor,
+      id,
+      (port) => port.run(args),
+      signal,
+      'projects.files.read',
+      'inspect'
+    );
+  }
+  async isUntracked(actor: ProjectActor, id: string, path: string, signal?: AbortSignal) {
+    projectFilePathSchema.parse(path);
+    const result = await this.inspectGit(
+      actor,
+      id,
+      ['ls-files', '--others', '--exclude-standard', '-z', '--', path],
+      signal
+    );
+    if (result.exitCode !== 0 || (result.text && !result.text.endsWith('\0')))
+      throw new ProjectError('project_unavailable', '无法核对文件的 Git 跟踪状态。');
+    return result.text === path + '\0';
   }
   async status(actor: ProjectActor, id: string, signal?: AbortSignal) {
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -858,7 +1023,7 @@ export class LocalProjectFolders {
   }
   async diff(actor: ProjectActor, id: string, path?: string, staged = false, signal?: AbortSignal) {
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -883,7 +1048,7 @@ export class LocalProjectFolders {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50)
       throw new Error('invalid_git_log_limit');
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -923,6 +1088,8 @@ export function createLocalProjectFoldersPlugin(options: {
   projects: SqlProjects;
   dataRoot: string;
   pick: () => Promise<string | null>;
+  /** Default-workspace ladder; supplied only by desktop hosts that support it. */
+  resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>;
 }): Plugin.Object {
   return {
     name: 'keeco-local-project-folders',
@@ -934,7 +1101,8 @@ export function createLocalProjectFoldersPlugin(options: {
         options.dataRoot,
         options.pick,
         options.db ? new SessionFolders(options.db) : undefined,
-        options.searchHome
+        options.searchHome,
+        options.resolveWorkspaceRoot
       );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);

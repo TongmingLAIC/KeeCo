@@ -36,7 +36,8 @@ beforeAll(async () => {
     define: {
       'process.env.NODE_ENV': '"production"',
       'import.meta.env': '{}',
-      'import.meta.hot': 'undefined'
+      'import.meta.hot': 'undefined',
+      'import.meta.url': '"http://localhost/"'
     }
   });
   const css = (

@@ -1,5 +1,5 @@
 import type { DriverState } from './driver.js';
-import type { SessionToolRole } from '@keeco/contracts';
+import { catalogDiscoveryTools, type SessionToolRole } from '@keeco/contracts';
 
 /** These tools inspect evidence or control execution; they do not start another work phase. */
 export function isPlanWorkTool(name: string, sessionRole?: SessionToolRole): boolean {
@@ -9,7 +9,7 @@ export function isPlanWorkTool(name: string, sessionRole?: SessionToolRole): boo
     'agent.finish',
     'agent.result',
     'tools.load',
-    'catalog.search',
+    ...catalogDiscoveryTools,
     'session.evidence.read',
     'project.process.review',
     // Saved authoring results are evidence needed to review the plan. Keep
@@ -28,7 +28,14 @@ export function proposedPlan(state: Pick<DriverState, 'pendingTools'>): DriverSt
   try {
     const input: unknown = JSON.parse(updates[0]!.arguments);
     if (!input || typeof input !== 'object' || Array.isArray(input)) return;
-    if (Object.keys(input).some((key) => key !== 'steps')) return;
+    if (Object.keys(input).some((key) => key !== 'steps' && key !== 'changeReason')) return;
+    if (
+      'changeReason' in input &&
+      (typeof input.changeReason !== 'string' ||
+        !input.changeReason.trim() ||
+        input.changeReason.trim().length > 500)
+    )
+      return;
     const steps = (input as { steps?: unknown }).steps;
     if (
       !Array.isArray(steps) ||
@@ -38,7 +45,14 @@ export function proposedPlan(state: Pick<DriverState, 'pendingTools'>): DriverSt
         (step) =>
           step &&
           typeof step === 'object' &&
-          Object.keys(step).every((key) => ['text', 'status'].includes(key)) &&
+          Object.keys(step).every((key) => ['text', 'status', 'editPaths'].includes(key)) &&
+          (step.editPaths === undefined ||
+            (Array.isArray(step.editPaths) &&
+              step.editPaths.length > 0 &&
+              step.editPaths.length <= 16 &&
+              step.editPaths.every(
+                (path: unknown) => typeof path === 'string' && path.length > 0 && path.length <= 512
+              ))) &&
           typeof step.text === 'string' &&
           step.text.length > 0 &&
           step.text.length <= 1000 &&

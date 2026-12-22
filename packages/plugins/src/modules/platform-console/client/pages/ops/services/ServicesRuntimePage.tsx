@@ -1,7 +1,6 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-/** Read-only node monitoring: collection status is not service liveness, and stale data stays visible. */
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, HardDrive, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clock3, HardDrive, RefreshCw, Server } from 'lucide-react';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
@@ -11,6 +10,7 @@ import {
   Modal,
   Progress,
   Skeleton,
+  Dropdown,
   Tag
 } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -33,6 +33,7 @@ import {
 } from './ServiceCharts';
 import {
   ServiceListPanel,
+  SampleTime,
   STATUS_LABELS,
   STATUS_TAG_COLORS,
   TYPE_LABELS
@@ -43,13 +44,8 @@ import {
   TimeRangeBar,
   type MonitorTimeRange
 } from './TimeRangeBar';
+import { formatServiceBytes as formatBytes } from './service-bytes';
 import './ServicesRuntimePage.css';
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '—';
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(0)} GB`;
-  return `${(bytes / 1048576).toFixed(0)} MB`;
-}
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
@@ -78,9 +74,11 @@ function formatPorts(ports: ContainerMeta['ports']): string {
 
 function ServiceMeta({
   service,
+  generatedAt,
   series
 }: {
   service: OpsService;
+  generatedAt: string;
   series?: Record<string, MetricsRangePoint[]>;
 }) {
   const meta = service.meta;
@@ -114,7 +112,7 @@ function ServiceMeta({
     if (meta.dbVersion) fields.push(['数据库版本', meta.dbVersion]);
     if (meta.dbStartedAt) fields.push(['数据库启动时间', formatDateTime(meta.dbStartedAt)]);
   } else fields.push(['说明', '未获取到容器、宿主或进程信息。']);
-  fields.push(['最近采集', formatDateTime(service.lastSampleAt)]);
+  fields.push(['最近采集', <SampleTime at={service.lastSampleAt} generatedAt={generatedAt} />]);
   for (const metric of service.metrics.filter((m) => m.group === 'main')) {
     const avg = windowAverage(series?.[metric.key]);
     if (avg == null) continue;
@@ -138,10 +136,19 @@ function ServiceMeta({
   );
 }
 
-function ServiceHeading({ service, context }: { service: OpsService; context: string }) {
+function ServiceHeading({
+  service,
+  context,
+  monitor = false
+}: {
+  service: OpsService;
+  context: string;
+  monitor?: boolean;
+}) {
+  const Icon = monitor ? HardDrive : Server;
   return (
     <span className="platform-detail-heading">
-      <HardDrive size={20} aria-hidden />
+      <Icon size={22} aria-hidden />
       <span>
         <strong>{service.name}</strong>
         <small>{context}</small>
@@ -160,7 +167,8 @@ export function ServicesRuntimePage() {
   const denied = monitor.error?.status === 401 || monitor.error?.status === 403;
   const data = denied ? undefined : monitor.data;
   const services = data?.services ?? [];
-  const host = services.find((service) => service.type === 'node') ?? services[0];
+  const node = services.find((service) => service.type === 'node');
+  const host = node ?? services[0];
   const serviceId = params.get('service');
   const selected = serviceId ? services.find((service) => service.id === serviceId) : host;
   const [range, setRange] = useState<MonitorTimeRange>(DEFAULT_MONITOR_RANGE);
@@ -183,16 +191,19 @@ export function ServicesRuntimePage() {
       ' — ' +
       formatDateTime(new Date(range.to! * 1000).toISOString())
     : '最近 ' + option.label;
-  const go = (service?: OpsService) => {
+  const intervalMs = data?.monitoring.intervalMs;
+  const isDatabase = (service: OpsService) =>
+    service.meta?.kind === 'database' || service.type === 'postgres' || service.type === 'sqlite';
+  const go = (service?: OpsService, monitorKey?: string) => {
     const next = new URLSearchParams(params);
     if (service) {
       next.set('service', service.id);
-      next.set('view', service.type === 'postgres' ? 'database' : (service.meta?.kind ?? 'detail'));
+      next.set('view', isDatabase(service) ? 'database' : (service.meta?.kind ?? 'detail'));
     } else {
       next.delete('service');
       next.delete('view');
     }
-    setEnlarged(null);
+    setEnlarged(monitorKey ?? null);
     setParams(next, { replace: !service });
   };
   const refresh = () => {
@@ -219,20 +230,33 @@ export function ServicesRuntimePage() {
       onSelect={(m) => setEnlarged(m.key)}
     />
   );
-  const chart = metricsDenied ? (
-    <ContentState title="无权查看服务指标" />
-  ) : metrics.error && !series ? (
-    <LoadFailure title="指标加载失败" description="暂时无法读取采样。" onRetry={metrics.refetch} />
-  ) : metric ? (
-    <ServiceTrend metric={metric} points={series?.[metric.key]} loading={metrics.isFetching} />
-  ) : null;
+  const chart = (modal = false) =>
+    metricsDenied ? (
+      <ContentState title="无权查看服务指标" />
+    ) : metrics.error && !series ? (
+      <LoadFailure
+        title="指标加载失败"
+        description="暂时无法读取采样。"
+        onRetry={metrics.refetch}
+      />
+    ) : metric ? (
+      <ServiceTrend
+        metric={metric}
+        points={series?.[metric.key]}
+        loading={metrics.isFetching}
+        enlarged={modal}
+        from={metrics.data?.from}
+        to={metrics.data?.to}
+        relative={!custom && seconds <= 3600}
+      />
+    ) : null;
   const status = selected?.status === 'error' && (
     <StatusNotice as="div" tone="warning" role="alert">
       监控采集未成功，运行状态以服务信息为准。{selected.statusReason}
     </StatusNotice>
   );
   const details = selected && serviceId && (
-    <div className="platform-related">
+    <div className="platform-related services-detail">
       <PagePanel
         title={
           <ServiceHeading
@@ -242,16 +266,35 @@ export function ServicesRuntimePage() {
         }
       >
         {status}
-        <ServiceMeta service={selected} series={series} />
+        <ServiceMeta service={selected} generatedAt={data!.generatedAt} series={series} />
+        {metricsDenied || (metrics.error && !series) ? chart() : null}
         <div className="services-meta-actions">
           {metric && !metricsDenied && (
             <Button variant="outlined" onClick={() => setEnlarged(metric.key)}>
               监控指标
             </Button>
           )}
-          <Button type="primary" onClick={() => go()}>
-            返回服务实例
-          </Button>
+          {isDatabase(selected) && node ? (
+            <>
+              <Button variant="outlined" onClick={() => go()}>
+                返回服务实例
+              </Button>
+              <Button
+                type="primary"
+                onClick={() => {
+                  const first = node.metrics.find((m) => m.group === 'main') ?? node.metrics[0];
+                  if (first) go(undefined, first.key);
+                  else go(node);
+                }}
+              >
+                查看宿主节点
+              </Button>
+            </>
+          ) : (
+            <Button type="primary" onClick={() => go()}>
+              返回服务实例
+            </Button>
+          )}
         </div>
       </PagePanel>
       <PagePanel title="相关信息" extra={refreshButton}>
@@ -260,17 +303,34 @@ export function ServicesRuntimePage() {
             <dt>采样范围</dt>
             <dd>{rangeLabel}</dd>
           </div>
-          <div>
-            <dt>采集结果</dt>
-            <dd>{STATUS_LABELS[selected.status]}</dd>
-          </div>
-          <div>
-            <dt>宿主节点</dt>
-            <dd>{data!.node.name}</dd>
-          </div>
+          {isDatabase(selected) ? (
+            <>
+              {intervalMs && (
+                <div>
+                  <dt>采样间隔</dt>
+                  <dd>{formatDuration(intervalMs / 1000)}</dd>
+                </div>
+              )}
+              <div>
+                <dt>服务类型</dt>
+                <dd>{TYPE_LABELS[selected.type] ?? selected.type}</dd>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <dt>采集结果</dt>
+                <dd>{STATUS_LABELS[selected.status]}</dd>
+              </div>
+              <div>
+                <dt>宿主节点</dt>
+                <dd>{data!.node.name}</dd>
+              </div>
+            </>
+          )}
         </dl>
         {services
-          .filter((item) => item !== selected)
+          .filter((item) => item !== selected && !(item === node && isDatabase(selected)))
           .map((item) => (
             <Button
               type="text"
@@ -360,17 +420,18 @@ export function ServicesRuntimePage() {
                     title={(TYPE_LABELS[selected.type] ?? selected.name) + ' · ' + metric.title}
                     extra={rangeBar}
                   >
-                    {chart}
+                    {chart()}
                   </PagePanel>
                 )}
                 <PagePanel
                   flush
-                  className="platform-dashboard-list"
+                  className="platform-dashboard-list services-list"
                   title="实例状态"
                   extra={refreshButton}
                 >
                   <ServiceListPanel
                     services={services}
+                    generatedAt={data.generatedAt}
                     onSelect={(service) => {
                       if (service === host && metric && !metricsDenied) setEnlarged(metric.key);
                       else go(service);
@@ -388,11 +449,12 @@ export function ServicesRuntimePage() {
               title={
                 <ServiceHeading
                   service={selected}
+                  monitor
                   context={
                     (TYPE_LABELS[selected.type] ?? selected.type) +
                     ' · ' +
                     rangeLabel +
-                    '的平均使用率'
+                    '的采样均值'
                   }
                 />
               }
@@ -400,8 +462,15 @@ export function ServicesRuntimePage() {
               footer={
                 <>
                   <span className="services-latest">
-                    最近采样 {formatClock(metrics.data?.lastSampleAt)}
+                    <Clock3 size={16} aria-hidden />
+                    {intervalMs && <>采样周期 {formatDuration(intervalMs / 1000)} · </>}
+                    最近采样 {formatClock(selected.lastSampleAt)}
                   </span>
+                  {!serviceId && (
+                  <Button presentation="medium-text" type="link" onClick={() => go(selected)}>
+                      查看宿主信息
+                    </Button>
+                  )}
                   <Button type="primary" onClick={() => setEnlarged(null)}>
                     {serviceId ? '返回详情' : '返回实例列表'}
                   </Button>
@@ -411,29 +480,23 @@ export function ServicesRuntimePage() {
               <div className="ops-services-page">
                 {cards(true)}
                 <div className="services-monitor-toolbar">
-                  <strong>{metric?.title}</strong>
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: selected.metrics.map((item) => ({ key: item.key, label: item.title })),
+                      selectable: true,
+                      selectedKeys: metric ? [metric.key] : [],
+                      onClick: ({ key }) => setEnlarged(key)
+                    }}
+                  >
+                    <Button presentation="heading-action" type="text" aria-haspopup="menu">
+                      <strong>{metric?.title}</strong>
+                      <ChevronDown size={16} aria-hidden />
+                    </Button>
+                  </Dropdown>
                   {rangeBar}
                 </div>
-                {chart}
-                <div className="services-meta-actions">
-                  {selected.metrics
-                    .filter((m) => m.group === 'more')
-                    .map((m) => (
-                      <Button
-                        key={m.key}
-                        type="text"
-                        aria-pressed={metric?.key === m.key}
-                        onClick={() => setEnlarged(m.key)}
-                      >
-                        {m.title}
-                      </Button>
-                    ))}
-                  {!serviceId && (
-                    <Button type="link" onClick={() => go(selected)}>
-                      查看宿主信息
-                    </Button>
-                  )}
-                </div>
+                {chart(true)}
               </div>
             </Modal>
           </>

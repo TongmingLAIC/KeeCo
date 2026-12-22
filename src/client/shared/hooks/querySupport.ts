@@ -1,4 +1,10 @@
-import { QueryCache, type QueryClient, type UseQueryOptions } from '@tanstack/react-query';
+import {
+  matchQuery,
+  QueryCache,
+  type QueryClient,
+  type UseQueryOptions
+} from '@tanstack/react-query';
+import { queryKeys } from './queryKeys';
 import { onServiceRecovered } from '@keeco/shared/api/serviceAvailability';
 import type { ApiError, ListResponse } from '@keeco/shared/api';
 
@@ -22,7 +28,9 @@ export function createReadCache() {
         'status' in error &&
         typeof error.status === 'number' &&
         error.status >= 400 &&
-        error.status < 500
+        error.status < 500 &&
+        // AuthContext clears identity only on an authoritative account refusal.
+        !matchQuery({ queryKey: queryKeys.auth.me, exact: true }, query)
       ) {
         query.setState({ data: undefined, dataUpdatedAt: 0 });
       }

@@ -200,4 +200,39 @@ describe('WP03 leases and surface exclusivity', () => {
     const refused = await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
     expect(refused).toEqual({ refused: 'resource-unavailable' });
   });
+
+  it('pause on an already-released lease returns null without writing a tombstone or audit event', async () => {
+    const { leases, resources, store } = await setup();
+    const { resource } = await readyResource(resources, null);
+    const lease = await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
+    if ('refused' in lease) throw new Error(lease.refused);
+
+    expect(await leases.release({ leaseId: lease.id, expectedFence: lease.fence })).toBe(true);
+    const paused = await leases.pause({ leaseId: lease.id });
+    expect(paused).toBeNull();
+
+    const events = await store.listResourceEvents(resource.id);
+    expect(events.filter((event) => event.type === 'lease.paused')).toHaveLength(0);
+    const tombstones = await store.listTombstones({ leaseId: lease.id });
+    expect(tombstones.filter((stone) => stone.reason === 'pause')).toHaveLength(0);
+  });
+
+  it('pause does not append a lease.paused audit event when pauseLease races and returns null', async () => {
+    const { leases, resources, store } = await setup();
+    const { resource } = await readyResource(resources, null);
+    const lease = await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
+    if ('refused' in lease) throw new Error(lease.refused);
+
+    const origPauseLease = store.pauseLease.bind(store);
+    store.pauseLease = async (input) => {
+      await store.releaseLease({ leaseId: lease.id, expectedFence: lease.fence, now: new Date() });
+      return origPauseLease(input);
+    };
+
+    const paused = await leases.pause({ leaseId: lease.id });
+    expect(paused).toBeNull();
+
+    const events = await store.listResourceEvents(resource.id);
+    expect(events.filter((event) => event.type === 'lease.paused')).toHaveLength(0);
+  });
 });

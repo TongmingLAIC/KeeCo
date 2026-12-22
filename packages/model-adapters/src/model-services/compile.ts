@@ -19,6 +19,10 @@ import {
   type ModelConnectionTextKey,
   type ModelCredentialOption
 } from '@keeco/contracts/model-service-interfaces';
+import {
+  modelRouteParameterProfilesSchema,
+  validEffortDiscovery
+} from '@keeco/contracts/omniroute/model-parameters';
 import type {
   ModelEndpointConnection,
   ModelRouteWire,
@@ -40,6 +44,7 @@ import {
   protocolContracts,
   type ProtocolDescriptor
 } from '../providers/catalog.js';
+import { parameterProfileOf } from '../providers/parameters.js';
 import { builtinAdapterModules } from './adapter-modules.generated.js';
 
 type Named<T> = Readonly<Record<string, T>>;
@@ -71,6 +76,8 @@ interface DeclaredRoute {
     | { readonly mode: 'manual' }
     | { readonly mode: 'list'; readonly protocol: string; readonly endpoint?: string };
   readonly wire?: ModelRouteWire;
+  readonly parameterProfiles?: RegisteredModelServiceRoute['parameterProfiles'];
+  readonly discoverEffort?: true;
   readonly setup?: Omit<NonNullable<RegisteredModelServiceRoute['setup']>, 'label'>;
 }
 
@@ -273,6 +280,23 @@ function checkRouteOperations(route: DeclaredRoute, descriptor: ProtocolDescript
   }
 }
 
+function compileParameterProfiles(route: DeclaredRoute, role: string, where: string) {
+  if (!validEffortDiscovery(role, route))
+    fail('Expected discoverEffort with openai.models on the openai.chat endpoint in ' + where);
+  if (route.parameterProfiles === undefined) return;
+  const parsed = modelRouteParameterProfilesSchema.safeParse(route.parameterProfiles);
+  if (role !== 'language' || !parsed.success)
+    fail('Expected valid parameterProfiles on a language route in ' + where);
+  for (const { profile } of route.parameterProfiles) {
+    try {
+      parameterProfileOf(route.protocol, { parameterProfile: profile });
+    } catch {
+      fail('Invalid parameterProfiles for ' + route.protocol + ' in ' + where);
+    }
+  }
+  return parsed.data;
+}
+
 function credentialOption(
   id: string,
   credentials: ModelServiceSpec['credentials']
@@ -349,7 +373,7 @@ function connectionOf(declared: ModelEndpointConnection | undefined, label: stri
   return Object.keys(connection).length ? { connection } : {};
 }
 
-/** What a saved connection sends; names, help, images and setup defaults leave it unchanged. */
+/** Connection pins cover transport. Each execution separately seals its effective parameter profile. */
 function sentByConnections(
   service: Omit<RegisteredModelService, 'digest'>,
   routes: readonly RegisteredModelServiceRoute[]
@@ -369,7 +393,13 @@ function sentByConnections(
       requestUsage: service.requestUsage
     },
     routes.map(
-      ({ setup: _setup, modelService: { version: _version, ...modelService }, ...route }) => ({
+      ({
+        setup: _setup,
+        parameterProfiles: _profiles,
+        discoverEffort: _discoverEffort,
+        modelService: { version: _version, ...modelService },
+        ...route
+      }) => ({
         ...route,
         modelService
       })
@@ -477,6 +507,7 @@ export function compileModelService(
       if (!endpoint || !descriptor || descriptor.role !== modality)
         fail('Expected a fixed endpoint and host-implemented operation contracts in ' + where);
       checkRouteOperations(route, descriptor, where);
+      const parameterProfiles = compileParameterProfiles(route, modality, where);
       const adapter = compileAdapter(resource, route.adapter, descriptor, where);
       if (
         (descriptor.transport === 'websocket' || adapter?.declaration.video) &&
@@ -524,6 +555,8 @@ export function compileModelService(
         ...(route.operationSchemas && { operationSchemas: route.operationSchemas }),
         ...(adapter && { adapter: adapter.declaration }),
         ...(route.wire && { wire: route.wire }),
+        ...(parameterProfiles && { parameterProfiles }),
+        ...(route.discoverEffort && { discoverEffort: route.discoverEffort }),
         modelService: {
           id,
           name: metadata.name,

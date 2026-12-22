@@ -4,10 +4,12 @@ import { MobileHome } from './MobileHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import { publicWordmarkLightUrl, publicWordmarkUrl } from '@keeco/shared/productBrand';
 import { useTranslation } from 'react-i18next';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
@@ -350,7 +352,7 @@ function DesktopHomeShell({
       }
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
-      <span>{signedIn ? applicationCatalog.profile.name : interfaceCopy('未登录')}</span>
+      <span>{signedIn ? applicationCatalog.profile.name : interfaceCopy('登录')}</span>
     </ControlButton>
   );
 
@@ -366,7 +368,21 @@ function DesktopHomeShell({
     );
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
-      {surface.composer}
+      {status === 'unauthenticated' ? (
+        <div className="home-guest-composer">
+          <div inert>{surface.composer}</div>
+          <ControlButton
+            className="home-guest-composer-trigger"
+            type="text"
+            htmlType="button"
+            aria-label={interfaceCopy('登录 KeeCo 继续')}
+            aria-haspopup="dialog"
+            onClick={() => requestLogin('manual')}
+          />
+        </div>
+      ) : (
+        surface.composer
+      )}
     </section>
   );
   const welcomeComposer = (
@@ -415,6 +431,7 @@ function DesktopHomeShell({
           <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
+            {status === 'unauthenticated' && !todoPage && <GuestLoginButton variant="home" />}
             <div
               className="workspace-home-content"
               data-session-home={!todoPage || Boolean(pendingText) || undefined}
@@ -430,7 +447,9 @@ function DesktopHomeShell({
               ) : todoPage ? (
                 <>
                   <TodoHomeSection active={!background} />
-                  <div className="workspace-home-composer" hidden>
+                  {/* Kept mounted for draft retention, but inert: hidden content must not
+                      keep focusable send/project controls in the tab and a11y tree. */}
+                  <div className="workspace-home-composer" hidden inert aria-hidden="true">
                     {sessionComposeCard}
                   </div>
                 </>
@@ -456,13 +475,13 @@ function DesktopHomeShell({
         <Link to="/" className="os-brand" aria-label={branding.productName}>
           <img
             className="os-brand-logo-light"
-            src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+            src={resolveBrandingAsset(branding, 'logo', publicWordmarkUrl)}
             alt=""
             data-brand-asset={branding.assets.logo ? 'custom' : undefined}
           />
           <img
             className="os-brand-logo-dark"
-            src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+            src={resolveBrandingAsset(branding, 'logo_dark', publicWordmarkLightUrl)}
             alt=""
             data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}
           />
@@ -478,7 +497,13 @@ function DesktopHomeShell({
           </div>
         )}
         {!inlineComposer && (
-          <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
+          <div
+            ref={composerDock}
+            className="os-desktop-compose-dock"
+            hidden={composerHidden}
+            inert={composerHidden}
+            aria-hidden={composerHidden || undefined}
+          >
             {sessionComposeCard}
           </div>
         )}

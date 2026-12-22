@@ -1880,7 +1880,8 @@ export class PeerConnectionsCore {
         throw new PeerTrustError('peer_rate_limited', 429);
       this.nearbyVerifyAt = now;
       const local = await this.trust.local(token);
-      if (!local) throw new PeerTrustError('peer_local_auth_required', 401);
+      this.nearbyHints.clear();
+      if (!local) return { identified: [] };
       const keys = await this.trust.key(local.deviceId);
       const pairs = (await this.trust.pairs(token)).filter(
         (pair) =>
@@ -1888,7 +1889,6 @@ export class PeerConnectionsCore {
           (pair.connectionPolicy?.mode !== 'relay-only' || pair.connectionPolicy.keepLan)
       );
       const identified: PeerNearbyIdentification[] = [];
-      this.nearbyHints.clear();
       for (const candidate of request.candidates) {
         const endpoint = `https://${candidate.address}:${candidate.port}`;
         let localAddress: string;

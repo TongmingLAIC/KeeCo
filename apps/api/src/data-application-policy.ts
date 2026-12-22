@@ -3,6 +3,25 @@ import type { CapabilityPermissions } from '@keeco/execution-plane';
 import type { SqliteDatabase } from '@keeco/storage';
 import { DATA_APPLICATION_PERMISSIONS, type DataApplicationPermission } from '@keeco/plugins/data';
 
+// The native bridge prefixes ledger keys. Approval records use the original
+// tool-call ID, while dependency checks and source receipts need the full key.
+export function dataApprovalCallId(
+  command: { callId: string; attemptId: string },
+  invocation: { runId: string; callId: string; attemptId: string }
+): string {
+  const prefix = 'tool:';
+  const id = command.callId.slice(prefix.length);
+  if (
+    !command.callId.startsWith(prefix) ||
+    !id ||
+    command.callId !== invocation.callId ||
+    command.attemptId !== invocation.attemptId ||
+    command.attemptId !== `tool:${invocation.runId}:${id}`
+  )
+    throw new Error('data_command_mismatch');
+  return id;
+}
+
 export function withDataApplicationPolicy<T>(
   permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'>,
   db: Pick<SqliteDatabase, 'withReadConsumerGuard'>,

@@ -2,6 +2,7 @@ import { ImportVersionConfirmation } from './ImportVersionConfirmation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
+import { localizedAsset } from '@keeco/contracts';
 import { encodeBase64Text } from '@keeco/contracts/base64';
 import { LocalPluginPreviewPanel } from './LocalPluginPreviewPanel';
 import { readLocalPlugin, type LocalPluginPreview } from './localPluginPreview';
@@ -14,6 +15,9 @@ import { createClientIdempotencyKey } from '../../shared/api/idempotency';
 import { ApiError } from '../../shared/api/errors';
 import { standardPluginFailure } from '../plugins/catalog/standardFailure';
 import { installImportedPlugin, modelServiceInstallNotice } from './pluginInstallationActions';
+import { PluginAddPage } from './capabilities/plugin-add/PluginAddPage';
+import type { CatalogInstall } from './capabilityInventory';
+import { catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 
 type InstallTarget = { id: string; packageId: string; controlVersion: number };
 type ImportConflict = {
@@ -29,14 +33,19 @@ type Revision = Pick<
 >;
 export function StandardPluginImportModal({
   skillOnly = false,
+  page = false,
+  installations,
   onClose,
   onImported
 }: {
   skillOnly?: boolean;
+  page?: boolean;
+  installations?: CatalogInstall[] | undefined;
   onClose(): void;
   onImported(revision: Revision, installError?: string): void;
 }) {
-  useInterfaceLanguage();
+  const language = useInterfaceLanguage();
+  const [reviewing, setReviewing] = useState(false);
   const [preview, setPreview] = useState<LocalPluginPreview>();
   const [directory, setDirectory] = useState('');
   const [reading, setReading] = useState(false);
@@ -55,6 +64,7 @@ export function StandardPluginImportModal({
   const select = async (selection: FileList | null) => {
     readController.current?.abort();
     setPreview(undefined);
+    setReviewing(false);
     setError('');
     setHead(undefined);
     setReplacement(undefined);
@@ -218,85 +228,119 @@ export function StandardPluginImportModal({
       if (mounted.current) setBusy(false);
     }
   };
-  return (
-    <Modal
-      title={
-        preview ? (
-          interfaceCopy('导入预览')
-        ) : (
-          <CapabilityRecordHeader
-            compact
-            name={interfaceCopy(skillOnly ? '导入本地技能' : '导入插件')}
-            icon={<CapabilityCatalogMark category={skillOnly ? 'skills' : 'plugins'} />}
-          />
-        )
-      }
-      open
-      overlaySize={preview ? 'standard' : 'prompt'}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={
-        <>
-          <Button disabled={busy} onClick={onClose}>
-            {interfaceCopy(alreadyInstalled ? '关闭' : '取消')}
-          </Button>
-          {preview && (
-            <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
-              {interfaceCopy('重新选择')}
-            </Button>
+  const revision = preview?.view.revision;
+  const summary = page && pluginImport && !preview.view.assemblyOnly && !reviewing;
+  const facts = preview && (
+    <dl className="capability-import-facts">
+      {(directory || summary) && (
+        <div>
+          <dt>{interfaceCopy(directory ? '目录' : '插件')}</dt>
+          <dd>{directory || localizedAsset(preview.view, language).name}</dd>
+        </div>
+      )}
+      <div>
+        <dt>{interfaceCopy(page ? '清单' : '文件')}</dt>
+        <dd>
+          {
+            {
+              'keeco-manifest': 'keeco.yaml',
+              'agent-plugins': 'plugin.json',
+              bundle: 'package.json',
+              skill: 'SKILL.md'
+            }[preview.format]
+          }
+        </dd>
+      </div>
+      {summary && preview.view.version && (
+        <div>
+          <dt>{interfaceCopy('版本')}</dt>
+          <dd>{preview.view.version}</dd>
+        </div>
+      )}
+      {summary && revision && installations && (
+        <div>
+          <dt>{interfaceCopy('当前状态')}</dt>
+          <dd>
+            {catalogStatusLabel(
+              catalogStatus(
+                installations.filter((row) => row.revision.packageKey === revision.packageKey),
+                revision
+              )
+            )}
+          </dd>
+        </div>
+      )}
+      {page && !!preview.view.websiteHosts?.length && (
+        <div>
+          <dt>{interfaceCopy('网站范围')}</dt>
+          <dd>{preview.view.websiteHosts.join(' · ')}</dd>
+        </div>
+      )}
+    </dl>
+  );
+  if (summary)
+    return (
+      <PluginAddPage title={interfaceCopy('导入插件')} busy={busy} onBack={onClose}>
+        <p role="status">
+          {interfaceCopy(
+            preview.view.websiteHosts?.length
+              ? '找到 1 个插件。安装前请核对来源、版本和网站访问范围。'
+              : '安装前请核对来源、版本和访问范围。'
           )}
-          {preview &&
-            !preview.view.assemblyOnly &&
-            !alreadyInstalled &&
-            (head ? (
-              <ImportVersionConfirmation
-                name={preview.view.name}
-                skill={!pluginImport}
-                overwrite={!!pluginImport}
-                busy={busy}
-                disabled={!ready}
-                onConfirm={submit}
-              />
-            ) : (
-              <Button
-                type="primary"
-                loading={busy}
-                disabled={busy || !ready}
-                onClick={() => void submit()}
-              >
-                {interfaceCopy(submitLabel)}
-              </Button>
-            ))}
-        </>
-      }
-    >
+        </p>
+        {facts}
+        <footer>
+          <Button variant="outlined" onClick={() => void select(null)}>
+            {interfaceCopy('重新选择')}
+          </Button>
+          <Button type="primary" onClick={() => setReviewing(true)}>
+            {interfaceCopy('查看插件')}
+          </Button>
+        </footer>
+      </PluginAddPage>
+    );
+  const actions = (
+    <>
+      <Button className="keeco-decision-cancel" disabled={busy} onClick={onClose}>
+        {interfaceCopy(alreadyInstalled ? '关闭' : '取消')}
+      </Button>
+      {preview && (
+        <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
+          {interfaceCopy('重新选择')}
+        </Button>
+      )}
+      {preview &&
+        !preview.view.assemblyOnly &&
+        !alreadyInstalled &&
+        (head ? (
+          <ImportVersionConfirmation
+            name={preview.view.name}
+            skill={!pluginImport}
+            overwrite={!!pluginImport}
+            busy={busy}
+            disabled={!ready}
+            onConfirm={submit}
+          />
+        ) : (
+          <Button
+            type="primary"
+            loading={busy}
+            disabled={busy || !ready}
+            onClick={() => void submit()}
+          >
+            {interfaceCopy(submitLabel)}
+          </Button>
+        ))}
+    </>
+  );
+  const content = (
+    <>
       {preview ? (
         <LocalPluginPreviewPanel
           preview={preview}
           notice={
             <>
-              <dl className="capability-import-facts">
-                {directory && (
-                  <div>
-                    <dt>{interfaceCopy('目录')}</dt>
-                    <dd>{directory}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{interfaceCopy('文件')}</dt>
-                  <dd>
-                    {
-                      {
-                        'keeco-manifest': 'keeco.yaml',
-                        'agent-plugins': 'plugin.json',
-                        bundle: 'package.json',
-                        skill: 'SKILL.md'
-                      }[preview.format]
-                    }
-                  </dd>
-                </div>
-              </dl>
+              {facts}
               {preview.view.rootKind === 'Model' && !alreadyInstalled && (
                 <Alert showIcon type="info" title={interfaceCopy(modelServiceInstallNotice)} />
               )}
@@ -349,6 +393,36 @@ export function StandardPluginImportModal({
         </StatusNotice>
       )}
       {error && <Alert showIcon type="error" title={error} />}
+    </>
+  );
+  if (page)
+    return (
+      <PluginAddPage title={interfaceCopy('导入插件')} busy={busy} onBack={onClose}>
+        {content}
+        <footer>{actions}</footer>
+      </PluginAddPage>
+    );
+  return (
+    <Modal
+      title={
+        preview ? (
+          interfaceCopy('导入预览')
+        ) : (
+          <CapabilityRecordHeader
+            compact
+            name={interfaceCopy(skillOnly ? '导入本地技能' : '导入插件')}
+            icon={<CapabilityCatalogMark category={skillOnly ? 'skills' : 'plugins'} />}
+          />
+        )
+      }
+      open
+      overlaySize={preview ? 'standard' : 'prompt'}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+      footer={actions}
+    >
+      {content}
     </Modal>
   );
 }

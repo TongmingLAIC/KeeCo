@@ -5,7 +5,7 @@ import 'core-js/modules/es.uint8-array.from-base64.js';
 import 'core-js/modules/es.uint8-array.to-base64.js';
 import '@formatjs/intl-getcanonicallocales/polyfill.js';
 import { meetingTools } from '@keeco/plugins/meeting/portable';
-import { starmapPath, starmapProjection } from '@keeco/plugins/starmap';
+import { starmapPath } from '@keeco/plugins/starmap';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
@@ -25,6 +25,8 @@ import { DeviceAccessLog, deviceAccessLogTable } from './device-access-log.js';
 import { applyDeviceDataSchema } from '@keeco/local-schema';
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications/portable';
 import { sqliteEngine } from '@keeco/storage/driver';
+import { feishuChatTools } from './feishu-chat-tools.js';
+import { openTrustedFeishu } from './trusted-feishu-entries.js';
 import { openTrustedTodos } from './trusted-todo-entries.js';
 import { openTrustedOffice } from './trusted-office-entries.js';
 import { buildTrustedFilesEntries } from './trusted-files-entries.js';
@@ -32,10 +34,7 @@ import { DocumentContentStore, SqliteDocumentStore } from '@keeco/document/porta
 import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';
 import { openTrustedDevice } from './trusted-device-entries.js';
-import {
-  openTrustedDeviceExecution,
-  deviceCapabilityDefinitions
-} from './trusted-device-execution-entries.js';
+import { openTrustedDeviceExecution } from './trusted-device-execution-entries.js';
 import { createTrustedResultTransfers } from './trusted-result-transfers.js';
 import { Context } from '@keeco/cordis';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity/portable';
@@ -58,7 +57,7 @@ import { mobileSocketDialer } from './socket-platform.js';
 import { openTrustedSpeech } from './trusted-speech-entries.js';
 import { openTrustedAttachments } from './trusted-attachment-entries.js';
 import { openTrustedPeers } from './trusted-peer-entries.js';
-import { openTrustedMeetings } from './trusted-meeting-entries.js';
+import { registerTrustedMeetings } from './trusted-meeting-entries.js';
 /**
  * Trusted-bundle entry point (phase 3, 2026-10-22; ABI pinned in
  * apps/mobile/TRUSTED-ABI.md). Bundled CLOSED by
@@ -142,7 +141,7 @@ import {
 } from './trusted-engine-core.js';
 import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
 import { openMobileLocalIdentity, mobileLocalOwnerMetadata } from './local-identity.js';
-import type { LocalOwnerStore } from '@keeco/identity/portable';
+import type { LocalOwner, LocalOwnerStore } from '@keeco/identity/portable';
 import {
   buildTrustedSessionEntries,
   mobileSessionContext,
@@ -171,9 +170,11 @@ export interface TrustedLocalOwnerView {
   ownerId: string;
   deviceId: string;
   deviceName: string;
-  accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
+  accountLinks?: readonly import('@keeco/contracts').AccountLinkView[];
   scope: { userId: string; tenantId: string; status: 'active' };
 }
+
+type TrustedOwnerDisplay = Required<TrustedLocalOwnerView>;
 
 /** Bundle global shape (pinned in TRUSTED-ABI.md). */
 export interface KeeCoTrustedBundle {
@@ -240,7 +241,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
     let office: Awaited<ReturnType<typeof openTrustedOffice>> | undefined;
     let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
-    let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
+    let meetings: Awaited<ReturnType<typeof registerTrustedMeetings>> | undefined;
     let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
     let device: ReturnType<typeof openTrustedDevice> | undefined;
     let attachments: Awaited<ReturnType<typeof openTrustedAttachments>> | undefined;
@@ -249,9 +250,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let enterpriseFlow: TrustedAccountConnectionServices['flow'] | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
-    let bootstrapInFlight: Promise<TrustedLocalOwnerView> | null = null;
+    let bootstrapInFlight: Promise<TrustedOwnerDisplay> | null = null;
 
     const releaseHostedServices = async (): Promise<void> => {
+      device?.bindOwnerSession();
       await todoReminders?.close();
       todoReminders = undefined;
       // Abort admission first; the shared Harness still needs timers and I/O
@@ -296,23 +298,38 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       return owners;
     };
 
-    const sanitized = async (
-      principal: import('@keeco/identity/portable').LocalOwnerSession
-    ): Promise<TrustedLocalOwnerView> => ({
-      ...(await requireOwners().view(principal.owner)),
-      scope: {
-        userId: principal.owner.userId,
-        tenantId: principal.owner.tenantId,
-        status: 'active'
-      }
+    const ownerScope = (owner: LocalOwner): TrustedLocalOwnerView['scope'] => ({
+      userId: owner.userId,
+      tenantId: owner.tenantId,
+      status: 'active'
     });
 
-    /** Revalidate through the authority; null = no live session. */
-    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
-      if (sessionToken === null) return null;
-      const principal = await requireOwners().resolve(sessionToken);
+    const ownerDisplay = async (owner: LocalOwner): Promise<TrustedOwnerDisplay> => ({
+      ...(await requireOwners().view(owner)),
+      scope: ownerScope(owner)
+    });
+
+    const resolveOwner = async (): Promise<LocalOwner | null> => {
+      const token = sessionToken;
+      let principal: Awaited<ReturnType<LocalOwnerStore['resolve']>> = null;
+      try {
+        if (token) principal = await requireOwners().resolve(token);
+      } finally {
+        // The system picker can read while the UI is suspended. Bind its lease
+        // to the trusted session expiry and revoke immediately on failed lookup.
+        if (token && token === sessionToken)
+          device?.bindOwnerSession(principal?.owner.ownerId, principal?.session.expiresAt);
+      }
+      if (token !== sessionToken) return null;
       // Keep the prior token in the trusted realm for the foreground renewal proof.
-      return principal ? sanitized(principal) : null;
+      return principal?.owner ?? null;
+    };
+
+    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
+      const owner = await resolveOwner();
+      if (!owner) return null;
+      const { kind, ownerId, deviceId, deviceName } = owner;
+      return { kind, ownerId, deviceId, deviceName, scope: ownerScope(owner) };
     };
 
     const resumeOwnerServices = async () => {
@@ -344,16 +361,16 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       }
       if (bootstrapped) {
         // Once per engine instance: revalidate, never silently re-login.
-        const current = await resolveCurrent();
+        const current = await resolveOwner();
         if (current === null) {
           throw new TrustedEntryFailure(
             'trusted_entry_failed',
             'the local host session is no longer active on this engine instance'
           );
         }
-        return current;
+        return ownerDisplay(current);
       }
-      const attempt = (async (): Promise<TrustedLocalOwnerView> => {
+      const attempt = (async (): Promise<TrustedOwnerDisplay> => {
         try {
           const login = await requireOwners().bootstrap(
             mobileLocalOwnerMetadata(
@@ -363,13 +380,15 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           sessionToken = login.token; // stays in the trusted closure
           await pluginRegistry?.initialize('starmap').catch(() => {});
           await pluginRegistry?.initialize('system-one').catch(() => {});
-          const view = await sanitized(login);
+          await device?.restorePersonalSessions();
+          const view = await ownerDisplay(login.owner);
           // A cold launch may have suspended and resumed before it had an
           // owner. Only this successful login can reopen those services.
           if (!peerForeground) await resumeOwnerServices();
           return view;
         } catch {
           sessionToken = null;
+          device?.bindOwnerSession();
           throw new TrustedEntryFailure('trusted_entry_failed', 'the local owner bootstrap failed');
         }
       })();
@@ -394,7 +413,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           'the entry payload does not match its allowed shape'
         );
       }
-      return resolveCurrent();
+      const owner = await resolveOwner();
+      return owner ? ownerDisplay(owner) : null;
     };
 
     const entries = new Map<string, TrustedEntryHandler>([
@@ -466,6 +486,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           let opened: MobileSqliteDriver;
           try {
             opened = MobileSqliteDriver.open(facilities.sqlite, {
+              sha256Hex: (text) => facilities.crypto.sha256Hex(text),
               createAsyncContext: createPortableRuntimeAsyncContext
             });
           } catch (openError) {
@@ -648,7 +669,22 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             let documents: SqliteDocumentStore | undefined;
             let fileDirectory: ReturnType<typeof buildTrustedFilesEntries> | undefined;
             if (facilities.files) {
-              attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
+              const understand = async (
+                actor: import('@keeco/document/portable').DocumentActor,
+                id: string
+              ) => {
+                const reader = office;
+                if (!reader || !pluginRegistry) throw new Error('office_unavailable');
+                const use = await pluginRegistry.retain('documents');
+                return use.run(() => reader.understandAttachment(actor, id));
+              };
+              attachments = await openTrustedAttachments(
+                opened,
+                facilities.files,
+                resolveCurrent,
+                () => facilities.clock.now(),
+                understand
+              );
               for (const [name, handler] of attachments.entries) entries.set(name, handler);
               documents = new SqliteDocumentStore(
                 opened,
@@ -663,7 +699,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               );
               for (const [name, handler] of fileDirectory.entries) entries.set(name, handler);
             }
-            const deviceOperations = readDeviceOperations();
+            const deviceOperations = readDeviceOperations(facilities.platform);
             if (facilities.device && attachments) {
               await applyDeviceDataSchema(opened, {
                 scopes: deviceScopesTable,
@@ -673,7 +709,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               });
               device = openTrustedDevice(
                 facilities.device,
-                attachments.attachments,
+                attachments,
                 resolveCurrent,
                 () => facilities.clock.now(),
                 async (run, tool, input, callId) => {
@@ -704,6 +740,18 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   scopes: new DeviceScopeStore(sqliteEngine(opened)),
                   signals: new DeviceSignalStore(sqliteEngine(opened)),
                   accesses: new DeviceAccessLog(sqliteEngine(opened)),
+                  ...(facilities.platform ? { platform: facilities.platform } : {}),
+                  async uiAvailability() {
+                    if (!pluginRegistry) throw new Error('device_plugin_unavailable');
+                    return pluginRegistry.uiAvailability();
+                  },
+                  async recordOperation(runId, operation, at) {
+                    await requireSessionStores().runs.appendEvent(
+                      runId,
+                      { type: 'device.operation', payload: operation },
+                      at
+                    );
+                  },
                   async arrived(owner, count) {
                     await new NotificationService(
                       new SqlNotificationStore(sqliteEngine(opened))
@@ -735,7 +783,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 attachments &&
                 documents &&
                 supportsHostPlatform(
-                  await readHostBundle('documents'),
+                  await readHostBundle('documents', { deferFileDecoding: true }),
                   facilities.platform ?? 'mobile'
                 )
               ) {
@@ -786,23 +834,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   return {
                     snapshot: uiSnapshot,
                     async host(bindings) {
-                      for (const binding of bindings) {
-                        if (!binding.active) continue;
-                        const domain =
-                          binding.pluginKey === 'keeco.meeting'
-                            ? 'meeting'
-                            : binding.pluginKey === 'keeco.office'
-                              ? 'documents'
-                              : binding.pluginKey === starmapProjection.key
-                                ? 'starmap'
-                                : null;
-                        if (!domain || !pluginRegistry) continue;
-                        try {
-                          await (await pluginRegistry.retain(domain)).check();
-                        } catch {
-                          binding.active = false;
-                          binding.generation = null;
-                        }
+                      if (bindings.length > 0) {
+                        if (!pluginRegistry) throw new Error('plugin_registry_unavailable');
+                        await pluginRegistry.filterUI(bindings);
                       }
                       return undefined;
                     }
@@ -811,6 +845,11 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               })
             );
 
+            let feishu: Awaited<ReturnType<typeof openTrustedFeishu>> | undefined;
+            const feishuSecrets =
+              realmStandard && facilities.secrets && hasAadSecretsFace(facilities.secrets)
+                ? facilities.secrets
+                : undefined;
             chatServices = await openTrustedChatServices(
               opened,
               requireSessionStores(),
@@ -821,12 +860,19 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
                 ...(memory ? { memory: memory.provider } : {}),
+                ...(facilities.sessionChanged
+                  ? { sessionChanged: (preview: boolean) => facilities.sessionChanged!(preview) }
+                  : {}),
                 sessionContext,
                 async withSessions(task) {
                   if (!pluginRegistry) return task();
                   return (await pluginRegistry.retain('sessions')).run(task);
                 },
                 components: {
+                  resolveAll: (principal, tools) => {
+                    if (!pluginComponents?.resolveAll) throw new Error('plugin_host_unavailable');
+                    return pluginComponents.resolveAll(principal, tools);
+                  },
                   resolve: (principal, tool) => {
                     if (!pluginComponents) throw new Error('plugin_host_unavailable');
                     return pluginComponents.resolve(principal, tool);
@@ -840,7 +886,31 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     return pluginComponents.withCommitGuard(principal, tools, task);
                   }
                 },
-                deviceTools: [...(device?.tools ?? []), ...(office?.tools ?? [])],
+                ...(attachments
+                  ? {
+                      readMedia: attachments.readMedia,
+                      sessionAttachments: attachments.attachments,
+                      ...(office ? { understandAttachment: attachments.understand } : {})
+                    }
+                  : {}),
+                deviceTools: [
+                  ...(device?.tools ?? []),
+                  ...(office?.tools ?? []),
+                  ...(businessComposition && feishuSecrets && attachments
+                    ? feishuChatTools(
+                        async (command) => {
+                          if (!feishu) throw new Error('feishu_unavailable');
+                          return feishu.invoke(command);
+                        },
+                        () => facilities.clock.now(),
+                        async (command) => {
+                          if (!feishu) throw new Error('feishu_unavailable');
+                          return feishu.query(command);
+                        }
+                      )
+                    : [])
+                ],
+                ...(device ? { assertDeviceReadback: device.assertReadback } : {}),
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
@@ -886,8 +956,24 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   plugins,
                   facilities.device,
                   () => Boolean(device && businessContext),
-                  deviceOperations
+                  deviceOperations,
+                  () => device?.bindProviderSession(),
+                  () => device?.revokeDownloads(),
+                  (kind, enabled) => device?.setPersonalSession(kind, enabled),
+                  () => device?.revokeFolders(),
+                  (source) => device?.revokeSignals(source),
+                  (domain, enabled) => device?.setHandoffSession(domain, enabled)
                 );
+              if (feishuSecrets && plugins.supports('feishu')) {
+                feishu = await openTrustedFeishu({
+                  driver: opened,
+                  plugins,
+                  secrets: feishuSecrets,
+                  now: () => facilities.clock.now(),
+                  active: () => Boolean(businessContext && realmStandard)
+                });
+                entries.set('feishu.personal', feishu.invoke);
+              }
               const todos = await openTrustedTodos({
                 driver: opened,
                 resolve: resolveCurrent,
@@ -926,6 +1012,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   plugins,
                   resolve: resolveCurrent,
                   facility: facilities.deviceExecution,
+                  registerDeviceCapabilities: chatServices.registerDeviceCapabilities,
                   randomToken: () => facilities.crypto.randomUrlSafeToken(),
                   active: () => active,
                   publishFrame: (owner, frame, source, authorize) => {
@@ -949,16 +1036,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   }
                 });
                 const owned = deviceExecution;
-                const unregister = chatServices.registerDeviceCapabilities(
-                  deviceCapabilityDefinitions
-                );
                 businessContext.plugin({
                   name: 'keeco-device-execution',
                   apply(ctx) {
                     ctx.effect(
                       () => () => {
                         active = false;
-                        unregister();
                         return owned.close().then(() => undefined);
                       },
                       'keeco-device-execution'
@@ -994,7 +1077,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
             if (businessComposition && pluginRegistry?.supports('meeting')) {
-              meetings = await openTrustedMeetings(
+              meetings = await registerTrustedMeetings(
                 businessComposition,
                 opened,
                 requireSessionStores(),
@@ -1008,7 +1091,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 destination: '本机会议',
                 active: () => Boolean(meetings && businessContext),
                 async probe() {
-                  if (!meetings?.service) throw new Error('meeting_host_unavailable');
+                  if (!meetings?.service.available) throw new Error('meeting_host_unavailable');
                 }
               });
             }
@@ -1198,22 +1281,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                             ? 'documents'
                             : null;
                 if (!domain) continue;
-                entries.set(name, async (raw) => {
-                  // Preserve each entry's original unauthenticated response contract.
-                  if (!(await resolveCurrent())) return handler(raw);
-                  const use = await plugins.retain(domain).catch((error: unknown) => {
-                    if (domain !== 'starmap') throw error;
-                    return null;
-                  });
-                  if (!use)
-                    return {
-                      ok: false,
-                      status: 503,
-                      code: 'plugin_unavailable',
-                      message: '插件暂不可用，请在插件中心查看状态。'
-                    };
-                  return use.run(() => handler(raw));
-                });
+                entries.set(name, plugins.guardEntry(domain, handler));
               }
             }
           } catch (error) {
@@ -1266,11 +1334,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         async onResume(): Promise<void> {
           if (sessionToken === null || !owners) return;
           try {
-            const principal = await owners.resolve(sessionToken);
+            const principal = await resolveOwner();
             if (!principal) {
               const renewed = await owners.renewExpiredSession(sessionToken);
               sessionToken = renewed?.token ?? null;
               if (!renewed) return;
+              device?.bindOwnerSession(renewed.owner.ownerId, renewed.session.expiresAt);
             }
             await resumeOwnerServices();
             await todoReminders?.start();
@@ -1283,6 +1352,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         },
         async onClose(): Promise<void> {
           try {
+            if (bootstrapped && sessionToken) device?.detachPersonalSessions();
             await releaseHostedServices();
           } catch {
             throw new TrustedEntryFailure(

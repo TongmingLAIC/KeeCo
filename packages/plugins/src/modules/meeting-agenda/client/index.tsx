@@ -17,7 +17,11 @@ import {
 import { useAuth } from '@keeco/shared/auth';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { queueAgendaRecording, type AgendaRecordingRequest } from './recording-request';
+import {
+  peekAgendaRecording,
+  queueAgendaRecording,
+  type AgendaRecordingRequest
+} from './recording-request';
 import type { AgendaHandoffProps } from './handoff';
 import type { AgendaEventCardProps } from './card';
 import { Button } from '@keeco/components/basic';
@@ -72,13 +76,17 @@ function useAgendaUnavailable() {
   return user?.unavailableFeatures?.includes('meetingAgenda') === true;
 }
 
+export function hasPendingAgendaRecording(subjectId: string, sessionId: string) {
+  return Boolean(peekAgendaRecording(subjectId, sessionId));
+}
+
 function useStartAgendaRecording() {
   const { user } = useAuth();
   const navigate = useNavigate();
   return (sessionId: string, request: AgendaRecordingRequest) => {
     if (!authSubjectId(user)) throw new Error('请重新打开日程。');
     queueAgendaRecording(authSubjectId(user)!, sessionId, request);
-    void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1`);
+    void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1&agenda=1`);
   };
 }
 let runtime: ReturnType<typeof createMeetingAgendaUI> | undefined;
@@ -156,7 +164,7 @@ const Page = lazy(async () => {
           key={authSubjectId(user)!}
           assertActive={() => owner.registry.assertActive()}
           onOpenSession={(id) => {
-            void navigate(`/session/${encodeURIComponent(id)}?meeting=1`);
+            void navigate(`/session/${encodeURIComponent(id)}?meeting=1&agenda=1`);
           }}
         />
       );

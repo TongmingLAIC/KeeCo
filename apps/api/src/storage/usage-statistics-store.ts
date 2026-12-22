@@ -1,5 +1,5 @@
 import type { ModelUsageHistoryPage, ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
-import type { StorageEngine } from '@keeco/storage';
+import type { StorageEngine, StorageTransaction } from '@keeco/storage';
 import {
   decimalToPicos,
   formatPicos,
@@ -14,6 +14,9 @@ import { readModelUsageHistory, type UsageHistorySubject } from './model-usage-h
 import type { CurrencyRow, TotalsRow } from '../usage-statistics-projection.js';
 import { tenantSummary } from '../tenant-summary-projection.js';
 import type { TenantSummaryReader } from './tenant-store.js';
+
+type UsageReader = Pick<StorageEngine, 'query'>;
+type MemberQuotaRequest = { tenantId: string; userId: string; period: string };
 
 export type UsageDimension =
   | 'tenant'
@@ -37,6 +40,7 @@ export interface UsageStatisticsFilter {
 }
 export type UsageGroup = TotalsRow & { id: string; label: string; currency?: string | null };
 export interface UsageStatisticsData {
+  memberQuota?: unknown;
   totals: CurrencyRow[];
   currencies: Partial<Record<UsageDimension, UsageGroup[]>>;
   breakdowns: Partial<Record<UsageDimension, UsageGroup[]>>;
@@ -75,9 +79,9 @@ export interface UsageStatisticsSnapshot {
     filter: UsageStatisticsFilter,
     sections: Set<string>,
     interval: string,
-    platform: boolean
+    platform: boolean,
+    member?: MemberQuotaRequest
   ): Promise<UsageStatisticsData>;
-  memberQuota(tenantId: string, userId: string, period: string): Promise<unknown>;
 }
 export interface UsageStatisticsStore {
   snapshot<T>(
@@ -109,7 +113,7 @@ export interface UsageStatisticsHost {
     tenantId: string,
     userId: string
   ): Promise<{ accountId: string } | { userId: string } | null>;
-  memberQuota(tenantId: string, userId: string, period: string): Promise<unknown>;
+  memberQuota(tx: StorageTransaction, member: MemberQuotaRequest): Promise<unknown>;
   /** Traces of the tenant's requests, matched on the request and its subject. */
   traces(
     tenantId: string,
@@ -129,7 +133,7 @@ const hourOf = (instant: number) => new Date(instant).toISOString().slice(0, 13)
 
 /** Every receipt of [from, to): whole hours from the rollup, the partial hours at the ends from the receipts. */
 export async function usageRollupRows(
-  engine: StorageEngine,
+  engine: UsageReader,
   scope: { tenantIds: readonly string[] | null; from: string; to: string; subjectUserId?: string }
 ): Promise<UsageRollupRow[]> {
   const from = Date.parse(scope.from);
@@ -153,7 +157,7 @@ export async function usageRollupRows(
     for (let after = ''; ;) {
       const page = (
         await engine.query(
-          `SELECT * FROM usage_rollups WHERE ${tenantSql('tenant_id')} AND hour>=? AND hour<?
+          `SELECT * FROM usage_rollups WHERE ${tenantSql('tenant_id')} AND hour>=? AND hour<? AND request_count>0
              AND (CAST(? AS TEXT) IS NULL OR subject_user_id=?) AND id>? ORDER BY id LIMIT ?`,
           [...(tenants ?? []), hourOf(first), hourOf(last), subject, subject, after, PAGE]
         )
@@ -193,7 +197,7 @@ export async function usageRollupRows(
 
 type Rate = { date: string; rate: bigint };
 /** CNY conversion as the reservation ledger does it: the latest rate on or before the day, else the earliest. */
-async function currencyRates(engine: StorageEngine) {
+async function currencyRates(engine: UsageReader) {
   const rates = new Map<string, Rate[]>();
   for (const row of (
     await engine.query(
@@ -353,7 +357,7 @@ async function namesOf(
 }
 
 /** The members of a tenant's team and of every live team below it. */
-async function teamUsers(engine: StorageEngine, tenantId: string | null, teamId: string) {
+async function teamUsers(engine: UsageReader, tenantId: string | null, teamId: string) {
   const teams = (
     await engine.query('SELECT id,parent_team_id FROM teams WHERE tenant_id=? AND NOT deleted', [
       tenantId
@@ -384,7 +388,7 @@ async function teamUsers(engine: StorageEngine, tenantId: string | null, teamId:
 }
 
 /** Whether a receipt of (tenant, account, subject) is in the filter's population. */
-async function populationOf(engine: StorageEngine, filter: UsageStatisticsFilter) {
+async function populationOf(engine: UsageReader, filter: UsageStatisticsFilter) {
   const billed = new Set<string>();
   if (filter.accountId)
     for (const row of (
@@ -451,17 +455,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     return this.host.selfFilter(tenantId, userId);
   }
 
-  memberQuota(tenantId: string, userId: string, period: string) {
-    return this.host.memberQuota(tenantId, userId, period);
-  }
-
-  async read(
-    filter: UsageStatisticsFilter,
-    wanted: Set<string>,
-    interval: string,
-    platform: boolean
-  ): Promise<UsageStatisticsData> {
-    const engine = this.engine;
+  private async receipts(engine: UsageReader, filter: UsageStatisticsFilter) {
     const inPopulation = await populationOf(engine, filter);
     const rows = (
       await usageRollupRows(engine, {
@@ -480,7 +474,28 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
         )
     );
     const rate = await currencyRates(engine);
+    const delivery = await this.delivery(engine, filter, inPopulation);
+    return { rows, rate, delivery };
+  }
+
+  async read(
+    filter: UsageStatisticsFilter,
+    wanted: Set<string>,
+    interval: string,
+    platform: boolean,
+    member?: MemberQuotaRequest
+  ): Promise<UsageStatisticsData> {
+    // A concurrent refund must affect both the receipt totals and the member ledger.
+    // Resolve catalog labels after releasing the snapshot, even with a one-connection pool.
+    const engine = this.engine;
+    const { rows, rate, delivery, memberQuota } = member
+      ? await (engine.readSnapshot ?? engine.transact)(async (tx) => ({
+          ...(await this.receipts(tx, filter)),
+          memberQuota: await this.host.memberQuota(tx, member)
+        }))
+      : { ...(await this.receipts(engine, filter)), memberQuota: undefined };
     const data: UsageStatisticsData = {
+      memberQuota,
       totals: [],
       currencies: {},
       breakdowns: {},
@@ -489,7 +504,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
       activeUsers: 0,
       tenantActiveUsers: new Map(),
       evidence: { last: null, successful: null, missing_usage: 0, unpriced: 0, unconverted: 0 },
-      delivery: { pending: 0, failed: 0, oldest: null }
+      delivery
     };
     const byCurrency = new Groups<string>();
     const currencyGroups = new Map<UsageDimension | 'trend', Groups<[string, string]>>();
@@ -720,19 +735,19 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
           latency_p95_ms: percentile(trend.latency, 0.95)
         }))
         .sort((a, b) => (a.bucket < b.bucket ? -1 : a.bucket > b.bucket ? 1 : 0));
-    data.delivery = await this.delivery(filter, inPopulation);
     return data;
   }
 
   /** Queued receipts that have not reached the ledger. */
   private async delivery(
+    engine: UsageReader,
     filter: UsageStatisticsFilter,
     inPopulation: (tenantId: string, accountId: string, subjectUserId: string) => boolean
   ): Promise<UsageStatisticsData['delivery']> {
     const delivery: UsageStatisticsData['delivery'] = { pending: 0, failed: 0, oldest: null };
     for (let after = ''; ;) {
       const page = (
-        await this.engine.query(
+        await engine.query(
           `SELECT o.id,o.tenant_id,o.account_id,o.subject_user_id,o.attempts,o.created_at FROM usage_outbox o
             WHERE o.created_at>=? AND o.created_at<? AND (CAST(? AS TEXT) IS NULL OR o.tenant_id=?)
               AND NOT EXISTS (SELECT 1 FROM usage_events d WHERE d.tenant_id=o.tenant_id AND d.request_id=o.request_id)

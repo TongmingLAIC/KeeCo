@@ -19,11 +19,12 @@ export interface NativeGatewayActor {
   gatewayKeyId?: string;
   serviceAccountId?: string;
   resolveModel?: (model: string) => string;
+  publicModelId?: (id: string) => string;
   remoteAddress?: string | null;
   tenantId: string;
   userId: string;
   accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
-  authorizeModel?: (model: string, protocol: string) => Promise<void>;
+  authorizeModel?: (id: string, protocol: string) => Promise<void>;
 }
 
 export async function nativeGatewayInference(
@@ -143,7 +144,8 @@ export async function nativeGatewayInference(
   };
   try {
     const headers: Record<string, string> = {};
-    await actor.authorizeModel?.(model.trim(), protocol);
+    const resolved = actor.resolveModel?.(model.trim()) ?? model.trim();
+    await actor.authorizeModel?.(resolved, protocol);
     for (const key of [
       'anthropic-version',
       'anthropic-beta',
@@ -154,7 +156,8 @@ export async function nativeGatewayInference(
       if (typeof request.headers[key] === 'string') headers[key] = request.headers[key];
     const result = await options.nativeCall({
       ...actor,
-      modelIdentifier: actor.resolveModel?.(model.trim()) ?? model.trim(),
+      modelIdentifier: resolved,
+      ...(actor.resolveModel && { responseModelId: model.trim() }),
       request: {
         protocol,
         operation,
@@ -163,7 +166,7 @@ export async function nativeGatewayInference(
         signal: cancellation.signal,
         ...(actor.authorizeModel
           ? {
-              validateInput: async () => actor.authorizeModel!(model.trim(), protocol)
+              validateInput: async () => actor.authorizeModel!(resolved, protocol)
             }
           : {})
       }

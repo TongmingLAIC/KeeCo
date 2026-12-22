@@ -1,0 +1,106 @@
+.feishu-mcp-access {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  box-sizing: border-box;
+  min-block-size: calc(2 * var(--keeco-touch-target));
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 55%,
+    var(--keeco-color-bg-container)
+  );
+}
+.feishu-mcp-shield {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: var(--keeco-touch-target);
+  block-size: var(--keeco-touch-target);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-primary-on-soft);
+}
+.feishu-mcp-access-summary {
+  display: grid;
+  gap: var(--keeco-space-1);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.feishu-mcp-access-summary strong {
+  color: var(--keeco-color-text-heading);
+  font-size: calc(var(--keeco-font-body) * 16 / 14);
+  line-height: 1.5;
+  font-weight: var(--keeco-weight-strong);
+}
+.feishu-mcp-access-summary small,
+.feishu-mcp-access-review small {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.feishu-mcp-access-summary bdi {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 40%;
+}
+.feishu-mcp-access-summary time {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+.feishu-mcp-access-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.feishu-mcp-access-title .feishu-mcp-shield {
+  background: var(--keeco-color-primary-soft);
+}
+.feishu-mcp-access-review {
+  display: grid;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.feishu-mcp-access-review p {
+  margin: 0;
+}
+.feishu-mcp-access-review small {
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+}
+.feishu-mcp-access-review small svg {
+  flex: none;
+}
+@container (max-width: 30rem) {
+  .feishu-mcp-access {
+    gap: var(--keeco-space-2);
+    padding-inline: var(--keeco-space-3);
+  }
+}
+
+@container (max-width: 19rem) {
+  .feishu-mcp-access {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .feishu-mcp-access > .feishu-mcp-shield {
+    display: none;
+  }
+  .feishu-mcp-access-summary strong {
+    font-size: var(--keeco-font-body);
+  }
+}

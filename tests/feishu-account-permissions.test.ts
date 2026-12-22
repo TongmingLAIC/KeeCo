@@ -1,3 +1,6 @@
+import { pluginPublicActions } from '@keeco/contracts';
+import { feishuProviderDefinition } from '@keeco/plugins/feishu';
+import { shippedDeclaration } from '@keeco/plugins/composition';
 import { describe, expect, it } from 'vitest';
 import { feishuAccountPermissionGroups } from '../packages/plugins/src/modules/feishu/src/client/account-permissions.js';
 
@@ -81,4 +84,63 @@ describe('Feishu account permission groups', () => {
       ['minutes:minutes.artifacts:read']
     ]);
   });
+});
+
+it('matches each published permission group at dispatch, including identically named searches', () => {
+  const d = shippedDeclaration('feishu');
+  if (d?.specVersion !== '1.1') throw Error('Expected the published Feishu declaration');
+  const actions = pluginPublicActions(d.capabilities, d.publicActions);
+  const groups = feishuAccountPermissionGroups(
+    {
+      publicActions: actions,
+      declaredCapabilities: d.capabilities,
+      capabilityGroups: d.capabilityGroups
+    },
+    'zh-CN'
+  );
+  const permissionModule = feishuProviderDefinition().hooks.permissionModule!;
+  const covered = new Set<string>();
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      const action = actions.find((item) => item.id === entry.id)!;
+      const ids = [action.id, ...(action.implementations ?? [])];
+      expect(entry.scopes.length).toBeGreaterThan(0);
+      for (const cap of d.capabilities) {
+        if (cap.kind !== 'connector' || !ids.includes(cap.id)) continue;
+        if (!cap.operation || !cap.connector) throw Error('Missing connector target for ' + cap.id);
+        expect(permissionModule(cap.operation, cap.connector), cap.id).toBe(group.id);
+        covered.add(cap.id);
+      }
+    }
+  }
+  expect(covered).toContain('feishu-minutes.search');
+  expect(covered).toContain('feishu-task.search');
+  expect(covered).toContain('feishu-mcp.add-comments');
+});
+
+it('uses the personal MCP descriptions in both languages and excludes legacy calendar credentials', () => {
+  const declaration = shippedDeclaration('feishu');
+  if (declaration?.specVersion !== '1.1') throw Error('Expected the published Feishu declaration');
+  const published = {
+    publicActions: pluginPublicActions(declaration.capabilities, declaration.publicActions),
+    declaredCapabilities: declaration.capabilities,
+    capabilityGroups: declaration.capabilityGroups
+  };
+  for (const language of ['zh-CN', 'en-US']) {
+    const groups = feishuAccountPermissionGroups(published, language);
+    const entries = groups
+      .filter((group) => group.id.startsWith('mcp-'))
+      .flatMap((group) => group.entries);
+    expect(entries.find((entry) => entry.id === 'feishu-mcp.search-user')?.title).toBe(
+      language === 'zh-CN' ? '搜索同事' : 'Search for colleagues'
+    );
+    expect(entries.map((entry) => entry.description).join(' ')).not.toMatch(
+      /inputSchema|arguments/i
+    );
+  }
+  expect(
+    feishuAccountPermissionGroups(published, 'zh-CN', true).some((group) =>
+      group.id.startsWith('mcp-')
+    )
+  ).toBe(false);
 });

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useAuth } from '@keeco/shared/auth';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   announceProjectsChanged,
   assignSessionProject
@@ -100,18 +101,29 @@ export function useSessionPins() {
     () => '[]'
   );
   const ids = useMemo(() => parsePins(raw), [raw]);
-  function toggle(id: string) {
-    if (!identity) throw new Error('请先登录后再置顶会话。');
-    const latest = parsePins(readPins(key));
+  function update(targets: readonly string[], pinned?: boolean) {
+    if (!identity) throw new Error(interfaceCopy('请先登录。'));
+    const latest = new Set(parsePins(readPins(key)));
+    let changed = false;
+    for (const id of targets) {
+      const add = pinned ?? !latest.has(id);
+      if (latest.has(id) === add) continue;
+      if (add) latest.add(id);
+      else latest.delete(id);
+      changed = true;
+    }
+    if (!changed) return;
     try {
-      localStorage.setItem(
-        key,
-        JSON.stringify(latest.includes(id) ? latest.filter((item) => item !== id) : [...latest, id])
-      );
+      localStorage.setItem(key, JSON.stringify([...latest]));
     } catch {
-      throw new Error('无法保存置顶设置，请检查浏览器存储后重试。');
+      throw new Error(interfaceCopy('无法保存置顶设置，请检查浏览器存储后重试。'));
     }
     window.dispatchEvent(new Event('keeco-session-pins-changed'));
   }
-  return { ids, toggle, identity };
+  return {
+    ids,
+    identity,
+    toggle: (id: string) => update([id]),
+    setPinned: (targets: readonly string[], pinned: boolean) => update(targets, pinned)
+  };
 }

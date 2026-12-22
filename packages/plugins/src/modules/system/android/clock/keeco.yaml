@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-clock
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 系统时钟
+  description: 请 Android 系统时钟设置闹钟。将本地时间和标签交给时钟应用，由你核对是否保存。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Android System clock
+      description: Ask the Android Clock app to set an alarm using a local time and label. Check in Clock whether it was saved.
+  tags:
+    zh-CN:
+      - Android
+      - 系统时钟
+      - 闹钟
+    en:
+      - Android
+      - Clock
+      - Alarm
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-clock
+        name: '@keeco/plugins/android-clock'
+  platforms: [android]
+  operations:
+    clock.alarm:
+      kind: application
+      entry: keeco-system-android-clock
+      version: 1.0.0
+      title: 请系统时钟设置闹钟
+      description: 把指定的本地小时、分钟和标签交给 Android 时钟应用。只能确认请求已发出，无法验证闹钟是否已保存。
+      operation: clock.alarm
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/clock.alarm
+      permissions:
+        device:
+          resourceType: device
+          action: clock.alarm

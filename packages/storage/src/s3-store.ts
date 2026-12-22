@@ -363,11 +363,27 @@ export class S3ObjectStore implements ObjectStore {
   }
 }
 
+const XML_NAMED_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&'
+};
+
 function decodeXmlEntities(text: string): string {
-  return text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+  return text.replace(
+    /&(lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#[0-9]+);/g,
+    (match, entity: string) => {
+      if (entity.startsWith('#')) {
+        const code = entity.startsWith('#x')
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10);
+        return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : match;
+      }
+      return XML_NAMED_ENTITIES[entity] ?? match;
+    }
+  );
 }

@@ -16,10 +16,15 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
+import { seedHistoricalSession } from './helpers/retired-execution/historical-schema.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -47,6 +52,8 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
     schema,
     throughVersion ? { throughVersion } : undefined
   );
+  // The current session store selects columns a pinned schema predates.
+  if (throughVersion) await applyCurrentSessionColumns(pool);
   return pool;
 }
 
@@ -103,7 +110,6 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
 
   it('preserves historical aliases while refusing a new writer or rebinding in PostgreSQL', async () => {
     const pool = await freshSchema('0179');
-    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     const base = {
       sessionId,
@@ -114,8 +120,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
       title: '历史来源',
       now
     };
-    await store.createSession(base);
-    // Explicit pre-cutover fixture; production creation never writes this kind.
+    await seedHistoricalSession(pool, base);
     await pool.query(
       `INSERT INTO session_aliases (tenant_id,source_kind,source_id,session_id)
       VALUES ($1,'assistant','old-source',$2)`,
@@ -123,7 +128,9 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
+    const store = pgSessionStore(pool);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
       sessionId
     );
@@ -387,6 +394,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     // Verify its rerun at its own schema version, then upgrade normally.
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
     const store = pgSessionStore(pool);
     const sessionId = newEntityId();

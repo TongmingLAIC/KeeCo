@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
+  FsObjectStore,
   InMemoryObjectStore,
   ObjectStoreError,
   S3ObjectStore,
@@ -206,6 +209,81 @@ describe('S3ObjectStore prefix, endpoint, and list handling', () => {
     ]);
     await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
     await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
+  });
+
+  it('decodes &apos;, numeric XML entities, and continuation tokens without double-decoding', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (requestedUrls.length === 1) {
+        return new Response(
+          '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>' +
+            '<IsTruncated>true</IsTruncated>' +
+            '<NextContinuationToken>tok&apos;&#x2b;1</NextContinuationToken>' +
+            '<Contents><Key>traces/a&apos;s &#x27;file&#x27; &amp;apos;.bin</Key></Contents>' +
+            '</ListBucketResult>',
+          { status: 200, headers: { 'content-type': 'application/xml' } }
+        );
+      }
+      return xmlListResponse(['traces/b&#39;s.bin']);
+    });
+
+    const store = new S3ObjectStore(baseConfig);
+    const keys = await store.list('');
+
+    expect(keys).toEqual(["a's 'file' &apos;.bin", "b's.bin"]);
+    expect(requestedUrls[1]).toContain('continuation-token=tok%27%2B1');
+  });
+});
+
+describe('FsObjectStore', () => {
+  it('lists legitimate .tmp keys while hiding atomic staging files and rejecting invalid prefixes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-fs-object-store-'));
+    try {
+      const store = new FsObjectStore(dir);
+      await store.put('exports/report.tmp', Buffer.from('draft'));
+      await store.put('exports/normal.bin', Buffer.from('ok'));
+      await writeFile(join(dir, 'exports', `normal.bin.${'a'.repeat(32)}.tmp`), Buffer.from('wip'));
+
+      expect(await store.list('exports/')).toEqual(['exports/normal.bin', 'exports/report.tmp']);
+      await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
+      await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes unrelated directories during prefix listing and handles partial, missing, and non-directory prefixes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-fs-object-store-prune-'));
+    const unrelatedDir = join(dir, 'tenant=other', 'restricted');
+    try {
+      const store = new FsObjectStore(dir);
+      await store.put('tenant=target/date=2026-12-11/a.bin', Buffer.from('a'));
+      await store.put('tenant=target/date=2026-12-11/nested/b.bin', Buffer.from('b'));
+      await store.put('tenant=target/doc-file.bin', Buffer.from('doc'));
+      await store.put('tenant=target/docs/sub.bin', Buffer.from('sub'));
+      await store.put('tenant=target/other/skip.bin', Buffer.from('skip'));
+
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        await mkdir(unrelatedDir, { recursive: true });
+        await chmod(unrelatedDir, 0o000);
+      }
+
+      expect(await store.list('tenant=target/date=2026-12-11/')).toEqual([
+        'tenant=target/date=2026-12-11/a.bin',
+        'tenant=target/date=2026-12-11/nested/b.bin'
+      ]);
+      expect(await store.list('tenant=target/doc')).toEqual([
+        'tenant=target/doc-file.bin',
+        'tenant=target/docs/sub.bin'
+      ]);
+      expect(await store.list('tenant=target/date=2026-12-11/a.bin/child')).toEqual([]);
+      expect(await store.list('tenant=missing/date=2026-12-11/')).toEqual([]);
+    } finally {
+      await chmod(unrelatedDir, 0o700).catch(() => {});
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

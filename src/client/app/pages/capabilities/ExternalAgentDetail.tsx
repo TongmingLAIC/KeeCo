@@ -10,14 +10,14 @@ import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import {
   externalAgentDisplay,
-  agentStateLabels
+  externalAgentStatusLabel
 } from '../../permissions/externalAgentPresentation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
@@ -168,7 +168,7 @@ export function ExternalAgentDetail({
         name={externalAgentDisplay(agent).name}
         publisher={copy('本机外部智能体')}
         description={externalAgentDisplay(agent).description}
-        icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
+        icon={<img src={externalAgentIcon(agent)} alt="" />}
         actions={
           <>
             {canEnable && (
@@ -202,7 +202,12 @@ export function ExternalAgentDetail({
           agent.available &&
           !checking &&
           !error && (
-            <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
+            <Button
+              presentation="catalog-primary"
+              type="primary"
+              icon={<MessageCircle size={16} />}
+              onClick={onStart}
+            >
               {copy('立即试用')}
             </Button>
           )
@@ -219,7 +224,7 @@ export function ExternalAgentDetail({
           {
             label: copy('连接状态'),
             value: copy(
-              error ? '待确认' : checking ? '正在检查连接…' : agentStateLabels[agent.state]
+              error ? '待确认' : checking ? '正在检查连接…' : externalAgentStatusLabel(agent)
             )
           },
           ...(/^https:\/\//i.test(agent.installationUrl)

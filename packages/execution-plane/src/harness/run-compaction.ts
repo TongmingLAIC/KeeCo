@@ -50,6 +50,7 @@ import {
 import { codingResultView } from '../coding-current-run-context.js';
 import { hasToolResultFailure } from '../tool-result-preview.js';
 import { nativeResultText } from './tool-content.js';
+import { shortenToolResultText } from './tool-result-excerpt.js';
 
 export interface NativeRunCompaction {
   (input: {
@@ -356,7 +357,22 @@ export function selectRunCompaction(
   const assistants = messages.flatMap((message, index) =>
     message.role === 'assistant' ? [index] : []
   );
-  const keepFrom = overflow ? messages.length : (assistants.at(-2) ?? 0);
+  const lastAssistant = assistants.at(-1);
+  const recovering =
+    lastAssistant !== undefined &&
+    messages
+      .slice(lastAssistant + 1)
+      .some(
+        (message) =>
+          message.source.kind === 'runtime-notice' &&
+          message.source.outputRecovery?.afterMessageId === messages[lastAssistant]!.id
+      );
+  // A pending continuation needs its exact visible prefix and its dispatch boundary.
+  const keepFrom = overflow
+    ? recovering
+      ? lastAssistant
+      : messages.length
+    : (assistants.at(-2) ?? 0);
   const currentRuntimeContext = messages.findLastIndex(
     (message) => message.source.kind === 'runtime-context'
   );
@@ -432,7 +448,7 @@ function shortenedToolResult(message: Message): Message {
       block.type === 'text' && block.text.length > 4_096
         ? {
             ...block,
-            text: `${block.text.slice(0, 2_000)}\n…[${block.text.length - 3_000} characters omitted]…\n${block.text.slice(-1_000)}`
+            text: shortenToolResultText(block.text)
           }
         : block
     )

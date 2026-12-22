@@ -21,7 +21,7 @@ import {
 } from '@keeco/execution-plane';
 import type { Pool } from 'pg';
 import { executableAgentConfigs } from './agent-center.js';
-import { mayUseAgentCardRelease } from './agent-release-grants.js';
+import { grantedAgentReleaseIds } from './agent-release-grants.js';
 
 export const isSharedAgentTenant = (member: ResourceIdentityMember) =>
   member.kind === 'team' || member.kind === 'organization';
@@ -32,19 +32,14 @@ export const memberResourceSource = (member: ResourceIdentityMember) => ({
   kind: member.kind
 });
 
-export const mayUseMemberAgentRelease = (
+export async function mayUseMemberAgentRelease(
   pool: Pool,
   member: ResourceIdentityMember,
   release: AgentReleaseRecord
-) =>
-  member.kind === 'organization' && release.audience === 'store'
-    ? mayUseAgentCardRelease(
-        pool,
-        { tenantId: member.tenant_id, userId: member.id },
-        release.agentId,
-        release.id
-      )
-    : Promise.resolve(release.audience !== 'personal' || release.createdBy === member.id);
+) {
+  const actor = { tenantId: member.tenant_id, userId: member.id };
+  return (await grantedAgentReleaseIds(pool, actor, [release])).has(release.id);
+}
 
 export async function listEnterpriseMemberAgents(
   deps: {
@@ -60,7 +55,8 @@ export async function listEnterpriseMemberAgents(
     member.tenant_id,
     deps.checkGraph,
     member.id,
-    (release) => mayUseMemberAgentRelease(deps.pool, member, release)
+    (releases) =>
+      grantedAgentReleaseIds(deps.pool, { tenantId: member.tenant_id, userId: member.id }, releases)
   );
   const agents: AccountResourceCatalogEntry[] = [];
   for (const agent of await deps.agents.listAgents(member.tenant_id)) {

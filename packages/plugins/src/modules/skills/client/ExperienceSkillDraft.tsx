@@ -14,6 +14,7 @@ import {
   type PrivateSkillDraft
 } from '@keeco/shared/api/types/conversion';
 import { useCurrentUser } from '@keeco/shared/auth';
+import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import './ExperienceSkillDraft.css';
 
 const terminal = new Set(['completed', 'failed', 'cancelled']);
@@ -151,24 +152,32 @@ function ScopedExperienceSkillDraft({
     }
   }
 
-  useEffect(() => {
-    if (!open || !job?.id || terminal.has(job.status)) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
-      void conversionApi.getJob(job.id).then(
-        (next) => {
-          if (!cancelled) setJob(next);
-        },
-        (reason) => {
-          if (!cancelled) setError(messageOf(reason));
-        }
-      );
-    }, 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [open, job?.id, job?.status]);
+  const jobRef = useRef(job);
+  jobRef.current = job;
+  useIdlePoll({
+    enabled: Boolean(open && job?.id && !terminal.has(job.status)),
+    immediate: false,
+    resetKey: job?.id ?? null,
+    intervalMs: 2500,
+    idleIntervalsMs: [2500, 5000, 10000],
+    maxErrorIntervalMs: 15000,
+    onError: (reason) => {
+      if (alive.current) setError(messageOf(reason));
+    },
+    poll: async ({ signal }) => {
+      const currentJob = jobRef.current;
+      if (!currentJob?.id) return 'stop';
+      const next = await conversionApi.getJob(currentJob.id);
+      if (signal.aborted || !alive.current || jobRef.current?.id !== currentJob.id) return 'stop';
+      const stabilized = keepUnchangedJson(currentJob, next);
+      if (stabilized !== currentJob) {
+        jobRef.current = stabilized;
+        setJob(stabilized);
+      }
+      if (terminal.has(next.status)) return 'stop';
+      return stabilized !== currentJob ? 'active' : 'idle';
+    }
+  });
 
   const productReady =
     job?.status === 'completed' &&

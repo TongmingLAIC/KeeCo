@@ -48,7 +48,7 @@ export function sourceFingerprint(coordinates: string[], files: RawImportFile[])
 
 /** Compare two semver-like `x.y.z` strings; returns negative/zero/positive. */
 export function compareVersions(left: string, right: string): number {
-  const parse = (value: string) => value.split(/[.+-]/)[0]!.split('.').map(Number);
+  const parse = (value: string) => value.split(/[+-]/)[0]!.split('.').map(Number);
   const a = parse(left);
   const b = parse(right);
   for (let index = 0; index < 3; index += 1) {

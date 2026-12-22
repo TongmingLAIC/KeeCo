@@ -244,3 +244,43 @@ it('rejects a missing run, another session and a missing ledger', async () => {
     reason: 'session_ledger_unavailable'
   });
 });
+
+it('batches fresh authorization reads without returning the transcript or trusting prior keys', async () => {
+  expect(await runs.revalidateSessionRun(runId, sessionId)).toEqual({ ok: true });
+  const reads: { operation: string; statements: number; readBytes: number }[] = [];
+  const stop = db.observeOperations((event) => reads.push(event));
+  expect(await runs.revalidateSessionRun(runId, sessionId)).toEqual({ ok: true });
+  stop();
+  expect(reads).toMatchObject([{ operation: 'transaction', statements: 2 }]);
+  expect(reads[0]!.readBytes).toBeLessThan(10000);
+
+  await db.query(
+    "UPDATE agent_runs SET input=json_set(input,'$.principal.subject.id',?) WHERE id=?",
+    [newEntityId(), runId]
+  );
+  expect(await runs.revalidateSessionRun(runId, sessionId)).toMatchObject({
+    ok: false,
+    reason: 'session_authorization_revoked'
+  });
+});
+
+it('checks a newly attached peer ceiling after preparing the ordinary reads', async () => {
+  expect(await runs.revalidateSessionRun(runId)).toEqual({ ok: true });
+  await db.query(
+    `INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,created_at,updated_at)
+      VALUES(?,?,?,0,'human',?,?,'advance','{}',?,?)`,
+    [
+      newEntityId(),
+      sessionId,
+      principal.tenantId,
+      principal.subject.id,
+      JSON.stringify({ peerAccess: null }),
+      new Date().toISOString(),
+      new Date().toISOString()
+    ]
+  );
+  expect(await runs.revalidateSessionRun(runId)).toMatchObject({
+    ok: false,
+    reason: 'peer_session_authorization_revoked'
+  });
+});

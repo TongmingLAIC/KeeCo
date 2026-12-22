@@ -77,7 +77,7 @@ it('applies the Windows installer patch without modifying electron-builder templ
       join(root, 'nsis-templates/include/extractAppPackage.nsh'),
       'utf8'
     );
-    expect(extraction).toContain('$(keecoCopyFailed)');
+    expect(extraction).toContain('$(keecoExtractFailed)');
     expect(extraction).not.toContain('$(appCannotBeClosed)');
     expect(await readFile(upstream, 'utf8')).toBe(original);
   } finally {
@@ -91,6 +91,10 @@ it('packages workspaces without links while preserving module identity and manif
     await mkdir(join(root, 'packages/example/dist'), { recursive: true });
     await mkdir(join(root, 'packages/example/assets/skills/demo'), { recursive: true });
     await mkdir(join(root, 'packages/example/dist/host'), { recursive: true });
+    await mkdir(join(root, 'packages/example/dist/releases/demo/references'), { recursive: true });
+    await writeFile(join(root, 'packages/example/dist/package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'packages/example/dist/releases/demo/keeco.yaml'), 'demo');
+    await writeFile(join(root, 'packages/example/dist/releases/demo/references/help.md'), 'help');
     await mkdir(join(root, 'node_modules/@keeco'), { recursive: true });
     await writeFile(
       join(root, 'packages/example/package.json'),
@@ -101,6 +105,7 @@ it('packages workspaces without links while preserving module identity and manif
         exports: {
           '.': './dist/index.js',
           './keeco.yaml': './assets/keeco.yaml',
+          './demo': './dist/releases/demo/keeco.yaml',
           './icon.svg': './assets/icon.svg'
         },
         files: ['dist', 'assets', 'dist/host/serve.py', 'dist/host/library.tar.gz']
@@ -108,7 +113,7 @@ it('packages workspaces without links while preserving module identity and manif
     );
     await writeFile(
       join(root, 'packages/example/dist/index.js'),
-      'export const url = import.meta.url; export const singleton = {}; export default singleton;'
+      "export const url = import.meta.url; export const singleton = {}; export default singleton; export const demo = import.meta.resolve('@keeco/example/demo');"
     );
     await writeFile(join(root, 'packages/example/assets/keeco.yaml'), 'icon: icon.svg');
     await writeFile(join(root, 'packages/example/assets/icon.svg'), '<svg/>');
@@ -132,7 +137,8 @@ it('packages workspaces without links while preserving module identity and manif
         '-e',
         `import assert from 'node:assert/strict';
        import { readFileSync } from 'node:fs';
-       import value, { singleton, url } from '@keeco/example';
+       import value, { singleton, url, demo } from '@keeco/example';
+       assert.equal(readFileSync(new URL('references/help.md', demo), 'utf8'), 'help');
        import original from './packages/example/dist/index.js';
        assert.equal(value, original); assert.equal(singleton, original);
        assert.ok(url.endsWith('/packages/example/dist/index.js'));

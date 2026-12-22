@@ -1,5 +1,5 @@
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { rankSessionCatalog } from '@keeco/contracts';
+import { catalogDiscoveryTools, rankSessionCatalog } from '@keeco/contracts';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import type { PromptAssembly } from '@keeco/harness/runtime/context';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
@@ -169,7 +169,7 @@ export async function applySessionStrategies(
         ![
           'tools.load',
           'skill.read',
-          'catalog.search',
+          ...catalogDiscoveryTools,
           'catalog.consult',
           'session.delegate'
         ].includes(tool.name)

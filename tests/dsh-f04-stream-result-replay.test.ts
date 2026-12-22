@@ -262,14 +262,46 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     ]);
   });
 
-  it('delivers a large Unicode reasoning summary before settlement when lookup text is deferred', async () => {
+  it('signals private reasoning once per stream and clears it on reset and failure', async () => {
+    const suffix = 'thinking';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    client.script = {
+      kind: 'fail',
+      deltas: [{ reasoning: 'private' }, { reasoning: 'thought' }],
+      error: 'provider_truncated'
+    };
+    const gate = Promise.withResolvers<void>();
+    client.waitBeforeResponse = gate.promise;
+    const pending = collect(streamOptions(suffix));
+    try {
+      await until(() => previews.length > 0);
+      expect(previews).toMatchObject([{ modelThinking: true, chunkIndex: 0, delta: '' }]);
+      expect(previewHub.currentModelStatuses(previewSessionId)).toEqual(previews);
+      const request = client.calls.at(-1)!;
+      request.onDelta?.({ reset: true });
+      await until(() => previews.at(-1)?.modelThinking === false);
+      expect(previewHub.currentModelStatuses(previewSessionId)).toEqual([]);
+      request.onDelta?.({ reasoning: 'replacement' });
+      await until(() => previews.at(-1)?.modelThinking === true);
+    } finally {
+      gate.resolve();
+      client.waitBeforeResponse = undefined;
+      await pending;
+    }
+    expect(previews.map((frame) => frame.modelThinking)).toEqual([true, false, true, false]);
+    expect(previews.every((frame) => frame.delta === '')).toBe(true);
+    expect(previewHub.currentModelStatuses(previewSessionId)).toEqual([]);
+  });
+
+  it('streams a public summary and short text before settlement even with lookup tools', async () => {
     const suffix = 'lookup-reasoning-preview';
     await bridgeRun(suffix);
     previews.length = 0;
     const summary = '查'.repeat(2047) + '📄' + '正在核对可用能力。'.repeat(700);
     client.script = {
       kind: 'stream',
-      deltas: [{ reasoningSummary: summary }],
+      deltas: [{ reasoningSummary: summary }, { text: '已核对。' }],
       response: {
         content: '已核对。',
         reasoningSummary: summary,
@@ -290,12 +322,15 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     } satisfies GenerateOptions;
     const pending = collect(options);
     try {
-      await until(() => previews.some((frame) => frame.contentKind === 'reasoning_summary'));
+      await until(() => previews.some((frame) => frame.contentKind === 'text'));
       expect(rowOf(suffix, dispatchCallId(options))?.receipt).toBeFalsy();
       const received = previews.filter((frame) => frame.contentKind === 'reasoning_summary');
       expect(received.map((frame) => frame.chunkIndex)).toEqual(received.map((_, index) => index));
       expect(received.every((frame) => frame.delta.isWellFormed())).toBe(true);
       expect(received.map((frame) => frame.delta).join('')).toBe(summary);
+      expect(previews.filter((frame) => frame.contentKind === 'text')).toMatchObject([
+        { chunkIndex: received.length, delta: '已核对。' }
+      ]);
     } finally {
       gate.resolve();
       client.waitBeforeResponse = undefined;

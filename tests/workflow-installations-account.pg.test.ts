@@ -82,6 +82,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       };
       const personal = await publish(owner.tenantId, owner.id, 'Personal workflow');
       const shared = await publish(team.id, team.contextId, 'Team workflow');
+      await pool.query(
+        `INSERT INTO enterprise_resource_grants(
+           id,tenant_id,kind,resource_id,resource_binding,scope,subject_id,granted_by_account_id
+         ) VALUES ($1,$2,'Workflow',$3,$3,'tenant',$2,$4)`,
+        [newEntityId(), team.id, shared.workflowId, owner.accountId]
+      );
       const path = '/api/self/v1/workflow-installations';
       const install = ({ workflowId, releaseId }: typeof personal) => ({ workflowId, releaseId });
       const own = await request(path, install(personal), 201);

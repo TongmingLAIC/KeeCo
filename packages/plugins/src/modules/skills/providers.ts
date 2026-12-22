@@ -1,5 +1,9 @@
 import { Service, type Context } from '@keeco/cordis';
-import { lookupInstalledSkill, type InstalledSkillCatalog } from '@keeco/contracts';
+import {
+  lookupInstalledSkill,
+  type InstalledSkillCatalog,
+  type SessionCatalogItem
+} from '@keeco/contracts';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 export interface SessionSkillActor {
   tenantId: string;
@@ -7,7 +11,10 @@ export interface SessionSkillActor {
   authentication?: ExecutionPrincipal['accountAuthentication'];
 }
 
-export type InstalledSkillProvider = (actor: SessionSkillActor) => Promise<InstalledSkillCatalog>;
+export interface SessionSkillCatalog extends InstalledSkillCatalog {
+  unavailableItems?: SessionCatalogItem[];
+}
+export type InstalledSkillProvider = (actor: SessionSkillActor) => Promise<SessionSkillCatalog>;
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -33,17 +40,22 @@ export class SessionSkillProviders extends Service {
     }, 'sessionSkills.registerProvider');
   }
 
-  async list(actor: SessionSkillActor): Promise<InstalledSkillCatalog> {
+  async list(
+    actor: SessionSkillActor,
+    options?: { includeUnavailableItems?: boolean }
+  ): Promise<SessionSkillCatalog> {
     const entries = [...this.sources];
     const results = await Promise.allSettled(
       entries.map(([, source]) => Promise.resolve().then(() => source.read(actor)))
     );
-    const catalog: InstalledSkillCatalog = { data: [], unavailable: [] };
+    const catalog: SessionSkillCatalog = { data: [], unavailable: [] };
     for (const [index, result] of results.entries()) {
       const [name, source] = entries[index]!;
       if (result.status === 'fulfilled' && this.sources.get(name) === source) {
         catalog.data.push(...result.value.data);
         catalog.unavailable.push(...result.value.unavailable);
+        if (options?.includeUnavailableItems && result.value.unavailableItems?.length)
+          (catalog.unavailableItems ??= []).push(...result.value.unavailableItems);
       } else catalog.unavailable.push(name);
     }
     return catalog;

@@ -2,6 +2,7 @@ import { enterpriseAuthoringOperation } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   credentialAudienceFor,
+  getManagementGeneration,
   managementRequestHeaders,
   MANAGEMENT_SESSION_EXPIRED
 } from './credentialAudience';
@@ -15,13 +16,96 @@ import {
   reportServiceReachable,
   setServiceProbe
 } from './serviceAvailability';
-import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
+import {
+  classifyAuthChallenge,
+  getSessionGeneration,
+  isSessionAttemptPending,
+  markSessionAbsent,
+  requestAuthChallenge
+} from './session';
 import { getActiveTenantScope } from './tenantScope';
 import { fetchReadWithRecovery } from './readRecovery';
 import { handleMobileNativeApiRequest } from './mobileNativeTransport';
 import { withRequestDeadline } from './requestDeadline';
 
 export const TENANT_CONTEXT_QUERY = 'tenantId';
+const SESSION_PROBE = '/api/center/v1/me';
+
+type SessionProbe = (signal: AbortSignal) => Promise<Response | null>;
+const webSession: SessionProbe = (signal) =>
+  apiResponse(SESSION_PROBE, {
+    method: 'GET',
+    tolerate401: true,
+    inheritTenantScope: false,
+    signal
+  });
+// A disappearing native bridge must not fall back to checking a browser cookie.
+const nativeSession: SessionProbe = (signal) =>
+  handleMobileNativeApiRequest('GET', SESSION_PROBE, signal);
+
+let sessionCheck:
+  { generation: number; probe: SessionProbe; expired: Promise<boolean> } | undefined;
+
+/** Resource credentials can fail independently of the signed-in account. */
+function confirmSessionExpiry(generation: number, probe: SessionProbe): Promise<boolean> {
+  if (sessionCheck?.generation === generation && sessionCheck.probe === probe)
+    return sessionCheck.expired;
+  const expired: Promise<boolean> = withRequestDeadline(undefined, 5_000, async (signal) => {
+    const response = await probe(signal);
+    if (response?.status === 401) return !isMissingTenantContext(await parseBody(response));
+    void response?.body?.cancel().catch(() => {});
+    return false;
+  })
+    .catch(() => false)
+    .finally(() => {
+      if (sessionCheck?.expired === expired) sessionCheck = undefined;
+    });
+  sessionCheck = { generation, probe, expired };
+  return expired;
+}
+
+// A late logout Set-Cookie would otherwise erase a newer login even if the
+// client discards the response. Serialize cookie writes across same-origin tabs.
+let cookieWrite: Promise<void> = Promise.resolve();
+async function fetchWithSessionCookie(
+  path: string,
+  url: string,
+  init: RequestInit,
+  generation: number
+): Promise<Response> {
+  const management =
+    path === '/api/v1/auth/management-session' &&
+    (init.method === 'POST' || init.method === 'DELETE');
+  if (
+    !management &&
+    (init.method !== 'POST' ||
+      !/^\/api\/(?:center\/)?v1\/auth\/(?:logout|login|register|active|email-otp\/verify|[^/]+\/(?:callback|complete))$/.test(
+        path
+      ))
+  )
+    return observedFetch(url, init);
+  const write = () => {
+    if (management && (generation !== getSessionGeneration() || isSessionAttemptPending()))
+      throw new DOMException('Session changed', 'AbortError');
+    return withRequestDeadline(init.signal, path.endsWith('/logout') ? 15_000 : 30_000, (signal) =>
+      observedFetch(url, { ...init, signal })
+    );
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks)
+    return navigator.locks.request('keeco-session-cookie', write);
+  // This queue cannot order a logout response against another tab's login.
+  if (path.endsWith('/logout')) {
+    const headers = new Headers(init.headers);
+    headers.set('X-KeeCo-Logout', 'revoke-only');
+    init.headers = headers;
+  }
+  const response = cookieWrite.then(write);
+  cookieWrite = response.then(
+    () => {},
+    () => {}
+  );
+  return response;
+}
 
 let localSessionRecovery: Promise<Response> | undefined;
 function restoreLocalSession(mode: string | null): Promise<Response> {
@@ -212,6 +296,7 @@ function shouldHideResponseBody(status: number, body: unknown): boolean {
 
 /** Issue an authenticated API request while leaving the response body available for streaming. */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  const generation = getSessionGeneration();
   // Destructure EVERY internal option (not only fetch-shaped ones): whatever
   // crosses into `rest` is spread verbatim into RequestInit, and stray
   // `unauthenticated`/`method` fields would become phantom fetch options.
@@ -270,6 +355,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     headerOverrides.get('X-KeeCo-Credential-Audience') ??
     (query?.scope === 'own' ? 'use' : credentialAudienceFor(path, scopedQuery.enterpriseId));
   const managementHeaders = managementRequestHeaders(path, audience, scopedQuery.enterpriseId);
+  const managementGeneration = getManagementGeneration();
   const nativeResponse = await handleMobileNativeApiRequest(
     method,
     requestURL,
@@ -290,10 +376,13 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   if (nativeResponse) {
     if (await isMobileRuntimeOutage(nativeResponse)) reportServiceOutage();
     else reportServiceReachable();
-    // Same 401 observation as the fetch path: an honest 401 from the trusted
-    // host (no live session) must mark the session absent and surface the
-    // auth challenge exactly like the web backend would, never bypass it.
-    await observeUnauthorized(nativeResponse, { tolerate401, unauthenticated });
+    const ownerCheck = method === 'GET' && (path === SESSION_PROBE || path === '/api/v1/me');
+    await observeUnauthorized(
+      nativeResponse,
+      options,
+      generation,
+      ownerCheck ? undefined : nativeSession
+    );
     return nativeResponse;
   }
 
@@ -329,10 +418,10 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
-      : await observedFetch(requestURL, init);
+      : await fetchWithSessionCookie(path, requestURL, init, generation);
     if (
-      res.status === 401 &&
-      res.headers.get('x-keeco-local-session') === 'required' &&
+      requiresLocalSession(res) &&
+      generation === getSessionGeneration() &&
       !unauthenticated &&
       !tolerate401 &&
       path !== '/api/v1/auth/local-default' &&
@@ -343,11 +432,13 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       init.signal?.throwIfAborted();
       // This particular 401 was returned before the business handler ran.
       // Replay once with the same body/idempotency key, never a failed model call.
+      if (generation !== getSessionGeneration()) return res;
       if (recovered.ok) res = await observedFetch(requestURL, init);
       else if (recovered.status >= 500) res = recovered.clone();
     }
-  } catch {
+  } catch (error) {
     init.signal?.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw markOutageError(
       new ApiError(0, interfaceCopy('网络请求失败，请检查后端服务是否可用'), undefined)
     );
@@ -361,26 +452,48 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       .clone()
       .json()
       .catch(() => null);
-    if (failure?.error?.code === 'management_session_required')
+    if (
+      failure?.error?.code === 'management_session_required' &&
+      generation === getSessionGeneration() &&
+      managementGeneration === getManagementGeneration()
+    )
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
   }
-  await observeUnauthorized(res, { tolerate401, unauthenticated });
+  const directCheck =
+    (method === 'GET' && requestURL === SESSION_PROBE) || requiresLocalSession(res);
+  await observeUnauthorized(res, options, generation, directCheck ? undefined : webSession);
   return res;
+}
+
+function requiresLocalSession(res: Response): boolean {
+  return res.status === 401 && res.headers.get('x-keeco-local-session') === 'required';
 }
 
 async function observeUnauthorized(
   res: Response,
-  options: Pick<RequestOptions, 'tolerate401' | 'unauthenticated'>
+  options: RequestOptions,
+  generation: number,
+  probe?: SessionProbe
 ): Promise<void> {
   if (res.status !== 401 || options.tolerate401 || options.unauthenticated) return;
   const parsed = await parseBody(res.clone());
-  if (isMissingTenantContext(parsed)) return;
+  if (
+    isMissingTenantContext(parsed) ||
+    generation !== getSessionGeneration() ||
+    isSessionAttemptPending()
+  )
+    return;
+  if (probe) {
+    if (!(await confirmSessionExpiry(generation, probe)) || generation !== getSessionGeneration())
+      return;
+  }
   const reason = classifyAuthChallenge();
-  markSessionAbsent();
+  markSessionAbsent('expired');
   requestAuthChallenge(reason);
 }
 
-function isMissingTenantContext(body: unknown): boolean {
+export function isMissingTenantContext(body: unknown): boolean {
+  if (apiProblemBodyCode(body) === 'tenant_context_required') return true;
   return Boolean(
     body &&
     typeof body === 'object' &&

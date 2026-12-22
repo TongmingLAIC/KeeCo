@@ -581,6 +581,94 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect(snapshot.digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('bounds combined read history without changing ledger evidence, failures, writes or dialogue', async () => {
+    const c = ctx();
+    const first = await submit(c, 'history question');
+    if (!first.ok) throw new Error('submit failed');
+    const runId = 'run-1';
+    const calls = [
+      ...Array.from({ length: 24 }, (_, page) => ({
+        tool: 'device.photos.read',
+        value: {
+          records: Array.from({ length: 100 }, (_, i) => ({
+            ref: page * 100 + i,
+            title: '测试内容'.repeat(14)
+          })),
+          cursor: String(page + 1)
+        }
+      })),
+      ...Array.from({ length: 40 }, (_, i) => ({
+        tool: 'catalog.lookup',
+        value: { data: 'x'.repeat(400), i }
+      })),
+      { tool: 'search.query', value: { records: ['latest match'] } },
+      { tool: 'catalog.lookup', value: { data: 'latest data' } },
+      { tool: 'search.query', value: { status: 'failed' } },
+      { tool: 'event.create', value: { status: 'completed', ref: 'keep-write' } }
+    ].map(({ tool, value }, i) => ({
+      callId: 'receipt-' + i,
+      tool,
+      runId,
+      outcome: 'succeeded',
+      invocation: { id: 'invocation-' + i, name: tool, arguments: '{}' },
+      result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+    }));
+    const context = new SessionContextService({
+      store: c.store,
+      admission: c.admission,
+      runs: {
+        getRun: async () => null,
+        getCall: async (_t, _s, _r, id) => calls.find((c) => c.callId === id)!
+      }
+    });
+    await c.store.appendEvents(
+      scope,
+      first.sessionId,
+      calls.map(({ callId, tool }) => ({
+        eventId: callId,
+        itemId: callId,
+        type: 'call.updated',
+        source: { kind: 'run', id: runId, eventId: callId },
+        actor: { type: 'service', id: 'run-projection' },
+        payload: { callId, tool, runId, kind: 'tool', sourceInputSeq: 1 },
+        occurredAt: new Date()
+      }))
+    );
+    await settleRun(c, first.sessionId, runId, 'history answer');
+    await submit(c, 'new request', first.sessionId);
+    await c.projection.advance(scope, first.sessionId);
+    const full = await context.buildSnapshot(scope, first.sessionId);
+    const tools = new Set(['device.photos.read', 'catalog.lookup', 'search.query']);
+    const original = sessionToolEvidence(full.sections);
+    expect(original).toHaveLength(calls.length);
+    for (const maxBytes of [2048, 8192, 32768]) {
+      const options = { readHistory: { tools, maxBytes } };
+      const view = await context.buildSnapshot(scope, first.sessionId, options);
+      expect((await context.buildSnapshot(scope, first.sessionId, options)).digest).toBe(
+        view.digest
+      );
+      const notices = view.sections.filter((s) => s.role === 'notice');
+      const budgeted = notices.filter(
+        (s) => s.sourceItemId !== 'receipt-66' && s.sourceItemId !== 'receipt-67'
+      );
+      expect(Buffer.byteLength(JSON.stringify(budgeted))).toBeLessThanOrEqual(maxBytes);
+      const evidence = sessionToolEvidence(view.sections);
+      expect(evidence.slice(-4)).toEqual(original.slice(-4));
+      expect(
+        evidence.every((e) => original.some((o) => o.digest === e.digest && o.callId === e.callId))
+      ).toBe(true);
+      expect(
+        notices.map((s) => JSON.parse(s.text)).find((s) => s.omittedHistoricalReads)
+          ?.omittedHistoricalReads
+      ).toBe(calls.length - evidence.length);
+      expect(view.sections.filter((s) => s.role !== 'notice')).toEqual(
+        full.sections.filter((s) => s.role !== 'notice')
+      );
+      expect(JSON.stringify(view.sections)).not.toContain('测试内容');
+    }
+    expect((await context.buildSnapshot(scope, first.sessionId)).digest).toBe(full.digest);
+  });
+
   it('carries a failed readback as status when the user continues, and keeps the successful retry as evidence', async () => {
     const c = ctx();
     const first = await submit(c, '创建项目');

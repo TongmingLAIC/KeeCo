@@ -229,6 +229,36 @@ describe('shared browser exports and host configuration', () => {
     const hits = (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'));
     expect(hits).toHaveLength(3);
   });
+  it('checks platform clients loaded by glob and rejects product branches in shared mobile and session code', async () => {
+    const root = await fixture('system-owners', {
+      'apps/mobile/host/trusted-device-bundles.ts': "const active = domain === 'android-health';",
+      'apps/api/src/desktop-file-plugins.ts': "const active = domain === 'windows-files';",
+      'src/client/app/pages/pluginDirectory.ts': "const plugins = ['linux-share'];",
+      'src/client/app/mobileSystemEntry.ts': "const camera = '@keeco/plugins/ios-camera';",
+      'packages/plugins/src/modules/system-shared/discovery/plan.ts':
+        "import '../../system/android/health/device.js';",
+      'packages/plugins/src/modules/system/ios/health/device.ts':
+        "import '../../android/health/device.js';",
+      'src/client/app/pages/capabilities/MobilePluginDetail.tsx':
+        "const custom = pkg.hostKey === 'ios-calendar';",
+      'src/client/app/pages/capabilities/MobileDeviceAccess.tsx':
+        "const custom = pkg.packageKey === 'example';",
+      'src/client/app/session/RunTree.tsx': "const extra = tool === 'device.health.summary';",
+      'packages/plugins/src/modules/system/android/health/client/settings.tsx':
+        "import { readFile } from 'node:fs';",
+      'packages/plugins/src/modules/system/android/health/device.ts':
+        "const read = 'device.health.summary';"
+    });
+    const hits = await rendered(root);
+    expect(hits.filter((line) => line.includes('system-plugin-owner'))).toHaveLength(5);
+    expect(hits.filter((line) => line.includes('system-plugin-dependency'))).toHaveLength(2);
+    expect(hits.filter((line) => line.includes('plugin-detail-owner'))).toHaveLength(2);
+    expect(
+      hits.some(
+        (line) => line.includes('health/client/settings.tsx') && line.includes('client-browser')
+      )
+    ).toBe(true);
+  });
   it('rejects recreating retired implementations or forwarding modules', async () => {
     const root = await fixture('retired-client-owner', {
       'scripts/client-ownership.json': JSON.stringify({
@@ -303,7 +333,7 @@ describe('shared browser exports and host configuration', () => {
       name,
       exports: { './client': { browser: entry, import: entry } }
     });
-  it('keeps console pages private to each plugin while allowing shared UI and host assembly', async () => {
+  it('keeps console routes and pages private to their plugin while allowing shared UI', async () => {
     const modules = 'packages/plugins/src/modules';
     const root = await fixture('console-owner', {
       'src/client/admin/pages/Old.ts': 'export const Old = 1;',
@@ -314,12 +344,23 @@ describe('shared browser exports and host configuration', () => {
       [`${modules}/platform-console/client/routes.ts`]: `
         import '../../console-ui/client/Layout';
         import '../../tenant-console/client/pages/Users';
+        import './pages/Settings';
       `,
+      [`${modules}/platform-console/client/pages/Settings.ts`]: 'export const Settings = 1;',
       [`${modules}/tenant-console/client/pages/Users.ts`]: 'export const Users = 1;',
       [`${modules}/console-ui/client/Layout.ts`]: "import '../../platform-console/client/routes';"
     });
-    const violations = (await rendered(root)).filter((line) => line.includes('console-owner'));
-    expect(violations).toHaveLength(4);
+    const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
+    const blocked = violations
+      .filter((violation) => violation.rule === 'console-owner')
+      .map(({ file, line }) => `${file}:${line}`);
+    expect(blocked.sort()).toEqual([
+      `${modules}/console-ui/client/Layout.ts:1`,
+      `${modules}/platform-console/client/routes.ts:3`,
+      'src/client/admin/pages/Old.ts:0',
+      'src/client/admin/routes.ts:2',
+      'src/client/admin/routes.ts:3'
+    ]);
   });
   it('keeps browser plugin implementations independent of application pages', async () => {
     const root = await fixture('plugin-browser-page', {
@@ -435,6 +476,24 @@ describe('shared browser exports and host configuration', () => {
     expect(violations[0]).toContain(service);
     await writeFile(join(root, bridge), 'const token = process.env.API_KEY;');
     expect((await rendered(root)).join('\n')).toContain(bridge + ':0: yaml-config');
+  });
+  it('limits graphical session keys to static reads by the desktop share driver', async () => {
+    const driver = 'apps/desktop/src/system-share.ts';
+    const service = 'apps/api/src/service.ts';
+    const read = 'const session = [process.env.DISPLAY, process.env.DBUS_SESSION_BUS_ADDRESS];';
+    const root = await fixture('linux-share-session', { [driver]: read, [service]: read });
+    const violations = (await rendered(root)).filter((line) => line.includes('yaml-config'));
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(service);
+    for (const source of [
+      'process.env.KEECO_MCP_TOKEN',
+      'process.env[key]',
+      'process.env.DISPLAY = "other"',
+      'const env = { ...process.env }'
+    ]) {
+      await writeFile(join(root, driver), source);
+      expect((await rendered(root)).join('\n')).toContain(driver + ':0: yaml-config');
+    }
   });
   it.each([
     'process.env.API_KEY',

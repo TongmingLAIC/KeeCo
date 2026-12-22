@@ -13,6 +13,7 @@ import {
   type ReactNode
 } from 'react';
 import { apiGet, apiRequest } from '../../shared/api/client';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import {
   documentCollaborationStateSchema,
@@ -31,12 +32,13 @@ export const useDocumentCollaborationSync = () => useContext(SyncContext);
 
 /** Keep the conversation and all tab children mounted when the working document changes. */
 export function DocumentCollaborationSync({
-  documentId,
+  documentId: requestedDocumentId,
   children
 }: {
   documentId?: string;
   children: ReactNode;
 }) {
+  const documentId = useFileReadOnlyPresentation() ? undefined : requestedDocumentId;
   const { officeCollaborationKey } = useOfficePreview();
   const scope = officeCollaborationKey + ':' + (documentId || 'no-document');
   const [status, setStatus] = useState<{ scope: string; sync: Sync }>();

@@ -26,10 +26,14 @@ export function MatterFactStatus({ validity }: { validity: string }) {
 export function MatterFactDetails({
   sourceRef,
   recordedAt,
+  occurredAt,
+  recordedBy,
   recordKey
 }: {
   sourceRef: string;
   recordedAt: string;
+  occurredAt?: string;
+  recordedBy?: string;
   recordKey?: string;
 }) {
   return (
@@ -57,6 +61,28 @@ export function MatterFactDetails({
             </time>
           </dd>
         </div>
+        {recordedBy ? (
+          <div>
+            <dt>记录人</dt>
+            <dd>{recordedBy}</dd>
+          </div>
+        ) : null}
+        {occurredAt ? (
+          <div>
+            <dt>发生时间</dt>
+            <dd>
+              <time dateTime={occurredAt}>
+                {new Date(occurredAt).toLocaleString(interfaceLocale(), {
+                  year: 'numeric',
+                  month: 'numeric',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })}
+              </time>
+            </dd>
+          </div>
+        ) : null}
         {recordKey ? (
           <div>
             <dt>字段</dt>

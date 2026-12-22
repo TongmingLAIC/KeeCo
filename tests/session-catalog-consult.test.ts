@@ -10,6 +10,40 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import {
+  registeredSessionDelegates,
+  sessionRuntimeSummaries
+} from '../apps/api/src/session-catalog.js';
+
+it('pushes a live resource search down to its delegate provider', async () => {
+  const agents = vi.fn(async () => []);
+  const skills = vi.fn(async () => ({ data: [], unavailable: [] }));
+  const read = registeredSessionDelegates(
+    { registerProvider: vi.fn(), list: agents } as unknown as Parameters<
+      typeof registeredSessionDelegates
+    >[0],
+    skills,
+    () => null,
+    { store: async () => null, pins: () => null }
+  );
+  const principal: ExecutionPrincipal = {
+    tenantId: newEntityId(),
+    workspaceId: 'isolated',
+    subject: { kind: 'user', id: newEntityId() },
+    source: 'http-session',
+    delegatedBy: null
+  };
+  const model = {} as Parameters<typeof sessionRuntimeSummaries>[2];
+  await sessionRuntimeSummaries(read, principal, model, 'agent');
+  expect(agents).toHaveBeenCalledExactlyOnceWith(principal, undefined, model);
+  expect(skills).not.toHaveBeenCalled();
+  await sessionRuntimeSummaries(read, principal, model, 'skill');
+  expect(agents).toHaveBeenCalledTimes(1);
+  expect(skills).toHaveBeenCalledTimes(1);
+  await sessionRuntimeSummaries(read, principal, model);
+  expect(agents).toHaveBeenCalledTimes(2);
+  expect(skills).toHaveBeenCalledTimes(2);
+});
 
 it('pins an installed consultation target and limits the child to the parent model without tools', async () => {
   const principal: ExecutionPrincipal = {

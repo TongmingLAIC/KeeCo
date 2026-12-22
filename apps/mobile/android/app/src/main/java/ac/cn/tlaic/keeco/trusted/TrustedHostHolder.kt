@@ -3,7 +3,6 @@ package ac.cn.tlaic.keeco.trusted
 import android.content.Context
 import android.util.Log
 import org.json.JSONObject
-import java.io.DataInputStream
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -127,9 +126,10 @@ object TrustedHostHolder {
         return { entry, payload ->
             if (owner.isCloseStarted) null else try {
                 when (entry) {
-                    "model.check", "model.provider.discover", "plugin.packages.list", "plugin.installations.list" ->
+                    "model.check", "model.provider.discover", "model.provider.importGateway",
+                    "plugin.packages.list", "plugin.installations.list" ->
                         owner.invoke(entry, payload, 35_000L)
-                    "account.resources" -> owner.invoke(entry, payload, 130_000L)
+                    "feishu.personal", "account.resources" -> owner.invoke(entry, payload, 130_000L)
                     "peer.command" -> {
                         val command = JSONObject(payload ?: "{}")
                         val input = command.optJSONObject("input")
@@ -459,8 +459,8 @@ object TrustedHostHolder {
                 }
             }
             val appContext = context.applicationContext
-            val bundle = readAsset(appContext, "keeco/trusted-identity.js")
-            val dispatch = readAsset(appContext, "keeco/trusted-dispatch.js")
+            val bundle = TrustedScript(appContext, "keeco/trusted-identity.js")
+            val dispatch = TrustedScript(appContext, "keeco/trusted-dispatch.js").text()
             val sink = AtomicReference<((String, String) -> Unit)?>()
             val rawBinding = try {
                 KeecoSqliteBinding.open(databaseFile(appContext))
@@ -573,15 +573,6 @@ object TrustedHostHolder {
         val current = held.get() ?: return false
         return !current.host.isCloseStarted
     }
-
-    private fun readAsset(context: Context, path: String): String =
-        DataInputStream(context.assets.open(path)).use { input ->
-            // AssetInputStream reports the exact remaining asset length.
-            val bytes = ByteArray(input.available())
-            input.readFully(bytes)
-            check(input.read() == -1) { "trusted asset length mismatch" }
-            String(bytes, Charsets.UTF_8)
-        }
 }
 
 /** A live handle: the serialized host plus the platform keystore. */

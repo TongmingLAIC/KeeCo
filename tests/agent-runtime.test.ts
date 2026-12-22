@@ -222,6 +222,25 @@ describe('domain rules', () => {
       validateToolArguments({ type: 'object', properties: { count: { type: 'integer' } } }, coerced)
     ).toBeNull();
   });
+
+  it('enforces additionalProperties: false without properties and ignores Object.prototype keys', () => {
+    expect(
+      validateToolArguments({ type: 'object', additionalProperties: false }, { unexpected: 1 })
+    ).toContain('not an allowed property');
+    expect(validateToolArguments({ type: 'object', additionalProperties: false }, {})).toBeNull();
+    expect(
+      validateToolArguments(
+        { type: 'object', properties: { text: { type: 'string' } }, additionalProperties: false },
+        { text: 'hi', toString: 'evil' }
+      )
+    ).toContain('arguments.toString is not an allowed property');
+    expect(
+      validateToolArguments(
+        { type: 'object', properties: { toString: { type: 'string' } }, required: ['toString'] },
+        {}
+      )
+    ).toContain('arguments.toString is required');
+  });
 });
 
 async function seedRun(
@@ -730,7 +749,8 @@ function runStoreContract(
         action: 'run-failed',
         runId: run.id,
         code: 'budget_exhausted',
-        message: 'Run deadline exceeded'
+        message:
+          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
       });
       expect((await store.getRun(run.id))?.failure?.code).toBe('budget_exhausted');
     });

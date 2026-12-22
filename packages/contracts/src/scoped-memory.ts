@@ -89,6 +89,12 @@ export type DeleteScopedMemory = z.infer<typeof deleteScopedMemorySchema>;
 
 /** Memory content is one current Markdown document. */
 export const memoryTextSchema = z.strictObject({ text: z.string().max(1_000_000) });
+/**
+ * The largest JSON body a memory document route accepts. The text is at most
+ * 1,000,000 UTF-16 units; a control character among them takes six bytes once
+ * escaped, and the document around it a few hundred.
+ */
+export const MEMORY_DOCUMENT_BODY_LIMIT = 6_200_000;
 export const projectMemoryViewSchema = z.object({
   memory: memoryTextSchema,
   revision: z.number().int().nonnegative(),

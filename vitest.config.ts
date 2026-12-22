@@ -7,6 +7,8 @@ const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_E
 const dedicatedExclusions: string[] = JSON.parse(
   process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
 );
+const setupFiles = ['tests/helpers/office-node-platform.ts'];
+if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
 
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
@@ -80,6 +82,9 @@ const SERIAL_FILES = [
   'tests/published-api.pg.test.ts',
   // Full API composition imports each account's shipped plugin assets before use.
   'tests/api-artifacts.test.ts',
+  'tests/api-channel-binding.test.ts',
+  'tests/api-mcp-admin.test.ts',
+  'tests/web-plugin-first-use.pg.test.ts',
   'tests/document-host-membership.pg.test.ts',
   'tests/connections-legacy-migration-api.pg.test.ts',
   'tests/interaction/node-device-block-linkage.pg.test.ts',
@@ -119,6 +124,7 @@ const SERIAL_FILES = [
   'tests/meeting-research-native.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/notifications-application-declarations.test.ts',
+  'tests/personal-disk-policy-wiring.test.ts',
   'tests/peer-connectivity-cloud.pg.test.ts',
   'tests/peer-delegation-complete-native.test.ts',
   'tests/peer-delegation-native.test.ts',

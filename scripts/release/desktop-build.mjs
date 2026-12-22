@@ -23,6 +23,7 @@ import { buildPackageManifest } from './manifest.mjs';
 import { buildDesktopHelper, buildSystemCalendar } from './build-system-calendar.mjs';
 import { buildWindowsComputer } from './build-computer-windows.mjs';
 import { stageRelease } from './stage.mjs';
+import { configureWindowsInstaller } from './windows-installer.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
 import { configureMacStore, requireMacStoreSigning } from './mac-store.mjs';
 import {
@@ -114,6 +115,9 @@ export async function materializeWorkspaceLinks(root, lock) {
       const isJavaScript = /\.(js|mjs)$/.test(rel);
       // Asset exports resolve inside this materialized package, as do their sibling files.
       const isAsset =
+        // Compiled modules resolve their own package through this copy too.
+        // Keep all sibling assets of released manifests (templates, skill references).
+        posix(rel).startsWith('dist/releases/') ||
         rel.endsWith('.json') ||
         ['keeco.yaml', 'icon.svg', 'SKILL.md'].includes(basename(rel)) ||
         declaredFiles.has(posix(rel));
@@ -329,7 +333,7 @@ export function desktopPublisher({
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
   if (store || updateConfigPath) return null;
   return downloadPublisherSchema.parse({
-    origin: manualOrigin ?? env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+    origin: manualOrigin ?? env.KEECO_UPDATE_ORIGIN ?? 'https://keeco.tlaic.ac.cn',
     channel: semver.prerelease(version) ? 'beta' : 'stable'
   });
 }
@@ -524,7 +528,7 @@ async function main() {
     : null;
   if (store) {
     const publisher = macStoreConfigSchema.parse({
-      origin: process.env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+      origin: process.env.KEECO_UPDATE_ORIGIN ?? 'https://keeco.tlaic.ac.cn',
       channel: process.env.KEECO_UPDATE_CHANNEL ?? (distribution === 'mas-dev' ? 'beta' : 'stable'),
       build: Number(buildNumber)
     });
@@ -567,6 +571,11 @@ async function main() {
       config.win.signtoolOptions = { ...config.win.signtoolOptions, publisherName };
     }
     updateChannel = publicConfig.feedUrl;
+  }
+  if (platform === 'win32') {
+    await configureWindowsInstaller(config, work, {
+      appHooks: resolve(config.directories.buildResources, config.nsis.include)
+    });
   }
   await json(join(work, 'builder.json'), config);
   await json(join(work, 'build-info.json'), {

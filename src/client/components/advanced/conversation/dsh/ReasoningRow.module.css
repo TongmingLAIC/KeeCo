@@ -37,9 +37,9 @@
     color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent) 55%,
     transparent 100%
   );
-  animation: dsh-reasoning-row-sweep 2.6s ease-out infinite;
+  transform: translateX(100%);
+  animation: dsh-reasoning-row-sweep 2.6s ease-out 2;
   pointer-events: none;
-  will-change: transform;
 }
 
 @keyframes dsh-reasoning-row-sweep {

@@ -2,27 +2,25 @@ import { ListItemButton } from '@keeco/components/basic';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import personal from '@keeco/shared/assets/mobile/welcome/users.svg';
-import enterprise from '@keeco/shared/assets/mobile/welcome/building2.svg';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import model from '@keeco/shared/assets/mobile/welcome/layers.svg';
-import device from '@keeco/shared/assets/mobile/welcome/monitor.svg';
 import chevron from '@keeco/shared/assets/mobile/chevronRight.svg';
 import shield from '@keeco/shared/assets/mobile/welcome/shield-check.svg';
 import pen from '@keeco/shared/assets/mobile/welcome/square-pen.svg';
 import note from '@keeco/shared/assets/mobile/welcome/draft-note.svg';
-import glm from '@keeco/shared/assets/mobile/welcome/glm.svg';
+import { glmWelcomeLogoUrl } from '@keeco/shared/assets/logos/mobileModels';
 
 const options = {
   choice: [
     {
       step: 'personal',
-      icon: personal,
+      icon: 'profile',
       label: '个人使用',
       detail: '配置自己的模型，或连接已有设备'
     },
     {
       step: 'enterprise',
-      icon: enterprise,
+      icon: 'team',
       label: '使用企业资源',
       detail: '通过企业邀请或连接码接入'
     }
@@ -30,14 +28,14 @@ const options = {
   personal: [
     {
       step: 'model',
-      icon: model,
+      icon: 'model',
       label: '在本机配置模型',
       detail: '选择服务商，填写 API Key',
       hint: '例如智谱 GLM、DeepSeek'
     },
     {
       step: 'device',
-      icon: device,
+      icon: 'desktop',
       label: '连接已有设备',
       detail: '在另一台设备上打开 KeeCo',
       hint: '扫描或粘贴设备名片'
@@ -73,21 +71,17 @@ export function MobileWelcomeChoices({
         {options[step].map((item) => (
           <ListItemButton
             key={item.step}
-            variant="row"
+            variant="mobile-card"
             aria-label={interfaceCopy(item.label)}
             onClick={() => go(item.step)}
           >
+            <SpectrumIcon name={item.icon} fitArtwork size={28} />
             <span className="welcome-option">
-              <span className="welcome-option-icon">
-                <img src={item.icon} alt="" />
-              </span>
-              <span>
-                <strong>{interfaceCopy(item.label)}</strong>
-                <small>{interfaceCopy(item.detail)}</small>
-                {'hint' in item && <small>{interfaceCopy(item.hint)}</small>}
-              </span>
-              <img src={chevron} alt="" />
+              <strong>{interfaceCopy(item.label)}</strong>
+              <small>{interfaceCopy(item.detail)}</small>
+              {'hint' in item && <small>{interfaceCopy(item.hint)}</small>}
             </span>
+            <img src={chevron} alt="" />
           </ListItemButton>
         ))}
       </div>
@@ -123,7 +117,7 @@ export function MobileWelcomeModel({
           <img
             src={
               logo?.key === 'zhipu' || logo?.key === 'chatglm' || /^glm-/i.test(name ?? '')
-                ? glm
+                ? glmWelcomeLogoUrl
                 : logo?.src || model
             }
             alt=""

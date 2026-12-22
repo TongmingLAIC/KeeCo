@@ -48,6 +48,16 @@ it('serves a bounded revision index and one authorized version without weakening
       });
     }
     registerCoreMemoryRoutes(app, memory);
+    const write = (path: string, text: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/v1/memory/${path}`,
+        headers: { authorization: 'Bearer fixture-owner' },
+        payload: { scope, commandId: newEntityId(), memory: { text } }
+      });
+    expect((await write('document', '忆'.repeat(1_000_001))).statusCode).toBe(400);
+    expect((await write('document', 'x'.repeat(6_300_000))).statusCode).toBe(413);
+    expect((await write('records/forget', 'x'.repeat(1_048_576))).statusCode).toBe(413);
     const base = `/api/v1/memory/document/history`;
     const query = `kind=personal&id=${scope.id}`;
     const read = (suffix: string, identity = 'fixture-owner') =>
@@ -62,6 +72,8 @@ it('serves a bounded revision index and one authorized version without weakening
     expect(first.json().items.map((row: { revision: number }) => row.revision)).toEqual([3, 2]);
     expect(first.body).not.toContain('原文');
     expect(first.json().nextBeforeRevision).toBe(2);
+    const high = await read(`/index?${query}&limit=2&beforeRevision=${Number.MAX_SAFE_INTEGER}`);
+    expect(high.json()).toEqual(first.json());
     const older = await read(`/index?${query}&beforeRevision=2&limit=2`);
     expect(older.json()).toMatchObject({ items: [{ revision: 1 }], nextBeforeRevision: null });
     expect((await read(`/index?${query}&limit=bad`)).statusCode).toBe(400);
@@ -70,6 +82,9 @@ it('serves a bounded revision index and one authorized version without weakening
       '第二版原文'
     );
     expect((await read(`/version?${query}&revision=99`)).statusCode).toBe(404);
+    expect((await read(`/version?${query}&revision=${Number.MAX_SAFE_INTEGER}`)).statusCode).toBe(
+      404
+    );
     expect((await read(`/version?${query}&revision=2`, 'fixture-other')).statusCode).toBe(403);
     expect((await read(`/index?${query}`, 'fixture-other')).statusCode).toBe(403);
     await memory.forget(actor, { scope, commandId: newEntityId() });

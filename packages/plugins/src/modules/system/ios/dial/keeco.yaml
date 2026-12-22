@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-dial
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 拨号
+  description: 在系统拨号界面填入号码，由你决定是否拨打。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Dialer
+      description: Open a number in the system dialer and decide whether to place the call.
+  tags:
+    zh-CN:
+      - iOS
+      - 拨号
+      - 电话
+    en:
+      - iOS
+      - Dialer
+      - Phone
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-dial
+        name: '@keeco/plugins/ios-dial'
+  platforms: [ios]
+  operations:
+    phone.dial:
+      kind: application
+      entry: keeco-system-ios-dial
+      version: 1.0.0
+      title: 调出拨号界面
+      description: 打开系统拨号界面并填入号码，由你决定是否拨打。
+      operation: phone.dial
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/phone.dial
+      permissions:
+        device:
+          resourceType: device
+          action: phone.dial

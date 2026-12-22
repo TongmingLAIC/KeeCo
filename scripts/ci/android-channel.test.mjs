@@ -13,7 +13,7 @@ import {
 const production = 'd8cb584878dcfddf5fd0c7751f84f02d33f3a230653985727ae45ba0d34ca0f2';
 const testSigner = 'a'.repeat(64);
 const manifest =
-  "package: name='ac.cn.tlaic.keeco' versionCode='61' versionName='0.6.1'\nminSdkVersion:'24'\n";
+  "package: name='ac.cn.tlaic.keeco' versionCode='61' versionName='0.6.1'\nminSdkVersion:'24'\nnative-code: 'arm64-v8a' 'armeabi-v7a'\n";
 const origin = 'https://app.example.com';
 const filename = 'KeeCo-0.6.1-android-production.apk';
 const path = `/downloads/mobile/android/v0.6.1/${filename}`;
@@ -66,6 +66,14 @@ test('Android staging requires the production signer on every supported SDK rang
       tool === 'aapt2' ? manifest + 'application-debuggable\n' : certificateOutput(production)
     ),
     /non-debuggable/
+  );
+  await assert.rejects(
+    inspectAndroidApk(apk, async (tool) =>
+      tool === 'aapt2'
+        ? manifest.replace("'armeabi-v7a'", "'armeabi-v7a' 'x86_64'")
+        : certificateOutput(production)
+    ),
+    /arm64-v8a and armeabi-v7a only\. Found: arm64-v8a, armeabi-v7a, x86_64/
   );
 });
 

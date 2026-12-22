@@ -19,6 +19,7 @@ import { hasEnteredMemory } from './session-memory-event.js';
 import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
   isOnDemandSessionTool,
+  nativeDiscoveryNames,
   toolUserArguments,
   type BoundSessionPlugin,
   type BoundTool,
@@ -33,6 +34,7 @@ import {
   sessionModelMessageItemId
 } from './session-messages.js';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { sessionMemberFacts } from './session-member-participation.js';
 import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
@@ -60,6 +62,7 @@ export interface RunFacts {
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
+  readonly enteredMemory?: (sessionId: string, callId: string) => Promise<boolean>;
   readonly nativeApprovals?: readonly NativeApprovalFacts[];
   readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
   readonly tools?: readonly BoundTool[];
@@ -156,6 +159,7 @@ export interface SteerDeliveryPort {
  * narrowed to what supplement preparation needs.
  */
 export interface SteerAttachmentPorts {
+  nativePdfMaxBytes?: number;
   parseDocument?: import('@keeco/document').DocumentConsumerGuard;
   validateInput?(
     actor: import('@keeco/document').DocumentActor,
@@ -164,7 +168,7 @@ export interface SteerAttachmentPorts {
   read(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/document').DocumentAttachment>;
+  ): Promise<import('@keeco/document').DocumentAttachmentBytes>;
   understand?(
     actor: import('@keeco/document').DocumentActor,
     id: string
@@ -178,6 +182,7 @@ export interface SteerAttachmentPorts {
 /** The sealed binding a steer input carries in its authority ceiling. */
 interface SealedSteerBinding {
   model?: { routeProtocol?: unknown; routing?: { version?: unknown; protocol?: unknown } } | null;
+  tools?: Parameters<typeof sessionAttachmentOptions>[0];
 }
 
 /**
@@ -205,6 +210,11 @@ async function prepareSteerAttachments(input: {
   if (input.actor.type !== 'human') return undefined;
   const actor = { tenantId: input.tenantId, userId: input.actor.id };
   const parts: ModelContentPart[] = [];
+  const tools = ceiling?.executionBinding?.tools;
+  const options = sessionAttachmentOptions(
+    Array.isArray(tools) ? tools : [],
+    input.attachmentVersionIds.length
+  );
   for (const attachmentId of input.attachmentVersionIds) {
     let attachment;
     try {
@@ -219,6 +229,8 @@ async function prepareSteerAttachments(input: {
           : work();
       const prepared = await prepareAttachmentInput({
         attachment,
+        ...options,
+        nativePdfMaxBytes: input.ports.nativePdfMaxBytes,
         protocol,
         ...(input.ports.understand
           ? { understand: () => parse(() => input.ports.understand!(actor, attachmentId)) }
@@ -503,11 +515,10 @@ function pluginLoadTimes(calls: RunFacts['calls'], nativeCalls: RunFacts['native
       result?.isError !== false
     )
       continue;
-    record(
-      pin.capability,
-      new Date(call.receiptRecordedAt),
-      pin.operation === undefined ? result.value : undefined
-    );
+    const loaded = nativeDiscoveryNames(call.providerOrTool, call.intent, result.value);
+    const at = new Date(call.receiptRecordedAt);
+    if (loaded.length) record('tools.load', at, result.value);
+    else record(pin.capability, at);
   }
   return times;
 }
@@ -865,6 +876,7 @@ export class SessionAdvance {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq,
         limit: 1000,
+        pendingOnly: true,
         withAuthorityCeiling: false
       });
       for (const input of page) {
@@ -1249,7 +1261,9 @@ export class SessionAdvance {
       // request. Projecting it after the answer makes the UI bury that answer.
       if (
         call.providerOrTool === 'bridge-settlement' ||
-        (call.kind === 'model' && call.modelInput?.request.purpose === 'tool-review')
+        (call.kind === 'model' &&
+          (call.requestPurpose === 'tool-review' ||
+            call.modelInput?.request.purpose === 'tool-review'))
       )
         continue;
       const approval = run.nativeApprovals?.find(
@@ -1384,11 +1398,11 @@ export class SessionAdvance {
         }
       ]);
       if (
-        hasEnteredMemory(call, {
-          ...scope,
-          sessionId,
-          ...(run.principalUserId ? { userId: run.principalUserId } : {})
-        })
+        call.kind === 'model' &&
+        run.principalUserId &&
+        (run.enteredMemory
+          ? await run.enteredMemory(sessionId, call.callId)
+          : hasEnteredMemory(call, { ...scope, sessionId, userId: run.principalUserId }))
       ) {
         const memoryEventId = `memory:${run.runId}:${call.callId}`;
         await this.appendCallEvent(scope, sessionId, [
@@ -1489,13 +1503,14 @@ export class SessionAdvance {
     ]);
   }
 
-  private async allInputs(scope: { tenantId: string }, sessionId: string) {
+  private async pendingInputs(scope: { tenantId: string }, sessionId: string) {
     const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq,
         limit: 1000,
+        pendingOnly: true,
         withAuthorityCeiling: false
       });
       inputs.push(...page);
@@ -1509,7 +1524,7 @@ export class SessionAdvance {
     sessionId: string
   ): Promise<void> {
     const cutoff = this.now().getTime() - this.requeueGraceMs;
-    const inputs = await this.allInputs(scope, sessionId);
+    const inputs = await this.pendingInputs(scope, sessionId);
     for (const input of inputs) {
       if (
         !['advance', 'queue'].includes(input.kind) ||
@@ -1527,7 +1542,7 @@ export class SessionAdvance {
     sessionId: string
   ): Promise<number> {
     if (!this.steer) return 0;
-    const inputs = await this.allInputs(scope, sessionId);
+    const inputs = await this.pendingInputs(scope, sessionId);
     let delivered = 0;
     for (const input of inputs) {
       if (input.kind !== 'steer' || input.status !== 'accepted' || input.claim !== null) continue;

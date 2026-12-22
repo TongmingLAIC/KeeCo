@@ -2,7 +2,12 @@ import {
   shippedResourcePermissions,
   shippedSessionToolPermissions
 } from '@keeco/plugins/composition/resource-permissions';
-import { projectFileDeclaration, workspaceFileDeclaration } from '@keeco/plugins/workspace-files';
+import { isDesktopFileTool, toolActions } from '@keeco/plugins/system-shared/desktop-files';
+import {
+  localFileDefinition,
+  projectFileDeclaration,
+  workspaceFileDeclaration
+} from '@keeco/plugins/workspace-files';
 import { gitResourcePermission } from '@keeco/plugins/git';
 import {
   documentApplicationPermission,
@@ -10,7 +15,11 @@ import {
   officeToolOperation
 } from '@keeco/office/task-policy';
 import { isEntityId } from '@keeco/ids';
-import { projectFilePathSchema, type NativeToolPreparationReference } from '@keeco/contracts';
+import {
+  currentCapabilityId,
+  projectFilePathSchema,
+  type NativeToolPreparationReference
+} from '@keeco/contracts';
 import type {
   RunRecord,
   RunToolEvidence,
@@ -79,8 +88,14 @@ export interface ApplicationWorkspaceTarget {
   revision: number;
 }
 
+export function supportsFolderWriteRecovery(id: string | undefined): boolean {
+  const capability = currentCapabilityId(id ?? '');
+  return capability === 'workspace.files.write' || capability === 'workspace.files.edit';
+}
+
 // Project reads and journaled writes can recheck the original peer grant at use.
 export function supportsPeerProjectFileCall(id: string): boolean {
+  if (id === localFileDefinition.id || isDesktopFileTool(id)) return false;
   return (
     id === 'workspace.files.write' ||
     id === 'project.files.write' ||
@@ -138,7 +153,9 @@ const dispatchBoundResourceReads = new Set([
   'sessions.files.read'
 ]);
 
+// Handing a file to another app requires read access, but must never use read recovery.
 export const isBoundResourceRead = (id: string) =>
+  (!isDesktopFileTool(id) || toolActions[id] === 'inspect') &&
   dispatchBoundResourceReads.has(applicationPolicyCapability(id));
 export function applicationDomain(id: string): keyof typeof applicationDomains | undefined {
   return (Object.keys(applicationDomains) as (keyof typeof applicationDomains)[]).find((key) =>

@@ -8,6 +8,7 @@ import {
 import { fileReadGrant, type SqliteFileCatalog } from '@keeco/files';
 import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
 import {
+  DEFAULT_SESSION_TITLE,
   ProjectError,
   SqlSessionSearch,
   projectApplicationFailureOf,
@@ -153,12 +154,26 @@ export function buildTrustedNavigationEntries(
     let documentContent = false;
     const context: WorkspaceSearchContext = {
       sources: personalWorkspaceSearchSources({
-        sessions: (query, take) =>
-          new SqlSessionSearch(stores().projects, 'personal', projectNames).sessions(
+        sessions: async (query, take) => {
+          const reader = new SqlSessionSearch(stores().projects, 'personal', projectNames);
+          const hits = await reader.sessions(actor, query, take);
+          if (query || parsed.data.category === 'all') return hits;
+          const { offset, limit } = parsed.data;
+          const previews = await reader.recentPreviews(
             actor,
-            query,
-            take
-          ),
+            hits.slice(offset, offset + limit).map((hit) => hit.id)
+          );
+          return hits.map((hit) => {
+            const message = previews.get(hit.id);
+            if (!message) return hit;
+            const title =
+              message.inputPreview &&
+              (!hit.title.trim() || hit.title.trim() === DEFAULT_SESSION_TITLE)
+                ? message.inputPreview
+                : hit.title;
+            return { ...hit, title, excerpt: message.preview === title ? '' : message.preview };
+          });
+        },
         projects: plugins
           ? (query, take) => stores().projects.search(actor, query, take)
           : undefined,

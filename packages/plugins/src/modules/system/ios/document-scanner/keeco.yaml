@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-document-scanner
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 文稿扫描
+  description: 使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Document scanner
+      description: Scan a document with the camera and choose a PDF or recognized text.
+  tags:
+    zh-CN:
+      - iOS
+      - 文稿扫描
+      - 扫描文档
+    en:
+      - iOS
+      - Document scanner
+      - Scan documents
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-document-scanner
+        name: '@keeco/plugins/ios-document-scanner'
+  platforms: [ios]
+  operations:
+    document.scan:
+      kind: application
+      entry: keeco-system-ios-document-scanner
+      version: 1.0.0
+      title: 扫描文稿
+      description: 在支持的 iOS 设备上使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。
+      operation: document.scan
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/document.scan
+      permissions:
+        device:
+          resourceType: device
+          action: document.scan

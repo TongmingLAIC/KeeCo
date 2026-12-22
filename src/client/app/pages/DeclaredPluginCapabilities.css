@@ -153,6 +153,11 @@
   height: var(--keeco-space-8);
   object-fit: contain;
 }
+.plugin-exchange-ends .keeco-logo {
+  width: calc(var(--keeco-space-12) + var(--keeco-space-8));
+  height: auto;
+  margin-bottom: var(--keeco-space-5);
+}
 .plugin-exchange-lines {
   display: grid;
   width: min(9rem, 22%);

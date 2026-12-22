@@ -320,18 +320,31 @@ class KeecoShizukuClient(private val context: Context, private val wake: () -> U
         } catch (_: java.util.concurrent.RejectedExecutionException) { pending.remove(handle); throw IllegalStateException("busy") }
         return handle
     }
-    override val ready: Boolean get() = synchronized(this) { !closed && foreground && state == "ready" && service != null }
+    // A screen-control window may keep Binder alive in the background. Its lease never
+    // extends the person's consent for a settings change across a pause.
+    private var settingsGeneration = 0L
+    override val session: String? get() = synchronized(this) {
+        if (!closed && !invalidating && access.foreground && state == "ready" && service != null)
+            "$epoch:$settingsGeneration" else null
+    }
     /** Blocks on Binder; never call it on the main thread. */
-    override fun write(key: String, value: Boolean): Boolean {
-        val target: IKeecoDeviceExecution; val capturedSecret: String
-        synchronized(this) {
-            if (closed || !foreground || state != "ready") return false
-            target = service ?: return false; capturedSecret = secret
+    override fun write(session: String, key: String, value: Boolean, beforeWrite: () -> Unit): Boolean {
+        val target = synchronized(this) {
+            if (this.session != session) return false
+            service ?: return false
         }
-        if (!freshGrant()) { invalidate("revoked"); return false }
-        return try { synchronized(target) { target.setting(capturedSecret, wireSequence.incrementAndGet(), SystemClock.elapsedRealtime() + 5000, key, value) } }
-        catch (_: SecurityException) { invalidate("revoked"); false }
-        catch (_: Exception) { false }
+        return synchronized(target) {
+            if (!freshGrant()) { invalidate("revoked"); return false }
+            val capturedSecret = synchronized(this) {
+                if (this.session != session || service !== target) return false
+                secret
+            }
+            beforeWrite()
+            if (this.session != session) return false
+            try { target.setting(capturedSecret, wireSequence.incrementAndGet(), SystemClock.elapsedRealtime() + 5000, key, value) }
+            catch (_: SecurityException) { invalidate("revoked"); false }
+            catch (_: Exception) { false }
+        }
     }
     private fun complete(handle: Long, value: JSONObject?, error: String?) {
         synchronized(this) {
@@ -411,10 +424,11 @@ class KeecoShizukuClient(private val context: Context, private val wake: () -> U
     }
     fun isReleased(): Boolean = releases.isEmpty() && worker.isTerminated && queries.isTerminated && monitor.isTerminated
     override fun onActivityResumed(activity: Activity) {
+        if (!ac.cn.tlaic.keeco.trusted.KeecoDeviceExecutionForeground.eligible(activity)) return onActivityPaused(activity)
         synchronized(this) { access.resume()?.let { ready -> if (!closed) enqueue { bind(ready) } } }
     }
     override fun onActivityPaused(activity: Activity) {
-        synchronized(this) { access.pause() }
+        synchronized(this) { settingsGeneration++; access.pause() }
         if (!KeecoDeviceExecutionWindow.active()) invalidate("disconnected", preservePermissionRequest = true)
     }
     override fun onActivityCreated(activity: Activity, saved: Bundle?) {}

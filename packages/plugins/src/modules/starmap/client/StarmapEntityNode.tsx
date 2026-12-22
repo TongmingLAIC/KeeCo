@@ -112,10 +112,10 @@ function extraNameHeight(
 }
 
 export function entityHeaderHeight(data: EntityData) {
-  const width = data.width - (data.open ? 122 : 10);
+  const width = data.width - (data.open ? 122 : data.card ? 110 : 10);
   return (
-    (data.open ? 76 : 124) +
-    (data.edges.length ? 22 : 0) +
+    (data.open ? 76 : data.card ? 90 : 124) +
+    (data.edges.length && !data.card ? 22 : 0) +
     extraNameHeight(
       data.node,
       data.selection?.kind === 'node' ? data.selection.id : undefined,
@@ -200,6 +200,7 @@ export function topologyNodeLabel(node: TopologyNode) {
 }
 
 interface EntityData {
+  card?: boolean;
   node: TopologyNode;
   edges: TopologyEdge[];
   current: boolean;
@@ -358,7 +359,7 @@ function AgentCluster({
       )}
       {members.map(({ entry, point, width: memberWidth }) => (
         <ListItemButton
-          variant="row"
+          variant={!open ? 'media-row' : 'row'}
           key={entry.node.id}
           className="starmap-member nodrag nopan"
           aria-label={topologyNodeLabel(entry.node)}

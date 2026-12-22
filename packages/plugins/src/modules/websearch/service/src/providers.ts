@@ -1,6 +1,7 @@
 import type { ProviderKind, SearchResult } from './types.js';
 import { WebSearchError } from './types.js';
 import { redact } from './security.js';
+import { boundedSearchTitle } from './search-title.js';
 import { SaxesParser } from 'saxes';
 
 function rssResults(body: Buffer): Record<string, unknown> {
@@ -82,7 +83,7 @@ export function parseSearchResults(
       }
     }
     results.push({
-      title: redact(heading || link).slice(0, 8192),
+      title: boundedSearchTitle(redact(heading || link)),
       url: link,
       ...(text(snippet) ? { snippet: redact(text(snippet)) } : {})
     });

@@ -111,6 +111,40 @@ it('shows only recorded steps with friendly names, actual statuses and no intern
   expect(container.textContent).not.toContain('结束');
 });
 
+it('shows each step’s latency and failure reason, matching the observability page', () => {
+  mocks.execution.data.status = 'failed';
+  mocks.observation.data.nodeRuns = [
+    {
+      id: 'graph:node-slow',
+      nodeId: 'node-slow',
+      nodeKind: 'ToolCall',
+      displayName: '抓取数据',
+      pathId: '',
+      status: 'succeeded',
+      attemptNumber: 1,
+      version: 1,
+      startedAt: '2026-12-20T01:00:00.000Z',
+      completedAt: '2026-12-20T01:00:02.500Z'
+    },
+    {
+      id: 'graph:node-failed',
+      nodeId: 'node-failed',
+      nodeKind: 'ToolCall',
+      displayName: '保存文档',
+      pathId: '',
+      status: 'failed',
+      attemptNumber: 1,
+      version: 1,
+      failureCode: 'deadline_exceeded'
+    }
+  ];
+  const { container } = show();
+  // The observability page shows each node's latency and failure reason; the
+  // session step list must not drop them and leave only status.
+  expect(container.textContent).toContain('2.5s');
+  expect(container.textContent).toContain('超时');
+});
+
 it('does not create workflow steps when the observation has no node facts', () => {
   show();
   expect(screen.queryByText(/工作流步骤/)).toBeNull();

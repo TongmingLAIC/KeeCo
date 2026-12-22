@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-carrier-messaging
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 运营商信息
+  description: 在符合条件的 iPhone 上接收和发送 SMS、MMS 或 RCS 信息。需要 iOS 26.1 或更高版本、专用授权和运营商支持。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS carrier messaging
+      description: Receive and send SMS, MMS or RCS on an eligible iPhone. Requires iOS 26.1 or later, an entitled build and carrier support.
+  tags:
+    zh-CN:
+      - iOS
+      - 运营商信息
+      - 默认应用
+    en:
+      - iOS
+      - Carrier messaging
+      - Default apps
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-carrier-messaging
+        name: '@keeco/plugins/ios-carrier-messaging'
+  platforms: [ios]
+  operations:
+    carrier.status:
+      kind: application
+      entry: keeco-system-ios-carrier-messaging
+      version: 1.0.0
+      title: 核对运营商信息状态
+      description: 查看系统配置、可用服务和通知权限，不读取号码或信息内容。
+      operation: carrier.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/carrier.status
+      permissions:
+        device:
+          resourceType: device
+          action: carrier.status
+    carrier.settings:
+      kind: application
+      entry: keeco-system-ios-carrier-messaging
+      version: 1.0.0
+      title: 管理默认运营商信息应用
+      description: 打开 iOS 默认应用设置，返回后核对配置。
+      operation: carrier.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/carrier.settings
+      permissions:
+        device:
+          resourceType: device
+          action: carrier.settings
+    carrier.open:
+      kind: application
+      entry: keeco-system-ios-carrier-messaging
+      version: 1.0.0
+      title: 打开运营商信息收件箱
+      description: 经本人验证后进入本机收件箱。打开结果不包含信息、附件或线路标识。
+      operation: carrier.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/carrier.open
+      permissions:
+        device:
+          resourceType: device
+          action: carrier.open

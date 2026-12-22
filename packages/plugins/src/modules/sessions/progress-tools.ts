@@ -1,14 +1,42 @@
 import { z } from 'zod';
-import { sessionGoalCompletionReportSchema, sessionTaskHandoffSchema } from '@keeco/contracts';
+import {
+  projectFilePathSchema,
+  sessionGoalCompletionReportSchema,
+  sessionTaskHandoffSchema
+} from '@keeco/contracts';
 import type { DriverState, RunSessionContext } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import type { agentRuntimeTools } from './tools.js';
 
+const planSteps = z
+  .array(
+    z.strictObject({
+      text: z.string().min(1).max(1000),
+      status: z.enum(['pending', 'in_progress', 'completed']),
+      editPaths: z
+        .array(projectFilePathSchema)
+        .min(1)
+        .max(16)
+        .optional()
+        .describe(
+          'For coordinated local code changes only. List exact relative files to save with workspace.files.edit or write in this run. Keep them on the step after completion. Exclude files only inspected, moved or deleted. Revise the plan when the approach changes.'
+        )
+    })
+  )
+  .min(1)
+  .max(50)
+  .refine((steps) => steps.filter((step) => step.status === 'in_progress').length <= 1, {
+    message: 'Work through one in_progress plan step at a time.'
+  })
+  .refine((steps) => new Set(steps.flatMap((step) => step.editPaths ?? [])).size <= 64, {
+    message: 'Keep at most 64 distinct local edit targets in the plan.'
+  });
+
 const finishDescription =
   'Finish this request after observing and verifying all work results. Write the final answer once in summary, preserving the requested format; send no duplicate assistant reply. Ordinary replies without a plan may end directly. Never batch with work; only one final agent.plan update with all steps verified completed may precede finish in the same round. Alternatively, completedStepIndexes closes already verified steps (including delivery of the final reply) in this call; unfinished work still blocks completed status. Use blocked for concrete unresolved work, session.question for missing user input. Do not present earlier actions or memory saves as work done this turn.';
 const goalDescription =
-  ' In automatic goal continuations, this ends only the current turn: goalCompletion requires the ENTIRE exact original objective, every requirement audited in criteria, and actual original work call IDs from this run (discover with agent.result part=index). Whole-file reviews need wholeAttachment and covering read receipts. Verification requires successful current evidence; observation establishes historical facts/failures only and cannot prove a fix. Fix-and-test goals need separate passing verification. Never cite plan/discovery/readback calls as proof or count exhaustion as completion. Omit goalCompletion while work remains.';
+  ' In automatic goal continuations, this ends only the current turn: goalCompletion requires the ENTIRE exact original objective, every requirement audited in criteria, and actual original work call IDs from this run (discover with agent.result part=index). Whole-file reviews need wholeAttachment and covering read receipts. Verification requires successful current evidence; observation establishes historical facts/failures only and cannot prove a fix. Local code changes need a passing full-snapshot project.process.run verification. Never cite plan/discovery/readback calls as proof or count exhaustion as completion. Omit goalCompletion while work remains.';
 const handoffDescription = ' Use handoff to propose a different mode for unfinished work.';
 
 /** Project the sealed turn's optional fields without changing the executable or its approval digest. */
@@ -42,7 +70,9 @@ export function sessionProgressTools(
 ): BuiltinToolContribution[] {
   const { store } = options;
   const nativePlan = async (runId: string) => {
-    const latest = ((await store.listNativeToolResults?.(runId)) ?? [])
+    const latest = (
+      (await store.listNativeToolResults?.(runId, ['agent.plan', 'agent.finish'])) ?? []
+    )
       .filter((call) => {
         if (call.tool === 'agent.plan') return Array.isArray(call.arguments['steps']);
         if (call.tool !== 'agent.finish' || !call.value || typeof call.value !== 'object')
@@ -55,42 +85,47 @@ export function sessionProgressTools(
           b.recordedAt.getTime() - a.recordedAt.getTime() || b.callId.localeCompare(a.callId)
       )[0];
     if (!latest) return undefined;
-    return z
-      .object({
-        steps: z
-          .array(
-            z.strictObject({
-              text: z.string().min(1).max(1000),
-              status: z.enum(['pending', 'in_progress', 'completed'])
-            })
-          )
-          .min(1)
-          .max(50)
-      })
-      .parse(latest.value).steps;
+    return z.object({ steps: planSteps }).parse(latest.value).steps;
   };
   return [
     {
       id: 'agent.plan',
       description:
-        'Track an explicitly requested plan or independently verifiable milestones; a lookup and receipt verification need no plan. Continue related work from verified history; new requests need their own plan. Keep only the current requested scope: deferred work belongs in the final reply as future work, not completed steps or blockers. Keep at most one in_progress step. Update when a step changes, completes or new evidence changes the plan, not before every call or only at the end. Batch updates with independent work, but mark work completed only AFTER observing success, never in the batch executing it. Failed/refused work is not complete. Omit steps to read this run’s latest durable plan only if absent from context.',
-      schema: z.strictObject({
-        steps: z
-          .array(
-            z.strictObject({
-              text: z.string().min(1).max(1000),
-              status: z.enum(['pending', 'in_progress', 'completed'])
-            })
-          )
-          .min(1)
-          .max(50)
-          .refine((steps) => steps.filter((step) => step.status === 'in_progress').length <= 1, {
-            message: 'Work through one in_progress plan step at a time.'
-          })
-          .optional()
-      }),
+        'Track an explicitly requested plan or independently verifiable milestones; a lookup and receipt verification need no plan. Continue related work from verified history; new requests need their own plan. Keep only the current requested scope: deferred work belongs in the final reply as future work, not completed steps or blockers. Keep at most one in_progress step. Use editPaths for coordinated local saves. Update when a step changes, completes or new evidence changes the plan, not before every call or only at the end. Batch updates with independent work, but mark work completed only AFTER observing success, never in the batch executing it. Failed/refused work is not complete. Omit steps to read this run’s latest durable plan only if absent from context.',
+      schema: z
+        .strictObject({
+          steps: planSteps.optional(),
+          changeReason: z
+            .string()
+            .trim()
+            .min(1)
+            .max(500)
+            .optional()
+            .describe(
+              'When removing a previously planned edit path, explain what changed and how the requirement is covered.'
+            )
+        })
+        .refine((input) => !input.changeReason || !!input.steps, {
+          message: 'Supply the revised steps with changeReason.'
+        }),
       async run(input, run) {
-        if (input['steps']) return { steps: input['steps'] };
+        if (input['steps']) {
+          const steps = input['steps'] as z.infer<typeof planSteps>;
+          const previous =
+            (run.driverState as Pick<DriverState, 'plan'> | undefined)?.plan ??
+            (await nativePlan(run.id));
+          if (!input['changeReason'] && previous?.some((step) => step.editPaths?.length)) {
+            const next = new Set(steps.flatMap((step) => step.editPaths ?? []));
+            const dropped = previous
+              .flatMap((step) => step.editPaths ?? [])
+              .filter((path) => !next.has(path));
+            if (dropped.length)
+              throw new Error(
+                `Missing planned edits ${JSON.stringify(dropped.slice(0, 3))}. Keep paths on completed steps or supply changeReason with the revised plan.`
+              );
+          }
+          return { steps };
+        }
         const steps = await nativePlan(run.id);
         if (steps) return { steps };
         const calls = (await store.listCalls(run.id, ['succeeded'])).filter(
@@ -152,9 +187,8 @@ export function sessionProgressTools(
             });
         }),
       async run(input, run, signal) {
-        if (input.status === 'completed') await options.beforeFinish?.(run);
         const state = run.driverState as {
-          plan?: { text: string; status: string }[];
+          plan?: DriverState['plan'];
           pendingTools?: { name: string; arguments?: string }[];
         } | null;
         if (
@@ -180,7 +214,7 @@ export function sessionProgressTools(
             throw new Error(
               'A plan update sharing the finalization round must record verified completed steps.'
             );
-          currentPlan = parsed.steps as { text: string; status: string }[];
+          currentPlan = planSteps.parse(parsed.steps);
         }
         const indexes = input['completedStepIndexes'] as number[] | undefined;
         if (
@@ -247,6 +281,18 @@ export function sessionProgressTools(
           input['handoff'] === undefined
             ? undefined
             : sessionTaskHandoffSchema.parse(input['handoff']);
+        if (input.status === 'completed') {
+          await options.beforeFinish?.(run, {
+            editPaths: [...new Set(steps?.flatMap((step) => step.editPaths ?? []))],
+            ...(evidence
+              ? {
+                  goalVerificationCallIds: evidence
+                    .filter((entry) => entry.purpose !== 'observation')
+                    .map((entry) => entry.callId)
+                }
+              : {})
+          });
+        }
         return {
           status: input['status'],
           summary,

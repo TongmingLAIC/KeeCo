@@ -85,30 +85,246 @@ function records(provider: 'DSH' | 'Codex', sessionId = 'session') {
   ];
 }
 
-it('opens a short read history directly and keeps reply options available on desktop', () => {
-  const calls = ['项目计划.md', '发布清单.md'].map((path) =>
-    record(path, 'call', {
-      runId: 'run',
-      tool: 'files.read',
-      status: 'succeeded',
-      receipt: { parameters: { path } }
-    })
-  );
-  render(
-    <SessionConversationPane desktop>
-      <SessionTimeline {...props} state={snapshot([...calls, ...records('DSH').slice(2)])} />
-    </SessionConversationPane>
-  );
-  expect(screen.queryByText('KeeCo')).toBeNull();
-  const toggle = screen.getByRole('button', { name: '已查阅 2 项' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(toggle);
-  expect(hidden('项目计划.md')).toBe(false);
-  expect(hidden('发布清单.md')).toBe(false);
-  fireEvent.click(toggle);
-  expect(hidden('两份记录一致')).toBe(false);
-  expect(screen.getByRole('button', { name: '点赞' })).toBeTruthy();
-});
+it.each([true, false])(
+  'opens short read history directly and keeps reply options (desktop=%s)',
+  (desktop) => {
+    const calls = ['项目计划.md', '发布清单.md'].map((path) =>
+      record(path, 'call', {
+        runId: 'run',
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path } }
+      })
+    );
+    render(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline {...props} state={snapshot([...calls, ...records('DSH').slice(2)])} />
+      </SessionConversationPane>
+    );
+    expect(screen.queryByText('KeeCo')).toBeNull();
+    const toggle = screen.getByRole('button', { name: '已查阅 2 项' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(hidden('项目计划.md')).toBe(false);
+    expect(hidden('发布清单.md')).toBe(false);
+    fireEvent.click(toggle);
+    expect(hidden('两份记录一致')).toBe(false);
+    expect(screen.getByRole('button', { name: '点赞' })).toBeTruthy();
+  }
+);
+
+it.each([true, false])(
+  'opens completed capability lookups without exposing tool definitions (desktop=%s)',
+  (desktop) => {
+    const run = { runId: 'run', status: 'succeeded' };
+    const steps = [
+      record('load', 'call', {
+        ...run,
+        tool: 'tools.load',
+        conversation: {
+          ...run,
+          version: 1,
+          kind: 'tool',
+          role: 'progress',
+          title: 'tools.load',
+          visibility: 'trajectory'
+        },
+        receipt: {
+          parameters: { query: '创建演示文稿', rawArguments: 'internal.args' },
+          output: {
+            loadedTools: ['internal.create', 'internal.export'],
+            nextAction: 'internal.instructions',
+            tools: [{ inputSchema: 'internal.schema' }]
+          }
+        }
+      }),
+      record('search', 'call', {
+        ...run,
+        tool: 'catalog.search',
+        receipt: {
+          parameters: { query: '模板' },
+          output: { items: [], unavailableSources: ['catalog'] }
+        }
+      }),
+      record('readback', 'call', { ...run, tool: 'agent.result' }),
+      ...records('DSH').slice(2)
+    ];
+    const { container } = render(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline {...props} state={snapshot(steps)} />
+      </SessionConversationPane>
+    );
+    expect(turnButton().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(turnButton());
+    const group = container.querySelector<HTMLButtonElement>('[data-process-activity]');
+    if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group);
+    fireEvent.click(screen.getByRole('button', { name: /创建演示文稿.*2 个匹配/ }));
+    fireEvent.click(screen.getByRole('button', { name: /模板.*能力目录暂不可用/ }));
+    expect(container.textContent).not.toMatch(
+      /internal\.|tools\.load|catalog\.search|rawArguments|读取完整结果/
+    );
+  }
+);
+
+it.each([true, false])(
+  'keeps public summaries and failed attempts after a recovery failure (desktop=%s)',
+  (desktop) => {
+    const run = { runId: 'run', answeringInputSeq: 1 };
+    const steps = [
+      record('input', 'user_message', { inputSeq: 1, text: '更新演示稿' }),
+      record('summary', 'agent_message', {
+        ...run,
+        status: 'succeeded',
+        reasoning: 'private reasoning',
+        reasoningSummaryLength: '核对章节顺序。'.length,
+        reasoningSummary: '核对章节顺序。',
+        lastEventType: 'agent.message.committed'
+      }),
+      ...['succeeded', 'failed', 'external-unknown'].map((status) =>
+        record(status, 'call', {
+          ...run,
+          tool: 'office.use',
+          status,
+          lastEventType: 'call.updated'
+        })
+      ),
+      record('end', 'notice', {
+        ...run,
+        lastEventType: 'run.settled',
+        status: 'failed',
+        failure: { code: 'recovery_unavailable', message: 'internal diagnostic' }
+      })
+    ];
+    const { container } = render(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline {...props} state={snapshot(steps)} />
+      </SessionConversationPane>
+    );
+    const group = container.querySelector<HTMLButtonElement>('[data-process-activity]');
+    if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group);
+    expect(
+      [...container.querySelectorAll('[data-process-item-id]')].map((row) =>
+        row.getAttribute('data-process-item-id')
+      )
+    ).toEqual(['summary', 'succeeded', 'failed', 'external-unknown']);
+    expect(hidden('核对章节顺序。')).toBe(false);
+    expect(hidden('执行失败')).toBe(false);
+    expect(container.textContent).not.toContain('private reasoning');
+    expect(container.textContent).not.toContain('internal diagnostic');
+  }
+);
+
+it.each([true, false])(
+  'preserves the reading choice as live operations join a group (desktop=%s)',
+  (desktop) => {
+    const calls = ['计划.md', '进度.md', '结论.md'].map((path) =>
+      record(path, 'call', {
+        runId: 'run',
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path } }
+      })
+    );
+    const timeline = (count: number, settled = false) => {
+      const items = [records('DSH')[0]!, ...calls.slice(0, count)];
+      if (settled) items.push(...records('DSH').slice(2));
+      const state = snapshot(items);
+      if (!settled) state.liveRun = { runId: 'run', status: 'running' };
+      return (
+        <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+          <SessionTimeline {...props} state={state} />
+        </SessionConversationPane>
+      );
+    };
+    const view = render(timeline(1));
+    expect(hidden('计划.md')).toBe(false);
+    view.rerender(timeline(2));
+    const group = () => view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!;
+    expect(group().getAttribute('aria-expanded')).toBe('true');
+    expect(hidden('计划.md')).toBe(false);
+    expect(hidden('进度.md')).toBe(false);
+    fireEvent.click(group());
+    view.rerender(timeline(3));
+    expect(hidden('结论.md')).toBe(true);
+    fireEvent.click(group());
+    view.rerender(timeline(3, true));
+    expect(hidden('进度.md')).toBe(false);
+    expect(turnButton().getAttribute('aria-expanded')).toBe('true');
+    view.rerender(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline
+          {...props}
+          state={snapshot([
+            records('DSH')[0]!,
+            ...calls,
+            ...records('DSH').slice(2),
+            record('next', 'user_message', { inputSeq: 2, text: '继续核对' })
+          ])}
+        />
+      </SessionConversationPane>
+    );
+    expect(hidden('进度.md')).toBe(true);
+    expect(hidden('先核对来源')).toBe(false);
+    fireEvent.click(turnButton());
+    expect(hidden('进度.md')).toBe(false);
+  }
+);
+
+it.each([true, false])(
+  'preserves the reading choice as live operations join a group (desktop=%s)',
+  (desktop) => {
+    const calls = ['计划.md', '进度.md', '结论.md'].map((path) =>
+      record(path, 'call', {
+        runId: 'run',
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path } }
+      })
+    );
+    const timeline = (count: number, settled = false) => {
+      const items = [records('DSH')[0]!, ...calls.slice(0, count)];
+      if (settled) items.push(...records('DSH').slice(2));
+      const state = snapshot(items);
+      if (!settled) state.liveRun = { runId: 'run', status: 'running' };
+      return (
+        <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+          <SessionTimeline {...props} state={state} />
+        </SessionConversationPane>
+      );
+    };
+    const view = render(timeline(1));
+    expect(hidden('计划.md')).toBe(false);
+    view.rerender(timeline(2));
+    const group = () => view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!;
+    expect(group().getAttribute('aria-expanded')).toBe('true');
+    expect(hidden('计划.md')).toBe(false);
+    expect(hidden('进度.md')).toBe(false);
+    fireEvent.click(group());
+    view.rerender(timeline(3));
+    expect(hidden('结论.md')).toBe(true);
+    fireEvent.click(group());
+    view.rerender(timeline(3, true));
+    expect(hidden('进度.md')).toBe(false);
+    expect(turnButton().getAttribute('aria-expanded')).toBe('true');
+    view.rerender(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline
+          {...props}
+          state={snapshot([
+            records('DSH')[0]!,
+            ...calls,
+            ...records('DSH').slice(2),
+            record('next', 'user_message', { inputSeq: 2, text: '继续核对' })
+          ])}
+        />
+      </SessionConversationPane>
+    );
+    expect(hidden('进度.md')).toBe(true);
+    expect(hidden('先核对来源')).toBe(false);
+    fireEvent.click(turnButton());
+    expect(hidden('进度.md')).toBe(false);
+  }
+);
 
 it('offers one reply toolbar per turn and opens Monitor at the final reply', async () => {
   function Destination() {
@@ -157,7 +373,7 @@ it('omits Monitor for a reply without a local run', () => {
 });
 
 it.each(['DSH', 'Codex'] as const)(
-  '%s folds the complete work on settlement while leaving only the designated final reply visible',
+  '%s keeps all public messages visible while folding operations on settlement and reload',
   (provider) => {
     const items = records(provider);
     const view = render(
@@ -173,7 +389,7 @@ it.each(['DSH', 'Codex'] as const)(
     const answerNode = screen.getByText('两份记录一致');
     expect(hidden('先核对来源')).toBe(false);
     view.rerender(<SessionTimeline {...props} state={snapshot(items)} />);
-    expect(hidden('先核对来源')).toBe(true);
+    expect(hidden('先核对来源')).toBe(false);
     expect(hidden('两份记录一致')).toBe(false);
     const toggle = turnButton();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -187,7 +403,7 @@ it.each(['DSH', 'Codex'] as const)(
     const reload = render(<SessionTimeline {...props} state={snapshot(items)} />);
     expect(turnButton().getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(turnButton());
-    expect(hidden('先核对来源')).toBe(true);
+    expect(hidden('先核对来源')).toBe(false);
     expect(hidden('两份记录一致')).toBe(false);
     // A separate session does not inherit this turn's explicit reading choice.
     reload.rerender(
@@ -198,7 +414,7 @@ it.each(['DSH', 'Codex'] as const)(
   }
 );
 
-it('folds text-only progress and answered questions, preserving their order when reopened', () => {
+it('folds answered questions independently of public progress text', () => {
   const items = records('DSH').filter((item) => item.kind !== 'call');
   items.splice(
     1,
@@ -211,7 +427,7 @@ it('folds text-only progress and answered questions, preserving their order when
     })
   );
   render(<SessionTimeline {...props} state={snapshot(items)} />);
-  expect(hidden('先核对来源')).toBe(true);
+  expect(hidden('先核对来源')).toBe(false);
   expect(screen.getByLabelText('问题与回答').closest('[hidden]')).not.toBeNull();
   fireEvent.click(turnButton());
   expect(screen.getByLabelText('问题与回答').closest('[hidden]')).toBeNull();
@@ -250,17 +466,65 @@ it('does not automatically hide prose when no final reply was identified', () =>
   expect(hidden('先核对来源')).toBe(false);
 });
 
-it('reveals a folded intermediate message before following its permanent source link', () => {
+it('follows a permanent source link without expanding unrelated operations', () => {
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   render(<SessionTimeline {...props} state={snapshot(records('DSH'))} />);
   const message = screen.getByText('先核对来源').closest<HTMLElement>('[data-item-id]')!;
   const scroll = vi.fn();
   message.scrollIntoView = scroll;
-  expect(hidden('先核对来源')).toBe(true);
+  expect(hidden('先核对来源')).toBe(false);
   expect(revealHighlightSource('progress')).toBe(true);
+  expect(turnButton().getAttribute('aria-expanded')).toBe('false');
   expect(hidden('先核对来源')).toBe(false);
   expect(hidden('两份记录一致')).toBe(false);
   expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+});
+
+it('shows reported reasoning tokens on completion only when the turn has no public summary', () => {
+  const model = {
+    runId: 'run',
+    tool: 'model.generate',
+    status: 'succeeded',
+    timelineAt: '2026-10-01T00:00:00Z'
+  };
+  const calls = [
+    record('first', 'call', {
+      ...model,
+      detail: JSON.stringify({ usage: { reasoningTokens: 1100 } })
+    }),
+    record('second', 'call', { ...model, receipt: { usage: { reasoningTokens: 134 } } })
+  ];
+  const work = records('DSH').slice(0, 3);
+  const finish = record('finish', 'notice', {
+    runId: 'run',
+    lastEventType: 'run.settled',
+    status: 'succeeded',
+    resultItemId: 'reply',
+    timelineAt: '2026-10-01T00:00:07Z'
+  });
+  const timeline = (items: SessionItemView[]) => (
+    <SessionConversationPane desktop>
+      <SessionTimeline {...props} state={snapshot(items)} />
+    </SessionConversationPane>
+  );
+  const view = render(timeline([...calls, ...work]));
+  expect(screen.queryByText(/思考 .* tokens/)).toBeNull();
+  view.rerender(timeline([...calls, ...work, finish]));
+  expect(turnButton().textContent).toBe('用时 7 秒 · 思考 1,234 tokens');
+  fireEvent.click(turnButton());
+  expect(hidden('先核对来源')).toBe(false);
+  const summary = record('summary', 'agent_message', {
+    runId: 'run',
+    status: 'succeeded',
+    reasoningSummary: '已核对来源。',
+    reasoningSummaryLength: 6
+  });
+  view.rerender(timeline([...calls, summary, ...work, finish]));
+  expect(turnButton().textContent).toBe('用时 7 秒');
+  expect(hidden('已核对来源。')).toBe(false);
+  const zero = record('first', 'call', { ...model, receipt: { usage: { reasoningTokens: 0 } } });
+  view.rerender(timeline([zero, ...work, finish]));
+  expect(turnButton().textContent).toBe('用时 7 秒');
 });
 
 it('folds a final reply’s reasoning even when it is the only process content', () => {
@@ -332,19 +596,18 @@ it('opens only the thinking block that was clicked, however the turn is disclose
   render(<SessionTimeline {...props} state={snapshot(items)} />);
   const rows = () => screen.getAllByRole('button', { name: '思考' });
   const states = () => rows().map((row) => row.getAttribute('aria-expanded'));
-  // Folded: the reply's thinking waits beside it; the steps are out of view.
-  expect(states()).toEqual(['false']);
-  fireEvent.click(rows()[0]!);
-  expect(states()).toEqual(['true']);
+  expect(states()).toEqual(['false', 'false', 'false']);
+  fireEvent.click(rows()[1]!);
+  expect(states()).toEqual(['false', 'true', 'false']);
   fireEvent.click(turnButton());
-  expect(states()).toEqual(['false', 'false', 'true']);
+  expect(states()).toEqual(['false', 'true', 'false']);
   fireEvent.click(rows()[0]!);
-  expect(states()).toEqual(['true', 'false', 'true']);
+  expect(states()).toEqual(['true', 'true', 'false']);
   expect(screen.getByText('第一步的结尾。', { selector: 'p' })).toBeTruthy();
-  expect(screen.queryByText('第二步的结尾。')).toBeNull();
+  expect(screen.queryByText('答复前的结尾。')).toBeNull();
   fireEvent.click(turnButton());
   fireEvent.click(turnButton());
-  expect(states()).toEqual(['true', 'false', 'true']);
+  expect(states()).toEqual(['true', 'true', 'false']);
 });
 
 it('shows recovered lookup summaries in sequence when the completed turn is opened', () => {

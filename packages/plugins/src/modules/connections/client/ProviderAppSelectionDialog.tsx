@@ -138,12 +138,7 @@ export function ProviderAuthMethodSelection({
       {!current?.data && !current?.error ? (
         <Skeleton active />
       ) : current.error ? (
-        <>
-          <Alert type="error" title={current.error} />
-          <PrimaryActionButton onClick={() => setReload((value) => value + 1)}>
-            {interfaceCopy('重试读取')}
-          </PrimaryActionButton>
-        </>
+        <Alert type="error" title={current.error} />
       ) : (
         <>
           <Radio.Group
@@ -186,7 +181,27 @@ export function ProviderAuthMethodSelection({
               </ul>
             </section>
           )}
-          <div className="provider-app-selection-actions">
+        </>
+      )}
+      <div className="keeco-decision-actions">
+        <Button className="keeco-decision-cancel" onClick={onClose}>
+          {interfaceCopy('取消')}
+        </Button>
+        {current?.error ? (
+          <PrimaryActionButton onClick={() => setReload((value) => value + 1)}>
+            {interfaceCopy('重试读取')}
+          </PrimaryActionButton>
+        ) : current?.data ? (
+          <>
+            <Button
+              type="text"
+              onClick={() => {
+                currentData.current = null;
+                setReload((value) => value + 1);
+              }}
+            >
+              {interfaceCopy('刷新')}
+            </Button>
             <PrimaryActionButton
               disabled={!selected}
               onClick={() => {
@@ -203,21 +218,9 @@ export function ProviderAuthMethodSelection({
             >
               {interfaceCopy('继续授权')}
             </PrimaryActionButton>
-            <Button
-              type="text"
-              onClick={() => {
-                currentData.current = null;
-                setReload((value) => value + 1);
-              }}
-            >
-              {interfaceCopy('刷新')}
-            </Button>
-          </div>
-        </>
-      )}
-      <Button type="text" onClick={onClose}>
-        {interfaceCopy('取消')}
-      </Button>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -418,15 +421,15 @@ export function ProviderAppSelectionDialog({
                 : interfaceCopy('应用目录加载失败。')
             }
           />
-          <div className="provider-app-selection-actions">
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
+              {interfaceCopy('取消')}
+            </Button>
             {onRetryApps ? (
               <PrimaryActionButton onClick={onRetryApps}>
                 {interfaceCopy('重试')}
               </PrimaryActionButton>
             ) : null}
-            <Button type="text" onClick={onClose}>
-              {interfaceCopy('取消')}
-            </Button>
           </div>
         </>
       ) : (
@@ -524,7 +527,10 @@ export function ProviderAppSelectionDialog({
             </div>
           ) : null}
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="provider-app-selection-actions">
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
+              {interfaceCopy('取消')}
+            </Button>
             {nothingSelectable ? null : (
               <PrimaryActionButton
                 htmlType="submit"
@@ -537,9 +543,6 @@ export function ProviderAppSelectionDialog({
                     : interfaceCopy('连接')}
               </PrimaryActionButton>
             )}
-            <Button type="text" onClick={onClose}>
-              {interfaceCopy('取消')}
-            </Button>
           </div>
         </>
       )}

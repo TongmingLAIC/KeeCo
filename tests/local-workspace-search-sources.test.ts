@@ -78,8 +78,15 @@ function services(seen: string[]): LocalSearchServices {
 
 it('searches the personal host services through their own invocation and owner scope', async () => {
   const seen: string[] = [];
+  const localActor = {
+    ...actor,
+    kind: 'local-owner',
+    ownerId,
+    deviceId: newEntityId(),
+    deviceName: 'Test'
+  };
   const sources = localSearchSources({
-    actor,
+    actor: localActor,
     principal: owner,
     ownerId,
     services: services(seen)

@@ -20,15 +20,13 @@
   width: min(100%, var(--keeco-width-form));
   margin-block: clamp(var(--keeco-space-8), 16vh, calc(var(--keeco-space-12) * 3)) 0;
 }
-/* Give the cards the space above the composer before starting to scroll. */
-.workspace-home-content[data-home-welcome] .home-welcome::before {
-  content: '';
-  flex: 0 1 min(14vh, calc(var(--keeco-space-12) * 3));
+.workspace-home-content[data-home-welcome] .home-welcome {
+  padding-inline: 0;
 }
 .workspace-home-content[data-home-welcome] .home-welcome-content {
   flex: none;
-  width: min(100%, var(--keeco-width-reading));
-  margin-block: 0;
+  width: 100%;
+  margin-block: auto;
 }
 .home-welcome-compose,
 .home-apps {
@@ -77,6 +75,17 @@
 .home-apps .capability-list[data-layout='grid'] {
   --card-title: var(--keeco-leading-title);
   --card-body: calc(2 * var(--keeco-leading-body) + var(--keeco-space-2));
+}
+/* A group of four can move straight from two balanced rows to one. */
+@container home-welcome (68rem <= width < 82rem) {
+  .home-apps .capability-list[data-layout='grid']:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container home-welcome (min-width: 82rem) {
+  .home-apps .capability-list[data-layout='grid']:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .home-apps .capability-list[data-layout='grid'] > .capability-list-item {
   border-color: var(--sess-border, var(--keeco-color-split));
@@ -150,17 +159,16 @@
   width: 28px;
   height: 28px;
   background-color: var(--keeco-color-text-heading);
-  mask: url('../../shared/assets/logos/keeBotSparkles.svg') center / contain no-repeat;
+  mask: center / contain no-repeat;
 }
 .home-meeting-mark {
   width: var(--keeco-space-8);
   height: var(--keeco-space-8);
   border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-success-soft) url('../../shared/assets/logos/meeting-records.svg')
-    center no-repeat;
+  background: var(--keeco-color-success-soft) var(--meeting-mark) center no-repeat;
 }
 .theme-dark .home-meeting-mark {
-  background-image: url('../../shared/assets/logos/meeting-records-dark.svg');
+  background-image: var(--meeting-mark-dark);
 }
 .home-capability-mention-mark {
   color: var(--sess-muted, var(--keeco-color-text-secondary));

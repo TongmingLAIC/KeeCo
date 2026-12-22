@@ -11,6 +11,7 @@ import {
   DuplicateEmailError,
   IdentityService,
   InMemoryIdentityStore,
+  LoginThrottle,
   SqlIdentityStore,
   hashPassword,
   verifyPassword,
@@ -129,3 +130,83 @@ if (existsSync(databaseConfig)) {
     return { store: new SqlIdentityStore(postgresEngine(pool, { detached: true })), pool, cleanup };
   });
 }
+
+describe('LoginThrottle', () => {
+  it('does not self-evict a locked or accumulating key when the map is at capacity', () => {
+    const now = BASE_MS;
+    const throttle = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+
+    // Lock the oldest key, then fill the remaining 9,999 slots.
+    throttle.recordFailure('victim-locked');
+    expect(throttle.recordFailure('victim-locked').locked).toBe(true);
+    for (let i = 0; i < 9_999; i += 1) {
+      throttle.recordFailure(`spray-${i}`);
+    }
+
+    // Retrying the locked oldest key must stay locked, not self-evict and unlock.
+    const retryLocked = throttle.recordFailure('victim-locked');
+    expect(retryLocked.locked).toBe(true);
+    expect(retryLocked.attempt.remaining).toBe(0);
+
+    // Same for an existing key one failure away from lockout at map capacity.
+    const throttle2 = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+    expect(throttle2.recordFailure('victim-pending').locked).toBe(false);
+    for (let i = 0; i < 9_999; i += 1) {
+      throttle2.recordFailure(`spray-${i}`);
+    }
+    const secondFailure = throttle2.recordFailure('victim-pending');
+    expect(secondFailure.locked).toBe(true);
+    expect(secondFailure.attempt.remaining).toBe(0);
+
+    // Retrying a locked non-oldest key must not evict an unrelated active key.
+    throttle2.recordFailure('spray-0');
+    expect(throttle2.status('spray-0').locked).toBe(true);
+    expect(throttle2.recordFailure('spray-0').locked).toBe(true);
+    expect(throttle2.status('victim-pending').locked).toBe(true);
+  });
+
+  it('evicts unlocked entries before active lockouts when new keys arrive at capacity', () => {
+    const now = BASE_MS;
+    const throttle = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+
+    // Lock the oldest key, then spray 10,000 distinct unlocked keys to force eviction.
+    throttle.recordFailure('victim-locked');
+    expect(throttle.recordFailure('victim-locked').locked).toBe(true);
+    for (let i = 0; i < 10_000; i += 1) {
+      throttle.recordFailure(`spray-${i}`);
+    }
+
+    // Active lockout must survive unlocked-spray pressure; oldest unlocked spray entry is evicted instead.
+    const victim = throttle.status('victim-locked');
+    expect(victim.locked).toBe(true);
+    expect(victim.attempt.remaining).toBe(0);
+    expect(victim.attempt.retryAfterSeconds).toBe(60);
+    expect(throttle.status('spray-0').attempt.remaining).toBe(2);
+    expect(throttle.status('spray-9999').attempt.remaining).toBe(1);
+  });
+
+  it('evicts the soonest-expiring lockout when all entries at capacity are locked', () => {
+    let now = BASE_MS;
+    const throttle = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+
+    // Insert late-locked first (unlocked), then fill and lock 9,999 keys earlier.
+    throttle.recordFailure('late-locked');
+    now += 1_000;
+    for (let i = 0; i < 9_999; i += 1) {
+      throttle.recordFailure(`bulk-${i}`);
+      throttle.recordFailure(`bulk-${i}`);
+    }
+    // Lock late-locked 30s later so it has a longer remaining lockout than bulk-*.
+    now += 30_000;
+    expect(throttle.recordFailure('late-locked').locked).toBe(true);
+
+    // A new key at full locked capacity should evict a soonest-expiring lockout (bulk-0), not late-locked.
+    now += 1;
+    throttle.recordFailure('new-key');
+    expect(throttle.status('late-locked').locked).toBe(true);
+    expect(throttle.status('late-locked').attempt.retryAfterSeconds).toBe(60);
+    expect(throttle.status('bulk-0').locked).toBe(false);
+    expect(throttle.status('bulk-0').attempt.remaining).toBe(2);
+    expect(throttle.status('new-key').attempt.remaining).toBe(1);
+  });
+});

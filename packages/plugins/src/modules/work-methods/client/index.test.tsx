@@ -237,6 +237,7 @@ it('previews saved methods locally, honors a one-off opt out, and copies only an
   expect(preview('月度复盘')).toContain('交接快照 · 场景匹配');
   expect(preview('用交接快照')).toContain('交接快照 · 明确点名');
   expect(preview('这季度卖得比原定计划好还是差？')).toContain('财务差异分析 · 语义相关');
+  expect(preview('给文件清单命令行工具增加一个最小字节数选项')).toContain('纵向切片开发');
   expect(preview('月度复盘，这次不用工作方法')).toBe('没有匹配的方法');
   click(/财务差异分析/);
   click('另存为个人方法');

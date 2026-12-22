@@ -2,6 +2,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
+import { compactRequestCount as formatCompactRequestCount } from './compact-request-count';
+import { shiftCalendar } from './calendar-shift';
 import { Alert, Button, DatePicker, Empty, Spin, Typography } from '@keeco/components/basic';
 import enUSLocale from 'antd/locale/en_US';
 import zhCNLocale from 'antd/locale/zh_CN';
@@ -1387,15 +1389,11 @@ function addDays(date: Date, days: number) {
 }
 
 function addMonths(date: Date, months: number) {
-  const next = new Date(date);
-  next.setMonth(next.getMonth() + months);
-  return next;
+  return shiftCalendar(date, date.getFullYear(), date.getMonth() + months);
 }
 
 function addYears(date: Date, years: number) {
-  const next = new Date(date);
-  next.setFullYear(next.getFullYear() + years);
-  return next;
+  return shiftCalendar(date, date.getFullYear() + years, date.getMonth());
 }
 
 function shiftNaturalPeriod(period: UsageCallVolumePeriod, date: Date, step: number) {
@@ -1567,11 +1565,6 @@ function weekdayLabels(language: LanguageCode) {
 
 function formatRequestCount(value: number) {
   return `${value.toLocaleString(interfaceLocale())} 次`;
-}
-
-function formatCompactRequestCount(value: number) {
-  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString(interfaceLocale());
 }
 
 function normalizeChartError(error: Error | string) {

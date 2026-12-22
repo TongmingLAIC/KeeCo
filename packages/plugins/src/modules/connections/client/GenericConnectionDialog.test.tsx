@@ -1025,3 +1025,51 @@ it('can hand a new account to provider-hosted registration without showing a cre
   expect(mocks.apps).not.toHaveBeenCalled();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it('pauses pending attempt polling while hidden and stops on permanent 404', async () => {
+  const pending = attemptOf({
+    step: { kind: 'open-url', url: 'https://provider.example/authorize' }
+  });
+  mocks.begin.mockResolvedValue(pending);
+  mocks.view.mockRejectedValue(
+    new ApiError(404, 'Attempt expired', { error: { code: 'not_found' } })
+  );
+  const view = render(
+    <GenericConnectionDialog
+      open
+      providerId="feishu"
+      authMethod="oauth-pkce"
+      requestedScopes={[]}
+      allowAppSetup={false}
+      onClose={vi.fn()}
+    />
+  );
+  await flush();
+
+  try {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(mocks.view).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(mocks.view).toHaveBeenCalledTimes(1);
+
+    // Permanent 404 stops further polling instead of retrying every 3s forever.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    expect(mocks.view).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    view.unmount();
+  }
+});

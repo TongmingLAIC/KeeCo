@@ -1,5 +1,6 @@
 import type { SecretsBox } from '@keeco/secrets';
 import {
+  StorageEngineError,
   defineTable,
   type EngineStatement,
   type EngineValue,
@@ -35,7 +36,8 @@ export const credentialRecordsTable = defineTable({
 });
 
 /** A live host resolver preserves lock and rotation semantics at every crypto operation. */
-export type CredentialSecretsSource = SecretsBox | (() => Promise<SecretsBox>);
+type CredentialBox = Pick<SecretsBox, 'encrypt' | 'decrypt'>;
+export type CredentialSecretsSource = CredentialBox | (() => Promise<CredentialBox>);
 
 /**
  * What the host requires to still be so when a `modifyRecord` ends: the
@@ -51,8 +53,8 @@ export interface CredentialCommitChecks {
 const COLUMNS = 'tenant_id, scope, record_id, sealed_payload';
 const ADDRESS = 'tenant_id = ? AND scope = ? AND record_id = ?';
 
-function aad(tenantId: string, key: CredentialKey): Buffer {
-  return Buffer.from(`credential-record\0${tenantId}\0${key}`, 'utf8');
+function aad(tenantId: string, key: CredentialKey): Uint8Array {
+  return new TextEncoder().encode(`credential-record\0${tenantId}\0${key}`);
 }
 
 function address(tenantId: string, key: CredentialKey): string[] {
@@ -83,7 +85,7 @@ export class SqlCredentialStore implements CredentialStore {
     private readonly checks?: CredentialCommitChecks
   ) {}
 
-  private box(): Promise<SecretsBox> {
+  private box(): Promise<CredentialBox> {
     return typeof this.source === 'function' ? this.source() : Promise.resolve(this.source);
   }
 
@@ -91,7 +93,7 @@ export class SqlCredentialStore implements CredentialStore {
     tenantId: string,
     key: CredentialKey,
     payload: unknown,
-    box?: SecretsBox
+    box?: CredentialBox
   ): Promise<string> {
     return (box ?? (await this.box())).encrypt(
       JSON.stringify(assertGrantPayload(payload)),
@@ -99,7 +101,7 @@ export class SqlCredentialStore implements CredentialStore {
     );
   }
 
-  private async open(row: Record<string, EngineValue>, box?: SecretsBox): Promise<unknown> {
+  private async open(row: Record<string, EngineValue>, box?: CredentialBox): Promise<unknown> {
     try {
       const key = credentialKey(String(row['scope']), String(row['record_id']));
       return assertGrantPayload(
@@ -283,7 +285,13 @@ export class SqlCredentialStore implements CredentialStore {
     ).rows[0];
     // The guard may query another domain; no lock or connection is held while it runs.
     if (!(await guard())) return false;
-    if (!row) return true;
+    if (!row) {
+      const appeared = await this.engine.query(
+        `SELECT 1 FROM credential_records WHERE ${ADDRESS} LIMIT 1`,
+        address(tenantId, key)
+      );
+      return appeared.rows.length === 0;
+    }
     const deleted = await this.engine.query(
       `DELETE FROM credential_records WHERE ${ADDRESS} AND sealed_payload = ? RETURNING record_id`,
       [...address(tenantId, key), String(row['sealed_payload'])]
@@ -340,16 +348,24 @@ export class SqlCredentialStore implements CredentialStore {
       // The new address must open before the old one is given up.
       (await this.box()).decrypt(sealed, aad(tenantId, next.key));
       writes.push({
-        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS}`,
+        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS} AND sealed_payload = ?`,
         params: [
           credentialKeyScope(next.key),
           credentialKeyId(next.key),
           sealed,
-          ...address(tenantId, key)
-        ]
+          ...address(tenantId, key),
+          String(row['sealed_payload'])
+        ],
+        expectRows: 1
       });
     }
     await this.box();
-    await this.engine.transaction([...writes, receipt]);
+    try {
+      await this.engine.transaction([...writes, receipt]);
+    } catch (error) {
+      if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+        throw conflict();
+      throw error;
+    }
   }
 }

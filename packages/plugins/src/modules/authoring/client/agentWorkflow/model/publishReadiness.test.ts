@@ -100,6 +100,26 @@ describe('collectPublishBlockers', () => {
     expect(blockers).toEqual([]);
   });
 
+  it('names declaration semantics the native runtime does not implement before publish', () => {
+    const spec = createInitialAgentSpec({
+      key: 'legacy-declaration',
+      name: '旧声明',
+      goal: '目标',
+      sandbox: false
+    });
+    // A declaration-only draft (no versioned graph) takes the native
+    // declaration path, whose conformance the runtime refuses.
+    delete (spec.graph as { schemaVersion?: string }).schemaVersion;
+    spec.executionRequirements.deploymentTarget = 'docker';
+    const blockers = collectPublishBlockers({ spec, models: [] });
+    const blocker = blockers.find(({ code }) => code === 'native_execution_unsupported');
+    expect(blocker?.message).toContain('发布前');
+    expect(blocker?.message).toContain('本机运行时不支持的语义');
+    expect(blocker?.message).toContain('非平台部署目标或沙箱提供方');
+    expect(blocker?.message).toContain('状态槽');
+    expect(blocker?.message).toContain('体验面');
+  });
+
   it.each([
     ['debug', '试运行前请选择模型'],
     ['version', '生成版本前请选择模型']

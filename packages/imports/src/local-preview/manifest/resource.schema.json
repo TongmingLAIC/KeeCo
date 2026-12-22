@@ -1394,6 +1394,34 @@
       "type": "object",
       "properties": {
         "adapter": { "$ref": "#/$defs/modelAdapter" },
+        "discoverEffort": { "const": true },
+        "parameterProfiles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "models": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+              },
+              "profile": {
+                "type": "object",
+                "properties": {
+                  "revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "controls": { "type": "array", "minItems": 1, "maxItems": 32 },
+                  "compatibilityRules": { "type": "array", "maxItems": 16 }
+                },
+                "required": ["revision", "controls"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["models", "profile"],
+            "additionalProperties": false
+          }
+        },
         "operationSchemas": {
           "type": "object",
           "minProperties": 1,

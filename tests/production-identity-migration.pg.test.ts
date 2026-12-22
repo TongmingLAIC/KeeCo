@@ -1,5 +1,6 @@
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -105,7 +106,9 @@ run('production identity migration in isolated schemas', () => {
         endpoint_scope text[],model_scope text[],workspace_scope text[],ip_allowlist text[]);
         ALTER TABLE ${source}.gateway_api_keys ALTER COLUMN scopes DROP NOT NULL;`);
       const pepper = randomBytes(32);
-      const tokens = [randomBytes(32).toString('base64url'), randomBytes(32).toString('base64url')];
+      const tokens = [randomBytes(24), randomBytes(24)].map(
+        (secret) => `keeco-sk-${secret.toString('hex')}`
+      );
       for (const [i, token] of tokens.entries()) {
         const digest =
           i === 0
@@ -136,6 +139,7 @@ run('production identity migration in isolated schemas', () => {
           apply: true
         })
       ).toMatchObject({ application: 1, coding: 1 });
+      await pool.query(await readFile('migrations/1123_gateway_key_secrets.sql', 'utf8'));
       const keyService = new GatewayKeyService(
         new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })),
         {

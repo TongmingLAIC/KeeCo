@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { SqlDocumentStore } from '@keeco/document';
+import { documentDigest, SqlDocumentStore } from '@keeco/document';
 import { SqlFileCatalog } from '@keeco/files';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { registerFileRoutes } from '../apps/api/src/files.js';
@@ -58,11 +58,13 @@ suite('independent file catalog over existing document and attachment identities
         `INSERT INTO artifacts (id,tenant_id,created_by,name,media_type,status,size_bytes,idempotency_key) VALUES ($1,$2,$3,$4,'text/plain','available',5,$5)`,
         [id, tenant, user, name, key]
       );
-    for (const version of [1, 2])
+    for (const version of [1, 2]) {
+      const content = Buffer.from(version === 1 ? 'first draft' : 'text');
       await pool.query(
-        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES ($1,$2,'doc-one',$3,$4,$5,'txt','draft.txt')`,
-        [actor.tenantId, actor.userId, version, Buffer.from('text'), 'a'.repeat(64)]
+        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES ($1,$2,'doc-one',$3,$4,$5,'text','draft.txt')`,
+        [actor.tenantId, actor.userId, version, content, documentDigest(content)]
       );
+    }
     server = Fastify();
     registerFileRoutes(server, {
       catalog: webCatalog(pool),
@@ -223,7 +225,7 @@ suite('independent file catalog over existing document and attachment identities
   });
 });
 it('reports unconfigured storage honestly', async () => {
-  const server = Fastify();
+  const server = Fastify({ logger: { level: 'error' } });
   registerFileRoutes(server, { catalog: null, resolveActor: () => actor });
   const response = await server.inject({ method: 'GET', url: '/api/v1/files' });
   expect(response.statusCode).toBe(503);

@@ -15,7 +15,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEventListeners } from 'node:events';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FsBlobStore, InMemoryBlobStore, blobKeyForDigest } from '@keeco/artifacts';
+import { Readable } from 'node:stream';
+import {
+  FsBlobStore,
+  InMemoryBlobStore,
+  blobKeyForDigest,
+  byteReaderFromStream
+} from '@keeco/artifacts';
 
 const encoder = new TextEncoder();
 
@@ -195,5 +201,49 @@ describe('byte reader contract: InMemoryBlobStore', () => {
     const reader = await store.openByteRead(blobKey, { signal: controller.signal });
     await expect(reader.next()).resolves.toMatchObject({ done: true });
     await reader.close();
+  });
+
+  it('detaches the borrowed abort listener when a natural read finishes without close()', async () => {
+    const bytes = encoder.encode('# natural-end memory\n');
+    const { store, blobKey } = await memoryBlob(bytes);
+    const controller = new AbortController();
+    const reader = await store.openByteRead(blobKey, { signal: controller.signal });
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+    const first = await reader.next();
+    expect(first.done).toBe(false);
+    await expect(reader.next()).resolves.toMatchObject({ done: true });
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+  });
+});
+
+describe('byte reader contract: byteReaderFromStream', () => {
+  it('detaches the borrowed abort listener when the underlying stream errors during next()', async () => {
+    const stream = new Readable({
+      read() {
+        this.destroy(Object.assign(new Error('stream EIO'), { code: 'EIO' }));
+      }
+    });
+    const controller = new AbortController();
+    const reader = byteReaderFromStream(stream, controller.signal);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+    await expect(reader.next()).rejects.toMatchObject({ code: 'EIO' });
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+  });
+
+  it('settles close() cleanly and detaches the abort listener when the stream is already closed', async () => {
+    const stream = new Readable({ read() {} });
+    const closedEvent = new Promise<void>((resolve) => stream.once('close', resolve));
+    stream.destroy();
+    await closedEvent;
+    expect(stream.closed).toBe(true);
+
+    const controller = new AbortController();
+    const reader = byteReaderFromStream(stream, controller.signal);
+    const closeResult = await Promise.race([
+      reader.close().then(() => 'closed'),
+      new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 300))
+    ]);
+    expect(closeResult).toBe('closed');
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
   });
 });

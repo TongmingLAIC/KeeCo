@@ -1,0 +1,29 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "macOS 电脑操作",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./macos-computer": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./macos-computer/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./macos-computer"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

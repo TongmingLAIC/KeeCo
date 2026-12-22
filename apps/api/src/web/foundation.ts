@@ -17,6 +17,7 @@ import {
   type ObjectStore
 } from '@keeco/storage';
 import Fastify, { LogController } from 'fastify';
+import compress from '@fastify/compress';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { executionCompositionScope, type LockedProfile } from '@keeco/plugins';
@@ -74,6 +75,18 @@ export async function composeFoundation(d: Entry) {
     routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
+  });
+  // Compress JSON/text responses only: the custom type regex replaces the
+  // plugin default, which also matched octet-stream. text/event-stream never
+  // matches and the mime-db fallback marks it non-compressible, so SSE stays
+  // unbuffered; binaries (images, archives, attachment downloads) fail both
+  // checks and pass through untouched. 206/Content-Range responses are
+  // skipped by the plugin itself. The await matters: @fastify/compress wires
+  // compression through an onRoute hook, so the registration must settle
+  // BEFORE the first route mounts. Mirrors app-core.ts.
+  await app.register(compress, {
+    threshold: 1024,
+    customTypes: /^text\/(?!event-stream)|(?:\+|\/)json(?:;|$)/u
   });
   const runtime = await createPlatformRuntime(
     config.monitor.capacity,

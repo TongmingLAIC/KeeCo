@@ -44,7 +44,7 @@ export function modelProtocolRole(protocol: string): ModelProtocolRole | undefin
 export const modelRealtimeGateway = {
   subprotocol: 'keeco.model.realtime.v1',
   sessionPath: '/api/self/v1/gateway/realtime',
-  keyPath: '/api/gateway/v1/realtime',
+  keyPath: '/api/llm/v1/realtime',
   maxMessageBytes: 1 << 20,
   encodings: ['json', 'binary']
 } as const;

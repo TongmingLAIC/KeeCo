@@ -15,10 +15,11 @@ export function parseRetryAfterMs(value: string | null | undefined, now = Date.n
   const trimmed = value.trim();
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
     const delay = Math.round(Number(trimmed) * 1000);
-    return Number.isSafeInteger(now + delay) ? delay : 0;
+    return Number.isFinite(delay) && delay > 0 ? delay : 0;
   }
   const date = Date.parse(trimmed);
-  return Number.isNaN(date) ? 0 : Math.max(0, date - now);
+  if (!Number.isFinite(date)) return 0;
+  return Math.max(0, date - now);
 }
 
 /** Delay before the next poll after `consecutive` (1-based) transient failures. */
@@ -27,6 +28,10 @@ export function computePollRetryDelayMs(
   consecutive: number,
   retryAfterMs = 0
 ): number {
-  const backoff = pollIntervalMs * 2 ** Math.max(0, consecutive - 1);
-  return Math.max(retryAfterMs, Math.min(MAX_POLL_RETRY_DELAY_MS, backoff));
+  const exponent = Math.max(0, consecutive - 1);
+  const backoff = Number.isFinite(pollIntervalMs)
+    ? Math.min(MAX_POLL_RETRY_DELAY_MS, pollIntervalMs * 2 ** exponent)
+    : 0;
+  const hinted = Number.isFinite(retryAfterMs) ? Math.max(0, retryAfterMs) : 0;
+  return Math.min(MAX_POLL_RETRY_DELAY_MS, Math.max(hinted, backoff));
 }

@@ -40,6 +40,7 @@ export interface ProcessEntry {
 export type LiveActivity =
   | { kind: 'connection' }
   | { kind: 'model-retry'; progress: SessionModelRetry }
+  | { kind: 'model'; thinking: boolean }
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
   | { kind: 'tool'; itemId: string }
@@ -167,8 +168,15 @@ function recordRunStart(starts: Map<string, number>, runId: string, at: number) 
   if (Number.isFinite(at)) starts.set(runId, Math.min(starts.get(runId) ?? at, at));
 }
 
-function queuedInputClaimStart(input: SessionInputView): number | undefined {
-  const claimedAt = input.kind === 'queue' ? record(input.claim)?.claimedAt : undefined;
+function runInputClaimStart(input: SessionInputView, runId: string): number | undefined {
+  const claim = record(input.claim);
+  if (
+    (input.kind !== 'advance' && input.kind !== 'queue') ||
+    claim?.claimedByRun !== runId ||
+    claim.requestRef !== `session-input:${input.id}`
+  )
+    return undefined;
+  const claimedAt = claim.claimedAt;
   const start = typeof claimedAt === 'string' ? Date.parse(claimedAt) : NaN;
   return Number.isFinite(start) ? start : undefined;
 }
@@ -180,9 +188,14 @@ export function runInputStartTimes(
   const starts = new Map(observedStarts);
   for (const input of inputs) {
     const runId = record(input.claim)?.claimedByRun;
-    if ((input.kind !== 'advance' && input.kind !== 'queue') || typeof runId !== 'string' || !runId)
+    if (
+      (input.kind !== 'advance' && input.kind !== 'queue') ||
+      input.status === 'attached' ||
+      typeof runId !== 'string' ||
+      !runId
+    )
       continue;
-    const claimStart = queuedInputClaimStart(input);
+    const claimStart = runInputClaimStart(input, runId);
     if (claimStart !== undefined) starts.set(runId, claimStart);
     else recordRunStart(starts, runId, Date.parse(input.createdAt));
   }
@@ -199,6 +212,24 @@ export function durationLabel(start: number, end: number): string | undefined {
 }
 
 const TERMINAL = ['succeeded', 'failed', 'canceled', 'cancelled'];
+
+export function liveModelActivity(
+  state: SessionViewState,
+  runId: string | undefined,
+  live?: ConversationNode
+): LiveActivity {
+  if (state.connection === 'live' && runId && !live?.transient) {
+    const model = live?.process.kind === 'model' ? live.key : undefined;
+    const thinking = Object.values(state.previews).some((preview) => {
+      if (!preview.modelThinking?.active || preview.runId !== runId || !preview.anchorItemId)
+        return false;
+      const anchor = state.items[preview.anchorItemId];
+      return model ? model === preview.anchorItemId : !anchor;
+    });
+    if (model || thinking) return { kind: 'model', thinking };
+  }
+  return { kind: 'running' };
+}
 
 export function liveModelRetries(state: SessionViewState, snapshot?: ConversationSnapshot) {
   const retries = new Map<string, { attemptId: string; progress: SessionModelRetry }>();
@@ -224,6 +255,41 @@ export function timeOf(item: SessionItemView): number | undefined {
   return Number.isFinite(at) ? at : undefined;
 }
 
+// Recovery can append a batch of call receipts after the summaries they preceded.
+// Only interleave adjacent work in one run. Questions, steers and live previews keep their seats.
+function orderRecoveredWork(nodes: ConversationNode[]) {
+  let start = 0;
+  let latestSummary = -Infinity;
+  let late = false;
+  for (let i = 0; i <= nodes.length; i++) {
+    const p = nodes[i]?.process;
+    const at = p?.startedAt ? Date.parse(p.startedAt) : NaN;
+    const work =
+      p?.runId &&
+      p.role === 'progress' &&
+      (p.kind === 'assistant' || p.kind === 'tool' || p.kind === 'model') &&
+      Number.isFinite(at);
+    if (
+      !work ||
+      p.runId !== nodes[start]?.process.runId ||
+      p.inputSeq !== nodes[start]?.process.inputSeq
+    ) {
+      if (late) {
+        const ordered = nodes
+          .slice(start, i)
+          .sort((a, b) => Date.parse(a.process.startedAt!) - Date.parse(b.process.startedAt!));
+        for (const [offset, node] of ordered.entries()) nodes[start + offset] = node;
+      }
+      start = work ? i : i + 1;
+      latestSummary = -Infinity;
+      late = false;
+    }
+    if (!work) continue;
+    if (p.kind === 'assistant') latestSummary = Math.max(latestSummary, at);
+    if (p.kind === 'tool' && at < latestSummary) late = true;
+  }
+}
+
 function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): TimelineEntry[] {
   if (candidate.kind !== 'item') return entries;
   const payload = record(candidate.item.payload);
@@ -245,7 +311,11 @@ function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): Timelin
 
 /** A stopped turn may have produced public text or completed part of a
  * checklist even if the enclosing item never reached a successful status. */
-function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefined): boolean {
+function hasRetainedWork(
+  node: ConversationNode,
+  plan: ConversationNode | undefined,
+  keepProcessHistory: boolean
+): boolean {
   const { item, process } = node;
   if (
     !item ||
@@ -256,12 +326,13 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
     return false;
   const payload = record(item.payload);
   if (item.kind === 'call' && payload?.status === 'external-unknown') return true;
+  if (keepProcessHistory && process.kind === 'tool' && process.status === 'failed') return true;
   if (payload?.lastEventType === 'process.updated') return process.status === 'succeeded';
   if (item.kind === 'agent_message')
     return !!(
       payload?.text ||
       payload?.summary ||
-      (payload?.interrupted === true && payload.reasoningSummary) ||
+      ((keepProcessHistory || payload?.interrupted === true) && payload?.reasoningSummary) ||
       payload?.pluginDelivery ||
       payload?.applicationDelivery
     );
@@ -306,7 +377,8 @@ export function presentationEntries(
   retainedFailures?: ReadonlySet<string>,
   connectionRequests: readonly ConnectionInteractionView[] = [],
   ordered?: readonly SessionItemView[],
-  taskReports?: ReadonlyMap<string, 'delivered' | 'missing'>
+  taskReports?: ReadonlyMap<string, 'delivered' | 'missing'>,
+  keepProcessHistory = false
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
@@ -325,6 +397,18 @@ export function presentationEntries(
   }
   for (const node of snapshot.nodes) {
     const p = node.process;
+    const prefix = record(node.item?.payload)?.continuedFromItemId;
+    if (
+      typeof prefix === 'string' &&
+      p.runId &&
+      p.visibility !== 'trajectory' &&
+      node.item?.kind === 'agent_message' &&
+      node.key !== prefix
+    ) {
+      const prior = snapshot.byId.get(prefix);
+      if (prior?.process.runId === p.runId && prior.item?.kind === 'agent_message')
+        receiptsShownByAnswer.add(prefix);
+    }
     // Historical answers retain their original feedback and permalink; the same
     // dispatch also has a receipt that remains available in the trajectory.
     if (
@@ -559,6 +643,7 @@ export function presentationEntries(
                 !snapshot.byId.has(node.process.resultItemId)))
         ));
     if (answer) turn.answer = entryOf(answer);
+    if (keepProcessHistory) orderRecoveredWork(nodes);
     const steps: TimelineEntry[] = [];
     const plans = nodes.filter(
       (node) => node.item?.kind === 'plan' && !record(node.item.payload)?.goalId
@@ -694,7 +779,7 @@ export function presentationEntries(
               ['resource_notice', 'artifact_version'].includes(node.item.kind))
           )
             return [];
-          return hasRetainedWork(node, plan)
+          return hasRetainedWork(node, plan, keepProcessHistory)
             ? [{ kind: 'item', item: node.item, retainedStep: true }]
             : [];
         })
@@ -731,7 +816,7 @@ export function presentationEntries(
                 ? { kind: 'model-retry', progress: retry }
                 : activeTool
                   ? { kind: 'tool', itemId: live.key }
-                  : { kind: 'running' };
+                  : liveModelActivity(state, currentRunId, live);
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
@@ -767,7 +852,7 @@ export function presentationEntries(
         .filter((node) => node.process.runId === activeRunId)
         .flatMap((node) => (node.process.startedAt ? [Date.parse(node.process.startedAt)] : []));
       const input = state.inputs.find((input) => input.inputSeq === inputOfRun.get(activeRunId));
-      const claimStart = input && queuedInputClaimStart(input);
+      const claimStart = input && runInputClaimStart(input, activeRunId);
       if (claimStart !== undefined) turn.startedAt = claimStart;
       else {
         if (input) active.push(Date.parse(input.createdAt));

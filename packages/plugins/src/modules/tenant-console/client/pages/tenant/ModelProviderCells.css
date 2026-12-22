@@ -1,8 +1,9 @@
 .model-display-cell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-1);
   justify-items: start;
-  max-width: calc(var(--keeco-space-12) * 5);
+  max-width: 100%;
   min-width: 0;
 }
 

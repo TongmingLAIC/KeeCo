@@ -3,6 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
+import { formatCompactCost } from './compact-cost';
 import { Button, Empty, Spin, Typography } from '@keeco/components/basic';
 import { BarChart, LineChart } from 'echarts/charts';
 import {
@@ -38,7 +39,12 @@ import {
   resolveCacheTokenBuckets,
   sumCacheTokenBuckets
 } from '../../shared/cacheTokens';
-import { formatCost, formatCostByCurrency, formatTokens } from '../../shared/format';
+import {
+  formatCost,
+  formatCostByCurrency,
+  formatMillisecondsAsSeconds,
+  formatTokens
+} from '../../shared/format';
 import { resolveThemeStyleRoot } from '../../shared/themeDom';
 import {
   UsageNaturalPeriodControl,
@@ -1472,7 +1478,14 @@ export function buildTrendTooltipRows(
   return [
     ['请求', formatRequestCount(point.requestCount)],
     ['成功', formatRequestCount(point.successCount)],
-    ['失败', formatRequestCount(point.failureCount)]
+    ['失败', formatRequestCount(point.failureCount)],
+    // Latency percentiles describe the request bucket; only show what the server returned.
+    ...(point.latencyP50Ms != null
+      ? [['P50 延迟', formatMillisecondsAsSeconds(point.latencyP50Ms)] as [string, string]]
+      : []),
+    ...(point.latencyP95Ms != null
+      ? [['P95 延迟', formatMillisecondsAsSeconds(point.latencyP95Ms)] as [string, string]]
+      : [])
   ];
 }
 
@@ -1505,11 +1518,6 @@ function formatAxisValue(value: number, metric: UsageInsightMetric) {
 
 function formatCompactNumber(value: number) {
   return formatTokens(value);
-}
-
-function formatCompactCost(cents: number) {
-  if (cents >= 1000000) return `￥${(cents / 1000000).toFixed(2)}万`;
-  return `￥${Math.round(cents / 100).toLocaleString(interfaceLocale())}`;
 }
 
 function formatRequestCount(value: number) {

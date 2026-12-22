@@ -35,7 +35,9 @@ skills.prepare 固定业务模型，可附上由该模型生成的 semanticId。
 
 skills 收卷校验不会执行生成代码。skills.export 产出KeeCo Bundle 插件包和来源记录。向用户分别报告已实现、待补证、结构校验以及实际运行验收情况。用户要求使用生成技能时调用 skills.install，然后在 KeeCo 会话中选择返回的插件。每个业务工具都必须提供当前会话的网站 resourceId 和 input，不能把安装视作业务授权。不得把导出、收卷或解析通过描述为业务运行成功。
 
-生成的 src/index.ts 导出 operations 映射，保留原生 OperationResult（runId、operationId、status、complete）。Node 24 隔离环境原生执行 TypeScript，仅支持 Node 内置模块和包内相对导入。globalThis.fetch 由宿主代理到现有登录标签，只接受同源 URL、GET/HEAD/POST/PUT/PATCH/DELETE 和 accept/content-type/x-requested-with/if-match/x-csrftoken/x-csrf-token 请求头；不得读取 Cookie、Authorization、CDP 或自建连接。HTTP 重定向被拒绝，单次响应上限 1 MiB。一次调用最多一个非读取 HTTP 请求，未知写入不能自动重试。操作 inputSchema 必须是内联 object schema。
+在 `src/index.ts` 导出 `operations` 映射，每个键对应 `skill.json` 中的操作 ID。宿主调用 `operations[operationId](input, ctx)`。从 `ctx.site.baseUrl` 构造请求地址，使用全局 `fetch`。返回的 `OperationResult` 必须包含 `runId`（取自 `ctx.runId`）、`operationId`（与当前键一致）、`status`（`success`、`failed`、`needs_user` 或 `partial`）和布尔值 `complete`，实际查询结果放在 `data` 中。
+
+Node 24 隔离环境原生执行 TypeScript，仅支持 Node 内置模块和包内相对导入。globalThis.fetch 由宿主代理到现有登录标签，只接受同源 URL、GET/HEAD/POST/PUT/PATCH/DELETE 和 accept/content-type/x-requested-with/if-match/x-csrftoken/x-csrf-token 请求头；不得读取 Cookie、Authorization、CDP 或自建连接。HTTP 重定向被拒绝，单次响应上限 1 MiB。一次调用最多一个非读取 HTTP 请求，未知写入不能自动重试。操作 inputSchema 必须是内联 object schema。
 
 浏览器模式使用 ctx.browser.url()、text({selector})、goto({url})、click({selector})、fill({selector,value})；不要导入 Playwright 或执行任意 evaluate。read 操作只允许读取和同源导航，交互必须声明 write/unknown。ctx.stateDir 是该应用隔离的持久状态目录；它不提供其他应用数据或站点凭据。不要依赖外部包或本机命令。执行环境缺失时报告真实错误，不绕过系统隔离。
 

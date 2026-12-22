@@ -12,12 +12,14 @@ import type { z } from 'zod';
 import {
   PeerSessionBindingSchema,
   PeerTaskLimitsSchema,
+  catalogDiscoveryTools,
   type ExecutionCommand,
   type ExecutionReceipt,
   type NativeToolDispatchReference,
   type NativeToolPreparationReference
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { nativeDiscoveryNames } from '../native-discovery.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
@@ -119,6 +121,7 @@ import type {
   RunEventRow,
   RunScope,
   RunScopeSnapshot,
+  RunSessionSnapshot,
   RunHistoryScope,
   RunAuthoritySnapshot,
   RunInputSnapshot,
@@ -617,6 +620,12 @@ export class SqlRunStore {
 
   /** The live Session authority of a Run, membership, stop and delegation included; a Run of no Session passes. */
   async revalidateSessionRun(runId: string, expectedSessionId?: string): Promise<SessionVerdict> {
+    const batch = await this.options.sessions?.revalidateBatch(
+      this.engine,
+      runId,
+      expectedSessionId
+    );
+    if (batch) return batch;
     const check = this.peerJudges?.check;
     if (!check)
       return this.engine.transact((tx) =>
@@ -1984,6 +1993,24 @@ export class SqlRunStore {
     return changes === 1;
   }
 
+  /** A live bridge lease hides a run from adoption, but must keep recovery ticking. */
+  async hasUnfinishedExecution(): Promise<boolean> {
+    const owned = ownsExecution(this.engine, 'r.execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT 1 WHERE EXISTS (
+         SELECT 1 FROM agent_runs r WHERE ${owned.sql} AND r.status IN ('pending', 'running', 'canceling')
+       ) OR EXISTS (
+         SELECT 1 FROM agent_attempts a JOIN agent_runs r ON r.id = a.run_id
+         WHERE ${owned.sql} AND a.status = 'in-flight'
+       ) OR EXISTS (
+         SELECT 1 FROM agent_outbox o JOIN agent_runs r ON r.id = o.run_id
+         WHERE ${owned.sql} AND o.claimed = false
+       )`,
+      [...owned.params, ...owned.params, ...owned.params]
+    );
+    return rows.length > 0;
+  }
+
   /** Active Run ids of this host, oldest first: the restart adoption scan. */
   async listActiveRunIds(limit: number): Promise<string[]> {
     await this.engine.transact((tx) => this.assertCompositionOwner(tx, true));
@@ -2123,7 +2150,11 @@ export class SqlRunStore {
         "UPDATE agent_calls SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
         [json({ code: 'deadline_exceeded', message: 'Run deadline exceeded' }), now, call.id]
       );
-      return failRun({ code: 'budget_exhausted', message: 'Run deadline exceeded' });
+      return failRun({
+        code: 'budget_exhausted',
+        message:
+          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+      });
     }
     if (!checkAttemptBudget(run, call, input.now).ok) {
       await tx.query(
@@ -2278,7 +2309,8 @@ export class SqlRunStore {
           [
             json({
               code: 'budget_exhausted',
-              message: 'Run deadline expired while awaiting tool approval'
+              message:
+                'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
             }),
             now,
             runId
@@ -3100,6 +3132,38 @@ export class SqlRunStore {
     };
   }
 
+  async getRunSession(runId: string): Promise<RunSessionSnapshot | null> {
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT tenant_id, status, session_id, run_role, output, failure,
+              CAST(input -> 'principal' AS TEXT) AS principal,
+              CAST(input -> 'sessionContext' AS TEXT) AS session_context
+         FROM agent_runs WHERE id = ?`,
+      [runId],
+      'run.session'
+    );
+    if (!row) return null;
+    return {
+      tenantId: text(row['tenant_id']),
+      status: text(row['status']) as RunRecord['status'],
+      ...(row['session_id'] != null &&
+        row['run_role'] != null && {
+          runRole: text(row['run_role']) as NonNullable<RunRecord['runRole']>
+        }),
+      output: nullableText(row['output']),
+      failure: parse(row['failure']),
+      input: {
+        ...(row['principal'] != null && {
+          principal: parse<ExecutionBinding['principal']>(row['principal'])
+        }),
+        ...(row['session_context'] != null && {
+          sessionContext: parse<RunRecord['input']['sessionContext']>(row['session_context'])!
+        })
+      }
+    };
+  }
+
   async getRunScope(runId: string): Promise<RunScopeSnapshot | null> {
     const {
       rows: [row]
@@ -3572,37 +3636,32 @@ export class SqlRunStore {
     };
   }
 
-  /** Only names returned by committed native tools.load discovery calls, newest first. */
+  /** Only names from committed native discovery calls, newest first. */
   async listNativeDiscoveredTools(runId: string): Promise<string[]> {
+    const sources = ['tools.load', ...catalogDiscoveryTools];
     const { rows } = await this.engine.query(
-      `SELECT intent, receipt FROM agent_call_correlations
-       WHERE run_id = ? AND kind = 'tool' AND provider_or_tool = 'tools.load'
-         AND dispatch_state = 'completed' AND pin_capability = 'tools.load'
+      `SELECT provider_or_tool, intent, receipt FROM agent_call_correlations
+       WHERE run_id = ? AND kind = 'tool' AND provider_or_tool = pin_capability
+         AND dispatch_state = 'completed' AND pin_capability IN (${sources.map(() => '?').join(',')})
          AND receipt_outcome = 'succeeded'
        ORDER BY receipt_recorded_at DESC, call_id`,
-      [runId]
+      [runId, ...sources]
     );
     return rows.flatMap((row) => {
       const intent = parse<Record<string, unknown>>(row['intent']);
       const receipt = parse<{
         toolResultVersion?: unknown;
-        result?: { isError?: unknown; value?: { toolDiscovery?: unknown; loadedTools?: unknown } };
+        result?: { isError?: unknown; value?: unknown };
       }>(row['receipt']);
-      const pin = intent?.['executionPin'];
       if (
-        !intent ||
-        'notDispatched' in intent ||
-        !pin ||
-        typeof pin !== 'object' ||
-        'operation' in pin ||
         receipt?.toolResultVersion !== 'native-tool-result-v1' ||
-        receipt.result?.isError !== false ||
-        receipt.result.value?.toolDiscovery !== 'catalog-v2' ||
-        !Array.isArray(receipt.result.value.loadedTools)
+        receipt.result?.isError !== false
       )
         return [];
-      return receipt.result.value.loadedTools.filter(
-        (name): name is string => typeof name === 'string'
+      return nativeDiscoveryNames(
+        String(row['provider_or_tool']),
+        intent ?? undefined,
+        receipt.result.value
       );
     });
   }

@@ -5,7 +5,8 @@ import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meetin
 import {
   createMeetingService,
   createMeetingStore,
-  type MeetingActor
+  type MeetingActor,
+  type MeetingService
 } from '@keeco/plugins/meeting/portable';
 import { createMeetingTaskPort } from '@keeco/plugins/meeting/portable';
 import { localRunLedger } from './local-run-ledger.js';
@@ -18,7 +19,7 @@ import { trustedRouteEntry } from './trusted-route-entry.js';
 import { applyMeetingSchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 
-export async function openTrustedMeetings(
+export async function registerTrustedMeetings(
   composition: Pick<Composition, 'mount'>,
   ...args: Parameters<typeof openMeetingEntries>
 ): Promise<Awaited<ReturnType<typeof openMeetingEntries>>> {
@@ -59,40 +60,42 @@ async function openMeetingEntries(
       userId: account.scope.userId
     };
   };
-  await applyMeetingSchema(driver);
-  await interruptLocalMeetings(sqliteEngine(driver));
-  const service = await createMeetingService({
-    store: createMeetingStore(sqliteEngine(driver)),
-    sessions: stores.sessions,
-    sessionProjects: (actor, ids) => stores.projects.sessionProjects(actor, ids),
-    validateActor: async (expected) => {
-      const current = await actor();
-      if (
-        current.ownerId !== expected.ownerId ||
-        current.tenantId !== expected.tenantId ||
-        current.userId !== expected.userId
-      )
-        throw Object.assign(new Error('无权访问该会议。'), { statusCode: 403 });
-    },
-    verifyAudio: async (actor, id) => {
-      if (attachments) return attachments.metadata(actor, id);
-      throw Object.assign(new Error('录音附件存储暂不可用，请保留本机录音后重试。'), {
-        statusCode: 503
-      });
-    },
-    tasks: createMeetingTaskPort({
-      service: () => chat.service,
-      admission: stores.admission,
-      runs: () => stores.runs,
-      workspaceId: 'personal',
-      ledger: () => localRunLedger(driver),
-      ceiling: async (expected) => {
+  const service = deferredMeetingService(async () => {
+    await applyMeetingSchema(driver);
+    await interruptLocalMeetings(sqliteEngine(driver));
+    return createMeetingService({
+      store: createMeetingStore(sqliteEngine(driver)),
+      sessions: stores.sessions,
+      sessionProjects: (actor, ids) => stores.projects.sessionProjects(actor, ids),
+      validateActor: async (expected) => {
         const current = await actor();
-        if (current.ownerId !== expected.ownerId)
+        if (
+          current.ownerId !== expected.ownerId ||
+          current.tenantId !== expected.tenantId ||
+          current.userId !== expected.userId
+        )
           throw Object.assign(new Error('无权访问该会议。'), { statusCode: 403 });
-        return { tenantId: current.tenantId, workspaceId: 'personal' };
-      }
-    })
+      },
+      verifyAudio: async (actor, id) => {
+        if (attachments) return attachments.metadata(actor, id);
+        throw Object.assign(new Error('录音附件存储暂不可用，请保留本机录音后重试。'), {
+          statusCode: 503
+        });
+      },
+      tasks: createMeetingTaskPort({
+        service: () => chat.service,
+        admission: stores.admission,
+        runs: () => stores.runs,
+        workspaceId: 'personal',
+        ledger: () => localRunLedger(driver),
+        ceiling: async (expected) => {
+          const current = await actor();
+          if (current.ownerId !== expected.ownerId)
+            throw Object.assign(new Error('无权访问该会议。'), { statusCode: 403 });
+          return { tenantId: current.tenantId, workspaceId: 'personal' };
+        }
+      })
+    });
   });
   const entries = new Map<string, TrustedEntryHandler>();
   for (const route of meetingRoutes)
@@ -130,4 +133,42 @@ async function openMeetingEntries(
       })
     );
   return { service, entries };
+}
+
+// Both trusted routes and authorized model tools use this single Cordis owner.
+function deferredMeetingService(open: () => Promise<MeetingService>): MeetingService {
+  let pending: Promise<MeetingService> | undefined;
+  let closed = false;
+  const get = async () => {
+    if (closed) throw new Error('meeting_host_unavailable');
+    const service = await (pending ??= open().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    }));
+    if (closed) throw new Error('meeting_host_unavailable');
+    return service;
+  };
+  return {
+    get available() {
+      return !closed;
+    },
+    async dispose() {
+      closed = true;
+      const service = await pending?.catch(() => undefined);
+      await service?.dispose();
+    },
+    get: async (...args) => (await get()).get(...args),
+    recoverResearch: async () => (await get()).recoverResearch(),
+    catalog: async (...args) => (await get()).catalog(...args),
+    overview: async (...args) => (await get()).overview(...args),
+    command: async (...args) => (await get()).command(...args),
+    evidence: async (...args) => (await get()).evidence(...args),
+    next: async (...args) => (await get()).next(...args),
+    update: async (...args) => (await get()).update(...args),
+    notices: async (...args) => (await get()).notices(...args),
+    context: async (...args) => (await get()).context(...args),
+    validateContext: async (...args) => (await get()).validateContext(...args),
+    withAction: async (actor, subjectId, selection, consume) =>
+      (await get()).withAction(actor, subjectId, selection, consume)
+  };
 }

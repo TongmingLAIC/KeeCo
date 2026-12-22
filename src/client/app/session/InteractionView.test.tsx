@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrowserActivityProvider } from './BrowserActivityIndicator';
 import { InteractionView } from './InteractionView';
 
 /**
@@ -2054,6 +2055,56 @@ it('clears the saved address and never offers reopening on a denied state read',
   expect(location).toHaveBeenCalledWith('');
   expect(screen.queryByDisplayValue('https://example.test/private')).toBeNull();
   expect(screen.queryByRole('button', { name: '重新打开网页' })).toBeNull();
+});
+
+it('wakes the idle sidebar when media starts in an already open browser', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  const baseRoute = fetchMock.getMockImplementation()!;
+  let audio = false;
+  let activityReads = 0;
+  fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+    const url = 'https://example.test/';
+    const page = { targetRef: 'page:one', title: 'Example', url, media: { audio, video: false } };
+    if (String(input).endsWith('/navigation')) return jsonResponse({ ...page, tabs: [page] });
+    if (String(input).endsWith('/browser-activity')) {
+      activityReads++;
+      return jsonResponse({
+        resources: audio ? [{ resourceId: 'r1', sessionIds: [], pages: [page] }] : []
+      });
+    }
+    return baseRoute(input, init);
+  });
+  async function tick(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+  try {
+    render(
+      <BrowserActivityProvider enabled>
+        <InteractionView resourceId="r1" resourceKind="browser" layout="workspace" active />
+      </BrowserActivityProvider>
+    );
+    await tick(0);
+    await tick(750);
+    expect(activityReads).toBe(0);
+    audio = true;
+    await tick(750);
+    await tick(1500);
+    expect(activityReads).toBe(1);
+    audio = false;
+    await tick(30_000);
+    const idleReads = activityReads;
+    await tick(3000);
+    expect(activityReads).toBe(idleReads);
+    audio = true;
+    await tick(750);
+    expect(activityReads).toBe(idleReads + 1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('deduplicates state polling during replacement recovery and pauses state/pageInfo polling while hidden', async () => {

@@ -1,46 +1,24 @@
-.keeco-member-list .org-list-row {
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(
-      0,
-      0.8fr
-    );
-  padding-inline: var(--keeco-space-6);
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-body);
+.keeco-member-list .org-list-row:not(.org-list-head) {
+  position: relative;
 }
-.keeco-member-list .org-list-head {
-  min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
-  font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
-  font-weight: var(--keeco-weight-medium);
-  border: 0;
-}
-.keeco-member-list a.org-list-row {
-  min-height: var(--org-member-row-height);
+.keeco-member-list .org-list-row:has(.member-identity):is(:hover, :focus-within) {
+  background: var(--keeco-color-bg-fill);
 }
 .member-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
+  text-decoration: none;
 }
-.member-identity .name-avatar {
-  --name-avatar-font-weight: var(--keeco-weight-strong);
-  --name-avatar-background: var(--keeco-color-primary-soft);
-  --name-avatar-color: var(--keeco-color-primary-on-soft);
+.member-identity::after {
+  position: absolute;
+  inset: 0;
+  content: '';
 }
-.keeco-member-list .org-list-row:nth-of-type(4n + 2) .name-avatar {
-  --name-avatar-background: var(--keeco-color-success-soft);
-  --name-avatar-color: var(--keeco-color-success-on-soft);
-}
-.keeco-member-list .org-list-row:nth-of-type(4n + 3) .name-avatar {
-  --name-avatar-background: var(--keeco-color-model-soft);
-  --name-avatar-color: var(--keeco-color-model-on-soft);
-}
-.keeco-member-list .org-list-row:nth-of-type(4n) .name-avatar {
-  --name-avatar-background: var(--keeco-color-warning-soft);
-  --name-avatar-color: var(--keeco-color-warning-on-soft);
-}
-.keeco-member-list a:is(:hover, :focus-visible) strong {
+.member-team-link {
+  position: relative;
   color: var(--keeco-color-primary);
+  font-weight: var(--keeco-weight-medium);
+}
+.member-team-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 @container admin-content (max-width: 767px) {
   .keeco-member-list .member-status {
@@ -253,7 +231,7 @@
 }
 .member-invite-form p svg {
   flex: none;
-  color: var(--keeco-color-primary);
+  color: var(--keeco-color-success-on-soft);
 }
 .member-invite-form .member-invite-control {
   min-height: var(--keeco-space-12);

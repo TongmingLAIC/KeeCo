@@ -3,8 +3,9 @@ import {
   loadDiscoveredSessionPlugins
 } from './deferred-session-plugins.js';
 import { nativeToolParameters } from './tool-parameters.js';
+import { loadCatalogFollowups } from './catalog-followups.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
-import { localizedAssetField } from '@keeco/contracts';
+import { catalogDiscoveryTools, currentCapabilityId, localizedAssetField } from '@keeco/contracts';
 import {
   assertSessionToolNamespace,
   evidencePageDescription,
@@ -16,6 +17,7 @@ import {
   isOfficeHistoryTool
 } from '@keeco/plugins/office/host/history-tools';
 import { initialRunResultView } from '../tool-result-preview.js';
+import { localSourcePage } from './local-source-page.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { rethrowNativeToolError } from './tools.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
@@ -34,7 +36,7 @@ import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-referen
 
 import type { Context } from '@keeco/cordis';
 import type { Agent } from '@keeco/harness/runtime/agent';
-import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import type { ToolDefinition, ToolExecution } from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
   capabilityPresentation,
@@ -63,6 +65,12 @@ export function enableSessionContinuity(agent: Agent) {
   continuousSessions.add(agent);
 }
 
+function canReadBackResult({ agent, parent }: ToolExecution) {
+  return (
+    !parent && agent?.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
+  );
+}
+
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
   readonly sessionRole?: ToolDefinition['sessionRole'];
@@ -73,6 +81,7 @@ export interface NativeToolSpec {
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly activity?: NonNullable<ToolDefinition['activity']>;
+  readonly presentationMeta?: NonNullable<ToolDefinition['output']['presentationMeta']>;
   readonly id: string;
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
@@ -385,6 +394,7 @@ export function defineNativeToolDefinitions(
       ),
       parameters: nativeToolParameters(spec.schema),
       output: {
+        ...(spec.presentationMeta ? { presentationMeta: spec.presentationMeta } : {}),
         schema: { type: 'object' } as ToolDefinition['output']['schema'],
         render: (_args: unknown, value: unknown): ContentBlock[] => [
           { type: 'text', text: safeText(value) },
@@ -401,7 +411,7 @@ export function defineNativeToolDefinitions(
           spec.sessionRole === 'humanInput' ||
           [
             'tools.load',
-            'catalog.search',
+            ...catalogDiscoveryTools,
             'agent.plan',
             'agent.finish',
             'agent.result',
@@ -419,12 +429,11 @@ export function defineNativeToolDefinitions(
         if (exec.agent && continuousSessions.has(exec.agent)) {
           const [body] = result.content;
           if (
-            !exec.parent &&
+            canReadBackResult(exec) &&
             result.content.length === 1 &&
             body?.type === 'text' &&
             (!isOfficeHistoryTool(spec.id) ||
-              canPreviewOfficeResult(spec.id, exec.arguments, result.value)) &&
-            exec.agent.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
+              canPreviewOfficeResult(spec.id, exec.arguments, result.value))
           ) {
             const view = initialRunResultView(spec.id, exec.callId, result.value, body.text);
             if (view) return [{ type: 'text', text: view }];
@@ -499,7 +508,8 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const lookup = spec.id === 'tools.load' || spec.id === 'catalog.search';
+          const catalog = catalogDiscoveryTools.includes(spec.id);
+          const lookup = spec.id === 'tools.load' || catalog;
           const toolCatalog = lookup && agent ? discoveryCatalog(agent, run) : undefined;
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const waitForChild =
@@ -512,8 +522,35 @@ export function defineNativeToolDefinitions(
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
+          if (
+            currentCapabilityId(spec.id) === 'workspace.files.read' &&
+            agent &&
+            continuousSessions.has(agent) &&
+            canReadBackResult(exec)
+          )
+            return localSourcePage(result, exec.callId);
           if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
             return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
+          if (catalog) {
+            // Only the host can attest that the definitions were actually loaded.
+            const {
+              toolDiscovery: _discovery,
+              loadedTools: _loaded,
+              loadedPluginCapabilities: _capabilities,
+              ...listing
+            } = result;
+            return agent && !exec.parent && toolCatalog
+              ? await loadCatalogFollowups(
+                  agent,
+                  run,
+                  definition,
+                  record,
+                  toolCatalog,
+                  listing,
+                  signal
+                )
+              : listing;
+          }
           // A receipt can pause the loop only when the tool's binding allows it.
           if (
             spec.sessionRole === 'humanInput' &&

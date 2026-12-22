@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout from './SessionLayout';
+import { WorkspaceMobileNav } from '../workspace/WorkspaceMobileNav';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
 import type { RemoteSessionGroup } from './useRemoteSessionGroups';
 import { ApiError } from '@keeco/shared/api';
@@ -23,7 +24,7 @@ const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({
   title: '测试会话',
   scheduledTask: false,
-  occurrences: [] as Array<{ id: string; scheduledAt: string }>,
+  occurrences: [] as Array<{ id: string; scheduledAt: string; inputPreview?: string }>,
   reads: 0,
   error: null as Error | null,
   directoryAvailable: false,
@@ -33,7 +34,11 @@ const historyData = vi.hoisted(() => ({
   pageCursors: [] as string[]
 }));
 vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: historyData.remoteGroups } })
+  useRemoteSessionGroups: () => ({
+    available: true,
+    enabled: true,
+    data: { groups: historyData.remoteGroups }
+  })
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
@@ -158,6 +163,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.removeItem('keeco.session.history-width');
+  localStorage.removeItem('keeco.session.pins.test:test');
   backHarness.calls = [];
   backHarness.listeners = [];
 });
@@ -302,8 +308,9 @@ const backHarness = vi.hoisted(() => ({
   listeners: [] as Array<(event: unknown) => void>
 }));
 
-function installBackCarrier(): void {
+function installBackCarrier(changeHints = false): void {
   const carrier = {
+    changeHints,
     request: (envelope: {
       key: string;
       operation: string;
@@ -352,6 +359,32 @@ it('reconciles a background generated title without remounting the editor', asyn
   expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
   expect(input.value).toBe('未发送草稿');
+});
+it('refreshes a placeholder on the native home when a session changes', async () => {
+  vi.useFakeTimers();
+  installBackCarrier(true);
+  historyData.title = '新的会话';
+  function Recent() {
+    return <span>{useSharedSessionLayout()?.recentHistory?.sessions[0]?.title}</span>;
+  }
+  render(
+    <MemoryRouter>
+      <SessionLayout navigation={<span />}>
+        <Recent />
+      </SessionLayout>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const reads = historyData.reads;
+  expect(reads).toBeGreaterThan(0);
+  historyData.title = '已生成的会话标题';
+  for (const listener of backHarness.listeners) listener({ kind: 'session.preview' });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(historyData.reads).toBe(reads);
+  for (const listener of backHarness.listeners) listener({ kind: 'session.changed' });
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(historyData.reads).toBe(reads + 1);
+  expect(screen.getByText('已生成的会话标题')).toBeTruthy();
 });
 it('uses the mounted session title notification without polling its placeholder', async () => {
   function ActiveContent() {
@@ -741,6 +774,45 @@ it('moves focus out before hiding the compact navigation and restores its trigge
   expect(hidFocusedDescendant).toBe(false);
 });
 
+it.each([true, false])(
+  'shows authorized drawer entries and display-only labels when home is active: %s',
+  async (home) => {
+    installBackCarrier();
+    function OpenHistory() {
+      const layout = useSharedSessionLayout()!;
+      return <button onClick={layout.toggleHistory}>打开侧栏</button>;
+    }
+    historyData.directoryAvailable = true;
+    historyData.title = '新的会话';
+    historyData.occurrences = Array.from({ length: 5 }, (_, index) => ({
+      id: `row-${index}`,
+      scheduledAt: '2026-11-18T10:00:00Z',
+      inputPreview: `**发布检查 ${index}**`
+    }));
+    render(
+      <MemoryRouter initialEntries={[home ? '/' : '/files']}>
+        <SessionLayout
+          historyAvailable={home}
+          navigation={
+            <WorkspaceMobileNav entries={[]} surfaces={[]} activateApplication={vi.fn()} />
+          }
+        >
+          <OpenHistory />
+        </SessionLayout>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    const recent = within(await screen.findByRole('navigation', { name: '会话历史' }));
+    const last = await recent.findByRole('link', { name: /发布检查 4/ });
+    expect(last.getAttribute('href')).toBe('/session/row-4');
+    expect(recent.getAllByRole('link')).toHaveLength(5);
+    expect(recent.queryByText('新的会话')).toBeNull();
+    historyData.error = new ApiError(403, 'revoked');
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(recent.queryByRole('link', { name: /发布检查 4/ })).toBeNull());
+  }
+);
+
 it('opens the existing project navigation for the application entry on compact screens', async () => {
   render(<Fixture initialEntry="/session?navigation=projects" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
@@ -748,6 +820,56 @@ it('opens the existing project navigation for the application entry on compact s
   expect(
     within(history).getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')
   ).toBe('true');
+});
+
+it('pins a drawer row in place and keeps navigation inert during a long-press selection', async () => {
+  installBackCarrier();
+  historyData.directoryAvailable = true;
+  historyData.occurrences = ['first', 'second'].map((id) => ({
+    id,
+    scheduledAt: '2026-11-18T10:00:00Z'
+  }));
+  function Trigger() {
+    const layout = useSharedSessionLayout()!;
+    return <button onClick={layout.toggleHistory}>打开侧栏</button>;
+  }
+  render(
+    <MemoryRouter>
+      <SessionLayout
+        navigation={<WorkspaceMobileNav entries={[]} surfaces={[]} activateApplication={vi.fn()} />}
+      >
+        <Trigger />
+      </SessionLayout>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+  const drawer = within(await screen.findByRole('navigation', { name: '会话历史' }));
+  const links = await drawer.findAllByRole('link');
+  const pointer = (type: string, x: number) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: 200
+    });
+    Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' } });
+    fireEvent(links[1], event);
+  };
+  pointer('pointerdown', 100);
+  pointer('pointermove', 170);
+  pointer('pointerup', 170);
+  fireEvent.click(drawer.getByRole('button', { name: /置\s*顶/ }));
+  expect(drawer.getAllByRole('link')[0]).toBe(links[1]);
+  vi.useFakeTimers();
+  pointer('pointerdown', 100);
+  act(() => vi.advanceTimersByTime(550));
+  expect(screen.getByText('已选 1 项')).toBeTruthy();
+  expect(screen.getByPlaceholderText('搜索项目或会话').closest('[inert]')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
+  expect(drawer.getAllByRole('checkbox', { checked: true })).toHaveLength(1);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(drawer.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
 });
 
 it('hardware back closes the compact history drawer through its own owner', async () => {
@@ -1018,23 +1140,48 @@ function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-it('widens the history column with the viewport until the reader chooses a width', async () => {
+it('keeps the standard history width on large displays and adapts on smaller ones', async () => {
   appearance.compact = false;
   const previous = window.innerWidth;
-  setViewportWidth(1920);
   try {
     render(<Fixture initialEntry="/session/one" />);
     const history = await screen.findByRole('navigation', { name: '会话历史' });
-    expect(history.style.width).toBe('422px');
-    setViewportWidth(1600);
+    for (const width of [1512, 1920, 2560]) {
+      setViewportWidth(width);
+      fireEvent(window, new Event('resize'));
+      expect(history.style.width).toBe('315px');
+    }
+    setViewportWidth(1350);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
-    setViewportWidth(2560);
-    fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('440px');
+    expect(history.style.width).toBe('297px');
   } finally {
     setViewportWidth(previous);
   }
+});
+
+it('reserves space beside the rail without overwriting a wider history preference', async () => {
+  appearance.compact = false;
+  localStorage.setItem('keeco.session.history-width', '520');
+  render(
+    <MemoryRouter>
+      <SessionLayout navigation={<nav className="workspace-rail" />} />
+    </MemoryRouter>
+  );
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+  const host = history.parentElement!;
+  const rail = host.querySelector('.workspace-rail')!;
+  Object.defineProperty(rail, 'offsetWidth', { value: 56 });
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 768 });
+  fireEvent(window, new Event('resize'));
+  expect(history.style.width).toBe('232px');
+  expect(separator.getAttribute('aria-valuemax')).toBe('232');
+  expect(separator.getAttribute('aria-valuenow')).toBe('232');
+  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+  Object.defineProperty(host, 'clientWidth', { value: 1512 });
+  fireEvent(window, new Event('resize'));
+  expect(history.style.width).toBe('520px');
+  expect(separator.getAttribute('aria-valuemax')).toBe('520');
 });
 
 it('resizes the history column in both directions and restores the default width', async () => {
@@ -1048,9 +1195,6 @@ it('resizes the history column in both directions and restores the default width
     expect(history.style.width).toBe('300px');
     const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
     vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
-    vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
-      width: 1200
-    } as DOMRect);
     fireEvent.keyDown(separator, { key: 'ArrowRight' });
     expect(history.style.width).toBe('324px');
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
@@ -1075,9 +1219,9 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.doubleClick(separator);
     expect(history.style.width).toBe('280px');
     expect(localStorage.getItem('keeco.session.history-width')).toBeNull();
-    setViewportWidth(1600);
+    setViewportWidth(1350);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
+    expect(history.style.width).toBe('297px');
   } finally {
     setViewportWidth(previous);
   }

@@ -73,6 +73,7 @@ export function SettingsLayout({
     | {
         level: 'index' | 'panel';
         onBack: () => void;
+        backLabel?: string;
         indexHeader?: ReactNode;
         indexTitle?: ReactNode;
       }
@@ -100,7 +101,10 @@ export function SettingsLayout({
   const level = !compact ? undefined : (mobile?.level ?? (browsing ? 'index' : 'panel'));
   const back =
     level === 'panel'
-      ? { onBack: mobile?.onBack ?? (() => setBrowsing(true)), label: interfaceCopy('返回设置') }
+      ? {
+          onBack: mobile?.onBack ?? (() => setBrowsing(true)),
+          label: mobile?.backLabel ?? interfaceCopy('返回设置')
+        }
       : undefined;
   const barTitle = level === 'index' ? (mobile?.indexTitle ?? title) : heading;
   const { hoisted, chrome } = useMobilePageChrome({ title: barTitle, back }, Boolean(level));
@@ -179,6 +183,11 @@ export function SettingsLayout({
                     <Link
                       key={item.id}
                       to={item.href}
+                      state={
+                        mobile && location.state?.settingsReturnTo
+                          ? { settingsReturnTo: location.state.settingsReturnTo }
+                          : undefined
+                      }
                       onClick={item.onClick}
                       aria-current={item.id === activeId ? 'page' : undefined}
                     >

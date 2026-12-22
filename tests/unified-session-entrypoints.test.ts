@@ -230,6 +230,46 @@ async function driveAll(h: Harness): Promise<void> {
 }
 
 describe('Session access across interaction surfaces', () => {
+  it('returns only the linked membership reading this session, independently of the account home', async () => {
+    const h = harness();
+    await driveChannel(h);
+    const sessionId = (await h.store.resolveAlias(TENANT, 'channel', RAW))!.sessionId;
+    const home = { tenantId: 'home', userId: 'home-user' };
+    const viewer = { tenantId: TENANT, userId: 'linked-editor' };
+    await h.store.addMembership({
+      tenantId: TENANT,
+      sessionId,
+      principalType: 'human',
+      principalId: viewer.userId,
+      role: 'editor',
+      historyGrant: true,
+      now: new Date()
+    });
+    const app = Fastify();
+    app.addHook('preHandler', async (request) => {
+      request.resourceActors = [home, viewer];
+    });
+    registerSessionRoutes(app, {
+      application: allowedSessionApplication,
+      service: h.service,
+      store: h.store,
+      admission: h.admission,
+      workspaceId: WORKSPACE,
+      resolveActor: () => viewer
+    });
+    try {
+      const url = '/api/v1/sessions/' + sessionId + '?tenantId=home&userId=home-user';
+      const page = await app.inject({ url });
+      expect(page.statusCode, page.body).toBe(200);
+      expect(page.json().session.viewer).toEqual(viewer);
+      expect(page.body).not.toContain(home.userId);
+      await h.store.removeMembership(SCOPE, sessionId, 'human', viewer.userId, new Date());
+      expect((await app.inject({ url })).statusCode).toBe(403);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('keeps channel and ACP ownership, history grants and revocation across HTTP and mobile reads', async () => {
     const h = harness();
     await driveChannel(h);

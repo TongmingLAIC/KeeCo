@@ -1,3 +1,4 @@
+import { modelParameterCapabilities } from './catalog/model-parameters.js';
 import {
   resolveNativeBinding,
   validateNativeBinding,
@@ -26,6 +27,7 @@ import {
   type ModelAccessPolicy,
   type ModelPrincipal
 } from './resolver.js';
+import { providerConnectionDigest } from './catalog/types.js';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
 import type { ContextBudgetPolicy } from './context-budget.js';
@@ -173,6 +175,7 @@ function facadeOptions(
   | 'inferenceRetry'
   | 'reuseOutputLimits'
   | 'structuredGeneration'
+  | 'defaultOutputTokens'
   | 'firstDeltaAt'
 > {
   const scopedMedia = request.transcript.some((entry) =>
@@ -181,6 +184,11 @@ function facadeOptions(
         part.type === 'native' || ('source' in part && part.source?.kind === 'provider-file')
     )
   );
+  // An upstream model's controls cannot be replayed against a different physical route.
+  const routeSpecific =
+    selected.sessionParameterProfile &&
+    (Object.keys(request.invocation?.modelParameters ?? {}).length > 0 ||
+      selected.sessionParameterProfile.controls.some((control) => control.default !== undefined));
   const count = request.contextBudget?.count;
   const counted = counting || (count && count.precision !== 'estimate');
   return {
@@ -191,10 +199,19 @@ function facadeOptions(
     ...(!counting && request.inferenceRetry ? { inferenceRetry: request.inferenceRetry } : {}),
     ...(!counting ? { firstDeltaAt: settlement.firstDeltaAt } : {}),
     structuredGeneration: !counting,
+    ...(!counting && request.contextBudget?.generationOutputTokens
+      ? { defaultOutputTokens: request.contextBudget.generationOutputTokens }
+      : {}),
     wireOptions: wire,
     deferSuccess: settlement.deferSuccess,
     acceptsRoute: (candidate) =>
       (!scopedMedia || candidate.provider.id === selected.provider.id) &&
+      (!routeSpecific ||
+        (candidate.provider.id === selected.provider.id &&
+          providerConnectionDigest(candidate.provider) ===
+            providerConnectionDigest(selected.provider) &&
+          candidate.route.protocol === selected.route.protocol &&
+          candidate.route.upstreamModelId === selected.route.upstreamModelId)) &&
       (!counted ||
         (candidate.route.id === selected.route.id &&
           candidate.route.protocol === selected.route.protocol))
@@ -298,12 +315,16 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
         )
       : await resolveNativeBinding(deps.store, deps.policy, principal, identifier);
     const ingressProtocol = invocation?.modelRouting?.protocol ?? binding.route.protocol;
-    if (invocation) {
-      if (
-        parameterProfileDigest(
-          parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities)
-        ) !== invocation.modelParameterProfileDigest
+    const profile = parameterProfileOf(
+      ingressProtocol,
+      modelParameterCapabilities(
+        binding,
+        ingressProtocol,
+        !!invocation?.modelParameterProfileDigest
       )
+    );
+    if (invocation) {
+      if (parameterProfileDigest(profile) !== invocation.modelParameterProfileDigest)
         throw new Error(
           'model_parameter_profile_drift: catalog profile differs from the sealed binding'
         );
@@ -322,10 +343,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
           `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
         );
     }
-    resolveModelParameters(
-      parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities),
-      invocation?.modelParameters
-    );
+    resolveModelParameters(profile, invocation?.modelParameters);
     const inner: ModelClient = {
       id: `bound:${binding.model.modelId}`,
       generate: async (request) => {

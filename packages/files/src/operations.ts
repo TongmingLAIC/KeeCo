@@ -32,7 +32,13 @@ export const fileOperation = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create-folder'), parentId: z.string().nullable(), name: filename }),
   z.object({ action: z.literal('create-file'), parentId: z.string().nullable(), name: filename }),
   z.object({ action: z.literal('rename'), source, name: filename }),
-  z.object({ action: z.enum(['copy', 'move']), source, parentId: z.string().nullable() }),
+  z.object({ action: z.literal('copy'), source, parentId: z.string().nullable() }),
+  z.object({
+    action: z.literal('move'),
+    source,
+    parentId: z.string().nullable(),
+    name: filename.optional()
+  }),
   z.object({ action: z.literal('delete'), source })
 ]);
 export type FileSource = z.infer<typeof source>;
@@ -125,8 +131,10 @@ export async function runFileOperationWithStore(
     )
       throw new FileError(400, '目录层级不能超过 32 层');
     if (input.action === 'copy') return clone(input.source, input.parentId);
-    await available(input.parentId, original.name, input.source);
+    const targetName = input.action === 'move' ? (input.name ?? original.name) : original.name;
+    await available(input.parentId, targetName, input.source);
     await store.move(input.source, input.parentId);
+    if (targetName !== original.name) await store.rename(input.source, targetName);
     return { id: input.source.id };
   }
   async function remove(source: FileSource): Promise<void> {

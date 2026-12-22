@@ -230,14 +230,16 @@ it.skipIf(!codex)(
       );
       expect(await post('/links/remove', { key: named.key })).toEqual({ removed: true });
       await expect(lstat(named.destination)).rejects.toMatchObject({ code: 'ENOENT' });
-      const { packages } = (await f.get('/api/v1/standard-plugins/packages')).json();
       for (const [plugin, slug] of [
         ['documents', 'word-report'],
         ['meeting', 'meeting-review']
       ] as const) {
-        const pkg = packages.find(
-          (pkg: { packageKey: string }) => pkg.packageKey === '@keeco/plugins/' + plugin
-        );
+        const installed = await f.post(`/api/v1/standard-plugins/builtins/${plugin}/install`, {});
+        expect(installed.statusCode, installed.body).toBe(200);
+        const { packageId, id, controlVersion } = installed.json();
+        const { packages } = (await f.get('/api/v1/standard-plugins/packages')).json();
+        const pkg = packages.find((row: { packageId: string }) => row.packageId === packageId);
+        expect(pkg?.packageKey).toBe('@keeco/plugins/' + plugin);
         const member = pkg.contents.skills.find(
           (member: { key: string; slug?: string }) => (member.slug ?? member.key) === slug
         );
@@ -246,6 +248,17 @@ it.skipIf(!codex)(
           packageId: pkg.packageId,
           component: member.linkComponent
         };
+        expect(await post('/link', { ...bundled, action: 'status' })).toEqual({
+          state: 'available'
+        });
+        expect((await f.post(root + '/link', { ...bundled, action: 'install' })).statusCode).toBe(
+          409
+        );
+        const installation = `/api/v1/standard-plugins/installations/${id}`;
+        const enabled = await f.post(installation + '/enable', {
+          expectedControlVersion: controlVersion
+        });
+        expect(enabled.statusCode, enabled.body).toBe(200);
         expect(await post('/link', { ...bundled, action: 'install' })).toEqual({
           state: 'installed'
         });
@@ -258,6 +271,10 @@ it.skipIf(!codex)(
               'utf8'
             )
           ).toBeTruthy();
+        const disabled = await f.post(installation + '/disable', {
+          expectedControlVersion: enabled.json().controlVersion
+        });
+        expect(disabled.statusCode, disabled.body).toBe(200);
         expect(await post('/link', { ...bundled, action: 'remove' })).toEqual({
           state: 'available'
         });
@@ -347,15 +364,15 @@ it('serves only approved plugin tools to MCP clients, preserves the endpoint acr
   const f = await fixture();
   let client: Client | undefined;
   try {
+    const title = 'Isolated shared todo';
+    const todo = await f.post('/api/v1/personal-todos', { title, commandKey: 'mcp-example' });
+    expect(todo.statusCode, todo.body).toBe(200);
     const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
     const plugin = rows.find(
       (r: { revision: { packageKey: string } }) => r.revision.packageKey === '@keeco/plugins/todos'
     );
     const path = '/api/v1/plugin-mcp/installations/' + plugin.installation.id;
     const key = plugin.revision.packageKey;
-    const title = 'Isolated shared todo';
-    const todo = await f.post('/api/v1/personal-todos', { title, commandKey: 'mcp-example' });
-    expect(todo.statusCode, todo.body).toBe(200);
     const create = await f.post(path, { key, client: 'Codex', tools: ['todos_read'] });
     expect(create.statusCode, create.body).toBe(200);
     const { id, url, token } = create.json();
@@ -421,11 +438,13 @@ it('restricts a notification write grant to the read receipt and immediately rev
   const client = new Client({ name: 'notification-test', version: '1' });
   try {
     const key = '@keeco/plugins/notifications';
+    const note = await f.seedNotification('Private title');
+    const inbox = await f.get('/api/v1/notifications');
+    expect(inbox.statusCode, inbox.body).toBe(200);
     const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
     const plugin = rows.find(
       (row: { revision: { packageKey: string } }) => row.revision.packageKey === key
     );
-    const note = await f.seedNotification('Private title');
     const create = await f.post('/api/v1/plugin-mcp/installations/' + plugin.installation.id, {
       key,
       client: 'Local agent',
@@ -587,6 +606,21 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
     const { plugins } = registered.json<McpRegistrationResult>();
     expect(plugins.map((row) => row.name)).toEqual(entries.map(([name]) => name));
     expect(new Set(plugins.map((row) => row.installationId)).size).toBe(2);
+    const readyMcp = async (kinds: string[]) => {
+      const response = await f.post('/api/v1/session-catalog/search', {
+        kinds,
+        query: 'LinkeeMem'
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.body).not.toMatch(/Bearer fixture-|127\.0\.0\.1/);
+      expect(response.json().unavailableSources).toEqual([]);
+      return response
+        .json<{ items: { kind: string; status: string; id: string }[] }>()
+        .items.filter((row) => row.kind === 'mcp' && row.status === 'ready')
+        .map((row) => row.id)
+        .sort();
+    };
+    expect(await readyMcp(['mcp'])).toEqual([]);
     expect(await list()).toEqual(
       expect.arrayContaining(
         plugins.map((row) =>
@@ -664,6 +698,10 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
       ]);
     }
     const [guide] = await guides();
+    expect(await readyMcp(['plugin', 'mcp'])).toEqual(
+      plugins.map((row) => row.installationId).sort()
+    );
+    expect(await readyMcp(['plugin'])).toEqual([]);
     const enabled = await f.post(controls, {
       key: engine.key,
       enabled: true,
@@ -726,6 +764,9 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
       expect(revoked.statusCode, revoked.body).toBe(200);
       expect(await memoryActive('keeco.memory')).toBe(true);
       expect(await guides()).toEqual(index === 0 ? [guide] : []);
+      expect(await readyMcp(['mcp'])).toEqual(
+        plugins.slice(index + 1).map((row) => row.installationId)
+      );
     }
   } finally {
     await f.close();

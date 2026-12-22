@@ -139,6 +139,7 @@ const PRIVATE_IPV4_RANGES: Array<{ network: number; prefix: number }> = [
   { network: 0xc6336400, prefix: 24 },
   { network: 0xcb007100, prefix: 24 },
   { network: 0xe0000000, prefix: 3 }, // multicast/reserved
+  { network: 0xa83f8110, prefix: 32 }, // 168.63.129.16/32 (Azure WireServer / IMDS)
   { network: 0xa9fe0000, prefix: 16 } // 169.254.0.0/16
 ];
 
@@ -179,7 +180,12 @@ async function assertPublicHost(
   resolve: HubLookup = (host) => lookup(host, { all: true })
 ): Promise<HubResolvedAddress[]> {
   const bare = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.internal'))
+  const normalized = bare.replace(/\.+$/, '');
+  if (
+    normalized === 'localhost' ||
+    normalized.endsWith('.localhost') ||
+    normalized.endsWith('.internal')
+  )
     throw new SkillHubError('hub_redirect_refused', 'Target is not a public host.');
   let addresses: HubResolvedAddress[];
   try {

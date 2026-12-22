@@ -35,6 +35,7 @@ export async function resolveRequestResourceActor(
   const targets: readonly [RegExp, string][] = [
     [/^\/api\/v1\/surfaces\/([^/]+)(?:\/|$)/, 'session_surfaces'],
     [/^\/api\/v1\/sessions\/([^/]+)(?:\/|$)/, 'sessions'],
+    [/^\/api\/v1\/office\/writes\/([^/]+)\/?$/, 'sessions'],
     // The human text tool resolves the installation's membership. The invoker still
     // verifies its exact sealed bytes, workspace permission and active generation.
     [/^\/api\/(?:self\/)?v1\/plugins\/([^/]+)\/tools\/text\.normalize$/, 'plugin_installations'],

@@ -25,6 +25,8 @@ export type LinkeeCommunityStatus = {
   account: { id: string; username: string } | null;
   team?: { id: string; name: string };
   expiresAt: string | null;
+  /** Server expresses a permanent grant as a far-future sentinel expiresAt and flags it here. */
+  permanent?: boolean;
   credentialStorage: boolean;
   attribution: string;
 };
@@ -45,6 +47,8 @@ export function canAccessCommunityMarkets(
   status: LinkeeCommunityStatus | { enabled: false } | undefined,
   now = Date.now()
 ): boolean {
+  // A permanent grant carries a far-future sentinel expiresAt that stays above `now`,
+  // so this expiry gate passes for it without a special case; `permanent` is display-only.
   return !!(
     status?.enabled &&
     !status.reconnectRequired &&

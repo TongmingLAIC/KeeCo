@@ -411,11 +411,6 @@
     pointer-events: auto;
   }
 }
-.sess-unavailable-pins ul {
-  margin: 0;
-  padding-inline-start: var(--keeco-space-4);
-  overflow-wrap: anywhere;
-}
 
 .sess-project-children {
   padding-left: 22px;
@@ -467,6 +462,10 @@
   align-items: center;
   gap: var(--keeco-space-1) var(--keeco-space-3);
   min-width: 0;
+}
+.sess-granted-folder-access {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .sess-project-git-summary {
   overflow: hidden;
@@ -1074,4 +1073,12 @@
 .sess-confirm-summary dt {
   color: var(--keeco-color-popup-muted);
   padding-inline-end: var(--keeco-space-2);
+}
+.sess-project-delete-list {
+  margin: var(--keeco-space-2) 0;
+  padding-inline-start: var(--keeco-space-5);
+}
+.sess-project-delete-confirm {
+  display: grid;
+  gap: var(--keeco-space-1);
 }

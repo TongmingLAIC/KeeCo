@@ -77,6 +77,7 @@ export interface NativeModelCallDeps extends ModelProviderTransportOptions {
   /** Host opt-in for metadata on custom transports, independent of learned corrections. */
   reuseProviderMetadata?: boolean;
   structuredGeneration?: boolean;
+  defaultOutputTokens?: number;
   firstDeltaAt?: Partial<Record<'chunk' | 'text' | 'reasoning' | 'tool', number>>;
   store: ModelCatalogStore;
   policy: ModelAccessPolicy;
@@ -345,6 +346,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             ...wire,
             body: applyOutputAllowance(wire.protocol, wire.body, {
               capacity,
+              defaultOutputTokens: deps.defaultOutputTokens,
               outputTokens: routeWire(binding.provider, wire.protocol)?.outputTokens
             })
           };
@@ -589,7 +591,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             result,
             binding.route.protocol,
             input.request,
-            input.modelIdentifier
+            input.responseModelId ?? input.modelIdentifier
           );
         } catch (error) {
           if (receipt)

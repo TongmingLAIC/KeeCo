@@ -59,7 +59,7 @@ export function FileVisualPreview({
   const identity = useMemo(() => ({}), [sourceKey, name, mediaType, sizeBytes, loadBlob]);
   const [attempt, setAttempt] = useState(0);
   const [localMode, setLocalMode] = useState<'preview' | 'source'>('preview');
-  const mode = requestedMode ?? localMode;
+  const mode = requestedMode ?? (mobile ? 'preview' : localMode);
   const failureCallback = useRef(onFailure);
   failureCallback.current = onFailure;
   const [state, setState] = useState<{
@@ -186,7 +186,7 @@ export function FileVisualPreview({
   const hasSource = ['html', 'markdown', 'svg', 'table'].includes(kind);
   return (
     <section className="file-visual-preview" aria-label={interfaceCopy('文件预览')}>
-      {controls && hasSource && (
+      {!mobile && controls && hasSource && (
         <div className="file-visual-toolbar" role="group" aria-label={interfaceCopy('预览方式')}>
           <Button
             type="text"
@@ -232,37 +232,41 @@ function FileImagePreview({
   url?: string;
   onFailure: (message: string) => void;
 }) {
-  const [scale, setScale] = useState<number | null>(null);
+  const mobile = useMobileForm();
+  const [zoom, setScale] = useState<number | null>(null);
+  const scale = mobile ? null : zoom;
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
   return (
     <div className="file-image-preview">
-      <div className="file-visual-toolbar" role="group" aria-label={interfaceCopy('图片缩放')}>
-        <IconButton
-          label={interfaceCopy('缩小')}
-          icon={<Minus size={16} />}
-          disabled={scale !== null && scale <= 0.25}
-          onClick={() => setScale((value) => Math.max(0.25, (value ?? 1) - 0.25))}
-        />
-        <Button type="text" onClick={() => setScale(1)} aria-label={interfaceCopy('原始大小')}>
-          {scale === null ? interfaceCopy('适应窗口') : `${Math.round(scale * 100)}%`}
-        </Button>
-        <IconButton
-          label={interfaceCopy('放大')}
-          icon={<Plus size={16} />}
-          disabled={scale !== null && scale >= 4}
-          onClick={() => setScale((value) => Math.min(4, (value ?? 1) + 0.25))}
-        />
-        <IconButton
-          label={interfaceCopy('适应窗口')}
-          icon={<Maximize size={16} />}
-          onClick={() => setScale(null)}
-        />
-        {dimensions && (
-          <span className="file-image-dimensions">
-            {dimensions.width} × {dimensions.height}
-          </span>
-        )}
-      </div>
+      {!mobile && (
+        <div className="file-visual-toolbar" role="group" aria-label={interfaceCopy('图片缩放')}>
+          <IconButton
+            label={interfaceCopy('缩小')}
+            icon={<Minus size={16} />}
+            disabled={scale !== null && scale <= 0.25}
+            onClick={() => setScale((value) => Math.max(0.25, (value ?? 1) - 0.25))}
+          />
+          <Button type="text" onClick={() => setScale(1)} aria-label={interfaceCopy('原始大小')}>
+            {scale === null ? interfaceCopy('适应窗口') : `${Math.round(scale * 100)}%`}
+          </Button>
+          <IconButton
+            label={interfaceCopy('放大')}
+            icon={<Plus size={16} />}
+            disabled={scale !== null && scale >= 4}
+            onClick={() => setScale((value) => Math.min(4, (value ?? 1) + 0.25))}
+          />
+          <IconButton
+            label={interfaceCopy('适应窗口')}
+            icon={<Maximize size={16} />}
+            onClick={() => setScale(null)}
+          />
+          {dimensions && (
+            <span className="file-image-dimensions">
+              {dimensions.width} × {dimensions.height}
+            </span>
+          )}
+        </div>
+      )}
       <div className="file-visual-canvas" data-fit={scale === null}>
         <img
           src={url}
@@ -339,9 +343,10 @@ export function FileTextPreview({
   useInterfaceLanguage();
   let shown = text;
   if (mode !== 'source' && /\.json$/i.test(name) && text.length <= 20_000) {
+    const json = text.startsWith('\uFEFF') ? text.slice(1) : text;
     try {
-      JSON.parse(text);
-      shown = applyEdits(text, formatJson(text, undefined, { tabSize: 2, insertSpaces: true }));
+      JSON.parse(json);
+      shown = applyEdits(json, formatJson(json, undefined, { tabSize: 2, insertSpaces: true }));
     } catch {
       /* Preserve invalid source verbatim. */
     }

@@ -5,8 +5,15 @@ import {
   underlineStyle,
   wordParagraphStyle,
   wordStyleChoices,
+  wordStyleLabel,
   wordTextStyle
 } from './OfficeWordStyle';
+
+it('prefers a built-in style label, then the declared name, then the id', () => {
+  expect(wordStyleLabel('Heading1', 'heading 1')).toBe('标题 1');
+  expect(wordStyleLabel('ThemeQuote', '引用样式')).toBe('引用样式');
+  expect(wordStyleLabel('CustomId')).toBe('CustomId');
+});
 
 it('labels the built-in styles and always offers both list styles', () => {
   const choices = wordStyleChoices([
@@ -103,6 +110,15 @@ it('renders underline styles at the shared lowered baseline', () => {
   const cleared = wordTextStyle({ underline: false });
   expect(cleared.textDecorationLine).toBe('none');
   expect(cleared.textDecorationStyle).toBeUndefined();
+});
+
+it('scales a run by its character scale percent', () => {
+  // Word characterScale widens/narrows the glyphs; the run font grows by the ratio.
+  expect(wordTextStyle({ characterScale: 200, fontSizePt: 10 }).fontSize).toBe('20pt');
+  expect(wordTextStyle({ characterScale: 50, fontSizePt: 10 }).fontSize).toBe('5pt');
+  // 100% is the implicit default and leaves the size untouched.
+  expect(wordTextStyle({ characterScale: 100, fontSizePt: 10 }).fontSize).toBe('10pt');
+  expect(wordTextStyle({ fontSizePt: 10 }).fontSize).toBe('10pt');
 });
 
 it('maps a multiple line spacing to a ratio and a fixed spacing to points', () => {

@@ -42,6 +42,158 @@ import {
   presentCall
 } from './callPresentation';
 
+it('restricts the expanded download call to the public origin and destination name', () => {
+  const tool = 'device.downloads.start';
+  const name = 'report.pdf';
+  const view = (url: string) =>
+    presentCall({
+      tool,
+      status: 'intended',
+      receipt: { parameters: JSON.stringify({ url, name }) }
+    });
+  const download = view('https://example.org/private/report');
+  expect(download.label).toBe('从公开链接下载文件');
+  expect(download.inputPresentation).toEqual({
+    origin: 'https://example.org',
+    name
+  });
+  expect(view('https://example.org/private/report?token=secret').inputPresentation).toBeUndefined();
+});
+
+it('sanitizes the download subject and description in both hydrated activities and old snapshots', () => {
+  const url = 'https://example.org/private-id/report';
+  const payload = {
+    tool: 'device.downloads.start',
+    status: 'succeeded',
+    receipt: { parameters: { url, name: 'report.pdf' } }
+  };
+  const current = deriveSessionActivity(payload);
+  const historical = { ...current, target: url };
+  for (const activity of [current, historical]) {
+    const view = presentCall({ ...payload, activity });
+    expect(view.subject).toBe('https://example.org');
+    expect(view.activity?.target).toBe('https://example.org');
+    expect(JSON.stringify(view.inputPresentation)).not.toContain('private-id');
+  }
+  expect(historical.target).toBe(url);
+  const incomplete = presentCall({ tool: payload.tool, activity: historical });
+  expect(incomplete.activity?.target).toBeUndefined();
+  expect(incomplete.subject).not.toContain('private-id');
+});
+
+const jobRef = '019f0000-0000-7000-8000-0000abcde012';
+const job = { ref: jobRef, name: 'private.pdf', createdAt: '2026-12-18T05:45:00Z' };
+const downloadInput = { url: 'https://example.org/private-id/report', name: job.name };
+it.each([
+  ['device.weather.read', 'failed', 'failed', '执行失败'],
+  ['device.location.read', 'cancelled', 'cancelled', '已取消'],
+  ['device.share.text', 'opened', 'succeeded', '已交给系统处理'],
+  ['device.file.pick', 'pending', 'unknown', '结果待核对']
+])(
+  'shows the native outcome of %s without changing its receipt',
+  (tool, outcome, status, label) => {
+    const value = { status: outcome };
+    for (const output of [value, { isError: false, value, content: [{ text: 'completed' }] }]) {
+      const receipt = { output };
+      const payload = { tool, status: 'succeeded', receipt };
+      const view = presentCall({ ...payload, activity: deriveSessionActivity(payload) });
+      expect(view).toMatchObject({ status, statusLabel: label, output: value, callResult: value });
+      if (outcome === 'opened')
+        expect(view).toMatchObject({ resultUnconfirmed: true, showsCompletionStatus: true });
+      expect(view.technical).toEqual(receipt);
+      expect(value.status).toBe(outcome);
+    }
+  }
+);
+
+it('reads only a registered phone tool’s own receipt after successful dispatch', () => {
+  const tool = 'device.music.status';
+  const receipt = { output: { status: 'cancelled' } };
+  const base = { tool, status: 'succeeded', receipt };
+  for (const payload of [
+    { ...base, tool: 'device.unknown.read' },
+    { ...base, tool: 'other.read', receipt: { ...receipt, parameters: { operation: tool } } },
+    { ...base, kind: 'model' },
+    { ...base, externalActivity: { provider: 'codex' } },
+    { ...base, receipt: { output: { status: 'completed', data: { state: 'failed' } } } },
+    { ...base, receipt: { output: { isError: false, content: [{ text: '{"status":"failed"}' }] } } }
+  ])
+    expect(presentCall(payload).status).toBe('succeeded');
+  expect(presentCall({ ...base, status: 'failed' }).status).toBe('failed');
+  expect(presentCall({ ...base, status: 'running' }).status).toBe('running');
+});
+
+it.each([
+  [
+    'downloads.start',
+    downloadInput,
+    { status: 'completed', data: { ref: jobRef, state: 'queued' } },
+    '已排队'
+  ],
+  ['downloads.start', downloadInput, { status: 'failed', code: 'download_limit' }, '操作失败'],
+  [
+    'downloads.list',
+    { ref: jobRef },
+    {
+      status: 'completed',
+      data: { jobs: [{ ...job, state: 'running', receivedBytes: 23 }], truncated: false }
+    },
+    '正在下载'
+  ],
+  ['downloads.cancel', { ref: jobRef }, { status: 'cancelled' }, '未提交取消请求'],
+  [
+    'downloads.cancel',
+    { ref: jobRef },
+    { status: 'completed', data: { ref: jobRef, state: 'cancel_requested' } },
+    '已申请取消'
+  ],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'completed' }, '已提交'],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'cancelled' }, '已取消'],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'failed', code: 'print_failed' }, '操作失败'],
+  [
+    'print.jobs',
+    { ref: jobRef },
+    { status: 'completed', data: { jobs: [{ ...job, state: 'blocked' }], truncated: false } },
+    '已暂停，等待处理'
+  ],
+  [
+    'print.cancel',
+    { ref: jobRef },
+    { status: 'completed', data: { ref: jobRef, state: 'cancelled' } },
+    '已取消'
+  ],
+  [
+    'print.cancel',
+    { ref: '019f0000-0000-7000-8000-000000000003' },
+    { status: 'completed', data: { ref: jobRef, state: 'cancelled' } },
+    '结果待核对'
+  ]
+] as const)(
+  'separates native %s outcome from successful dispatch (%s)',
+  (action, input, value, label) => {
+    const payload = {
+      tool: 'device.' + action,
+      status: 'succeeded',
+      toolDisplay: { provider: '手机', operation: action },
+      detail: JSON.stringify({
+        parameters: JSON.stringify(input),
+        output: JSON.stringify({
+          isError: false,
+          value,
+          content: [{ type: 'text', text: JSON.stringify(value) }]
+        })
+      })
+    };
+    const view = presentCall({ ...payload, activity: deriveSessionActivity(payload) });
+    expect(view).toMatchObject({
+      showsCompletionStatus: true,
+      status: 'succeeded',
+      statusLabel: label,
+      output: value
+    });
+  }
+);
+
 it.each([
   { reason: 'native_tool_pin_required' },
   {
@@ -501,6 +653,2027 @@ it('preserves actual spreadsheet values and formulas while hiding worksheet addr
     ]
   });
   expect(view.technical).toBe(receipt);
+});
+
+it('names row and column structural edits instead of leaking their raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 3,
+        commands: JSON.stringify([
+          { type: 'insertRows', sheetId: 's1', atRow: 3, count: 2 },
+          { type: 'deleteColumns', sheetId: 's1', atCol: 2, count: 1 },
+          { type: 'insertCells', sheetId: 's1', range: 'B2:C3', shift: 'down' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('insertRows');
+  expect(JSON.stringify(view.input)).not.toContain('deleteColumns');
+  expect(JSON.stringify(view.input)).not.toContain('atRow');
+  expect(JSON.stringify(view.input)).not.toContain('atCol');
+  expect(view.input).toEqual({
+    基于版本: 3,
+    修改内容: [
+      { 操作: '插入行', 起始行: 3, 数量: 2 },
+      { 操作: '删除列', 起始列: 2, 数量: 1 },
+      { 操作: '插入单元格', 单元格区域: 'B2:C3', 移动方向: '下移' }
+    ]
+  });
+});
+
+it('names a worksheet visibility change instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"hidden"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '工作表可见性', 可见性: '隐藏' }]
+  });
+});
+
+it('names a cell vertAlign, diagonal border and table-to-text separator instead of leaking their raw values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setCellStyle',
+            sheetId: 's1',
+            cell: 'A1',
+            style: { vertAlign: 'superscript', diagonalBorder: 'up' }
+          },
+          { type: 'convertTableToText', blockId: 't1', separator: 'comma' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('superscript');
+  expect(JSON.stringify(view.input)).not.toContain('"up"');
+  expect(JSON.stringify(view.input)).not.toContain('"comma"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 样式: { 上下标: '上标', 对角线: '向上' } },
+      { 操作: '表格转换为文本', 分隔符: '逗号' }
+    ]
+  });
+});
+
+it('names a cell fill pattern and text-body style policy instead of leaking their raw values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', style: { fillPattern: 'gray125' } },
+          {
+            type: 'setTextBody',
+            elementId: 'e1',
+            stylePolicy: 'preserveRuns',
+            paragraphs: [{ runs: [{ text: 'x' }] }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('gray125');
+  expect(JSON.stringify(view.input)).not.toContain('preserveRuns');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 样式: { 填充图案: '12.5% 灰' } },
+      {
+        操作: '设置正文',
+        样式处理: '保留现有格式',
+        段落: [{ runs: [{ text: 'x' }] }]
+      }
+    ]
+  });
+});
+
+it('names a cell reading order number instead of leaking the raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', style: { readingOrder: 2 } }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"阅读顺序":2');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置单元格样式', 单元格: 'A1', 样式: { 阅读顺序: '从右到左' } }]
+  });
+});
+
+it('names a cell border line style instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', style: { border: 'thin' } }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"thin"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置单元格样式', 单元格: 'A1', 样式: { 边框: '细线' } }]
+  });
+});
+
+it('names a word shape preset instead of leaking its DrawingML code', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertShape', blockId: 'p1', preset: 'roundRect', widthPt: 100, heightPt: 50 },
+          { type: 'insertShape', blockId: 'p2', preset: 'smileyFace', widthPt: 60, heightPt: 60 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('roundRect');
+  expect(JSON.stringify(view.input)).not.toContain('smileyFace');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入形状', 预设: '圆角矩形', 宽度: 100, 高度: 50 },
+      { 操作: '插入形状', 预设: '笑脸', 宽度: 60, 高度: 60 }
+    ]
+  });
+});
+
+it('names paragraph tab stop fields and values instead of leaking their raw names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            tabStops: [{ posPt: 100, align: 'decimal', leader: 'dot' }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('posPt');
+  expect(JSON.stringify(view.input)).not.toContain('"decimal"');
+  expect(JSON.stringify(view.input)).not.toContain('"dot"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落样式',
+        制表位: [{ 位置: 100, 对齐: '小数点对齐', 前导符: '点' }]
+      }
+    ]
+  });
+});
+
+it('names a paragraph list format instead of leaking its numbering code', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setParagraphList', blockId: 'p1', format: 'lowerRoman', level: 1 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('lowerRoman');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置段落列表', 格式: '小写罗马数字', 级别: 1 }]
+  });
+});
+
+it('names a page border mode instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setPageLayout', blockId: 'p1', pageLayout: { pageBorder: 'box' } }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"box"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置页面布局', 页面布局: { 页面边框: '方框' } }]
+  });
+});
+
+it('names a slide layout instead of leaking its code and the setSlideLayout command', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertSlide', clientRef: 'c1', title: 'T', layout: 'metrics' },
+          { type: 'setSlideLayout', slideId: 's1', layout: 'case-study' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('metrics');
+  expect(JSON.stringify(view.input)).not.toContain('case-study');
+  expect(JSON.stringify(view.input)).not.toContain('setSlideLayout');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '新增幻灯片', 标题: 'T', 版式: '关键指标' },
+      { 操作: '设置幻灯片版式', 版式: '案例对照' }
+    ]
+  });
+});
+
+it('names a slide element stacking order instead of reusing the print order label', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setElementOrder', elementId: 'e1', order: 'front' },
+          { type: 'setElementOrder', elementId: 'e2', order: 'backward' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"front"');
+  expect(JSON.stringify(view.input)).not.toContain('"backward"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '调整对象层次', 层次: '置于顶层' },
+      { 操作: '调整对象层次', 层次: '下移一层' }
+    ]
+  });
+});
+
+it('names the remaining pptx structural commands instead of leaking their raw ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'duplicateElement', elementId: 'e1', clientRef: 'c1' },
+          { type: 'deleteElement', elementId: 'e2' },
+          { type: 'groupElements', slideId: 's1', elementIds: ['e3', 'e4'] },
+          { type: 'ungroupElement', elementId: 'e5' },
+          { type: 'applyTheme', theme: 'tech' },
+          { type: 'setSlideHidden', slideId: 's1', hidden: true },
+          { type: 'setBrandMark', assetId: 'a1' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'duplicateElement',
+    'deleteElement',
+    'groupElements',
+    'ungroupElement',
+    'applyTheme',
+    'setSlideHidden',
+    'setBrandMark'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+});
+
+it('names pptx geometry, picture and slide-size fields instead of leaking raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setTransform',
+            elementId: 'e1',
+            xEmu: 100,
+            yEmu: 200,
+            cxEmu: 300,
+            cyEmu: 400,
+            rotationDeg: 45,
+            flipH: true
+          },
+          { type: 'setPictureTransparency', elementId: 'e2', transparency: 30 },
+          {
+            type: 'setPictureCrop',
+            elementId: 'e3',
+            crop: { left: 5, top: 5, right: 5, bottom: 5 }
+          },
+          { type: 'setSlideSize', size: 'widescreen' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu',
+    'rotationDeg',
+    'flipH',
+    'transparency',
+    'widescreen'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '调整对象位置尺寸',
+        水平位置: 100,
+        垂直位置: 200,
+        宽度: 300,
+        高度: 400,
+        旋转角度: 45,
+        水平翻转: true
+      },
+      { 操作: '设置图片透明度', 透明度: 30 },
+      { 操作: '裁剪图片', 裁剪: { 左: 5, 上: 5, 右: 5, 下: 5 } },
+      { 操作: '设置幻灯片比例', 比例: '宽屏' }
+    ]
+  });
+});
+
+it('names pptx table cells, row height and image fields while hiding asset ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertTable',
+            slideId: 's1',
+            clientRef: 'c1',
+            rows: 2,
+            columns: 2,
+            cells: [
+              ['a', 'b'],
+              ['d', 'e']
+            ]
+          },
+          { type: 'setTableRowHeight', elementId: 'e1', row: 0, heightEmu: 100 },
+          {
+            type: 'insertImage',
+            slideId: 's1',
+            clientRef: 'c1',
+            assetId: 'asset-internal',
+            requirePlaceholder: true
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('asset-internal');
+  expect(JSON.stringify(view.input)).not.toContain('"cells"');
+  expect(JSON.stringify(view.input)).not.toContain('heightEmu');
+  expect(JSON.stringify(view.input)).not.toContain('requirePlaceholder');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入表格',
+        行数: 2,
+        列数: 2,
+        单元格: [
+          ['a', 'b'],
+          ['d', 'e']
+        ]
+      },
+      { 操作: '设置表格行高', 行: 0, 行高: 100 },
+      { 操作: '插入图片', 使用占位符: true }
+    ]
+  });
+});
+
+it('names the xlsx reorder-range-rows source rows field', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'reorderRangeRows',
+            sheetId: 's1',
+            range: 'A1:B4',
+            sourceRows: [0, 1],
+            toIndex: 2
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('sourceRows');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '排序', 单元格区域: 'A1:B4', 源行: [0, 1], 目标位置: 2 }]
+  });
+});
+
+it('names xlsx paper-size codes Letter and Legal while keeping A-series', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'Letter' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'Legal' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'A4' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"Letter"', '"Legal"']) expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置纸张大小', 纸张大小: '信纸' },
+      { 操作: '设置纸张大小', 纸张大小: '法律文书' },
+      { 操作: '设置纸张大小', 纸张大小: 'A4' }
+    ]
+  });
+});
+
+it('names the xlsx default-column-width command instead of its raw type', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDefaultColumnWidth', sheetId: 's1', width: 12 }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setDefaultColumnWidth');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置默认列宽', 宽度: 12 }]
+  });
+});
+
+it('names the xlsx default-row-height command instead of its raw type', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDefaultRowHeight', sheetId: 's1', height: 20 }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setDefaultRowHeight');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置默认行高', 高度: 20 }]
+  });
+});
+
+it('names the xlsx data-validation source and conditional-format none rule', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'A1:A5',
+            kind: 'listSource',
+            source: '$D$1:$D$3'
+          },
+          { type: 'setConditionalFormat', sheetId: 's1', range: 'A1:B2', rule: 'none' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"source"', 'none']) expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置数据验证', 单元格区域: 'A1:A5', 验证类型: '列表来源', 来源: '$D$1:$D$3' },
+      { 操作: '设置条件格式', 单元格区域: 'A1:B2', 规则: '无' }
+    ]
+  });
+});
+
+it('names the docx delete-paragraph command and paragraph link field', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'deleteParagraph', blockId: 'p1' },
+          { type: 'insertParagraph', afterBlockId: 'p1', text: 'x', link: '#书签' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"deleteParagraph"', '"link"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '删除段落' }, { 操作: '插入段落', 正文: 'x', 内部链接: '#书签' }]
+  });
+});
+
+it('names docx image commands and alt text while hiding image locators', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertImage',
+            blockId: 'p1',
+            segmentIndex: 0,
+            start: 5,
+            assetId: 'asset-internal',
+            widthPt: 100,
+            heightPt: 50,
+            alt: '示意图'
+          },
+          {
+            type: 'replaceImage',
+            blockId: 'p1',
+            imageId: 'image-internal',
+            imageIndex: 0,
+            assetId: 'asset-internal'
+          },
+          {
+            type: 'setImageProperties',
+            blockId: 'p1',
+            imageId: 'image-internal',
+            imageIndex: 0,
+            widthPt: 100,
+            alt: '示意图'
+          },
+          { type: 'deleteImage', blockId: 'p1', imageId: 'image-internal', imageIndex: 0 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    '"replaceImage"',
+    '"setImageProperties"',
+    '"deleteImage"',
+    'image-internal',
+    '"imageId"',
+    'imageIndex',
+    '"alt"',
+    'asset-internal'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入图片', 片段序号: 0, 起始位置: 5, 宽度: 100, 高度: 50, 替代文字: '示意图' },
+      { 操作: '替换图片' },
+      { 操作: '设置图片属性', 宽度: 100, 替代文字: '示意图' },
+      { 操作: '删除图片' }
+    ]
+  });
+});
+
+it('names the docx document-background none keyword instead of the raw token', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDocumentBackground', color: 'none' }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"none"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置文档背景', 颜色: '无' }]
+  });
+});
+
+it('names pptx background colour keywords instead of raw tokens', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setMasterBackground', color: 'transparent' },
+          { type: 'setSlideBackground', slideId: 's', color: 'inherit' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['transparent', 'inherit'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置母版背景', 颜色: '透明' },
+      { 操作: '设置幻灯片背景', 颜色: '跟随母版' }
+    ]
+  });
+});
+
+it('names pptx theme-colour slots and chart-series fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setThemeColors',
+            colors: { ink: '#111111', accent: '#FF0000', accent3: '#00FF00' }
+          },
+          {
+            type: 'setChartData',
+            elementId: 'e',
+            chartType: 'bar',
+            categories: ['A'],
+            series: [{ name: '销量', values: [1, 2] }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['accent3', '"ink"', '"accent"', '"values"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置主题颜色',
+        颜色: { 主文字: '#111111', 强调色: '#FF0000', '强调色 3': '#00FF00' }
+      },
+      {
+        操作: '设置图表数据',
+        图表类型: '条形图',
+        分类: ['A'],
+        数据系列: [{ 名称: '销量', 内容: [1, 2] }]
+      }
+    ]
+  });
+});
+
+it('names pptx drawing-layer fields instead of leaking their raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertDrawing',
+            slideId: 's',
+            layers: [
+              { name: '方块', kind: 'roundRect', x: 1, y: 2, w: 3, h: 4, fill: '#FF0000' },
+              { name: '文字', kind: 'text', text: '标题', size: 24, bold: true }
+            ]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"layers"', '"kind"', 'roundRect', '"text"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入图形',
+        图层: [
+          {
+            名称: '方块',
+            形状: '圆角矩形',
+            水平位置: 1,
+            垂直位置: 2,
+            宽度: 3,
+            高度: 4,
+            填充: '#FF0000'
+          },
+          { 名称: '文字', 形状: '文本框', 正文: '标题', 字号: 24, 加粗: true }
+        ]
+      }
+    ]
+  });
+});
+
+it('names the pptx rearrange-theme variant instead of leaking its raw id', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'rearrangeTheme', theme: 'civic', variant: 'government' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"variant"', 'government'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '调整主题配色', 主题: '政务', 配色: '政务庄重' }]
+  });
+});
+
+it('names pptx picture-placement and canvas-headline nested fields', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertImage',
+            picture: { fit: 'cover', focusX: 50, focusY: 50, behindText: true },
+            slideId: 's',
+            clientRef: 'c',
+            assetId: 'x'
+          },
+          {
+            type: 'insertSlide',
+            clientRef: 'c',
+            headline: { x: 1, y: 2, w: 3, h: 4, size: 5 }
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"picture"', 'focusX', 'focusY', 'behindText', '"headline"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入图片',
+        图片摆放: { 填充方式: '填充', 水平焦点: 50, 垂直焦点: 50, 置于文字后: true }
+      },
+      {
+        操作: '新增幻灯片',
+        标题区域: { 水平位置: 1, 垂直位置: 2, 宽度: 3, 高度: 4, 字号: 5 }
+      }
+    ]
+  });
+});
+
+it('names pptx theme, chart-placeholder and table-style fields instead of raw ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertSlide', clientRef: 'c', theme: 'tech' },
+          { type: 'applyTheme', theme: 'civic' },
+          {
+            type: 'insertChart',
+            sharePlaceholder: true,
+            slideId: 's',
+            clientRef: 'c',
+            chartType: 'column',
+            categories: ['A']
+          },
+          { type: 'setTableStyle', elementId: 'e', styleId: '{5C225BA2}' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"theme"', 'sharePlaceholder', 'styleId', 'tech', 'civic'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '新增幻灯片', 主题: '科技紫' },
+      { 操作: '应用主题', 主题: '政务' },
+      { 操作: '插入图表', 共享占位符: true, 图表类型: '柱形图', 分类: ['A'] },
+      { 操作: '设置表格样式', 表格样式: '{5C225BA2}' }
+    ]
+  });
+});
+
+it('names pptx text-edit overflow, soft-break and range fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'replaceText',
+            elementId: 'e',
+            expectedText: 'a',
+            text: 'b',
+            allowOverflow: true
+          },
+          {
+            type: 'setSoftBreak',
+            elementId: 'e',
+            paragraphId: 'p',
+            offset: 3,
+            expectedText: 'q',
+            action: 'insert'
+          },
+          {
+            type: 'setTextRangeStyle',
+            elementId: 'e',
+            range: { startScalar: 0, endScalar: 2 },
+            expectedText: 'ab',
+            baseline: 30000
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['allowOverflow', 'offset', 'action', 'startScalar', 'endScalar']) {
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  }
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '替换文字', 原文: 'a', 正文: 'b', 允许溢出: true },
+      { 操作: '设置软换行', 偏移: 3, 原文: 'q', 换行操作: '插入' },
+      {
+        操作: '设置文字区间样式',
+        文字区间: { 起始位置: 0, 结束位置: 2 },
+        原文: 'ab',
+        基线偏移: 30000
+      }
+    ]
+  });
+});
+
+it('names pptx bullet and table-row source fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphProps',
+            elementId: 'e1',
+            bullet: 'char',
+            bulletChar: '•',
+            bulletColor: '#FF0000'
+          },
+          { type: 'insertTableRow', elementId: 'e2', row: 1, sourceRow: 0 },
+          { type: 'insertTableColumn', elementId: 'e3', column: 1, sourceColumn: 0 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['bulletChar', 'bulletColor', 'sourceRow', 'sourceColumn']) {
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  }
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置段落属性', 项目符号: '字符', 符号字符: '•', 符号颜色: '#FF0000' },
+      { 操作: '插入表格行', 行: 1, 源行: 0 },
+      { 操作: '插入表格列', 列: 1, 源列: 0 }
+    ]
+  });
+});
+
+it('names pptx style, table-style, theme-font and chart fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setElementStyle',
+            elementId: 'e1',
+            lineColor: '#FF0000',
+            lineWidthPt: 2,
+            glow: true,
+            characterSpacingPt: 3,
+            softEdgePt: 5,
+            textInsets: { left: 1, top: 2, right: 3, bottom: 4 }
+          },
+          { type: 'setTableStyle', elementId: 'e2', firstRow: true, bandRow: true },
+          { type: 'setThemeFonts', majorLatin: 'Arial', minorEa: '宋体' },
+          {
+            type: 'insertChart',
+            slideId: 's1',
+            clientRef: 'c1',
+            showLegend: true,
+            categories: ['A']
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'lineColor',
+    'lineWidthPt',
+    'glow',
+    'characterSpacingPt',
+    'softEdgePt',
+    'textInsets',
+    'firstRow',
+    'bandRow',
+    'majorLatin',
+    'minorEa',
+    'showLegend',
+    'categories'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+});
+
+it('names the pptx element style command and its line dash, text anchor and auto fit', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setElementStyle',
+            elementId: 'e1',
+            lineDash: 'lgDash',
+            textAnchor: 'bottom',
+            autoFit: 'shrinkText',
+            align: 'right'
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setElementStyle');
+  expect(JSON.stringify(view.input)).not.toContain('lgDash');
+  expect(JSON.stringify(view.input)).not.toContain('shrinkText');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置对象样式',
+        线型: '长虚线',
+        文字锚点: '底端对齐',
+        自动调整: '缩小文字',
+        对齐: '右对齐'
+      }
+    ]
+  });
+});
+
+it('names the pptx paragraph props command and its bullet mode and numbering', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphProps',
+            elementId: 'e1',
+            paragraphId: 'p1',
+            bullet: 'number',
+            bulletNumberType: 'alphaLcPeriod',
+            indentLevel: 2
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setParagraphProps');
+  expect(JSON.stringify(view.input)).not.toContain('"number"');
+  expect(JSON.stringify(view.input)).not.toContain('alphaLcPeriod');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落属性',
+        项目符号: '数字',
+        编号类型: '小写字母加句点',
+        缩进级别: 2
+      }
+    ]
+  });
+});
+
+it('names text direction, slide transition and table cell anchor commands and values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTextDirection', elementId: 'e1', direction: 'vert270' },
+          { type: 'setSlideTransition', slideId: 's1', effect: 'wipe', durationMs: 500 },
+          { type: 'setTableCellAnchor', elementId: 'e2', row: 0, column: 0, anchor: 'center' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setTextDirection');
+  expect(JSON.stringify(view.input)).not.toContain('setSlideTransition');
+  expect(JSON.stringify(view.input)).not.toContain('setTableCellAnchor');
+  expect(JSON.stringify(view.input)).not.toContain('"vert270"');
+  expect(JSON.stringify(view.input)).not.toContain('"wipe"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置文字方向', 文字方向: '竖排（逆时针）' },
+      { 操作: '设置幻灯片切换', 切换效果: '擦除', 时长: 500 },
+      { 操作: '设置表格单元格垂直对齐', 行: 0, 列: 0, 垂直对齐: '居中' }
+    ]
+  });
+});
+
+it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 4,
+        commands: JSON.stringify([
+          { type: 'setPageOrientation', sheetId: 's1', orientation: 'landscape' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'A4' },
+          { type: 'setPageScale', sheetId: 's1', scale: 80 },
+          { type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' },
+          { type: 'setRowHidden', sheetId: 's1', row: '3:5', hidden: true },
+          { type: 'setColumnHidden', sheetId: 's1', column: 'B', hidden: false }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setPageOrientation',
+    'setPaperSize',
+    'setPageScale',
+    'setPrintArea',
+    'setRowHidden',
+    'hidden'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 4,
+    修改内容: [
+      { 操作: '设置页面方向', 页面方向: '横向' },
+      { 操作: '设置纸张大小', 纸张大小: 'A4' },
+      { 操作: '设置打印缩放', 缩放比例: 80 },
+      { 操作: '设置打印区域', 单元格区域: 'A1:D20' },
+      { 操作: '隐藏或显示行', 行: '3:5', 隐藏: true },
+      { 操作: '隐藏或显示列', 列: 'B', 隐藏: false }
+    ]
+  });
+});
+
+it('names the remaining page-setup spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 6,
+        commands: JSON.stringify([
+          { type: 'setPageMargins', sheetId: 's1', preset: 'narrow' },
+          { type: 'setPageMarginsHeaderFooter', sheetId: 's1', header: 0.3, footer: 0.3 },
+          { type: 'setPrintOptions', sheetId: 's1', gridLines: true, horizontalCentered: true },
+          { type: 'setPageBlackAndWhite', sheetId: 's1', blackAndWhite: true },
+          { type: 'setPageCopies', sheetId: 's1', copies: 2 },
+          { type: 'setPageDraft', sheetId: 's1', draft: true },
+          { type: 'setPageCellComments', sheetId: 's1', cellComments: 'atEnd' },
+          { type: 'setPageErrors', sheetId: 's1', errors: 'dash' },
+          { type: 'setHeaderFooterOddEven', sheetId: 's1', differentOddEven: true },
+          { type: 'setHeaderFooterFirstPage', sheetId: 's1', differentFirst: true },
+          { type: 'setHeaderFooterScaleWithDoc', sheetId: 's1', scaleWithDoc: false },
+          { type: 'setHeaderFooterAlignWithMargins', sheetId: 's1', alignWithMargins: true },
+          { type: 'setSheetPageBreakZoom', sheetId: 's1', zoom: 75 },
+          { type: 'setSheetPageLayoutZoom', sheetId: 's1', zoomScale: 90 },
+          { type: 'setSheetNormalZoom', sheetId: 's1', zoomScale: 120 },
+          { type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 3 },
+          { type: 'setPageOrder', sheetId: 's1', order: 'overThenDown' },
+          { type: 'setPageFit', sheetId: 's1', width: 1, height: 2 },
+          { type: 'setColumnPageBreak', sheetId: 's1', columns: [3], enabled: true },
+          { type: 'setRowPageBreak', sheetId: 's1', rows: [5], enabled: true },
+          { type: 'setPrintHeaderFooter', sheetId: 's1', header: '标题', footer: '页码' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setPageMargins',
+    'setPrintOptions',
+    'setPageBlackAndWhite',
+    'setPageCopies',
+    'setPageDraft',
+    'setPageCellComments',
+    'setPageErrors',
+    'setHeaderFooterOddEven',
+    'setHeaderFooterFirstPage',
+    'setHeaderFooterScaleWithDoc',
+    'setHeaderFooterAlignWithMargins',
+    'setSheetPageBreakZoom',
+    'setSheetPageLayoutZoom',
+    'setSheetNormalZoom',
+    'setFirstPageNumber',
+    'setPageOrder',
+    'setPageFit',
+    'setColumnPageBreak',
+    'setRowPageBreak',
+    'setPrintHeaderFooter',
+    'preset',
+    'blackAndWhite',
+    'cellComments',
+    'differentOddEven',
+    'differentFirst',
+    'scaleWithDoc',
+    'alignWithMargins',
+    'firstPageNumber',
+    'overThenDown'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 6,
+    修改内容: [
+      { 操作: '设置页边距', 预设: '窄' },
+      { 操作: '设置页眉页脚边距', 页眉: 0.3, 页脚: 0.3 },
+      { 操作: '设置打印选项', 打印网格线: true, 水平居中: true },
+      { 操作: '设置黑白打印', 黑白打印: true },
+      { 操作: '设置打印份数', 份数: 2 },
+      { 操作: '设置草稿打印', 草稿质量: true },
+      { 操作: '设置批注打印方式', 批注: '在末尾' },
+      { 操作: '设置错误值打印方式', 错误值: '显示为 --' },
+      { 操作: '设置奇偶页页眉页脚', 奇偶页不同: true },
+      { 操作: '设置首页页眉页脚', 首页不同: true },
+      { 操作: '设置页眉页脚随文档缩放', 随文档缩放: false },
+      { 操作: '设置页眉页脚对齐页边距', 对齐页边距: true },
+      { 操作: '设置分页预览缩放', 缩放比例: 75 },
+      { 操作: '设置页面布局缩放', 缩放比例: 90 },
+      { 操作: '设置普通视图缩放', 缩放比例: 120 },
+      { 操作: '设置起始页码', 起始页码: 3 },
+      { 操作: '设置打印顺序', 打印顺序: '先向右后向下' },
+      { 操作: '设置打印页数', 宽度: 1, 高度: 2 },
+      { 操作: '设置列分页符', 列数: [3], 启用: true },
+      { 操作: '设置行分页符', 行数: [5], 启用: true },
+      { 操作: '设置打印页眉页脚', 页眉: '标题', 页脚: '页码' }
+    ]
+  });
+});
+
+it('names table, chart and defined-name spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 7,
+        commands: JSON.stringify([
+          {
+            type: 'setTable',
+            sheetId: 's1',
+            range: 'A1:C4',
+            name: '销售',
+            styleName: 'TableStyleMedium2',
+            totalsRow: true
+          },
+          {
+            type: 'setTableStyle',
+            sheetId: 's1',
+            tableName: '销售',
+            styleName: 'TableStyleMedium4'
+          },
+          { type: 'removeTable', sheetId: 's1', tableName: '销售' },
+          {
+            type: 'insertChart',
+            sheetId: 's1',
+            range: 'A1:C4',
+            chartType: 'line',
+            title: '趋势',
+            showValues: true
+          },
+          { type: 'moveChart', sheetId: 's1', chartId: 'chart-1', deltaX: 20, deltaY: -10 },
+          { type: 'deleteChart', sheetId: 's1', chartId: 'chart-1' },
+          { type: 'setDefinedName', name: '区间', refersTo: 'Sheet1!$A$1:$B$2' },
+          { type: 'deleteDefinedName', name: '区间' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTable',
+    'setTableStyle',
+    'removeTable',
+    'insertChart',
+    'moveChart',
+    'deleteChart',
+    'setDefinedName',
+    'deleteDefinedName',
+    'tableName',
+    'styleName',
+    'totalsRow',
+    'chartType',
+    'showValues',
+    'chartId',
+    'deltaX',
+    'deltaY',
+    'refersTo',
+    'doughnut'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 7,
+    修改内容: [
+      {
+        操作: '创建表格',
+        单元格区域: 'A1:C4',
+        名称: '销售',
+        表格样式: 'TableStyleMedium2',
+        汇总行: true
+      },
+      { 操作: '设置表格样式', 表格名称: '销售', 表格样式: 'TableStyleMedium4' },
+      { 操作: '转换为普通区域', 表格名称: '销售' },
+      { 操作: '插入图表', 单元格区域: 'A1:C4', 图表类型: '折线图', 标题: '趋势', 显示数值: true },
+      { 操作: '移动图表', 图表标识: 'chart-1', 水平位移: 20, 垂直位移: -10 },
+      { 操作: '删除图表', 图表标识: 'chart-1' },
+      { 操作: '设置名称', 名称: '区间', 引用位置: 'Sheet1!$A$1:$B$2' },
+      { 操作: '删除名称', 名称: '区间' }
+    ]
+  });
+});
+
+it('names range-style and conditional-format spreadsheet edits, including their nested objects', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 8,
+        commands: JSON.stringify([
+          {
+            type: 'setRangeStyle',
+            sheetId: 's1',
+            range: 'A1:C3',
+            style: { bold: true, textColor: '#FF0000', fillColor: '#FFFF00', align: 'center' }
+          },
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'A1:C3',
+            rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+          },
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'D1:D9',
+            rule: { preset: 'duplicate', fill: '#00FF00' }
+          },
+          { type: 'setConditionalFormat', sheetId: 's1', range: 'E1:E9', rule: 'none' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setRangeStyle',
+    'setConditionalFormat',
+    'textColor',
+    'fillColor',
+    'greaterThan',
+    'value1',
+    'duplicate',
+    'operator'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 8,
+    修改内容: [
+      {
+        操作: '设置区域样式',
+        单元格区域: 'A1:C3',
+        样式: {
+          加粗: true,
+          文字颜色: '#FF0000',
+          填充颜色: '#FFFF00',
+          对齐: '居中'
+        }
+      },
+      {
+        操作: '设置条件格式',
+        单元格区域: 'A1:C3',
+        规则: { 比较方式: '大于', 值1: '100', 填充: '#FF0000' }
+      },
+      {
+        操作: '设置条件格式',
+        单元格区域: 'D1:D9',
+        规则: { 预设: '重复值', 填充: '#00FF00' }
+      },
+      { 操作: '设置条件格式', 单元格区域: 'E1:E9', 规则: '无' }
+    ]
+  });
+});
+
+it('names Word table cell and row styling edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setTableCellStyle',
+            blockId: 'p1',
+            background: '#EEEEEE',
+            verticalAlign: 'center',
+            horizontalAlign: 'right',
+            noWrap: true,
+            textDirection: 'tbRl'
+          },
+          { type: 'setTableShading', blockId: 'p1', background: '#DDDDDD' },
+          {
+            type: 'setTableRowStyle',
+            blockId: 'p1',
+            repeatHeader: true,
+            rowHeightPt: 24,
+            heightRule: 'exact'
+          },
+          { type: 'setTableBorders', blockId: 'p1', border: 'box', color: '#000000' },
+          { type: 'setTableWidth', blockId: 'p1', percent: 80, mode: 'full' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTableCellStyle',
+    'setTableShading',
+    'setTableRowStyle',
+    'setTableBorders',
+    'setTableWidth',
+    'horizontalAlign',
+    'noWrap',
+    'textDirection',
+    'tbRl',
+    'repeatHeader',
+    'rowHeightPt',
+    'heightRule',
+    'percent'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置表格单元格样式',
+        背景: '#EEEEEE',
+        垂直对齐: '居中',
+        水平对齐: '右对齐',
+        不换行: true,
+        文字方向: '从上到下（右）'
+      },
+      { 操作: '设置表格底纹', 背景: '#DDDDDD' },
+      { 操作: '设置表格行样式', 重复标题行: true, 行高: 24, 高度规则: '固定值' },
+      { 操作: '设置表格边框', 边框: '全部边框', 颜色: '#000000' },
+      { 操作: '设置表格宽度', 百分比: 80, 模式: '通栏' }
+    ]
+  });
+});
+
+it('names Word paragraph and run style edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            align: 'justify',
+            lineSpacingPercent: 150,
+            lineSpacingRule: 'exact',
+            spaceBeforePt: 6,
+            keepNext: true,
+            textAlignment: 'center',
+            outlineLevel: 1
+          },
+          {
+            type: 'setRunStyle',
+            blockId: 'p1',
+            start: 0,
+            count: 4,
+            bold: true,
+            italic: true,
+            underline: 'wave',
+            highlight: 'yellow',
+            verticalAlign: 'superscript',
+            fontLatin: 'Arial',
+            caps: true
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setParagraphStyle',
+    'setRunStyle',
+    'lineSpacingPercent',
+    'lineSpacingRule',
+    'spaceBeforePt',
+    'keepNext',
+    'textAlignment',
+    'outlineLevel',
+    'justify',
+    'wave',
+    'superscript',
+    'fontLatin',
+    'highlight'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落样式',
+        对齐: '两端对齐',
+        行距比例: 150,
+        行距规则: '固定值',
+        段前距: 6,
+        与下段同页: true,
+        文字对齐: '居中',
+        大纲级别: 1
+      },
+      {
+        操作: '设置文字样式',
+        起始位置: 0,
+        数量: 4,
+        加粗: true,
+        斜体: true,
+        下划线: '波浪线',
+        突出显示: '黄色',
+        垂直对齐: '上标',
+        西文字体: 'Arial',
+        全部大写: true
+      }
+    ]
+  });
+});
+
+it('names Word ruby, range, TOC, shape and page-layout edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setRuby', blockId: 'p1', start: 0, count: 2, rubyText: 'かんじ' },
+          { type: 'setTextSegment', blockId: 'p1', segmentIndex: 1, text: '新文字' },
+          { type: 'splitParagraph', blockId: 'p1', start: 2, count: 0, nextStyle: 'Normal' },
+          {
+            type: 'deleteParagraphRange',
+            ranges: [
+              { blockId: 'p1', start: 0, end: 3, expectedText: 'abc' },
+              { blockId: 'p2', start: 1, end: 4, expectedText: 'def' }
+            ]
+          },
+          {
+            type: 'replaceParagraphRange',
+            text: '新文本',
+            ranges: [{ blockId: 'p1', start: 0, end: 3, expectedText: 'abc' }]
+          },
+          { type: 'insertTableOfContents', afterBlockId: 'p1', maxLevel: 3 },
+          { type: 'updateTableOfContents', maxLevel: 2 },
+          { type: 'setDocumentBackground', color: '#FFFFFF' },
+          { type: 'insertShape', afterBlockId: 'p1', preset: 'rect', widthPt: 100, heightPt: 50 },
+          { type: 'insertTextBox', afterBlockId: 'p1', widthPt: 120, heightPt: 40, text: '说明' },
+          {
+            type: 'setPageLayout',
+            pageLayout: {
+              pageSize: 'A4',
+              orientation: 'landscape',
+              marginTopPt: 36,
+              pageNumberFormat: 'upperRoman'
+            }
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setRuby',
+    'setTextSegment',
+    'splitParagraph',
+    'deleteParagraphRange',
+    'replaceParagraphRange',
+    'insertTableOfContents',
+    'updateTableOfContents',
+    'setDocumentBackground',
+    'insertShape',
+    'insertTextBox',
+    'setPageLayout',
+    'rubyText',
+    'segmentIndex',
+    'nextStyle',
+    'ranges',
+    'maxLevel',
+    'marginTopPt',
+    'pageNumberFormat',
+    'upperRoman',
+    'landscape'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置拼音指南', 起始位置: 0, 数量: 2, 拼音: 'かんじ' },
+      { 操作: '替换文字片段', 片段序号: 1, 正文: '新文字' },
+      { 操作: '拆分段落', 起始位置: 2, 数量: 0, 下一段样式: 'Normal' },
+      {
+        操作: '删除文字区间',
+        文本区间: [
+          { 起始位置: 0, 结束位置: 3, 原文: 'abc' },
+          { 起始位置: 1, 结束位置: 4, 原文: 'def' }
+        ]
+      },
+      {
+        操作: '替换文字区间',
+        正文: '新文本',
+        文本区间: [{ 起始位置: 0, 结束位置: 3, 原文: 'abc' }]
+      },
+      { 操作: '插入目录', 标题级别: 3 },
+      { 操作: '更新目录', 标题级别: 2 },
+      { 操作: '设置文档背景', 颜色: '#FFFFFF' },
+      { 操作: '插入形状', 预设: '矩形', 宽度: 100, 高度: 50 },
+      { 操作: '插入文本框', 宽度: 120, 高度: 40, 正文: '说明' },
+      {
+        操作: '设置页面布局',
+        页面布局: {
+          纸张大小: 'A4',
+          页面方向: '横向',
+          上边距: 36,
+          页码格式: '大写罗马数字'
+        }
+      }
+    ]
+  });
+});
+
+it('names Word table cell and row styling edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setTableCellStyle',
+            blockId: 'p1',
+            background: '#EEEEEE',
+            verticalAlign: 'center',
+            horizontalAlign: 'right',
+            noWrap: true,
+            textDirection: 'tbRl'
+          },
+          { type: 'setTableShading', blockId: 'p1', background: '#DDDDDD' },
+          {
+            type: 'setTableRowStyle',
+            blockId: 'p1',
+            repeatHeader: true,
+            rowHeightPt: 24,
+            heightRule: 'exact'
+          },
+          { type: 'setTableBorders', blockId: 'p1', border: 'box', color: '#000000' },
+          { type: 'setTableWidth', blockId: 'p1', percent: 80, mode: 'full' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTableCellStyle',
+    'setTableShading',
+    'setTableRowStyle',
+    'setTableBorders',
+    'setTableWidth',
+    'horizontalAlign',
+    'noWrap',
+    'textDirection',
+    'tbRl',
+    'repeatHeader',
+    'rowHeightPt',
+    'heightRule',
+    'percent'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置表格单元格样式',
+        背景: '#EEEEEE',
+        垂直对齐: '居中',
+        水平对齐: '右对齐',
+        不换行: true,
+        文字方向: '从上到下（右）'
+      },
+      { 操作: '设置表格底纹', 背景: '#DDDDDD' },
+      { 操作: '设置表格行样式', 重复标题行: true, 行高: 24, 高度规则: '固定值' },
+      { 操作: '设置表格边框', 边框: '全部边框', 颜色: '#000000' },
+      { 操作: '设置表格宽度', 百分比: 80, 模式: '通栏' }
+    ]
+  });
+});
+
+it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 5,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, fontSizePt: 12 },
+          { type: 'setHyperlink', sheetId: 's1', cell: 'D4', url: 'https://example.com' },
+          { type: 'setFilterColumn', sheetId: 's1', colId: 1, values: ['北京', '上海'] }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setCellStyle', 'setHyperlink', 'setFilterColumn', 'fontSizePt', 'colId'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 5,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 加粗: true, 字号: 12 },
+      { 操作: '设置超链接', 单元格: 'D4', 链接地址: 'https://example.com' },
+      { 操作: '设置列筛选', 列偏移: 1, 内容: ['北京', '上海'] }
+    ]
+  });
+});
+
+it('names data validation spreadsheet edits and their kind and operator enums instead of leaking raw codes', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 6,
+        commands: JSON.stringify([
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'A2:A10',
+            kind: 'list',
+            values: ['是', '否']
+          },
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'B2:B10',
+            kind: 'whole',
+            operator: 'between',
+            value1: 1,
+            value2: 100
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setDataValidation', 'operator', 'between', 'value1'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 6,
+    修改内容: [
+      { 操作: '设置数据验证', 单元格区域: 'A2:A10', 验证类型: '下拉列表', 内容: ['是', '否'] },
+      {
+        操作: '设置数据验证',
+        单元格区域: 'B2:B10',
+        验证类型: '整数',
+        比较方式: '介于',
+        值1: 1,
+        值2: 100
+      }
+    ]
+  });
+});
+
+it('names sheet view mode and calc mode edits and translates their mode enums', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 7,
+        commands: JSON.stringify([
+          { type: 'setSheetViewMode', sheetId: 's1', mode: 'pageLayout' },
+          { type: 'setCalcMode', mode: 'manual' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setSheetViewMode', 'setCalcMode', 'pageLayout'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 7,
+    修改内容: [
+      { 操作: '设置工作表视图', 模式: '页面布局' },
+      { 操作: '设置计算模式', 模式: '手动' }
+    ]
+  });
+});
+
+it('names sheet display toggles instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 8,
+        commands: JSON.stringify([
+          { type: 'setSheetGridlines', sheetId: 's1', show: false },
+          { type: 'setShowZeros', sheetId: 's1', show: false },
+          { type: 'setSheetRightToLeft', sheetId: 's1', rightToLeft: true },
+          { type: 'setSheetZoom', sheetId: 's1', zoomScale: 150 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setSheetGridlines',
+    'setShowZeros',
+    'setSheetRightToLeft',
+    'setSheetZoom',
+    'rightToLeft',
+    'zoomScale'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 8,
+    修改内容: [
+      { 操作: '设置网格线', 显示: false },
+      { 操作: '显示零值', 显示: false },
+      { 操作: '设置从右到左', 从右到左: true },
+      { 操作: '设置工作表缩放', 缩放比例: 150 }
+    ]
+  });
+});
+
+it('names outline and remaining view edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 9,
+        commands: JSON.stringify([
+          { type: 'setRowOutline', sheetId: 's1', row: '3:5', level: 2 },
+          { type: 'setOutlineSummaryBelow', sheetId: 's1', summaryBelow: false },
+          { type: 'setSheetRuler', sheetId: 's1', show: true },
+          { type: 'setSheetZoomToFit', sheetId: 's1', fit: true }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setRowOutline', 'setOutlineSummaryBelow', 'setSheetRuler', 'summaryBelow'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 9,
+    修改内容: [
+      { 操作: '设置行分级', 行: '3:5', 级别: 2 },
+      { 操作: '设置分级汇总在下方', 汇总在下方: false },
+      { 操作: '显示标尺', 显示: true },
+      { 操作: '设置缩放适应窗口', 适应窗口: true }
+    ]
+  });
+});
+
+it('names Word table structural edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertTableRow', blockId: 'p1', atRow: 2 },
+          { type: 'insertTableColumn', blockId: 'p1', atColumn: 1 },
+          { type: 'deleteTableRow', blockId: 'p1', row: 3 },
+          { type: 'deleteTableColumn', blockId: 'p1', column: 2 },
+          { type: 'convertTableToText', blockId: 'p1', separator: '\t' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'insertTableRow',
+    'insertTableColumn',
+    'deleteTableRow',
+    'deleteTableColumn',
+    'convertTableToText',
+    'atColumn'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入表格行', 起始行: 2 },
+      { 操作: '插入表格列', 起始列: 1 },
+      { 操作: '删除表格行', 行: 3 },
+      { 操作: '删除表格列', 列: 2 },
+      { 操作: '表格转换为文本', 分隔符: '\t' }
+    ]
+  });
+});
+
+it('names Word note, page number and caption edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertFootnote', blockId: 'p1', at: 5, text: '脚注内容' },
+          { type: 'insertPageNumber', target: 'footer' },
+          { type: 'insertCaption', afterBlockId: 'p1', label: '图', text: '示例' },
+          { type: 'setBookmark', blockId: 'p1', start: 0, count: 2, name: '锚点' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'insertFootnote',
+    'insertPageNumber',
+    'insertCaption',
+    'setBookmark',
+    'target'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入脚注', 位置: 5, 正文: '脚注内容' },
+      { 操作: '插入页码', 目标: '页脚' },
+      { 操作: '插入题注', 题注标签: '图', 正文: '示例' },
+      { 操作: '设置书签', 起始位置: 0, 数量: 2, 名称: '锚点' }
+    ]
+  });
+});
+
+it('names Word todo, list and section break edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTodo', blockId: 'p1', present: true, checked: false },
+          { type: 'setParagraphList', blockId: 'p1', level: 0, restart: true },
+          { type: 'insertSectionBreak', blockId: 'p1', breakType: 'nextPage' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setTodo', 'setParagraphList', 'insertSectionBreak', 'breakType'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置待办', 存在: true, 已完成: false },
+      { 操作: '设置段落列表', 级别: 0, 重新编号: true },
+      { 操作: '插入分节符', 分节类型: '下一页' }
+    ]
+  });
+});
+
+it('names Word table layout and split edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTableLayout', blockId: 'p1', align: 'center', indentPt: 6 },
+          { type: 'setTableColumnWidth', blockId: 'p1', column: 0, widthPt: 120 },
+          { type: 'setTableAutofit', blockId: 'p1', autofit: false },
+          { type: 'setTableDefaultCellMargin', blockId: 'p1', topPt: 0, leftPt: 5 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTableLayout',
+    'setTableColumnWidth',
+    'setTableAutofit',
+    'widthPt',
+    'autofit'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置表格布局', 对齐: '居中', 缩进: 6 },
+      { 操作: '设置表格列宽', 列: 0, 宽度: 120 },
+      { 操作: '设置表格自适应', 自适应: false },
+      { 操作: '设置表格单元格边距', 上边距: 0, 左边距: 5 }
+    ]
+  });
 });
 
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
@@ -982,6 +3155,46 @@ it('shows capability search text as a quoted query and retains the exact argumen
   expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
 });
 
+it.each([
+  ['tools.load', { loadedTools: [], nextAction: 'internal guidance' }, '0 个匹配'],
+  ['tools.load', { module: 'documents', operations: ['internal.read'] }, '1 个匹配'],
+  [
+    'tools.load',
+    {
+      modules: [
+        { module: 'documents', operations: 3 },
+        { module: 'files', operations: 2 }
+      ]
+    },
+    '5 个工具'
+  ],
+  ['catalog.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
+  ['workflow.search', { items: [{ id: 'internal.id' }] }, '1 个匹配'],
+  ['model.read', { items: [{ name: 'Atlas', detail: { pricing: { currency: 'USD' } } }] }, 'Atlas'],
+  ['workflow.read', { items: [], revisionChanged: true }, '资源版本已变更'],
+  ['catalog.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
+  [
+    'catalog.search',
+    { items: [{ admissionReason: 'enterprise_grant_required' }, { status: 'ready' }] },
+    '2 个匹配'
+  ],
+  ['catalog.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
+] as const)('summarizes %s results from structured receipts', (tool, result, expected) => {
+  const view = presentCall({
+    tool,
+    status: 'succeeded',
+    receipt: {
+      parameters: { names: ['internal.read'], rawArguments: '{"query":"internal.details"}' },
+      output: { isError: false, value: result }
+    }
+  });
+  expect(view.category).toBe('discovery');
+  expect(view.resultSummary).toBe(expected);
+  expect(view.output).toBe(expected);
+  expect(view.input).toBeUndefined();
+  expect(view.subject).toBeUndefined();
+});
+
 it('names external memory operations without exposing protocol identifiers as actions', () => {
   expect(presentCall({ tool: 'external.codex.memory.read', status: 'intended' }).label).toBe(
     'Codex 读取记忆'
@@ -1127,5 +3340,193 @@ it('shows an interrupted graph as requiring verification', () => {
     statusLabel: '结果待核对',
     resultTone: 'warning',
     resultSummary: '步骤已中断，请先核对页面结果。'
+  });
+});
+
+it('names theme, variant and generation controls instead of leaking raw operation field names', () => {
+  const create = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'create',
+        arguments: { title: '报告', format: 'docx', theme: 'civic', variant: 'government' }
+      }
+    }
+  });
+  expect(JSON.stringify(create.input)).not.toContain('"theme"');
+  expect(JSON.stringify(create.input)).not.toContain('civic');
+  expect(create.input).toEqual({ 文档名称: '报告', 格式: 'docx', 主题: '政务', 配色: '政务庄重' });
+
+  const render = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'render',
+        arguments: { documentId: 'd', theme: 'briefing', variant: 'default', preflight: true }
+      }
+    }
+  });
+  expect(render.input).toEqual({ 主题: '商务汇报', 配色: '默认', 预览: true });
+
+  const page = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'generatepage',
+        arguments: {
+          documentId: 'd',
+          generationId: 'internal-generation',
+          pageIndex: 2,
+          overwrite: true
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(page.input)).not.toContain('pageIndex');
+  expect(JSON.stringify(page.input)).not.toContain('internal-generation');
+  expect(page.input).toEqual({ 页码: 2, 覆盖: true });
+
+  const outline = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'startgeneration',
+        arguments: { documentId: 'd', outline: { title: '报告' } }
+      }
+    }
+  });
+  expect(JSON.stringify(outline.input)).not.toContain('"outline"');
+  expect(outline.input).toHaveProperty('大纲');
+
+  const compose = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'compose',
+        arguments: {
+          documentId: 'd',
+          baseVersion: 1,
+          baseDigest: 'a'.repeat(64),
+          plan: { title: '报告' }
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(compose.input)).not.toContain('"plan"');
+  expect(compose.input).toHaveProperty('计划');
+});
+
+it('names template and brand catalog controls instead of leaking raw field names and enum codes', () => {
+  const list = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'listtemplates',
+        arguments: { kind: 'theme', source: 'builtin', tag: '商务', format: 'pptx' }
+      }
+    }
+  });
+  expect(JSON.stringify(list.input)).not.toContain('"kind"');
+  expect(JSON.stringify(list.input)).not.toContain('"source"');
+  expect(JSON.stringify(list.input)).not.toContain('builtin');
+  expect(list.input).toEqual({ 类型: '主题', 来源: '内置', 标签: '商务', 格式: 'pptx' });
+
+  const save = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'savetemplate',
+        arguments: { key: 'my-template', name: '我的模板', format: 'docx', kind: 'template' }
+      }
+    }
+  });
+  expect(save.input).toEqual({
+    标识: 'my-template',
+    名称: '我的模板',
+    格式: 'docx',
+    类型: '内容模板'
+  });
+
+  const defaults = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'setdefaults',
+        arguments: { themeId: 'civic', brandId: 'b', format: 'pptx' }
+      }
+    }
+  });
+  expect(JSON.stringify(defaults.input)).not.toContain('civic');
+  expect(defaults.input).toEqual({ 主题: '政务', 品牌: 'b', 格式: 'pptx' });
+});
+
+it('names the template selection controls while keeping template locators out of the input', () => {
+  const view = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'create',
+        arguments: {
+          title: '报告',
+          format: 'docx',
+          template: {
+            templateId: 'internal-template',
+            revisionId: 'internal-revision',
+            preserveStructure: false
+          }
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(view.input)).not.toContain('templateId');
+  expect(JSON.stringify(view.input)).not.toContain('internal-template');
+  expect(JSON.stringify(view.input)).not.toContain('revisionId');
+  expect(view.input).toEqual({ 文档名称: '报告', 格式: 'docx', 模板: { 保留结构: false } });
+});
+
+it('names the inspect window, template purposes and brand swatches instead of leaking raw field names', () => {
+  const inspect = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'inspect',
+        arguments: { documentId: 'd', offset: 2, contentOffset: 100, sourceOffset: 5 }
+      }
+    }
+  });
+  expect(JSON.stringify(inspect.input)).not.toContain('Offset');
+  expect(inspect.input).toEqual({ 偏移: 2, 内容偏移: 100, 原文偏移: 5 });
+
+  const purposes = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'confirmtemplate',
+        arguments: { revisionId: 'r', purposes: [{ order: 1, purpose: '汇报' }] }
+      }
+    }
+  });
+  expect(JSON.stringify(purposes.input)).not.toContain('"order"');
+  expect(purposes.input).toEqual({ 用途: [{ 顺序: 1, 用途说明: '汇报' }] });
+
+  const brand = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'savebrand',
+        arguments: {
+          key: 'b',
+          name: '品牌',
+          colors: { accent: '#f00' },
+          fonts: { majorLatin: 'Arial' }
+        }
+      }
+    }
+  });
+  expect(brand.input).toEqual({
+    标识: 'b',
+    名称: '品牌',
+    颜色: { accent: '#f00' },
+    字体: { majorLatin: 'Arial' }
   });
 });

@@ -82,7 +82,16 @@ it('reads only the configured source with catalog permission and builds links on
         { id: 'mcp-a', detailUrl: 'https://example.org/hub/plugins/detail?id=mcp-a' }
       ]
     });
-    expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=name');
+    expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=default');
+    const paged = await app.inject({
+      url: url + '?locale=en&limit=1&offset=1',
+      headers: { authorization: 'reader' }
+    });
+    expect(paged.json()).toEqual({
+      configured: true,
+      total: 2,
+      plugins: [expect.objectContaining({ id: 'mcp-a' })]
+    });
     for (const [category, hub, detailPath, id] of [
       ['agents', 'agents', 'agents', 'agent-a'],
       ['skills', 'skills', 'skills', 'skill-a'],
@@ -101,6 +110,11 @@ it('reads only the configured source with catalog permission and builds links on
       ]);
       const params = new URL(requests.at(-1)!, 'http://localhost').searchParams;
       expect(params.get('hub')).toBe(hub);
+      if (category === 'skills') {
+        // Pure hubs page at the source instead of reading the whole catalog.
+        expect(requests.at(-1)).toContain('limit=200');
+        expect(requests.at(-1)).not.toContain('offset');
+      }
       if (category === 'mcp')
         expect(Object.fromEntries(params)).toMatchObject({ kind: 'plugin', protocol: 'mcp' });
     }
@@ -109,7 +123,7 @@ it('reads only the configured source with catalog permission and builds links on
         .statusCode
     ).toBe(400);
     expect((await app.inject({ url, headers: { authorization: 'reader' } })).statusCode).toBe(502);
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(6);
   } finally {
     await app.close();
     await new Promise<void>((done, reject) =>
@@ -159,9 +173,9 @@ it('reads the alternate official catalog on connection failure and links to the 
     });
   try {
     const query = { category: 'skills', locale: 'en', q: 'sample' } as const;
-    expect(await service.search(actor, query)).toMatchObject([
-      { detailUrl: backup + '/hub/skills/detail?id=s' }
-    ]);
+    expect(await service.search(actor, query)).toMatchObject({
+      items: [{ detailUrl: backup + '/hub/skills/detail?id=s' }]
+    });
     expect(calls).toEqual([primary, backup]);
     request.mockClear().mockRejectedValue(new WebSearchError('policy_denied', 'acl_denied'));
     await expect(service.search(actor, query)).rejects.toMatchObject({ status: 502 });
@@ -267,6 +281,7 @@ it('automatically selects an available issuer, isolates pending requests and res
   });
   try {
     const ticket = await service.beginAuthorization(actor);
+    if (!('url' in ticket)) throw new Error('expected a pending authorization request');
     expect(new URL(ticket.url).origin).toBe(backupOps);
     expect(calls).toEqual([
       primaryOps + '/api/keeco/authorization',
@@ -355,6 +370,74 @@ it('automatically selects an available issuer, isolates pending requests and res
     remote.mockRestore();
     await service.close();
     await restarted.close();
+  }
+});
+
+it('exchanges an approved grant directly after a 409 conflict', async () => {
+  const vault = new InMemoryCredentialStore();
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
+  const service = new LinkeeCommunity({ origin: primary }, vault, new AbortController().signal);
+  const user = { id: newEntityId(), username: 'author' };
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  let behavior: 'approved' | 'pending' | 'denied' | 'expired' = 'approved';
+  let conflict = true;
+  const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.pathname.endsWith('/authorization')) {
+      if (conflict) return new Response(null, { status: 409 });
+      return Response.json({ requestId: 'request_' + 'e'.repeat(64), expiresAt });
+    }
+    if (url.pathname.endsWith('/token')) {
+      if (body.grantType !== 'device_authorization') return new Response(null, { status: 403 });
+      if (behavior === 'pending') {
+        conflict = false;
+        return Response.json({ pending: true });
+      }
+      if (behavior === 'denied') return new Response(null, { status: 403 });
+      if (behavior === 'expired') return new Response(null, { status: 410 });
+      return Response.json({
+        connectionId: newEntityId(),
+        user,
+        expiresAt,
+        accessExpiresAt: expiresAt,
+        accessToken: 'lkaccess_' + 'e'.repeat(64),
+        refreshToken: 'lkrefresh_' + 'e'.repeat(64)
+      });
+    }
+    if (url.pathname.endsWith('/identity'))
+      return Response.json({ user, canPublish: true, token: { scopes: ['skills:publish'] } });
+    return Response.json({ ok: true });
+  });
+  try {
+    expect(await service.beginAuthorization(actor)).toEqual({ attached: true });
+    expect(await service.status(actor, false)).toMatchObject({
+      account: user,
+      authorizationNotice: null,
+      authorizationRequest: null
+    });
+    behavior = 'pending';
+    conflict = true;
+    expect(await service.beginAuthorization(actor)).toEqual({
+      url: primaryOps + '/admin/publish/tokens?keeco=request_' + 'e'.repeat(64),
+      expiresAt
+    });
+    await service.disconnect(actor);
+    behavior = 'expired';
+    conflict = true;
+    await expect(service.beginAuthorization(actor)).rejects.toMatchObject({ status: 410 });
+    expect(await service.status(actor, false)).toMatchObject({
+      account: null,
+      authorizationNotice: 'expired',
+      authorizationRequest: null
+    });
+    await service.disconnect(actor);
+    behavior = 'denied';
+    await expect(service.beginAuthorization(actor)).rejects.toMatchObject({ status: 403 });
+    expect(await service.status(actor, false)).toMatchObject({ authorizationNotice: 'denied' });
+  } finally {
+    remote.mockRestore();
+    await service.close();
   }
 });
 

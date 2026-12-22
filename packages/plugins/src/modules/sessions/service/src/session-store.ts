@@ -1668,6 +1668,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       itemIds?: readonly string[];
     }
   ): Promise<SessionItemView[]> {
+    if (options?.itemIds?.length === 0) return [];
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const recovery = recoveryFilter(await this.conversationRecovery(sessionId));
     const params: EngineValue[] = [
@@ -1678,7 +1679,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       ...recovery.params
     ];
     let filters = recovery.sql;
-    if (options?.itemIds && options.itemIds.length > 0) {
+    if (options?.itemIds) {
       filters += ` AND id IN (${marks(options.itemIds)})`;
       params.push(...options.itemIds);
     }
@@ -2042,6 +2043,17 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       [sessionId, scope.tenantId]
     );
     return result.rows.map(mapGoalRow);
+  }
+
+  async nextGoalWake(): Promise<Date | null> {
+    const owned = ownsExecution(this.engine, 'execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT next_wake FROM session_goals
+       WHERE ${owned.sql} AND status='active' AND next_wake IS NOT NULL
+       ORDER BY next_wake ASC LIMIT 1`,
+      owned.params
+    );
+    return rows[0] ? time(rows[0]['next_wake']) : null;
   }
 
   async listDueGoals(

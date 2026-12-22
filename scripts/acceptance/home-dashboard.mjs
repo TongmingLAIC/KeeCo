@@ -83,7 +83,7 @@ try {
   page.on('pageerror', (error) => report.errors.push(String(error)));
   const openHome = async () => {
     await page.goto(origin);
-    await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
+    await page.getByRole('heading', { name: '一念为经，众智为纬' }).waitFor();
     const dialog = page.getByRole('dialog');
     if (await dialog.isVisible()) {
       await page.keyboard.press('Escape');

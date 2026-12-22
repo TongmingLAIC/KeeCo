@@ -18,7 +18,7 @@ import {
 import { readingPositionOf } from './policy.js';
 import type { SessionStore } from './ports.js';
 import type { ProjectRepository } from './project-store.js';
-import { SessionTitles } from './title.js';
+import { DEFAULT_SESSION_TITLE, SessionTitles } from './title.js';
 
 type Subject = { tenantId: string; userId: string };
 export type SessionManagementPermission =
@@ -47,6 +47,9 @@ export interface SessionManagementContext {
   subjects?: readonly Subject[];
   /** A device-local credential cannot act on another owner's workspace. */
   localOwnerOnly?: true;
+  recentPreviews?(
+    ids: string[]
+  ): Promise<ReadonlyMap<string, { preview: string; inputPreview?: string }>>;
   automationSessions?(subject: Subject, ids: readonly string[]): Promise<Record<string, object>>;
   nativeSources?: {
     sources(
@@ -177,13 +180,25 @@ export async function listSessionPage(ctx: SessionManagementContext, raw: Record
         throw error;
       });
     const summary = await sessionMetadata(ctx, subjects, page.sessions);
+    const previews =
+      ctx.localOwnerOnly && historyOnly && !runningOnly
+        ? await ctx.recentPreviews?.(page.sessions.map((session) => session.id))
+        : undefined;
     const sessions = await Promise.all(
-      page.sessions.map(async (record) => ({
-        ...summary(record),
-        ...(runningOnly
-          ? { liveRun: await admission.liveRootRun({ tenantId: record.tenantId }, record.id) }
-          : {})
-      }))
+      page.sessions.map(async (record) => {
+        const message = previews?.get(record.id);
+        const title = record.title.trim();
+        return {
+          ...summary(record),
+          ...(message ? { preview: message.preview } : {}),
+          ...(message?.inputPreview && (!title || title === DEFAULT_SESSION_TITLE)
+            ? { inputPreview: message.inputPreview }
+            : {}),
+          ...(runningOnly
+            ? { liveRun: await admission.liveRootRun({ tenantId: record.tenantId }, record.id) }
+            : {})
+        };
+      })
     );
     return { sessions, nextCursor: page.nextCursor };
   });

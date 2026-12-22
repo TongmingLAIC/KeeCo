@@ -1,5 +1,4 @@
-import mcp from './mcp.svg';
+import { mcpLogoUrl, skillsLogoUrl } from '..';
 import plugin from '../../spectrum/plugin-24.svg';
-import skills from './skills.svg';
 
-export const capabilityMarks = { mcp, plugin, skills };
+export const capabilityMarks = { mcp: mcpLogoUrl, plugin, skills: skillsLogoUrl } as const;

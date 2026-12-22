@@ -20,7 +20,7 @@ const statistics: ModelContextStatistics = {
   categories: { messages: 60, systemTools: 20, mcpTools: 10, skills: 5, systemPrompt: 4, other: 1 }
 };
 const data: Statistics = {
-  latest: { modelName: 'Configured model', observedAt: null, statistics },
+  latest: { modelName: 'Configured model', observedAt: null, inputTokens: 1000, statistics },
   cache: {
     precision: 'reported',
     eligibleCalls: 3,
@@ -71,6 +71,53 @@ describe('session context panel', () => {
     expect(screen.getByText('暂无数据')).toBeTruthy();
     expect(screen.getByText(/后续请求会自动记录/)).toBeTruthy();
     expect(screen.queryByText('0%')).toBeNull();
+    expect(document.querySelector('.sess-context-cache-meter')).toBeNull();
+  });
+
+  it('ranks tones by share and folds sub-3% categories into other', () => {
+    render(
+      <ContextStatisticsContent
+        data={{
+          ...data,
+          latest: {
+            ...data.latest!,
+            statistics: {
+              ...statistics,
+              categories: {
+                messages: 970,
+                systemTools: 0,
+                mcpTools: 0,
+                skills: 20,
+                systemPrompt: 0,
+                other: 10
+              }
+            }
+          }
+        }}
+      />
+    );
+    const segments = Array.from(document.querySelector('.sess-context-bar')!.children).map(
+      (segment) => segment.className
+    );
+    expect(segments).toEqual(['sess-context-tone-1', 'sess-context-tone-2']);
+    const legend = document.querySelector('.sess-context-categories')!;
+    expect(
+      Array.from(legend.querySelectorAll('.sess-context-dot')).map((dot) => dot.className)
+    ).toEqual(['sess-context-dot sess-context-tone-1', 'sess-context-dot sess-context-tone-2']);
+    expect(screen.getByText('97%')).toBeTruthy();
+    expect(screen.getByText('3%')).toBeTruthy();
+    expect(screen.queryByText('技能')).toBeNull();
+    expect(screen.queryByText('2%')).toBeNull();
+  });
+
+  it('marks a zero hit rate with an outlined empty meter slot', () => {
+    render(<ContextStatisticsContent data={{ ...data, cache: { ...data.cache, hitRate: 0 } }} />);
+    const meter = document.querySelector('.sess-context-cache-meter');
+    expect(meter?.classList.contains('sess-context-cache-meter-zero')).toBe(true);
+    expect(meter?.querySelector<HTMLElement>('.sess-context-cache-meter-fill')?.style.width).toBe(
+      '0%'
+    );
+    expect(screen.getByText('0%')).toBeTruthy();
   });
 
   it('explains when statistics become available on a new draft without fetching', async () => {
@@ -107,5 +154,31 @@ describe('session context panel', () => {
     view.rerender(<SessionContextStatistics sessionId="s2" />);
     expect(screen.queryByText('按2/3')).toBeNull();
     expect(screen.getByRole('status')).toBeTruthy();
+  });
+
+  it('shows the used part of the model window and the still unused remainder', () => {
+    render(
+      <ContextStatisticsContent
+        data={{
+          ...data,
+          latest: {
+            ...data.latest!,
+            inputTokens: 12700,
+            statistics: { ...statistics, contextWindowTokens: 128000 }
+          }
+        }}
+      />
+    );
+    expect(screen.getByText('12.7k / 128k')).toBeTruthy();
+    expect(screen.getByText('9.9%')).toBeTruthy();
+    expect(screen.getByText('未占用')).toBeTruthy();
+    expect(screen.getByText('90.1%')).toBeTruthy();
+    const segments = Array.from(document.querySelector('.sess-context-bar')!.children);
+    expect(segments.at(-1)?.classList.contains('sess-context-free')).toBe(true);
+    // Every category is now a share of the window, so the used and unused rows close at 100%.
+    const shares = Array.from(document.querySelectorAll('.sess-context-categories dd')).map(
+      (value) => Number.parseFloat(value.textContent!.replace('%', ''))
+    );
+    expect(shares.reduce((total, share) => total + share, 0)).toBeCloseTo(100, 0);
   });
 });

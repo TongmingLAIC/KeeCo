@@ -147,7 +147,7 @@ spec:
       entry: keeco-appweave
       version: 1.0.0
       title: 准备技能开发
-      description: 从业务操作和 API 证据准备完整技能开发任务，可附带同源语义模型。
+      description: 从业务操作和 API 证据准备完整技能开发任务，可附带同源语义模型。src/index.ts 导出 operations，按 skill.json 中的操作 ID 提供 async (input, ctx) 函数。用全局 fetch 和 ctx.site.baseUrl 访问同源接口。返回结果的 runId 取自 ctx.runId，operationId 与操作 ID 一致，并包含 status 和布尔值 complete。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/appweave.skills.prepare

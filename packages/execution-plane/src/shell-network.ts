@@ -1,10 +1,11 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { connect, type Socket } from 'node:net';
+import { connect, isIP, type Socket } from 'node:net';
 import {
   DNSAddressResolver,
   blockedMetadata,
   nonPublicAddress,
+  normalizeHost,
   resolveWebProxyForUrl,
   type WebProxyOptions
 } from '@keeco/websearch';
@@ -18,11 +19,20 @@ export async function openShellTunnel(
   lifetime: AbortSignal
 ): Promise<Socket> {
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]);
-  if (blockedMetadata(host) || /(?:^|\.)(localhost|internal|local|corp|intranet)$/.test(host))
+  const normalized = normalizeHost(host);
+  if (
+    blockedMetadata(normalized) ||
+    /(?:^|\.)(localhost|internal|local|corp|intranet)$/i.test(normalized.replace(/\.+$/, '')) ||
+    (isIP(normalized) !== 0 && nonPublicAddress(normalized))
+  )
     throw Error('internal_address_refused');
-  const proxy = await resolveWebProxyForUrl(new URL('https://' + host), options, signal);
+  const authority = isIP(normalized) === 6 ? `[${normalized}]` : normalized;
+  const proxy = await resolveWebProxyForUrl(new URL('https://' + authority), options, signal);
   if (!proxy) {
-    const addresses = await new DNSAddressResolver(options.dnsServers).resolve(host, signal);
+    const addresses =
+      isIP(normalized) !== 0
+        ? [normalized]
+        : await new DNSAddressResolver(options.dnsServers).resolve(normalized, signal);
     if (!addresses.length || addresses.some(nonPublicAddress))
       throw Error('internal_address_refused');
     return new Promise((resolve, reject) => {
@@ -42,7 +52,7 @@ export async function openShellTunnel(
   // Its address and credentials never enter the project's environment.
   const url = new URL(proxy);
   return new Promise((resolve, reject) => {
-    const headers: Record<string, string> = { host: host + ':443' };
+    const headers: Record<string, string> = { host: authority + ':443' };
     if (url.username || url.password)
       headers['Proxy-Authorization'] =
         'Basic ' +
@@ -53,7 +63,7 @@ export async function openShellTunnel(
       hostname: url.hostname,
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       method: 'CONNECT',
-      path: host + ':443',
+      path: authority + ':443',
       headers,
       agent: false,
       signal

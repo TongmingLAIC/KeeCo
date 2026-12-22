@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-// @ts-expect-error The standalone package adapter is plain JavaScript.
-import * as briefAdapter from '../packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs';
-
-const { briefDocument, deliverBrief } = briefAdapter;
+import { assert, describe, expect, it, vi } from 'vitest';
+import {
+  briefDocument,
+  deliverBrief
+} from '../packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs';
 
 const artifact = (n: number) => `01a2118f-808f-713e-aafe-${String(n).padStart(12, '0')}`;
 const cover = { url: 'https://example.org/a.jpg', credit: '量子位', artifact_id: artifact(7) };
@@ -82,10 +82,11 @@ describe('briefDocument', () => {
     source.report.title = '本期观测';
     source.articles[0]!.url = 'javascript:alert(1)';
     const document = briefDocument(source);
+    assert.isDefined(document);
     expect(document.title).toBe('本期观测');
     expect(document.date).toBeUndefined();
-    expect(document.sources.map((entry: { id: string }) => entry.id)).toEqual(['S2']);
-    expect(document.items[1].sources).toEqual([]);
+    expect(document.sources.map((entry) => entry.id)).toEqual(['S2']);
+    expect(document.items[1]?.sources).toEqual([]);
   });
   it('yields no document for a report it cannot carry whole', () => {
     expect(briefDocument({ report: { title: 't', items: [] }, articles: [] })).toBeUndefined();
@@ -98,26 +99,26 @@ describe('briefDocument', () => {
   });
   it('takes the layout the agent chose and otherwise reads it off the content', () => {
     // Two stories are too few for cards, and a layout the host does not draw is no choice.
-    expect(briefDocument(brief()).layout).toBe('paper');
-    expect(briefDocument(brief(), 'cards').layout).toBe('cards');
-    expect(briefDocument(brief(), 'magazine').layout).toBe('paper');
+    expect(briefDocument(brief())?.layout).toBe('paper');
+    expect(briefDocument(brief(), 'cards')?.layout).toBe('cards');
+    expect(briefDocument(brief(), 'magazine')?.layout).toBe('paper');
     const batch = brief();
     batch.report.items = Array.from({ length: 5 }, (_, index) => ({
       title: `快讯 ${index + 1}`,
       text: '一句话说清这件事的来龙去脉。',
       sources: ['S1']
     }));
-    expect(briefDocument(batch).layout).toBe('cards');
-    expect(briefDocument(batch, 'paper').layout).toBe('paper');
+    expect(briefDocument(batch)?.layout).toBe('cards');
+    expect(briefDocument(batch, 'paper')?.layout).toBe('paper');
     // One long story among short ones still scans as cards.
     batch.report.items[4]!.text = '长'.repeat(600);
-    expect(briefDocument(batch).layout).toBe('cards');
+    expect(briefDocument(batch)?.layout).toBe('cards');
     // Once most stories are long it reads as a paper.
     batch.report.items[3]!.text = '长'.repeat(600);
     batch.report.items[2]!.text = '长'.repeat(600);
-    expect(briefDocument(batch).layout).toBe('paper');
+    expect(briefDocument(batch)?.layout).toBe('paper');
     batch.report.items = batch.report.items.slice(0, 3);
-    expect(briefDocument(batch).layout).toBe('paper');
+    expect(briefDocument(batch)?.layout).toBe('paper');
   });
 });
 

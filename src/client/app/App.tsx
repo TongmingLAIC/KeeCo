@@ -1,4 +1,5 @@
 import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
+import { useFeishuTodoSync } from '@keeco/plugins/feishu/client';
 import { readDesktopConnectionLink } from '@keeco/contracts';
 import { useAuth } from '@keeco/shared/auth';
 import {
@@ -48,6 +49,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { RouteRecoveryOutlet } from '@keeco/components/basic/RouteErrorBoundary';
 import { readHostBridge } from '../shared/host/hostBridge';
+import { MobileDraftEntryContext, useMobileDraftEntry } from './useMobileDraftEntry';
+import { HomeSelectionContext, SelectionPublisherContext, useHomeSelection } from './homeSelection';
 import { useLocalResourceSync } from './desktop/useLocalResourceSync';
 import { useMobileForm } from '../shared/hooks/useMobileForm';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
@@ -57,7 +60,10 @@ import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { StartupScreen, useStartupNavigation } from './StartupScreen';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
-import { isLocalOwner } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
+import { isMarketPath } from '@keeco/shared/menu/marketRoutes';
+import { isSettingsManagedPath } from './settings/settingsNavigation';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
@@ -134,10 +140,13 @@ function useSystemPrefersDark() {
 export default function AppRoot() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { selection, publish } = useHomeSelection();
   useLocalResourceSync(isLocalOwner(user) ? user.ownerId : undefined);
   const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
   useStartupNavigation(useLocation().key, !!desktopConnectionOrigin);
   useTodoNotificationNavigation();
+  useFeishuTodoSync();
+  const draftEntry = useMobileDraftEntry(isLocalOwner(user) ? user : undefined);
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
@@ -192,6 +201,9 @@ export default function AppRoot() {
     } catch {
       // Storage can be unavailable in private browsing; the live preference still applies.
     }
+    void readHostBridge()
+      ?.setStartupDark?.(themeMode === 'dark')
+      .catch(() => {});
   }, [themeMode]);
 
   useEffect(() => {
@@ -274,6 +286,7 @@ export default function AppRoot() {
           colorTextSecondary: themeCssVars['--keeco-color-text-secondary'],
           colorTextDescription: themeCssVars['--keeco-color-text-secondary'],
           colorTextTertiary: themeCssVars['--keeco-color-text-tertiary'],
+          colorTextQuaternary: themeCssVars['--keeco-color-text-tertiary'],
           colorBorder: themeCssVars['--keeco-color-border'],
           colorSplit: themeCssVars['--keeco-color-split'],
           fontFamily: resolveAppearanceFontStack(fontId),
@@ -305,12 +318,28 @@ export default function AppRoot() {
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <LoadFailureScope placement="overlay">
                   <Suspense fallback={null}>
-                    <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                    <SelectionPublisherContext value={publish}>
+                      <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                    </SelectionPublisherContext>
                   </Suspense>
                 </LoadFailureScope>
                 <Suspense fallback={<StartupScreen />}>
                   <SessionCommandCatalog>
-                    <RouteRecoveryOutlet />
+                    <RouteReturnProvider
+                      scope={JSON.stringify([authSubjectId(user), user?.tenantId, user?.id])}
+                      track={({ pathname }) =>
+                        pathname === '/projects' ||
+                        isSettingsManagedPath(pathname) ||
+                        isMarketPath(pathname) ||
+                        pathname === '/authorizations'
+                      }
+                    >
+                      <HomeSelectionContext value={selection}>
+                        <MobileDraftEntryContext value={draftEntry}>
+                          <RouteRecoveryOutlet />
+                        </MobileDraftEntryContext>
+                      </HomeSelectionContext>
+                    </RouteReturnProvider>
                   </SessionCommandCatalog>
                 </Suspense>
                 <NativeBrowserPool />

@@ -68,7 +68,7 @@ export class SessionPreviewPoll {
     let nextPreviewSeq = reset ? 0 : after;
     const previews: { seq: number; frame: SessionPreviewFrame }[] = [];
     const pending = fromHead
-      ? this.hub.currentModelRetries(sessionId).map((frame) => ({
+      ? this.hub.currentModelStatuses(sessionId).map((frame) => ({
           seq: after,
           frame,
           bytes: Buffer.byteLength(JSON.stringify(frame))

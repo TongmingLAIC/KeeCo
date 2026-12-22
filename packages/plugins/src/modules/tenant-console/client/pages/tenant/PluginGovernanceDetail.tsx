@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Puzzle } from 'lucide-react';
+import { Info } from 'lucide-react';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
@@ -24,8 +25,9 @@ const statusColors: Record<string, string> = {
   未确认加载: 'warning'
 };
 export function PluginStatusTag({ status }: { status: string }) {
+  const tone = statusColors[status] ?? 'default';
   return (
-    <Tag color={statusColors[status] ?? 'default'} bordered={false}>
+    <Tag className="tenant-list-badge" data-tone={tone} color={tone} variant="filled">
       {status}
     </Tag>
   );
@@ -156,6 +158,7 @@ export function PluginGovernanceDetail({
     }
   }
   const canEdit = entry.manageable && configuration?.desired && entry.controlVersion !== null;
+  const builtin = !entry.enterprise && !entry.manageable && !configuration;
   const lastConfig = history.find(
     (h) =>
       h.kind === 'configure' && ['applied', 'pending', 'restart-required'].includes(h.result ?? '')
@@ -179,9 +182,9 @@ export function PluginGovernanceDetail({
     ) : null;
   const heading = (
     <EnterpriseDetailHeader
-      icon={Puzzle}
+      icon={<CapabilityCatalogMark category="plugins" src={entry.icon} size={22} />}
       title={entry.name}
-      description={[entry.source, entry.publisher].filter(Boolean).join(' · ')}
+      description={[entry.publisher, entry.source].filter(Boolean).join(' · ')}
       meta={
         <>
           <PluginStatusTag status={entry.status} />
@@ -234,64 +237,90 @@ export function PluginGovernanceDetail({
                 columns={1}
                 items={[
                   { label: '管理方式', value: entry.permission },
-                  { label: '版本', value: entry.version },
-                  { label: '安装范围', value: entry.enterprise ? '当前企业安装' : '当前服务提供' },
-                  {
-                    label: '当前企业可做的操作',
-                    value: !entry.manageable
-                      ? `只能查看（${entry.permission}）`
-                      : entry.controlVersion === null
-                        ? '控制版本未返回，请刷新后重试'
-                        : canEdit
-                          ? '启用、停用、调整配置'
-                          : '启用、停用'
-                  }
+                  { label: '当前版本', value: entry.version },
+                  builtin
+                    ? {
+                        label: '提供能力',
+                        value:
+                          entry.operations.join('、') ||
+                          entry.capabilities.join('、') ||
+                          '未声明独立操作'
+                      }
+                    : {
+                        label: '安装范围',
+                        value: entry.enterprise ? '当前企业安装' : '当前服务提供'
+                      },
+                  builtin
+                    ? { label: '配置', value: '随产品提供' }
+                    : {
+                        label: '当前企业可做的操作',
+                        value: !entry.manageable
+                          ? `只能查看（${entry.permission}）`
+                          : entry.controlVersion === null
+                            ? '控制版本未返回，请刷新后重试'
+                            : canEdit
+                              ? '启用、停用、调整配置'
+                              : '启用、停用'
+                      },
+                  builtin &&
+                    history.length <= 1 && {
+                      label: '最近操作',
+                      value: history[0]
+                        ? stamp(history[0].at) +
+                          ' · ' +
+                          activity(history[0].kind, history[0].result) +
+                          ' · ' +
+                          history[0].actor
+                        : '暂无可见操作记录'
+                    }
                 ]}
               />
             </div>
-            <DetailSection
-              title={
-                configuration?.effective && entry.status === '已停用' ? '上次生效配置' : '配置'
-              }
-              extra={
-                <>
-                  {pending && (
-                    <Button type="link" onClick={() => setView('compare')}>
-                      已保存，待生效
-                    </Button>
-                  )}
-                  {canEdit && (
-                    <Button
-                      disabled={blocked}
-                      onClick={() => {
-                        setDraft({
-                          values: configuration!.desired!,
-                          revision: entry.controlVersion!
-                        });
-                        setError('');
-                        setView('edit');
-                      }}
-                    >
-                      编辑配置
-                    </Button>
-                  )}
-                </>
-              }
-            >
-              {configuration ? (
-                <Values value={configuration.effective} />
-              ) : (
-                <p className="keeco-plugin-muted">
-                  {!entry.enterprise
-                    ? '内置插件由当前服务管理，没有企业可调整的配置项。'
-                    : !entry.manageable
-                      ? '当前身份只能查看此插件的运行状态。'
-                      : entry.textConfiguration
-                        ? '暂未读取到配置，请刷新后重试。'
-                        : '此插件没有可调整的配置项，只能查看状态并启用或停用。'}
-                </p>
-              )}
-            </DetailSection>
+            {!builtin && (
+              <DetailSection
+                title={
+                  configuration?.effective && entry.status === '已停用' ? '上次生效配置' : '配置'
+                }
+                extra={
+                  <>
+                    {pending && (
+                      <Button type="link" onClick={() => setView('compare')}>
+                        已保存，待生效
+                      </Button>
+                    )}
+                    {canEdit && (
+                      <Button
+                        disabled={blocked}
+                        onClick={() => {
+                          setDraft({
+                            values: configuration!.desired!,
+                            revision: entry.controlVersion!
+                          });
+                          setError('');
+                          setView('edit');
+                        }}
+                      >
+                        编辑配置
+                      </Button>
+                    )}
+                  </>
+                }
+              >
+                {configuration ? (
+                  <Values value={configuration.effective} />
+                ) : (
+                  <p className="keeco-plugin-muted">
+                    {!entry.enterprise
+                      ? '内置插件由当前服务管理，没有企业可调整的配置项。'
+                      : !entry.manageable
+                        ? '当前身份只能查看此插件的运行状态。'
+                        : entry.textConfiguration
+                          ? '暂未读取到配置，请刷新后重试。'
+                          : '此插件没有可调整的配置项，只能查看状态并启用或停用。'}
+                  </p>
+                )}
+              </DetailSection>
+            )}
             <Disclosure className="keeco-plugin-more">
               <Disclosure.Summary>能力与资源</Disclosure.Summary>
               <FieldGrid
@@ -322,20 +351,22 @@ export function PluginGovernanceDetail({
                 ]}
               />
             </Disclosure>
-            <DetailSection title="最近操作">
-              {history.length ? (
-                <FieldGrid
-                  columns={1}
-                  items={history.map((h, i) => ({
-                    key: String(i),
-                    label: stamp(h.at),
-                    value: `${activity(h.kind, h.result)} · ${h.actor}`
-                  }))}
-                />
-              ) : (
-                <p className="keeco-plugin-muted">暂无可见操作记录</p>
-              )}
-            </DetailSection>
+            {(!builtin || history.length > 1) && (
+              <DetailSection title="最近操作">
+                {history.length ? (
+                  <FieldGrid
+                    columns={1}
+                    items={history.map((h, i) => ({
+                      key: String(i),
+                      label: stamp(h.at),
+                      value: `${activity(h.kind, h.result)} · ${h.actor}`
+                    }))}
+                  />
+                ) : (
+                  <p className="keeco-plugin-muted">暂无可见操作记录</p>
+                )}
+              </DetailSection>
+            )}
             <Disclosure className="keeco-plugin-more">
               <Disclosure.Summary>技术详情</Disclosure.Summary>
               <FieldGrid
@@ -363,7 +394,7 @@ export function PluginGovernanceDetail({
             {heading}
             <h2 className="keeco-plugin-section-title">编辑配置</h2>
             <form
-              className="keeco-plugin-form"
+              className="keeco-plugin-form enterprise-detail-facts"
               onSubmit={(e) => {
                 e.preventDefault();
                 void change({ action: 'configure', values: draft.values }, draft.revision);
@@ -392,7 +423,7 @@ export function PluginGovernanceDetail({
                 </label>
               </div>
               <h3>当前生效值</h3>
-              <Values value={configuration?.effective ?? null} />
+              <Values columns={1} value={configuration?.effective ?? null} />
               {draft.revision !== entry.controlVersion && (
                 <StatusNotice as="p" tone="error" role="alert">
                   配置版本已变化。核对当前值后可按最新版本提交。{' '}
@@ -411,7 +442,8 @@ export function PluginGovernanceDetail({
               )}
               <div className="keeco-plugin-form-actions">
                 <Button
-                  type="text"
+                  color="primary"
+                  variant="filled"
                   disabled={busy}
                   onClick={() => {
                     setDraft(undefined);
@@ -511,12 +543,16 @@ export function PluginGovernanceDetail({
             />
           </PagePanel>
         )}
-        <PagePanel title="相关信息">
+        <PagePanel
+          title="相关信息"
+          className="enterprise-detail-facts"
+          extra={<Info size={16} aria-hidden />}
+        >
           <FieldGrid
             columns={1}
             items={[
               { label: '来源', value: entry.source },
-              { label: '发布方', value: entry.publisher },
+              !builtin && { label: '发布方', value: entry.publisher },
               tenantName && { label: '当前企业', value: tenantName },
               { label: '运行状态', value: <PluginStatusTag status={entry.status} /> }
             ]}

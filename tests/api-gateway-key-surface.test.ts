@@ -66,7 +66,7 @@ describe('API-key gateway surface', () => {
   it('lists authorized models for the key tenant (OpenAI list shape)', async () => {
     const server = await app({ keys: makeKeys({ userId: 'user-1' }) });
     const ok = await server.inject({
-      url: '/api/gateway/v1/models',
+      url: '/api/llm/v1/models',
       headers: { authorization: 'Bearer gk_valid' }
     });
     expect(ok.statusCode).toBe(200);
@@ -75,12 +75,12 @@ describe('API-key gateway surface', () => {
       data: [{ id: 'keeco/test', object: 'model', owned_by: 'keeco', created: 0 }]
     });
 
-    const noHeader = await server.inject({ url: '/api/gateway/v1/models' });
+    const noHeader = await server.inject({ url: '/api/llm/v1/models' });
     expect(noHeader.statusCode).toBe(401);
     expect(noHeader.json().error.code).toBe('invalid_api_key');
 
     const bad = await server.inject({
-      url: '/api/gateway/v1/models',
+      url: '/api/llm/v1/models',
       headers: { authorization: 'Bearer gk_wrong' }
     });
     expect(bad.statusCode).toBe(401);
@@ -101,7 +101,7 @@ describe('API-key gateway surface', () => {
     });
     const ok = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -123,7 +123,7 @@ describe('API-key gateway surface', () => {
 
     const repeated = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -133,7 +133,7 @@ describe('API-key gateway surface', () => {
 
     const noModel = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -141,7 +141,7 @@ describe('API-key gateway surface', () => {
 
     const noMessages = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [] }
     });
@@ -149,7 +149,7 @@ describe('API-key gateway surface', () => {
 
     const anonymous = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
     expect(anonymous.statusCode).toBe(401);
@@ -160,36 +160,36 @@ describe('API-key gateway surface', () => {
     const authz = { authorization: 'Bearer gk_valid' };
 
     const getChat = await server.inject({
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: authz
     });
     expect(getChat.statusCode).toBe(405);
 
-    const responses = await server.inject({ url: '/api/gateway/v1/responses', headers: authz });
+    const responses = await server.inject({ url: '/api/llm/v1/responses', headers: authz });
     expect(responses.statusCode).toBe(405);
     expect(responses.json().error.code).toBe('method_not_allowed');
 
-    const embeddings = await server.inject({ url: '/api/gateway/v1/embeddings', headers: authz });
+    const embeddings = await server.inject({ url: '/api/llm/v1/embeddings', headers: authz });
     expect(embeddings.statusCode).toBe(405);
 
     const anthropicMessages = await server.inject({
-      url: '/api/gateway/anthropic/v1/messages',
+      url: '/api/llm/anthropic/v1/messages',
       headers: authz
     });
     expect(anthropicMessages.statusCode).toBe(405);
 
     const geminiTemplate = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/models/gemini-pro:generateContent',
+      url: '/api/llm/v1/models/gemini-pro:generateContent',
       headers: authz,
       payload: {}
     });
     expect(geminiTemplate.statusCode).toBe(503);
 
-    const anthropicBase = await server.inject({ url: '/api/gateway/anthropic', headers: authz });
+    const anthropicBase = await server.inject({ url: '/api/llm/anthropic', headers: authz });
     expect(anthropicBase.statusCode).toBe(404);
 
-    const anthropicV1 = await server.inject({ url: '/api/gateway/anthropic/v1', headers: authz });
+    const anthropicV1 = await server.inject({ url: '/api/llm/anthropic/v1', headers: authz });
     expect(anthropicV1.statusCode).toBe(404);
   });
 });
@@ -225,19 +225,222 @@ describe('session gateway completion IDs', () => {
 });
 
 describe('self-service gateway API keys', () => {
+  async function transferFixture() {
+    const server = Fastify();
+    cleanup.push(() => server.close());
+    const tenantId = 'tenant-a';
+    const userId = 'user-a';
+    const ownerAccountId = 'account-a';
+    let now = Date.now();
+    const store = new InMemoryGatewayApiKeyStore();
+    const keys = new GatewayKeyService(store, {
+      secrets: new SecretsBox({ masterKey: generateMasterKey() }),
+      now: () => new Date(now)
+    });
+    const input = {
+      tenantId,
+      userId,
+      ownerAccountId,
+      name: 'Phone',
+      scopes: { models: [newEntityId()] }
+    };
+    const { token, key } = await keys.create(input);
+    const actor = { tenantId, userId };
+    const directory = new Map([
+      [userId, ownerAccountId],
+      ['user-b', 'account-b']
+    ]);
+    const audit: string[] = [];
+    registerSelfGatewayRoutes(server, {
+      keys,
+      pool: {
+        query: async (sql: string, [id]: string[]) => ({
+          rows: sql.includes('AS account_id')
+            ? directory.has(id!)
+              ? [
+                  {
+                    account_id: directory.get(id!),
+                    owner_user_id: id,
+                    authentication_mode: 'account'
+                  }
+                ]
+              : []
+            : [{ id: userId, tenant_id: tenantId, kind: 'organization', name: 'tenant' }]
+        })
+      } as never,
+      resolveActor: () => actor,
+      auditCopy: async (_pool, principal, id) => {
+        audit.push([principal.tenantId, principal.userId, id].join('/'));
+      },
+      keyCatalog: async () => [],
+      modelCall: null,
+      listAuthorizedModels: async () => []
+    });
+    const headers = { host: 'keeco.example', origin: 'https://keeco.example' };
+    const transfer = '/api/self/v1/gateway/api-keys/transfer';
+    const issue = (id = key.id, origin = headers.origin) =>
+      server.inject({
+        method: 'POST',
+        url: transfer + '?id=' + id,
+        headers: { ...headers, origin },
+        payload: {}
+      });
+    const cancel = (ticket: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/self/v1/gateway/api-keys/transfer/cancel?id=' + key.id,
+        headers,
+        payload: { ticket }
+      });
+    const redeem = (ticket: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/llm/v1/key-transfer/redeem',
+        payload: { ticket }
+      });
+    return {
+      keys,
+      store,
+      input,
+      actor,
+      directory,
+      key,
+      token,
+      audit,
+      issue,
+      cancel,
+      redeem,
+      now: () => now,
+      advance: (ms: number) => {
+        now += ms;
+      }
+    };
+  }
+
+  it('delivers a personal gateway key once and audits the owner, even with concurrent scans', async () => {
+    const { key, store, token, issue, cancel, redeem, now, actor, audit } = await transferFixture();
+    expect((await issue(key.id, 'https://other.example')).statusCode).toBe(403);
+    expect((await issue(key.id, 'http://keeco.example')).statusCode).toBe(403);
+    const first = (await issue()).json().ticket;
+    const response = await issue();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toEqual({
+      ticket: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      expiresAt: new Date(now() + 120_000).toISOString()
+    });
+    const { ticket } = response.json();
+    expect(JSON.stringify(store.snapshot().get(key.id))).not.toContain(ticket);
+    expect((await redeem(first)).statusCode).toBe(410);
+    expect((await cancel(first)).json()).toEqual({ cancelled: false });
+    actor.userId = 'user-b';
+    expect((await issue()).statusCode).toBe(404);
+    expect((await cancel(ticket)).json()).toEqual({ cancelled: false });
+    const scans = await Promise.all([redeem(ticket), redeem(ticket)]);
+    expect(scans.map((r) => r.statusCode).sort()).toEqual([200, 410]);
+    for (const scan of scans) expect(scan.headers['cache-control']).toBe('no-store');
+    expect(scans.find((r) => r.statusCode === 200)?.json()).toEqual({ token });
+    expect(audit).toEqual(['tenant-a/user-a/' + key.id]);
+  });
+
+  it('rejects cancelled, expired, reassigned, rotated, revoked and service account key transfers', async () => {
+    const { keys, input, directory, key, issue, cancel, redeem, now, advance, audit } =
+      await transferFixture();
+    const { tenantId, userId, ownerAccountId } = input;
+    const service = await keys.create({ ...input, serviceAccountId: newEntityId() });
+    expect((await issue(service.key.id)).statusCode).toBe(404);
+    const cancelled = (await issue()).json().ticket;
+    const result = await cancel(cancelled);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.json()).toEqual({ cancelled: true });
+    expect((await redeem(cancelled)).statusCode).toBe(410);
+    const expiresAt = new Date(now() + 1000).toISOString();
+    const short = await keys.create({ ...input, expiresAt });
+    const shortTransfer = (await issue(short.key.id)).json();
+    expect(shortTransfer.expiresAt).toBe(expiresAt);
+    const expired = (await issue()).json().ticket;
+    advance(120_000);
+    expect((await redeem(expired)).statusCode).toBe(410);
+    expect((await redeem(shortTransfer.ticket)).statusCode).toBe(410);
+    const reassigned = (await issue()).json().ticket;
+    directory.set(userId, 'account-b');
+    expect((await redeem(reassigned)).statusCode).toBe(410);
+    directory.set(userId, ownerAccountId);
+    expect((await redeem(reassigned)).statusCode).toBe(410);
+    const rotated = (await issue()).json().ticket;
+    await keys.rotate(tenantId, key.id);
+    expect((await redeem(rotated)).statusCode).toBe(410);
+    const revoked = (await issue()).json().ticket;
+    await keys.revoke(tenantId, key.id);
+    expect((await redeem(revoked)).statusCode).toBe(410);
+    expect(audit).toEqual([]);
+  });
+
+  it('resolves the full Gemini path to the granted catalog row and rechecks it before dispatch', async () => {
+    const server = Fastify();
+    cleanup.push(() => server.close());
+    const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore(), {
+      secrets: new SecretsBox({ masterKey: generateMasterKey() })
+    });
+    const model = {
+      id: newEntityId(),
+      modelId: 'private/vendor/flash:2',
+      provider: 'Private',
+      name: 'Flash'
+    };
+    const { token } = await keys.create({
+      tenantId: 'tenant-a',
+      userId: 'user-a',
+      name: 'test',
+      scopes: { models: [model.id] }
+    });
+    let live = true;
+    let revokeBeforeDispatch = false;
+    registerGatewayRoutes(server, {
+      keys,
+      keyAccess: async () => (live ? [model] : []),
+      listAuthorizedModels: async () => [],
+      modelCall: null,
+      nativeCall: async ({ modelIdentifier, responseModelId, request }) => {
+        expect(modelIdentifier).toBe(model.id);
+        expect(responseModelId).toBe(model.modelId);
+        if (revokeBeforeDispatch) live = false;
+        await request.validateInput?.();
+        return { status: 200, headers: {}, body: new Response('{}').body! };
+      }
+    });
+    const send = () =>
+      server.inject({
+        method: 'POST',
+        url: '/api/llm/v1/models/private/vendor/flash:2:generateContent',
+        headers: { 'x-goog-api-key': token },
+        payload: { contents: [] }
+      });
+    expect((await send()).statusCode).toBe(200);
+    revokeBeforeDispatch = true;
+    expect((await send()).statusCode).toBe(403);
+  });
+
   it('binds copies and dispatches to the live account and exact model grants', async () => {
     const server = Fastify();
     cleanup.push(() => server.close());
     const model = {
       id: newEntityId(),
-      modelId: 'private/flash',
+      modelId: 'private:flash',
+      upstreamModelId: 'flash',
       name: 'Flash',
-      provider: 'Private'
+      provider: 'H100'
     };
-    const other = { ...model, id: newEntityId(), modelId: 'private/other' };
+    const other = {
+      ...model,
+      id: newEntityId(),
+      modelId: 'custom',
+      upstreamModelId: 'vendor/other:2'
+    };
     let authorized = true;
     const provider = {
       id: newEntityId(),
+      providerKey: 'private',
       name: model.provider,
       status: 'active',
       ownerUserId: 'user-a',
@@ -302,6 +505,10 @@ describe('self-service gateway API keys', () => {
       listAuthorizedModels: async () => []
     });
     const url = '/api/self/v1/gateway/api-keys';
+    expect((await server.inject({ url: url + '/models' })).json().data).toMatchObject([
+      { id: model.id, modelId: 'private/flash', provider: 'H100' },
+      { id: other.id, modelId: 'private/vendor/other:2' }
+    ]);
     const create = (modelScope: string[]) =>
       server.inject({
         method: 'POST',
@@ -311,6 +518,9 @@ describe('self-service gateway API keys', () => {
     expect((await create([])).statusCode).toBe(400);
     expect((await create([model.id, model.id])).statusCode).toBe(400);
     expect((await create([newEntityId()])).statusCode).toBe(403);
+    records[1]!.upstreamModelId = model.upstreamModelId;
+    expect((await create([model.id, other.id])).statusCode).toBe(403);
+    records[1]!.upstreamModelId = other.upstreamModelId;
     const created = await create([model.id]);
     expect(created.statusCode).toBe(201);
     const { id } = created.json();
@@ -336,27 +546,34 @@ describe('self-service gateway API keys', () => {
     actor.userId = 'user-a';
     const headers = { authorization: 'Bearer ' + token };
     const models = async () =>
-      (await server.inject({ url: '/api/gateway/v1/models', headers })).json().data;
-    expect(await models()).toMatchObject([{ id: model.modelId }]);
+      (await server.inject({ url: '/api/llm/v1/models', headers })).json().data;
+    expect(await models()).toMatchObject([{ id: 'private/flash' }]);
     const send = (model: string) =>
       server.inject({
         method: 'POST',
-        url: '/api/gateway/v1/chat/completions',
+        url: '/api/llm/v1/chat/completions',
         headers,
         payload: { model, messages: [{ role: 'user', content: 'hello' }] }
       });
-    expect((await send(other.modelId)).statusCode).toBe(403);
-    expect((await send(model.modelId)).statusCode).toBe(200);
+    for (const invalid of [
+      model.id,
+      model.modelId,
+      'flash',
+      'H100/flash',
+      'private/vendor/other:2'
+    ])
+      expect((await send(invalid)).statusCode).toBe(403);
+    expect((await send('private/flash')).statusCode).toBe(200);
     provider.status = 'disabled';
     expect(await models()).toEqual([]);
     provider.status = 'active';
     authorized = false;
     expect(await models()).toEqual([]);
-    expect((await send(model.id)).statusCode).toBe(403);
+    expect((await send('private/flash')).statusCode).toBe(403);
     expect(calls).toEqual([model.id]);
     expect((await action('rotate')).statusCode).toBe(200);
     expect((await action('copy')).json().token).not.toBe(token);
-    expect((await send(model.id)).statusCode).toBe(401);
+    expect((await send('private/flash')).statusCode).toBe(401);
     expect((await action('delete')).statusCode).toBe(200);
     expect((await action('copy')).statusCode).toBe(403);
     expect((await store.findById(actor.tenantId, id))?.tokenCiphertext).toBeNull();

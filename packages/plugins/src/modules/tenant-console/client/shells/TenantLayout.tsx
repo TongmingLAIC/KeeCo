@@ -6,7 +6,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { createReadCache, refetchFailedReadsOnRecovery } from '@keeco/shared/hooks/querySupport';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { organizationPages } from '../applications';
+import { availableInSpace } from '../applications';
 import { buildTenantNavigation } from '../navigation';
 import { resolveAdminActiveKey } from '@keeco/shared/menu/consoleNavigation';
 import { AdminConsoleLayout } from '@keeco/plugins/console-ui/client/shells/AdminConsoleLayout';
@@ -50,15 +50,12 @@ export default function TenantLayout() {
     return scope.release;
   }, [qc, tenantId]);
 
-  const navigation = buildTenantNavigation(tenantId);
-  if (
-    workspace &&
-    organizationPages.has(resolveAdminActiveKey(location.pathname, navigation, 'overview'))
-  )
+  const navigation = buildTenantNavigation(tenantId, kind === 'organization');
+  if (!availableInSpace(resolveAdminActiveKey(location.pathname, navigation, 'overview'), kind))
     return <Navigate replace to="/forbidden" />;
   const items = navigation.filter(
     (item) =>
-      !(workspace && organizationPages.has(item.key)) &&
+      availableInSpace(item.key, kind) &&
       (!item.requiredAnyPermissions ||
         item.requiredAnyPermissions.some((permission) =>
           hasPermission(user?.roles ?? [], permission)

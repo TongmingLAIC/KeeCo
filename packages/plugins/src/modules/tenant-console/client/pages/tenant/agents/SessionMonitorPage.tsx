@@ -16,14 +16,14 @@ import {
   Table,
   InlineTabs
 } from '@keeco/components/basic';
-import { MessageSquare } from 'lucide-react';
+import { Info, MessageSquare } from 'lucide-react';
 import { EnterpriseDetailHeader } from '../EnterpriseDetailHeader';
 import { TenantListToolbar } from '../TenantListToolbar';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { apiGet, ApiError } from '@keeco/shared/api';
-import { formatFullDateTime } from '@keeco/shared/domain';
+import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
 import { workflowFailurePresentation } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { rebaseAdminHref, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import dayjs from 'dayjs';
@@ -193,10 +193,12 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
             meta={
               session && (
                 <>
-                  <Tag variant="filled" color={runTagColor(session.status)}>
-                    最近运行 · {states[session.status] ?? session.status}
+                  <Tag
+                    variant="filled"
+                    color={session.lifecycle === 'open' ? 'processing' : 'default'}
+                  >
+                    {states[session.lifecycle] ?? session.lifecycle}
                   </Tag>
-                  <Tag variant="filled">会话{states[session.lifecycle] ?? session.lifecycle}</Tag>
                   <Tag variant="filled">{contentAccess ? '正文已授权' : '正文未授权'}</Tag>
                 </>
               )
@@ -205,6 +207,9 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
               session && (
                 <span className="session-trace-identity">
                   <span>{ownerLabel(session)}</span>
+                  <time dateTime={session.updatedAt} title={formatFullDateTime(session.updatedAt)}>
+                    {formatActivityDateTime(session.updatedAt)}
+                  </time>
                   <span>
                     {runIds.length} 轮运行 · {modelRequests} 个模型请求
                   </span>
@@ -306,13 +311,17 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
             </Button>
           </footer>
         </PagePanel>
-        <PagePanel title="会话信息">
+        <PagePanel
+          title="会话信息"
+          className="enterprise-detail-facts"
+          extra={<Info size={16} aria-hidden />}
+        >
           {session && (
             <>
               <FieldGrid
                 columns={1}
                 items={[
-                  { label: '模型请求', value: `${modelRequests} 个` },
+                  { label: '模型请求', value: `${modelRequests} 次` },
                   { label: '最近运行', value: states[session.status] ?? session.status },
                   { label: '会话所属人', value: ownerLabel(session) }
                 ]}
@@ -380,7 +389,7 @@ interface EnterpriseSession {
   createdAt: string;
   updatedAt: string;
 }
-const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体' };
+const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体', service: '服务账号' };
 function ownerLabel(s: EnterpriseSession) {
   return s.ownerName || s.ownerEmail || `${ownerTypes[s.ownerType] ?? '服务'}（未返回姓名）`;
 }
@@ -419,6 +428,7 @@ const reasons: Record<string, string> = {
 const modes: Record<string, string> = {
   always_ask: '每次询问',
   on_demand: '按需询问',
+  on_risk: '自动审查',
   full_access: '完全访问'
 };
 function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; paused: boolean }) {
@@ -806,6 +816,7 @@ export default function SessionMonitorPage() {
             )
           ) : (
             <Table<EnterpriseSession>
+              className="governance-directory-table"
               rowKey="id"
               size="middle"
               loading={list.isLoading}
@@ -872,49 +883,63 @@ export default function SessionMonitorPage() {
                       {
                         title: '会话',
                         dataIndex: 'title',
-                        width: '25%',
                         render: (_, s) => (
-                          <Link
-                            className="session-monitor-title"
-                            data-session-id={s.id}
-                            to={detailHref(s.id)}
-                          >
-                            {s.title || '未命名会话'}
-                          </Link>
+                          <div className="agent-table-name-cell">
+                            <MessageSquare size={18} aria-hidden />
+                            <div className="agent-catalog-stack">
+                              <Link
+                                className="session-monitor-title"
+                                data-session-id={s.id}
+                                to={detailHref(s.id)}
+                              >
+                                {s.title || '未命名会话'}
+                              </Link>
+                              <time
+                                className="agent-catalog-meta"
+                                dateTime={s.updatedAt}
+                                title={formatFullDateTime(s.updatedAt)}
+                              >
+                                更新于 {formatActivityDateTime(s.updatedAt)}
+                              </time>
+                            </div>
+                          </div>
                         )
                       },
                       {
                         title: '所属人',
-                        width: '16%',
+                        width: '18.75%',
                         render: (_, s) => ownerLabel(s)
-                      },
-                      {
-                        title: '最近运行',
-                        dataIndex: 'status',
-                        render: (v: string) => (
-                          <Tag variant="filled" color={runTagColor(v)}>
-                            {states[v] ?? v}
-                          </Tag>
-                        )
                       },
                       {
                         title: '模型请求',
                         dataIndex: 'requestCount',
-                        align: 'right',
-                        render: (count: number | undefined) => count ?? '未返回'
+                        width: '18.25%',
+                        render: (count: number | undefined) =>
+                          count === undefined ? '未返回' : count + ' 次'
+                      },
+                      {
+                        title: '最近运行',
+                        dataIndex: 'status',
+                        width: '17%',
+                        render: (v: string) => states[v] ?? v
                       },
                       {
                         title: '会话状态',
                         dataIndex: 'lifecycle',
-                        render: (v: string) => <Tag variant="filled">{states[v] ?? v}</Tag>
-                      },
-                      {
-                        title: '更新时间',
-                        dataIndex: 'updatedAt',
-                        width: '22%',
-                        render: (v: string) => (
-                          <time className="session-monitor-time">{formatFullDateTime(v)}</time>
-                        )
+                        width: '17.75%',
+                        render: (v: string) => {
+                          const tone = v === 'open' ? 'success' : 'default';
+                          return (
+                            <Tag
+                              className="tenant-list-badge"
+                              data-tone={tone}
+                              variant="filled"
+                              color={tone}
+                            >
+                              {states[v] ?? v}
+                            </Tag>
+                          );
+                        }
                       }
                     ]
               }

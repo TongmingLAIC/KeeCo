@@ -285,6 +285,32 @@ describe('AgentObservabilityPage', () => {
     expect(screen.queryByText('flow-named')).toBeNull();
   });
 
+  it('names a conversation-triggered workflow run in Chinese', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'conversation' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('对话触发')).toBeTruthy();
+    expect(screen.queryByText('conversation')).toBeNull();
+  });
+
+  it('names an agent-call-triggered workflow run instead of leaking its camelCase code', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'agentCall' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('会话调用')).toBeTruthy();
+    expect(screen.queryByText('agentCall')).toBeNull();
+  });
+
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
     executions = [{ ...executions[0]!, status: 'running', failureCode: '' }];
     render(
@@ -494,5 +520,27 @@ describe('AgentObservabilityPage', () => {
     fireEvent.click(screen.getByText('effect-2 · 第 2 次尝试'));
     expect(await screen.findByText('plugin/tool@revision-9')).toBeTruthy();
     expect(screen.getByText('切换操作后重新填写结论、回执与依据。')).toBeTruthy();
+  });
+
+  it('names a settled external effect by its outcome instead of the raw call status', async () => {
+    journal.effects = [
+      {
+        ...journal.effects[0]!,
+        id: 'effect-1',
+        status: 'succeeded',
+        failureCode: ''
+      }
+    ];
+    executions = [{ ...executions[0]!, id: 'exec-settled-effect', failureCode: '' }];
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'exec-settled-effect' }));
+    expect(await screen.findByText('已执行')).toBeTruthy();
+    expect(screen.queryByText('succeeded')).toBeNull();
   });
 });

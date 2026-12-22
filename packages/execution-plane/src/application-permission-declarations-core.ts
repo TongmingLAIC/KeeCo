@@ -1,5 +1,5 @@
-import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
+import { localPathSearchId } from '@keeco/plugins/system-shared/desktop-file-copy';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
 import {
@@ -46,6 +46,7 @@ import {
   applicationDomain,
   type ApplicationWorkspaceTarget,
   isApplicationPermission,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
@@ -57,7 +58,7 @@ type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
 };
 type ApplicationPolicy = {
   ownerId: string;
-  itemId: string;
+  itemId: string | undefined;
   domain?: keyof typeof applicationDomains;
 };
 export interface ApplicationPermissionScope {
@@ -78,6 +79,7 @@ export type ApplicationInstallationPredicates = (
 type OriginalFolderWrite = (
   runId: string,
   generation: number,
+  capability: string,
   args: Record<string, unknown>,
   callId?: string
 ) => Promise<
@@ -243,7 +245,7 @@ export class ApplicationPermissionDeclarations {
     const policy = this.policies().find(
       (p) => (p.domain ?? 'agenda') === applicationDomain(capability)
     );
-    return policy ? `application:${policy.itemId}` : undefined;
+    return policy?.itemId ? `application:${policy.itemId}` : undefined;
   }
   private policies(): readonly ApplicationPolicy[] {
     return this.policy
@@ -642,7 +644,7 @@ export class ApplicationPermissionDeclarations {
     const live = await this.runs.getRun(run.id);
     const residentCall = Boolean(
       live?.binding?.agent &&
-      ((capability === 'local.paths.search' && (await this.canSearchLocalPaths?.(live))) ||
+      ((capability === localPathSearchId && (await this.canSearchLocalPaths?.(live))) ||
         (capability === 'office.use' &&
           args?.operation === 'inspect' &&
           (await this.inspectSelection?.(live, args))))
@@ -718,10 +720,15 @@ export class ApplicationPermissionDeclarations {
       throw new Error('application_call_declaration_required');
     // A reviewed folder-write takeover retains its immutable original declaration.
     // The normal policy and target still evaluate permissions for this invocation.
-    const recovered =
-      currentCapabilityId(definition.id) === 'workspace.files.write'
-        ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, reference.callId)
-        : undefined;
+    const recovered = supportsFolderWriteRecovery(definition.id)
+      ? await this.originalFolderWrite?.(
+          run.id,
+          run.leaseGeneration,
+          definition.id,
+          args,
+          reference.callId
+        )
+      : undefined;
     if (recovered) {
       if (
         recovered.currentFence !== reference.writerFence ||
@@ -912,10 +919,9 @@ export class ApplicationPermissionDeclarations {
     if (!run.binding) return false;
     // Nested resource operations may only be declared on their parent. Without a
     // direct declaration there is no task delegation to validate for this call.
-    const recovery =
-      currentCapabilityId(capability) === 'workspace.files.write'
-        ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, callId)
-        : undefined;
+    const recovery = supportsFolderWriteRecovery(capability)
+      ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, capability, args, callId)
+      : undefined;
     if (recovery) callId = recovery.callId;
     const candidates = await this.engine.query(
       `SELECT 1 FROM capability_call_declarations

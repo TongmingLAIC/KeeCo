@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'prepares real todos on %s, shares plugin policy, preserves data and stopped state across restart',
@@ -44,6 +45,7 @@ it.each(['desktop', 'mobile'] as const)(
       const get = (url: string) => host.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host.app.inject({ method: 'POST', url, headers, payload });
+      await expect.poll(async () => (await get('/api/v1/personal-todos')).statusCode).toBe(200);
       const rows = (await get('/api/v1/standard-plugins/installations')).json();
       const todos = rows.find(
         (row: { revision: { packageKey: string } }) =>
@@ -58,7 +60,6 @@ it.each(['desktop', 'mobile'] as const)(
           .capabilities.map((c: { id: string }) => c.id)
           .sort()
       ).toEqual(['todos.create', 'todos.delete', 'todos.read', 'todos.update']);
-      await expect.poll(async () => (await get('/api/v1/personal-todos')).statusCode).toBe(200);
       const installed = todos.installation;
       expect(installed.owner).toEqual({ kind: 'local-owner', id: boot.owner.ownerId });
       expect(installed.observedState).toBe('active');
@@ -102,8 +103,10 @@ it.each(['desktop', 'mobile'] as const)(
         (await post('/api/v1/personal-todos', { title: '拒绝新增', commandKey: 'denied-create' }))
           .statusCode
       ).toBe(409);
-      if (hostProfile === 'desktop')
-        expect((await get('/api/v1/meeting-agenda')).statusCode).toBe(200);
+      if (hostProfile === 'desktop') {
+        const agenda = await get('/api/v1/meeting-agenda');
+        expect(agenda.statusCode, agenda.body).toBe(200);
+      }
       await setEnabled(true);
       expect((await update(false, 2)).json().todo.revision).toBe(3);
       const disposable = (
@@ -189,6 +192,7 @@ it.each(['withdraw', 'revoke'] as const)(
       };
       const headers = { host: '127.0.0.1', cookie: `isolated_todos_control=${boot.token}` };
       const service = host.pluginPlatform!.service;
+      await hostPluginBinding(host, 'todos');
       const todos = (await service.listInstallations(actor)).find(
         (row) => row.revision.packageKey === '@keeco/plugins/todos'
       )!;

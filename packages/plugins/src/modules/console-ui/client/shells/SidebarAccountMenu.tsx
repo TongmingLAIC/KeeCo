@@ -190,6 +190,9 @@ export function SidebarAccountMenu({
               >
                 <NavigationIcon name={switchTarget.icon} />
                 <span>{switchTarget.label}</span>
+                {platformMenu && (
+                  <ArrowUpRight className="platform-menu-arrow" size={15} aria-hidden />
+                )}
               </SidebarLink>
             )}
             <SidebarLink

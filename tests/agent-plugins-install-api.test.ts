@@ -1,7 +1,12 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { PLUGIN_SCHEMA } from '@keeco/imports';
-import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardPackageSupply,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 const path = '/api/v1/standard-plugins/imports';
 const payload = {
@@ -23,7 +28,13 @@ const actor = {
 function stub(durability = 'postgres') {
   const calls = {
     durability,
-    importPackage: vi.fn(async () => ({ packageId: 'durable-id' })),
+    assertAction: vi.fn<StandardPluginService['assertAction']>().mockResolvedValue(undefined),
+    listRevisions: vi.fn<StandardPluginService['listRevisions']>().mockResolvedValue([]),
+    importPackage: vi.fn(async (_actor: StandardActor, supply: StandardPackageSupply) => ({
+      packageId: 'durable-id',
+      components: supply.components,
+      originalVersion: supply.originalVersion
+    })),
     install: vi.fn(async () => ({ id: 'installed' })),
     inspect: vi.fn(),
     enable: vi.fn(),
@@ -109,7 +120,7 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
       const result = await app.inject({ method: 'POST', url: path, payload });
       expect(result.statusCode).toBe(200);
       expect(result.json()).toMatchObject({
-        revision: { packageId: 'durable-id' },
+        revision: { packageId: 'durable-id', originalVersion: 'autumn' },
         executable: false
       });
       expect(calls.importPackage.mock.calls[0]).toMatchObject([
@@ -151,6 +162,16 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
       contentBase64: Buffer.from(text).toString('base64')
     }));
     try {
+      calls.assertAction.mockRejectedValueOnce(new StandardPluginError('unauthorized', 'denied'));
+      const denied = await app.inject({
+        method: 'POST',
+        url: path,
+        payload: { idempotencyKey: 'keeco-notes', files, checkForReplacement: true }
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(calls.assertAction).toHaveBeenCalledWith(actor, 'import', { packageKey: 'notes' });
+      expect(calls.listRevisions).not.toHaveBeenCalled();
+      expect(calls.importPackage).not.toHaveBeenCalled();
       for (const format of [undefined, 'keeco-manifest']) {
         const response = await app.inject({
           method: 'POST',
@@ -191,10 +212,12 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
           format: 'keeco-manifest',
           idempotencyKey: 'keeco-authored',
           files,
+          checkForReplacement: true,
           authored: true
         }
       });
       expect(authored.statusCode, authored.body).toBe(200);
+      expect(calls.listRevisions).toHaveBeenCalledWith(actor);
       expect(calls.importPackage).toHaveBeenLastCalledWith(
         actor,
         expect.anything(),

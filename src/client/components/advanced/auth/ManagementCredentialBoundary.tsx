@@ -21,9 +21,11 @@ import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/
 import { createReadCache, refetchFailedReadsOnRecovery } from '@keeco/shared/hooks/querySupport';
 import { AuthContext, type AuthUser } from '@keeco/shared/auth/AuthContext';
 import { apiRequest } from '@keeco/shared/api/client';
+import { getSessionGeneration } from '@keeco/shared/api/session';
 import { ApiError } from '@keeco/shared/api/errors';
 import {
   MANAGEMENT_SESSION_EXPIRED,
+  getManagementGeneration,
   beginManagementCredentialSelection
 } from '@keeco/shared/api/credentialAudience';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -304,10 +306,13 @@ function ManagementEntry({
   const draftGuard = useRef<ManagementDraftActions | null>(null);
   async function leaveManagement() {
     if (changing.current) return;
+    const account = getSessionGeneration();
+    const selection = getManagementGeneration();
     changing.current = true;
     try {
       setBusy(true);
       await apiRequest(endpoint, { method: 'DELETE' });
+      if (account !== getSessionGeneration() || selection !== getManagementGeneration()) return;
       autoEnter.current = false;
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
     } catch {

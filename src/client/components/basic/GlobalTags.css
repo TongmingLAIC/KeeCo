@@ -19,6 +19,25 @@
   --global-tag-border: color-mix(in srgb, var(--global-tag-accent) 24%, transparent);
 }
 
+.keeco-tag-overflow.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 22px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--keeco-color-border) 55%, transparent);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+  line-height: 16px;
+}
+.keeco-tag-overflow.ant-btn:hover {
+  color: var(--keeco-color-primary);
+}
+
 .global-tag {
   position: relative;
   display: inline-flex;
@@ -40,7 +59,7 @@
 .global-tag-small {
   min-height: 22px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: var(--keeco-font-caption, 12px);
 }
 
 .global-tag-muted {

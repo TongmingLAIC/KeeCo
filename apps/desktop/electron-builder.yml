@@ -50,6 +50,9 @@ extraResources:
   # Template used on first run; the data root itself is never packaged.
   - from: resources/config.desktop.yaml
     to: config.desktop.yaml
+  # Tray icon assets: multi-size ICO for the Windows tray, PNG elsewhere.
+  - from: resources/icons
+    to: icons
 
 asar: true
 compression: normal

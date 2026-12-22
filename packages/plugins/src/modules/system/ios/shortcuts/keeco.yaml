@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-shortcuts
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 快捷指令
+  description: 仅在你明确指定已有快捷指令时，核对名称和可选的输入文字后交给「快捷指令」。KeeCo 只能确认是否打开。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Shortcuts
+      description: Open an existing shortcut only when you explicitly name it. Review the name and optional input first. KeeCo cannot verify the result in Shortcuts.
+  tags:
+    zh-CN:
+      - iOS
+      - 快捷指令
+      - 自动化
+    en:
+      - iOS
+      - Shortcuts
+      - Automation
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-shortcuts
+        name: '@keeco/plugins/ios-shortcuts'
+  platforms: [ios]
+  operations:
+    shortcut.run:
+      kind: application
+      entry: keeco-system-ios-shortcuts
+      version: 1.0.0
+      title: 打开你指定的快捷指令
+      description: 请明确指定已有指令，并核对名称和可选的输入文字。指令可能立即执行多步操作，请在「快捷指令」中核对结果。
+      operation: shortcut.run
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/shortcut.run
+      permissions:
+        device:
+          resourceType: device
+          action: shortcut.run

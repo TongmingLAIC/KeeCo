@@ -140,7 +140,9 @@ export function MemberInvitation({
           <Button type="link" inline onClick={() => setInvitation(null)}>
             仅生成链接
           </Button>
-          <Button onClick={onCancel}>取消</Button>
+          <Button color="primary" variant="filled" onClick={onCancel}>
+            取消
+          </Button>
           <Button
             type="primary"
             htmlType="submit"

@@ -98,7 +98,7 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   {
     id: '01a1482b-d783-72b8-9012-f7e88f209547',
     code: 'capability.policy.manage',
-    name: 'Manage enterprise agent delegation policies'
+    name: 'Manage enterprise resource grants'
   },
   { code: 'websearch.manage', name: 'Manage WebSearch gateway policies' },
   // 0134

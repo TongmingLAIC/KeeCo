@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectFilePathSchema } from './projects.js';
 
 /** Source transport limits apply before staging and again inside each sandbox. */
 export const projectSourceLimits = {
@@ -7,6 +8,25 @@ export const projectSourceLimits = {
   fileBytes: 16 * 1024 * 1024,
   totalBytes: 256 * 1024 * 1024
 } as const;
+
+export const projectSourcePathsSchema = z
+  .array(
+    projectFilePathSchema.refine(
+      (path) => !/^[A-Za-z]:|[*?[\]{}]/u.test(path),
+      '请使用项目相对路径，不能使用通配符。'
+    )
+  )
+  .min(1)
+  .max(100);
+
+export function normalizeProjectSourcePaths(paths: readonly string[]): string[] {
+  const selected = new Set(projectSourcePathsSchema.parse(paths));
+  return [...selected].sort().filter((path) => {
+    for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1))
+      if (selected.has(path.slice(0, i))) return false;
+    return true;
+  });
+}
 
 export interface ProjectCommandOutput {
   text: string;
@@ -45,6 +65,9 @@ export interface ProjectExecutionRecord {
   sessionId: string;
   command: string[];
   cwd: string;
+  sourcePaths?: string[];
+  verifyBehavior?: string;
+  folderRevision?: number;
   sourceDigest: string;
   sandboxBackend?: 'docker' | 'seatbelt' | 'bubblewrap';
   sourceSnapshotVersion?: 'code-tree-v2' | 'managed-code-tree-v1';
@@ -53,6 +76,19 @@ export interface ProjectExecutionRecord {
   startedAt: string;
   completedAt: string | null;
   result: ProjectCommandResult | null;
+  failureStage?: 'snapshot' | 'dependencies' | 'execution' | 'verification' | 'cleanup';
+  /** Hints extracted from process output. Only paths in the executed snapshot are resolved. */
+  diagnostics?: {
+    kind: 'command' | 'timeout' | 'canceled' | 'signal' | 'unverified';
+    locations: { path: string; line: number; column?: number; version: number }[];
+    excerpts?: string[];
+    failureKey?: string;
+  };
+  retry?: {
+    previousExecutionId: string;
+    inputsChanged: boolean;
+    outcome: 'same-failure' | 'different-failure' | 'passed';
+  };
   error?: string;
   sourceCurrent?: boolean | null;
 }

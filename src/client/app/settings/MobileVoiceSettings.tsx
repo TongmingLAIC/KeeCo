@@ -16,8 +16,7 @@ export function MobileVoiceSettings({
   historyAvailable: boolean;
   children: ReactNode;
 }) {
-  const location = useLocation();
-  const state = { ...location.state, modelPage: true };
+  const { state } = useLocation();
   const defaults = useUserDefaultModel();
   const modelKey = useSpeechModelPreferenceKey();
   const [sheet, setSheet] = useState<'model' | 'voice'>();
@@ -66,7 +65,7 @@ export function MobileVoiceSettings({
         </div>
       </section>
       <div className="mobile-setting-rows">
-        <Link to="/files/meetings" state={location.state}>
+        <Link to="/files/meetings" state={state}>
           <MobileSettingsRow
             icon="meeting"
             title={interfaceCopy('友声')}

@@ -155,8 +155,8 @@ export class LocalWorkspaceGit {
   async diff(actor: ProjectActor, id: string, path?: string, staged = false, signal?: AbortSignal) {
     signal = this.operationSignal(signal);
     if (path && !staged) {
-      const status = await this.folders.status(actor, id, signal);
-      if (status.status.changes.some((entry) => entry.path === path && entry.untracked)) {
+      const untracked = await this.folders.isUntracked(actor, id, path, signal);
+      if (untracked) {
         const source = await this.files.read(actor, id, path);
         signal?.throwIfAborted();
         const a = JSON.stringify(`a/${path}`),

@@ -4,6 +4,7 @@ import type { ExternalAgentLibrary, NativeAgentHistory } from '@keeco/contracts'
 import { discoverCodexExecutable } from './codex.js';
 import { AgentRpc, object, type RpcObject } from './rpc.js';
 import { CodexPresentation } from './codex-presentation.js';
+import { nativeDisplayText } from './native-display-text.js';
 
 type CatalogRpc = Pick<AgentRpc, 'request' | 'notify' | 'close'>;
 const LIMIT = 500;
@@ -14,13 +15,10 @@ export function codexObservedTurnStatus(turn: RpcObject): string {
     ? 'unknown'
     : String(turn.status);
 }
-// eslint-disable-next-line no-control-regex -- Native display fields must not contain control characters.
-const DISPLAY_CONTROL = /[\u0000-\u001f\u007f]/g;
 // eslint-disable-next-line no-control-regex -- Reject control characters in resource paths.
 const PATH_CONTROL = /[\u0000-\u001f]/;
 // Native display strings are data, never HTML or executable instructions.
-const display = (value: unknown, limit = 300) =>
-  typeof value === 'string' ? value.slice(0, limit).replace(DISPLAY_CONTROL, ' ').trim() : '';
+const display = (value: unknown, limit = 300) => nativeDisplayText(value, limit);
 const pathOf = (value: unknown) =>
   typeof value === 'string' &&
   value.length <= 4096 &&

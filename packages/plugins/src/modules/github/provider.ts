@@ -1,3 +1,4 @@
+import { githubRefreshExpiryMs } from './token-expiry.js';
 import { githubRepositoryProtocol } from './protocol.js';
 import type { Plugin } from '@keeco/cordis';
 import {
@@ -85,6 +86,8 @@ export function githubProviderDefinition(
         const now = Date.now();
         const expiresAt = now + Number(expiresIn) * 1000;
         const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
+        const expiresDate = new Date(expiresAt);
+        const refreshExpiresDate = new Date(refreshExpiresAt);
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
@@ -108,7 +111,7 @@ export function githubProviderDefinition(
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: new Date(expiresAt).toISOString()
+          expiresAt: expiresDate.toISOString()
         };
       },
       async accountInfo(fetch) {
@@ -139,6 +142,10 @@ export function githubProviderDefinition(
           (typeof credential['token'] === 'string' && credential['token']) ||
           '';
         if (!token) throw new Error('github 授权结果缺少访问令牌');
+        const refreshExpiresAt = githubRefreshExpiryMs(
+          credential['refresh_token_expires_in'],
+          Date.now()
+        );
         return {
           provider: 'github',
           token,
@@ -147,11 +154,7 @@ export function githubProviderDefinition(
           ...(typeof credential['refresh_token'] === 'string' && credential['refresh_token']
             ? { refreshToken: credential['refresh_token'] }
             : {}),
-          ...(typeof credential['refresh_token_expires_in'] === 'number' &&
-          Number.isFinite(credential['refresh_token_expires_in']) &&
-          credential['refresh_token_expires_in'] > 0
-            ? { refreshExpiresAt: Date.now() + credential['refresh_token_expires_in'] * 1000 }
-            : {})
+          ...(refreshExpiresAt !== undefined ? { refreshExpiresAt } : {})
         };
       }
     }

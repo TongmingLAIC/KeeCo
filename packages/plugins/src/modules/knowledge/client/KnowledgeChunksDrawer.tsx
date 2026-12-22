@@ -25,7 +25,8 @@ import {
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
 } from '@keeco/plugins/knowledge/client/hooks';
-import { documentTypeLabel, documentStatusLabels } from './knowledgePresentation';
+import { documentTypeLabel, documentStatusLabels, formatBytes } from './knowledgePresentation';
+import { formatFullDateTime } from '@keeco/shared/domain';
 
 /**
  * Chunk editor for one document. Chunks live in the retrieval engine; this
@@ -107,6 +108,15 @@ export function KnowledgeChunksDrawer({
         <Space wrap>
           <span>{document.name}</span>
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
+          {/* The document list renders sizeBytes as its "size" column; the drawer
+              must keep the file size instead of dropping it once a document is opened. */}
+          <span>{formatBytes(document.sizeBytes)}</span>
+          <time className="knowledge-document-created" dateTime={document.createdAt}>
+            {interfaceCopy('创建于 {{time}}', { time: formatFullDateTime(document.createdAt) })}
+          </time>
+          <time className="knowledge-document-updated" dateTime={document.updatedAt}>
+            {interfaceCopy('更新于 {{time}}', { time: formatFullDateTime(document.updatedAt) })}
+          </time>
         </Space>
       }
       overlaySize="standard"
@@ -126,7 +136,11 @@ export function KnowledgeChunksDrawer({
           {interfaceCopy('文档完成解析并索引后，才能查看和编辑内容。当前状态：')}
           {document.status === 'parsing'
             ? interfaceCopy('解析中（{{v0}}%）', { v0: document.parseProgress })
-            : documentStatusLabels[document.status]}
+            : document.status === 'failed' && document.error
+              ? // The document list's status cell shows `status · error`; the
+                // drawer must keep the failure reason too.
+                `${documentStatusLabels[document.status]} · ${document.error}`
+              : documentStatusLabels[document.status]}
         </Typography.Paragraph>
       ) : null}
       <QueryState

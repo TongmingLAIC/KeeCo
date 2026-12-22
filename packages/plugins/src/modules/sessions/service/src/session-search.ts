@@ -117,6 +117,69 @@ export class SqlSessionSearch {
     private readonly includeProjectNames = true
   ) {}
 
+  /** One owner-scoped snapshot. Only a settled reply with its published message
+   * identity can supply assistant text. Never open model or tool receipts here. */
+  async recentPreviews(actor: ProjectActor, ids: readonly string[]) {
+    const previews = new Map<string, { preview: string; inputPreview?: string }>();
+    if (!ids.length) return previews;
+    const { rows } = await this.projects.engine.query(
+      `SELECT s.id,${readingColumns},e.type,e.seq,e.audience,
+         e.payload->'inputSeq' AS input_seq,e.payload->'sourceInputSeq' AS source_input_seq,
+         e.payload->'answeringInputSeq' AS answering_input_seq,
+         (SELECT x.payload->'recovery'->'ranges' FROM session_events x
+          WHERE x.session_id=s.id AND x.type='session.conversation_restored'
+          ORDER BY x.seq DESC LIMIT 1) AS ranges,
+         SUBSTR(CASE WHEN e.type='input.accepted' THEN e.payload->>'excerpt'
+                     ELSE r.output END,1,160) AS preview
+       FROM sessions s
+       JOIN session_memberships m ON ${activeHumanMemberSql} AND m.principal_id=?
+       JOIN session_events e ON e.session_id=s.id AND e.seq IN (
+         (SELECT seq FROM session_events WHERE session_id=s.id AND type='input.accepted'
+          AND actor_type='human' AND payload->>'origin' IS NULL ORDER BY seq DESC LIMIT 1),
+         (SELECT seq FROM session_events WHERE session_id=s.id AND type='agent.message.committed'
+          ORDER BY seq DESC LIMIT 1))
+       LEFT JOIN agent_runs r ON e.type='agent.message.committed' AND e.source_kind='run'
+         AND e.actor_type='agent' AND e.payload->>'status'='succeeded'
+         AND CAST(e.payload->>'outputLength' AS BIGINT)>0
+         AND r.id=e.source_id AND r.tenant_id=s.tenant_id AND r.session_id=s.id
+         AND r.status='succeeded' AND r.run_role IN ('root','continuation')
+         AND EXISTS (SELECT 1 FROM session_events t WHERE t.session_id=s.id
+           AND t.source_kind='run' AND t.source_id=r.id AND t.type='run.settled'
+           AND t.source_event_id='run:'||r.id||':settled' AND t.payload->>'resultItemId'=e.item_id)
+       WHERE s.tenant_id=? AND ${ordinarySessionSql} AND s.owner_type='human'
+         AND s.owner_id=m.principal_id AND s.id IN (${marks(ids)})
+       ORDER BY e.seq DESC`,
+      [actor.userId, actor.tenantId, this.workspaceId, ...ids]
+    );
+    for (const row of rows) {
+      const id = String(row.id);
+      if (typeof row.preview !== 'string') continue;
+      const payload = {
+        inputSeq: JSON.parse(String(row.input_seq ?? 'null')),
+        sourceInputSeq: JSON.parse(String(row.source_input_seq ?? 'null')),
+        answeringInputSeq: JSON.parse(String(row.answering_input_seq ?? 'null'))
+      };
+      const audience = row.audience as SessionAudience;
+      if (
+        audienceRank(audience) === undefined ||
+        !contentVisible(positionOf(row), audience, contentSourceInputSeq(payload)) ||
+        (row.ranges &&
+          itemInRecovery(
+            { version: 1, ranges: JSON.parse(String(row.ranges)) },
+            payload,
+            Number(row.seq)
+          ))
+      )
+        continue;
+      const preview = row.preview.replace(/\s+/gu, ' ').trim();
+      if (!preview) continue;
+      const message = previews.get(id) ?? { preview };
+      if (row.type === 'input.accepted') message.inputPreview = preview;
+      previews.set(id, message);
+    }
+    return previews;
+  }
+
   async sessions(actor: ProjectActor, query: string, take: number): Promise<SessionSearchHit[]> {
     if (take <= 0) return [];
     const owner = this.includeProjectNames ? await this.projects.ownership(actor) : null;

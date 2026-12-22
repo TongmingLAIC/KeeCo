@@ -1,4 +1,5 @@
-import { localizedAssetField } from '@keeco/contracts';
+import { catalogDiscoveryTools, localizedAssetField } from '@keeco/contracts';
+import { builtinCapabilityOwner } from '@keeco/plugins/catalog/portable';
 
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
@@ -18,10 +19,14 @@ export function builtinCapabilityProvider(
   tool: Pick<ToolDefinition, 'name' | 'display'>
 ): CapabilityProvider | undefined {
   const id = tool.name;
-  if (/^device\.(files|material)\./.test(id))
+  const owner = builtinCapabilityOwner(id);
+  if (owner === 'meeting') return builtin('@keeco/meeting', '会议');
+  if (owner === 'authoring') return builtin('@keeco/authoring', '资源创作');
+  if (owner === 'project-files' || /^device\.(files|material)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
-  if (id === 'local.paths.search' || id.startsWith('workspace.files.'))
+  if (owner === 'workspace-files' || id.startsWith('workspace.files.'))
     return builtin('@keeco/workspace-files', '工作区文件');
+  if (owner === 'desktop-files') return builtin('@keeco/desktop-files', '本机文件');
   if (id.startsWith('files.')) return builtin('@keeco/files', '文件与目录');
   if (id.startsWith('knowledge.')) return builtin('@keeco/knowledge', '知识库');
   if (id.startsWith('organization.')) return builtin('@keeco/identity-directory', '通讯录');
@@ -46,13 +51,14 @@ export function builtinCapabilityProvider(
   if (id.startsWith('agent_optimize_')) return builtin('@keeco/agent-optimizer', '智能体优化');
   if (id.startsWith('skill_creator_')) return builtin('@keeco/skill-creator', '技能创建');
   if (id.startsWith('skill_optimize_')) return builtin('@keeco/skill-optimizer', '技能优化');
+  if (catalogDiscoveryTools.includes(id))
+    return builtin('@keeco/session-runtime', '会话与任务协作');
   if (/^(agent-authoring|agent\.catalog)/.test(id))
     return builtin('@keeco/agent-authoring', '智能体创作');
   if (/^(skill|skills-admin)/.test(id)) return builtin('@keeco/skill-authoring', '技能创作与管理');
   if (id.startsWith('workflow')) return builtin('@keeco/workflow-authoring', '工作流');
   if (
     id === 'tools.load' ||
-    id === 'catalog.search' ||
     id === 'catalog.consult' ||
     id === 'catalog.result' ||
     /^(agent|session|model)\./.test(id)

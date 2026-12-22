@@ -57,8 +57,11 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
     async open(input) {
       if (input.connection.transport.kind !== 'stdio')
         throw new McpBoundaryError('transport_not_stdio');
-      const executable = options.executables[input.connection.transport.executableId] ?? null;
-      if (!executable || !isAbsolute(executable.entry)) {
+      const executableId = input.connection.transport.executableId;
+      const executable = Object.hasOwn(options.executables, executableId)
+        ? (options.executables[executableId] ?? null)
+        : null;
+      if (!executable || typeof executable.entry !== 'string' || !isAbsolute(executable.entry)) {
         report(
           'executable_not_approved',
           `stdio executable ${input.connection.transport.executableId} is not in the operator-approved set; refusing to spawn anything`
@@ -116,10 +119,16 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
         close: () =>
           (closing ??= (async () => {
             child.kill('SIGTERM');
-            const grace = new Promise<void>((resolve) =>
-              setTimeout(resolve, killGraceMs).unref?.()
-            );
-            await Promise.race([died, grace]);
+            let graceTimer: ReturnType<typeof setTimeout> | undefined;
+            const grace = new Promise<void>((resolve) => {
+              graceTimer = setTimeout(resolve, killGraceMs);
+              graceTimer.unref?.();
+            });
+            try {
+              await Promise.race([died, grace]);
+            } finally {
+              if (graceTimer) clearTimeout(graceTimer);
+            }
             if (!dead) {
               report('kill_escalated', 'stdio child ignored SIGTERM; escalating to SIGKILL');
               child.kill('SIGKILL');
@@ -130,15 +139,15 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
             await died;
           })())
       };
-      input.signal.addEventListener(
-        'abort',
-        () => {
-          // The admission signal died before the transport took ownership:
-          // this process is ours, never an orphan.
-          void owned.close().catch(() => undefined);
-        },
-        { once: true }
-      );
+      const onAbort = (): void => {
+        // The admission signal died before the transport took ownership:
+        // this process is ours, never an orphan.
+        void owned.close().catch(() => undefined);
+      };
+      input.signal.addEventListener('abort', onAbort, { once: true });
+      void died.finally(() => {
+        input.signal.removeEventListener('abort', onAbort);
+      });
       return owned;
     }
   };

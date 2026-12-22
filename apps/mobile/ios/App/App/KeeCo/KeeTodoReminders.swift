@@ -11,6 +11,9 @@ final class KeeTodoReminders {
           route.range(of:"^/\\?homeView=todos&todoId=[0-9a-f-]{36}$",options:.regularExpression) != nil,
           let owner=request.content.userInfo["ownerId"] as? String, UUID(uuidString:owner) != nil else {return}
     openLock.lock(); opened=["route":route,"ownerId":owner];openLock.unlock()
+    DispatchQueue.main.async {
+      NotificationCenter.default.post(name: Notification.Name("KeeCoTodoOpened"), object: nil)
+    }
   }
   private let center = UNUserNotificationCenter.current()
   private let lock = NSLock()
@@ -54,6 +57,7 @@ final class KeeTodoReminders {
               let title=row["title"] as? String, title.count<=500, let at=row["at"] as? Double, at.isFinite, at>Date().timeIntervalSince1970*1000,
               let route=row["route"] as? String, route.hasPrefix("/?homeView=todos&todoId=") else { finish(job,["error":true]); return encode(["status":"pending","job":job]) }
         let content=UNMutableNotificationContent();content.title="待办提醒";content.body=title;content.sound = .default;content.userInfo=["keecoTodoRoute":route,"ownerId":owner]
+        if #available(iOS 16, *) { content.filterCriteria = KeeReminderFocusFilter.criterion }
         let delay=max(1,at/1000-Date().timeIntervalSince1970)
         requests.append(UNNotificationRequest(identifier:prefix+key,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:delay,repeats:false)))
       }

@@ -73,9 +73,10 @@ export function nativeContextAttribution(
 
 /** Partition the final selected request, not the accumulated conversation or installed catalogue. */
 export function estimateModelContextStatistics(
-  request: Pick<ModelGenerateRequest, 'transcript' | 'instructions' | 'tools'>,
+  request: Pick<ModelGenerateRequest, 'transcript' | 'instructions' | 'tools' | 'contextBudget'>,
   attribution?: NativeContextAttribution
 ): ModelContextStatistics {
+  const contextWindowTokens = request.contextBudget?.capacity.contextWindowTokens ?? null;
   let unmeasuredMedia = false;
   const transcript = request.transcript.map((entry) => {
     const { contentParts, ...text } = entry;
@@ -130,6 +131,7 @@ export function estimateModelContextStatistics(
     precision: 'estimate',
     method: 'utf8-json-bytes',
     categories,
-    unmeasuredMedia
+    unmeasuredMedia,
+    ...(contextWindowTokens === null ? {} : { contextWindowTokens })
   };
 }

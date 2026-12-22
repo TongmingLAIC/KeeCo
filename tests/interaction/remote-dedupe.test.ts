@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { ActionReceipt, NodeEffectRecord, NodeMessage } from '@keeco/interaction-contracts';
-import { FileNodeJournal } from '@keeco/interaction-node';
+import { FileNodeJournal, NodeBrokerClient } from '@keeco/interaction-node';
 import {
   CountingExecutor,
   makeEnvelope,
@@ -182,5 +182,73 @@ describe('remote node dedupe (A09/A10)', () => {
     expect(byOperation.size).toBe(2);
     const journalEffects: NodeEffectRecord[] = harness.journal.settledEffects();
     for (const effect of journalEffects) expect(byOperation.has(effect.operationId)).toBe(true);
+  });
+
+  it('unsettledKeys and settledEffects distinguish composite (authorityDomain, nodeId, invocationId) keys', () => {
+    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-node-journal-key-'));
+    const path = resolve(directory, 'journal.jsonl');
+    const nodeId = newEntityId();
+    const sharedInvocationId = newEntityId();
+    const digest = sha256(JSON.stringify({ ok: true }));
+    try {
+      const journal = new FileNodeJournal(path);
+      journal.append({
+        type: 'effect',
+        operationId: newEntityId(),
+        key: { authorityDomain: 'dom-a', nodeId, invocationId: sharedInvocationId },
+        argsDigest: digest,
+        execution: 'completed',
+        effect: 'confirmed'
+      });
+      journal.append({
+        type: 'accept',
+        operationId: newEntityId(),
+        key: { authorityDomain: 'dom-b', nodeId, invocationId: sharedInvocationId },
+        argsDigest: digest,
+        acceptedMs: 1_000
+      });
+      journal.append({
+        type: 'effect',
+        operationId: newEntityId(),
+        key: { authorityDomain: 'dom-c', nodeId, invocationId: sharedInvocationId },
+        argsDigest: digest,
+        execution: 'completed',
+        effect: 'confirmed'
+      });
+      journal.close();
+
+      const reopened = new FileNodeJournal(path);
+      try {
+        expect(reopened.unsettledKeys()).toEqual([
+          { authorityDomain: 'dom-b', nodeId, invocationId: sharedInvocationId }
+        ]);
+        expect(reopened.settledEffects().map((entry) => entry.key.authorityDomain)).toEqual([
+          'dom-a',
+          'dom-c'
+        ]);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('NodeBrokerClient.getArgs refuses non-JSON 200 responses instead of throwing TypeError', async () => {
+    const client = new NodeBrokerClient({
+      baseUrl: 'http://127.0.0.1:1/api/v1/interactions/node-broker',
+      nodeId: newEntityId(),
+      secret: 'broker-secret',
+      fetchImpl: async () =>
+        new Response('<html>gateway error</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' }
+        })
+    });
+    const outcome = await client.getArgs({
+      invocationId: newEntityId(),
+      argsDigest: sha256(JSON.stringify({ action: 'click' }))
+    });
+    expect(outcome).toEqual({ status: 'refused', detail: 'args payload malformed' });
   });
 });

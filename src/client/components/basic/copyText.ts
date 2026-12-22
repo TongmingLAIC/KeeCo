@@ -63,10 +63,14 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   textarea.style.position = 'fixed';
   textarea.style.left = '-9999px';
   textarea.style.top = '0';
-  document.body.append(textarea);
-  textarea.select();
-  textarea.setSelectionRange(0, textarea.value.length);
+  // A modal's focus trap clears a selection made outside the dialog.
+  const container = activeElement?.closest('[role="dialog"], dialog[open]') ?? document.body;
+  container.append(textarea);
   try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    if (document.activeElement !== textarea) return false;
     return document.execCommand('copy');
   } catch {
     return false;

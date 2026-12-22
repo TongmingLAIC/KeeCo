@@ -75,6 +75,7 @@ export function summarizeSessionContext(
       result.latest = {
         modelName: typeof payload.modelName === 'string' ? payload.modelName : null,
         observedAt: typeof payload.settledAt === 'string' ? payload.settledAt : null,
+        inputTokens: tokenCount(usage?.promptTokens) ? usage.promptTokens : null,
         statistics: modelContextStatisticsSchema.safeParse(detail.contextStatistics).data ?? null
       };
     }

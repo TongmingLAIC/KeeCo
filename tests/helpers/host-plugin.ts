@@ -12,6 +12,8 @@ export function hostPluginAuthority(
   const platform = host.pluginPlatform!;
   return new LocalPluginAuthority({
     packageKey: `@keeco/plugins/${key}`,
+    prepare: (actor, packageKey) =>
+      platform.prepareLocalBundle?.(actor, packageKey) ?? Promise.resolve(),
     service: () => platform.service,
     store: () => platform.store,
     host: () => platform.hostBundles!,

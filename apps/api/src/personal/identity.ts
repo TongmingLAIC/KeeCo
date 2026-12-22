@@ -229,6 +229,10 @@ export async function composeIdentity(d: RuntimeScope) {
   }
   const connections = d.runtime.context.connections.service;
   const connectorRuns = d.runtime.context.personalLocalRuns;
+  const connectorFiles: Pick<
+    import('@keeco/execution-plane').ConnectorToolTargetOptions,
+    'attachmentsFor'
+  > = {};
   const localExecutionOwnerActive = async (
     principal: import('@keeco/agent-runtime').ExecutionPrincipal
   ) => {
@@ -272,6 +276,7 @@ export async function composeIdentity(d: RuntimeScope) {
     });
     d.localConnectorTarget = new ConnectorToolTarget({
       store: connectorRuns.store,
+      attachmentsFor: (...args) => connectorFiles.attachmentsFor?.(...args),
       connections: () => connections,
       connectionInvocation: authority.invocationOf,
       connectionPrincipalOf: (facts) => authority.principalOf(facts.runId)
@@ -295,10 +300,11 @@ export async function composeIdentity(d: RuntimeScope) {
     options.staticRoot ?? (existsSync(join(client, 'index.html')) ? client : undefined);
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
-  const app = createLocalHttpApp({
+  const shutdownUpgrades = new AbortController();
+  const app = await createLocalHttpApp({
+    shutdownSignal: shutdownUpgrades.signal,
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,
-    initializeOwner: async (actor) => d.residentAgents?.initialize(actor),
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,
@@ -398,11 +404,13 @@ export async function composeIdentity(d: RuntimeScope) {
     product,
     connections,
     connectorRuns,
+    connectorFiles,
     localExecutionOwnerActive,
     connectionActorActive,
     readConnectionToken,
     moduleDir,
     bootstrapProofs,
+    shutdownUpgrades,
     app,
     managementStores,
     managementAuthority,

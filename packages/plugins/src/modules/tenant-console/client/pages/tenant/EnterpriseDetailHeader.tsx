@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode, type ReactElement } from 'react';
 import { ArrowLeft, type LucideIcon } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 
@@ -8,7 +8,7 @@ export function EnterpriseDetailHeader({
   meta,
   description
 }: {
-  icon: LucideIcon;
+  icon: LucideIcon | ReactElement;
   title: ReactNode;
   meta?: ReactNode;
   description?: ReactNode;
@@ -16,7 +16,7 @@ export function EnterpriseDetailHeader({
   return (
     <header className="enterprise-detail-header">
       <span className="enterprise-detail-icon">
-        <Icon size={21} aria-hidden />
+        {isValidElement(Icon) ? Icon : <Icon size={21} aria-hidden />}
       </span>
       <div>
         <div className="enterprise-detail-title">

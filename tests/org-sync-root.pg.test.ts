@@ -303,6 +303,38 @@ it.each([false, true])(
   60000
 );
 
+it('rechecks directory management authority after preview and before applying Feishu changes', async () => {
+  const w = await world(false);
+  const call = (mode: string, payload: object) =>
+    w.app.inject({
+      method: 'POST',
+      url: '/api/v1/org/sync/' + mode + '?provider=feishu',
+      headers: w.headers,
+      payload
+    });
+  const preview = await call('preview', { strategy: 'merge' });
+  expect(preview.statusCode, preview.body).toBe(200);
+  const revoked = await w.pool.query(
+    `DELETE FROM identity_user_roles WHERE user_id IN
+     (SELECT id FROM identity_users WHERE tenant_id=$1 AND email='org-admin@example.test')`,
+    [w.tenantId]
+  );
+  expect(revoked.rowCount).toBeGreaterThan(0);
+  const response = await call('apply', {
+    strategy: 'merge',
+    snapshotDigest: preview.json().snapshotDigest
+  });
+  expect(response.statusCode, response.body).toBe(403);
+  expect(
+    (await w.pool.query('SELECT 1 FROM org_sync_operations WHERE tenant_id=$1', [w.tenantId]))
+      .rowCount
+  ).toBe(0);
+  expect(
+    (await w.pool.query('SELECT 1 FROM org_sync_teams WHERE tenant_id=$1', [w.tenantId])).rowCount
+  ).toBe(0);
+  expect(w.requests).toHaveLength(5);
+}, 60000);
+
 it('requires a new preview after the tenant disables and re-enables Feishu', async () => {
   const w = await world(false);
   const call = (url: string, payload: object) =>

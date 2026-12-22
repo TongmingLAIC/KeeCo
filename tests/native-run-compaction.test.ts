@@ -660,6 +660,26 @@ describe('native run compaction', () => {
     }
   );
 
+  it('preserves an unanswered output recovery boundary even on provider overflow', async () => {
+    const f = await fixture();
+    const messages = f.session.deriveMessages();
+    const prefix = createAssistantMessage({
+      source: { provider: 'fixture', model: 'model' },
+      content: [{ type: 'text', text: 'visible prefix' }]
+    });
+    const notice = createUserMessage({
+      source: {
+        kind: 'runtime-notice',
+        name: 'output-recovery',
+        version: 1,
+        outputRecovery: { afterMessageId: prefix.id }
+      },
+      content: [{ type: 'text', text: 'continue' }]
+    });
+    const selection = selectRunCompaction([...messages, prefix, notice], true);
+    expect(selection?.end).toBe(messages.length - 1);
+  });
+
   it('includes the old checkpoint once enough new complete exchanges have accumulated', async () => {
     const f = await fixture();
     const messages = f.session.deriveMessages();

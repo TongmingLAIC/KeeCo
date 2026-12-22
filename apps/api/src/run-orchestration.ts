@@ -80,6 +80,7 @@ export interface HostRuns {
         officeUse: Parameters<typeof sessionOwnershipPolicy>[0]['officeUse'];
         sessionOwnedTools(): readonly string[];
         permissions(): Parameters<typeof createRunToolApprovalPolicy>[2];
+        policy?: Parameters<typeof createRunToolApprovalPolicy>[3];
         /** The host's own admission of one approval request before the shared policy judges it. */
         admit?(input: ApprovalInput): Promise<ApprovalInput>;
       } | null;
@@ -170,7 +171,7 @@ export async function composeRunOrchestration(d: {
                   approvals.runs,
                   waivers,
                   approvals.permissions(),
-                  runtime.context.get('permissionControl')
+                  approvals.policy ?? runtime.context.get('permissionControl')
                 )(approvals.admit ? await approvals.admit(input) : input)
             }
           }

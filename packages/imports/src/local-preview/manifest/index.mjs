@@ -7,6 +7,10 @@ import {
   validAdapterOptions,
   isModelAdapterPath
 } from '@keeco/contracts/model-operation-schema';
+import {
+  modelRouteParameterProfilesSchema,
+  validEffortDiscovery
+} from '@keeco/contracts/omniroute/model-parameters';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import semver from 'semver';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
@@ -172,6 +176,14 @@ function checkModelService(spec, location) {
           fail(field + '.adapter.video.' + key, 'expected a fixed endpoint path');
       if (!extension && route.operationSchemas)
         fail(field + '.operationSchemas', 'only extension routes declare operation schemas');
+      if (!validEffortDiscovery(role, route))
+        fail(field + '.discoverEffort', 'expected openai.models on the openai.chat endpoint');
+      if (route.parameterProfiles !== undefined) {
+        const key = field + '.parameterProfiles';
+        if (role !== 'language') fail(key, 'only language routes declare parameter profiles');
+        const profiles = modelRouteParameterProfilesSchema.safeParse(route.parameterProfiles);
+        if (!profiles.success) fail(key, profiles.error.issues[0].message);
+      }
       if (route.adapter && !isModelAdapterModule(route.adapter.module))
         fail(field + '.adapter.module', 'expected a package-relative JavaScript file');
       if (

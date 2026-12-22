@@ -204,3 +204,21 @@ it('folds setTodo commands into the draft checkbox state', () => {
   expect(wordDraftBlock(original, { a: [remove] })).not.toHaveProperty('checkbox');
   expect(original.checkbox).toEqual({ checked: true });
 });
+
+it('drops an inspected checkbox when a staged setTodo removes it', () => {
+  const todo: DocxBlock = { ...block, checkbox: { checked: false } };
+  const remove: OfficeCommand = { type: 'setTodo', blockId: 'p1', present: false };
+  const draft = wordDraftBlock(todo, { a: [remove] });
+  // The removal must win over the checkbox the inspected block still carries, or
+  // the todo box stays rendered after the user removes it.
+  expect(draft.checkbox).toBeUndefined();
+  // Under `exactOptionalPropertyTypes`, "removed" means the key is absent rather
+  // than present with an `undefined` value.
+  expect('checkbox' in draft).toBe(false);
+});
+
+it('keeps an inspected checkbox that no staged setTodo touches', () => {
+  const todo: DocxBlock = { ...block, checkbox: { checked: true } };
+  expect(wordDraftBlock(todo, {}).checkbox).toEqual({ checked: true });
+  expect(wordDraftBlock(todo, { a: [body('A😀续写')] }).checkbox).toEqual({ checked: true });
+});

@@ -43,6 +43,13 @@ export interface DisplayFill {
   pattern?: { preset: string; foreground: string; background: string };
 }
 
+/** One table-cell edge: a stroke colour, width in px, and optional dash pattern. */
+export interface DisplayEdge {
+  color: string;
+  width: number;
+  dash?: string | undefined;
+}
+
 export interface DisplayTableCell {
   x: number;
   y: number;
@@ -50,6 +57,18 @@ export interface DisplayTableCell {
   height: number;
   fill?: string | undefined;
   stroke?: string | undefined;
+  /** Per-edge borders from tcPr lnL/lnR/lnT/lnB. Each entry carries the edge
+   *  colour and its stroke width (px) plus an optional dash pattern; `color`
+   *  'none' suppresses that edge. Absent when the cell sets no ln* at all, in
+   *  which case the renderer keeps the default table grid. */
+  edges?:
+    | {
+        top?: DisplayEdge;
+        right?: DisplayEdge;
+        bottom?: DisplayEdge;
+        left?: DisplayEdge;
+      }
+    | undefined;
   /** Vertical text anchor from tcPr@anchor; defaults to top when absent. */
   anchor?: 't' | 'ctr' | 'b' | undefined;
   /** Text insets from tcPr@marL/marR/marT/marB in px; absent uses the default. */
@@ -57,6 +76,8 @@ export interface DisplayTableCell {
   insetR?: number | undefined;
   insetT?: number | undefined;
   insetB?: number | undefined;
+  /** Vertical cell text from tcPr@vert; absent is horizontal. */
+  vert?: 'vert' | 'vert270' | 'eaVert' | undefined;
   paragraphs: DisplayParagraph[];
 }
 
@@ -69,6 +90,10 @@ export interface DisplayLine {
   color: string;
   width: number;
   dash?: string | undefined;
+  /** a:ln@cap: 'round' | 'square' | 'flat'. */
+  cap?: 'round' | 'square' | 'flat' | undefined;
+  /** a:ln join element: 'round' (a:round), 'bevel' (a:bevel) or 'miter' (a:miter). */
+  join?: 'round' | 'bevel' | 'miter' | undefined;
 }
 
 export interface DisplayItem {
@@ -86,6 +111,9 @@ export interface DisplayItem {
   shapePath?: string | undefined;
   triangleStart?: boolean | undefined;
   triangleEnd?: boolean | undefined;
+  /** Arrowhead marker size (a:headEnd/tailEnd @w/@len) as SVG px width/length. */
+  arrowStartSize?: { width: number; length: number } | undefined;
+  arrowEndSize?: { width: number; length: number } | undefined;
   fill?: DisplayFill | undefined;
   line?: DisplayLine | undefined;
   paragraphs?: DisplayParagraph[];
@@ -515,6 +543,23 @@ const DASH_PATTERNS: Record<string, string> = {
   lgDashDotDot: '8 3 1 3 1 3'
 };
 
+/** Every a:headEnd/a:tailEnd type except "none" draws an arrowhead. */
+const ARROW_END_TYPES = new Set(['triangle', 'arrow', 'stealth', 'diamond', 'oval']);
+function isArrowEnd(end: XmlElement): boolean {
+  const type = attr(end, 'type');
+  return type !== undefined && ARROW_END_TYPES.has(type);
+}
+
+/** a:headEnd/a:tailEnd @w/@len (sm/med/lg) scale the marker box. */
+const ARROW_SIZE_PX: Record<string, number> = { sm: 3, med: 4, lg: 6 };
+function arrowSize(end: XmlElement | undefined): { width: number; length: number } | undefined {
+  if (!end) return undefined;
+  const width = ARROW_SIZE_PX[attr(end, 'w') ?? ''];
+  const length = ARROW_SIZE_PX[attr(end, 'len') ?? ''];
+  if (width === undefined && length === undefined) return undefined;
+  return { width: width ?? 4, length: length ?? 4 };
+}
+
 function parseLine(parent: XmlElement | undefined, theme: ThemeContext): DisplayLine | undefined {
   const ln = parent && directChildren(parent, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return undefined;
@@ -523,10 +568,23 @@ function parseLine(parent: XmlElement | undefined, theme: ThemeContext): Display
   const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
   const dashValue = dash && attr(dash, 'val');
   const pattern = dashValue === undefined ? undefined : DASH_PATTERNS[dashValue];
+  // a:ln@cap is 'rnd' | 'sq' | 'flat'; map to the CSS stroke-linecap names.
+  const CAP: Record<string, NonNullable<DisplayLine['cap']>> = {
+    rnd: 'round',
+    sq: 'square',
+    flat: 'flat'
+  };
+  const cap = CAP[attr(ln, 'cap') ?? ''];
+  // The line join is a child element: a:round / a:bevel / a:miter.
+  const join = (['round', 'bevel', 'miter'] as const).find(
+    (name) => directChildren(ln, NS.drawing, name).length > 0
+  );
   return {
     color,
     width: Math.max(0.5, px(Number(attr(ln, 'w') ?? '12700'))),
-    ...(pattern ? { dash: pattern } : {})
+    ...(pattern ? { dash: pattern } : {}),
+    ...(cap ? { cap } : {}),
+    ...(join ? { join } : {})
   };
 }
 
@@ -1767,14 +1825,18 @@ function parseTable(
   const lastColumnIndex = scaledColumns.length - 1;
   const rows: DisplayTable['rows'] = [];
   let offsetY = y;
+  // Precompute each row's height so a vertically merged cell (rowSpan) can sum
+  // the rows it spans into one tall cell, matching PowerPoint.
+  const rowHeights = rowNodes.map((node) => Math.max(1, px(Number(attr(node, 'h') ?? '0'))));
   for (const [rowIndex, rowNode] of rowNodes.entries()) {
-    const rowHeight = Math.max(1, px(Number(attr(rowNode, 'h') ?? '0')));
+    const rowHeight = rowHeights[rowIndex]!;
     const cells: DisplayTableCell[] = [];
     let offsetX = x;
     const cellNodes = directChildren(rowNode, NS.drawing, 'tc');
     for (let index = 0; index < cellNodes.length; index += 1) {
       const cell = cellNodes[index]!;
       const span = Math.max(1, Number(attr(cell, 'gridSpan') ?? '1'));
+      const rowSpan = Math.max(1, Number(attr(cell, 'rowSpan') ?? '1'));
       const merged =
         ['1', 'true'].includes(attr(cell, 'hMerge') ?? '') ||
         ['1', 'true'].includes(attr(cell, 'vMerge') ?? '');
@@ -1814,12 +1876,32 @@ function parseTable(
         const cellProperties = directChildren(cell, NS.drawing, 'tcPr')[0];
         const fillNode =
           cellProperties && directChildren(cellProperties, NS.drawing, 'solidFill')[0];
-        const border =
-          cellProperties &&
-          (directChildren(cellProperties, NS.drawing, 'lnL')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnB')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnR')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnT')[0]);
+        // Each tcPr lnL/lnR/lnT/lnB draws only its own edge: its colour, width
+        // and dash, or a 'none' colour when it carries noFill. A cell with no
+        // ln* at all leaves `edges` undefined so the renderer keeps the default
+        // grid. Width defaults to 1px when the edge declares no @w.
+        const edgeOf = (name: string): DisplayEdge | undefined => {
+          const ln = cellProperties && directChildren(cellProperties, NS.drawing, name)[0];
+          if (!ln) return undefined;
+          const color = directChildren(ln, NS.drawing, 'noFill').length
+            ? 'none'
+            : (css(childColor(ln, theme)) ?? 'none');
+          const width = Math.max(0.5, px(Number(attr(ln, 'w') ?? '9525')));
+          const dashNode = directChildren(ln, NS.drawing, 'prstDash')[0];
+          const dash = dashNode ? DASH_PATTERNS[attr(dashNode, 'val') ?? ''] : undefined;
+          return { color, width, ...(dash ? { dash } : {}) };
+        };
+        const top = edgeOf('lnT');
+        const right = edgeOf('lnR');
+        const bottom = edgeOf('lnB');
+        const left = edgeOf('lnL');
+        const edges: NonNullable<DisplayTableCell['edges']> = {
+          ...(top !== undefined ? { top } : {}),
+          ...(right !== undefined ? { right } : {}),
+          ...(bottom !== undefined ? { bottom } : {}),
+          ...(left !== undefined ? { left } : {})
+        };
+        const hasEdges = Object.keys(edges).length > 0;
         const body = directChildren(cell, NS.drawing, 'txBody')[0];
         const color =
           css(childColor(textStyle, theme)) ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
@@ -1832,18 +1914,18 @@ function parseTable(
           const value = cellProperties && attr(cellProperties, name);
           return value !== undefined && value !== '' ? px(Number(value)) : undefined;
         };
+        // A vertically merged cell spans its own row plus the following
+        // rowSpan-1 rows; the covered rows' vMerge cells are skipped below.
+        const cellHeight = rowHeights
+          .slice(rowIndex, rowIndex + rowSpan)
+          .reduce((sum, item) => sum + item, 0);
         cells.push({
           x: offsetX,
           y: offsetY,
           width: cellWidth,
-          height: rowHeight,
+          height: cellHeight,
           fill: css(childColor(fillNode, theme)) ?? regionFill,
-          stroke:
-            border && directChildren(border, NS.drawing, 'noFill').length
-              ? 'none'
-              : border
-                ? css(childColor(border, theme))
-                : undefined,
+          ...(hasEdges ? { edges } : {}),
           anchor:
             (cellProperties && (attr(cellProperties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
             undefined,
@@ -1851,6 +1933,10 @@ function parseTable(
           ...(margin('marR') !== undefined ? { insetR: margin('marR') } : {}),
           ...(margin('marT') !== undefined ? { insetT: margin('marT') } : {}),
           ...(margin('marB') !== undefined ? { insetB: margin('marB') } : {}),
+          ...(cellProperties &&
+          ['vert', 'vert270', 'eaVert'].includes(attr(cellProperties, 'vert') ?? '')
+            ? { vert: attr(cellProperties, 'vert') as 'vert' | 'vert270' | 'eaVert' }
+            : {}),
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
                 paragraphOf(
@@ -2031,17 +2117,10 @@ function convertShape(
     flipV: xfrm.flipV || undefined,
     shapePath: customPath ?? presetPath,
     triangleStart:
-      (spPr &&
-        elementsByNs(spPr, NS.drawing, 'headEnd').some(
-          (end) => attr(end, 'type') === 'triangle'
-        )) ||
-      undefined,
-    triangleEnd:
-      (spPr &&
-        elementsByNs(spPr, NS.drawing, 'tailEnd').some(
-          (end) => attr(end, 'type') === 'triangle'
-        )) ||
-      undefined,
+      (spPr && elementsByNs(spPr, NS.drawing, 'headEnd').some(isArrowEnd)) || undefined,
+    triangleEnd: (spPr && elementsByNs(spPr, NS.drawing, 'tailEnd').some(isArrowEnd)) || undefined,
+    arrowStartSize: spPr ? arrowSize(elementsByNs(spPr, NS.drawing, 'headEnd')[0]) : undefined,
+    arrowEndSize: spPr ? arrowSize(elementsByNs(spPr, NS.drawing, 'tailEnd')[0]) : undefined,
     fill,
     line,
     ...effects

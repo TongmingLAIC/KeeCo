@@ -45,7 +45,10 @@ export function useModelRoutingSettings(subjectId: string | undefined) {
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
 
-export function useAutomaticModelChoice(subjectId: string | undefined): {
+export function useAutomaticModelChoice(
+  subjectId: string | undefined,
+  browsing = true
+): {
   mode: 'auto' | 'observe' | undefined;
   pending: boolean;
 } {
@@ -65,7 +68,18 @@ export function useAutomaticModelChoice(subjectId: string | undefined): {
       .snapshot()
       .some((entry) => entry.source?.bundledPluginKey === modelRoutingManagement.key)
   );
-  const routing = useModelRoutingSettings(active ? subjectId : undefined);
+  const routing = useQuery({
+    queryKey: [...modelRoutingSettingsKey(subjectId), 'choice'],
+    enabled: browsing && active,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) =>
+      apiQuery<{
+        settings: Pick<ModelRoutingSettings, 'mode' | 'candidates'>;
+        defaultKey: string | null;
+        models: Pick<ModelRoutingView['models'][number], 'value' | 'missingFeatures'>[];
+      }>(modelRoutingSettingsPath, { signal, query: { view: 'choice' } })
+  });
   const view = routing.data;
   const configured =
     active &&
@@ -79,6 +93,6 @@ export function useAutomaticModelChoice(subjectId: string | undefined): {
     );
   return {
     mode: configured && view.settings.mode !== 'off' ? view.settings.mode : undefined,
-    pending: checkingPlugin || (active && routing.isPending)
+    pending: browsing && (checkingPlugin || (active && routing.isPending))
   };
 }

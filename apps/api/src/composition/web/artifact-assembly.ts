@@ -25,6 +25,7 @@ export interface ArtifactAssemblyDeps {
 }
 
 export interface ArtifactAssembly {
+  readonly resourceCoordinator: ReturnType<typeof postgresIsolatedEngine> | null;
   readonly videoJobs: SqlVideoJobStore | null;
   readonly artifactMeta: SqlArtifactMetaStore | null;
   readonly blobStore: FsBlobStore | S3ArtifactBlobStore | null;
@@ -42,14 +43,17 @@ export interface ArtifactAssembly {
  */
 export function assembleArtifactStorage(deps: ArtifactAssemblyDeps): ArtifactAssembly {
   const { pool, config } = deps;
+  // Peer reads can acquire plugin and artifact locks while holding a pairing lock and credential rows.
+  // Share the advisory lock connection within this host, keeping each transaction independent.
+  const resourceCoordinator = pool ? postgresIsolatedEngine(pool) : null;
   const videoJobs = pool
     ? new SqlVideoJobStore(postgresEngine(pool, { detached: true }), async (fact) =>
         artifactMeta ? artifactMeta.publicationOwners(fact) : []
       )
     : null;
   const artifactMeta =
-    pool && config.artifacts
-      ? new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool))
+    pool && config.artifacts && resourceCoordinator
+      ? new SqlArtifactMetaStore(postgresEngine(pool), resourceCoordinator)
       : null;
   const blobStore =
     config.artifacts === null
@@ -72,7 +76,7 @@ export function assembleArtifactStorage(deps: ArtifactAssemblyDeps): ArtifactAss
             )
         })
       : null;
-  return { videoJobs, artifactMeta, blobStore, artifacts };
+  return { resourceCoordinator, videoJobs, artifactMeta, blobStore, artifacts };
 }
 
 /** Status-surface label for the configured artifact byte backend. */

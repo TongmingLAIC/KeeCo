@@ -4,6 +4,8 @@ import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
 let fixture: Awaited<ReturnType<typeof buildSessionGraphFixture>>;
+const html =
+  '<!doctype html><meta charset="utf-8"><base href="http://session.test/"><div id="root"></div>';
 
 function chevronDirection(path: Locator) {
   return path.evaluate((element: SVGPathElement) => {
@@ -33,7 +35,7 @@ it.each([920, 390])(
   async (width) => {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
     try {
-      await page.setContent('<!doctype html><meta charset="utf-8"><div id="root"></div>');
+      await page.setContent(html);
       await page.addStyleTag({ content: fixture.css });
       await page.addScriptTag({ content: fixture.script });
       const region = page.getByRole('region', { name: '正在执行的指令' });
@@ -64,7 +66,7 @@ it.each([920, 390])(
       hasTouch
     });
     try {
-      await page.setContent('<!doctype html><meta charset="utf-8"><div id="root"></div>');
+      await page.setContent(html);
       await page.addStyleTag({ content: fixture.css });
       await page.addScriptTag({ content: fixture.script });
 
@@ -81,6 +83,10 @@ it.each([920, 390])(
 
       const summary = page.getByRole('button', { name: '操作组：已查阅 1 项，调用 2 次工具' });
       const detailNames = page.getByRole('region', { name: '混合工具调用' }).getByText('编译项目');
+      expect(await summary.getAttribute('aria-expanded')).toBe('true');
+      expect(await detailNames.isVisible()).toBe(true);
+      if (hasTouch) await summary.tap();
+      else await summary.press('Enter');
       expect(await summary.getAttribute('aria-expanded')).toBe('false');
       expect(await detailNames.isVisible()).toBe(false);
       if (hasTouch) await summary.tap();

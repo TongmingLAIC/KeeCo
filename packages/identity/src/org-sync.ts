@@ -10,8 +10,8 @@ import {
   type OrgSyncSourceProof
 } from './org-sync-source-proof.js';
 
-/** A member the source loader skipped so the rest of the snapshot could sync.
- * Informative only: never part of the approved digest. */
+/** Skips can veto destructive replacement. They never authorize changes
+ * and the member display names are not part of the approved digest. */
 export interface OrgSnapshotWarning {
   kind: 'member_without_email' | 'duplicate_email';
   id: string;
@@ -264,6 +264,7 @@ export class OrgSyncService {
       const mappedIds = new Set(mappedUsers.rows.map((row) => row.external_id));
       const knownUsers = new Set(existingUsers.rows.map((row) => row.id));
       const desiredMemberships = new Set<string>();
+      const memberIds = new Set<string>();
       for (const user of snapshot.users) {
         const mappedUser = mappedUsers.rows.find((row) => row.external_id === user.id)?.user_id;
         const matchedUser = matchedUsers.get(user.id);
@@ -277,16 +278,20 @@ export class OrgSyncService {
             409
           );
         const userId = mappedUser ?? matchedUser;
-        if (userId)
+        if (userId) {
+          memberIds.add(userId);
           for (const departmentId of new Set(user.departmentIds)) {
             const teamId = resolvedTeams.get(departmentId);
             if (typeof teamId === 'string') desiredMemberships.add(`${teamId}:${userId}`);
           }
+        }
       }
+      await this.verifyFeishuMembers(client, input, memberIds);
       const replacementPlan =
         input.strategy === 'replace'
           ? await this.readReplacementPlan(client, input, desiredMemberships)
           : null;
+      this.checkFeishuReplacement(input, snapshot, replacementPlan);
       const snapshotDigest = this.replacementDigest(sourceDigest, replacementPlan);
       await this.verifyTeams(client, input, observed, mapped);
       await saveSnapshot(client);
@@ -390,6 +395,7 @@ export class OrgSyncService {
       const proof = this.sourceProof(input, snapshot);
       const replacementPlan =
         input.strategy === 'replace' ? this.parseReplacementPlan(snapshot.replacementPlan) : null;
+      this.checkFeishuReplacement(input, snapshot, replacementPlan);
       if (
         this.replacementDigest(provenOrgSnapshotDigest(input, snapshot), replacementPlan) !==
         input.snapshotDigest
@@ -499,8 +505,10 @@ export class OrgSyncService {
             if (teamId === parentId)
               throw new OrgSyncError('target_team_conflict', '同步目标不能位于来源团队内部。', 409);
             await client.query(
-              'UPDATE teams SET name=$3,parent_team_id=$4,updated_at=now() WHERE id=$1 AND tenant_id=$2',
-              [teamId, input.tenantId, department.name, parentId]
+              `UPDATE teams SET name=$3,parent_team_id=$4,updated_at=now()
+               WHERE id=$1 AND tenant_id=$2
+                 AND ($5 <> 'feishu' OR name IS DISTINCT FROM $3 OR parent_team_id IS DISTINCT FROM $4)`,
+              [teamId, input.tenantId, department.name, parentId, input.provider]
             );
           }
           summary.departmentsUpdated++;
@@ -511,6 +519,7 @@ export class OrgSyncService {
         teams.set(department.id, teamId);
       }
       const desired = new Set<string>();
+      const memberIds = new Set<string>();
       for (const user of snapshot.users) {
         const email = user.email.trim().toLowerCase();
         const mapped = (
@@ -557,11 +566,13 @@ export class OrgSyncService {
             );
         } else {
           await client.query(
-            'UPDATE identity_users SET display_name=$2,email=$3,updated_at=now() WHERE id=$1',
-            [account.id, user.name, email]
+            `UPDATE identity_users SET display_name=$2,email=$3,updated_at=now()
+             WHERE id=$1 AND ($4 <> 'feishu' OR display_name IS DISTINCT FROM $2 OR email IS DISTINCT FROM $3)`,
+            [account.id, user.name, email, input.provider]
           );
           summary.usersUpdated++;
         }
+        memberIds.add(account.id);
         if (matches.accountId)
           await client.query(
             'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3) ON CONFLICT(user_id) DO NOTHING',
@@ -648,6 +659,7 @@ export class OrgSyncService {
       );
       await this.verifySource(client, input, proof, 'apply');
       await this.verifyTeams(client, input, destinations, teams);
+      await this.verifyFeishuMembers(client, input, memberIds);
       if (
         removalSubjects.size &&
         (
@@ -665,6 +677,64 @@ export class OrgSyncService {
       await this.verifySourceTime(client, proof);
       return result;
     });
+  }
+
+  private checkFeishuReplacement(
+    input: OrgSyncInput,
+    snapshot: OrgSnapshot,
+    plan: ReplacementPlan | null
+  ) {
+    if (
+      input.provider === 'feishu' &&
+      plan?.entries.length &&
+      snapshot.warnings?.some(
+        ({ kind }) => kind === 'member_without_email' || kind === 'duplicate_email'
+      )
+    )
+      throw new OrgSyncError(
+        'org_directory_incomplete',
+        '飞书有成员因邮箱缺失或重复被跳过，无法确认应移除的成员关系。请改用合并更新，或补齐邮箱后重新预览。',
+        409
+      );
+  }
+
+  // A mapped member can change email in Feishu. Looking up only the new
+  // address would miss a suspended member or revoked account association.
+  private async verifyFeishuMembers(
+    client: PoolClient,
+    input: OrgSyncInput,
+    members: ReadonlySet<string>
+  ) {
+    if (input.provider !== 'feishu' || !members.size) return;
+    const ids = [...members];
+    const active = await client.query(
+      `SELECT id FROM identity_users WHERE tenant_id=$1 AND id=ANY($2) AND status='active' FOR SHARE`,
+      [input.tenantId, ids]
+    );
+    const links = await client.query<{
+      tenant_id: string;
+      status: string;
+      account_status: string;
+    }>(
+      `SELECT m.tenant_id,m.status,a.status AS account_status
+       FROM identity_account_memberships m JOIN identity_accounts a ON a.id=m.account_id
+       WHERE m.user_id=ANY($1) FOR SHARE OF m,a`,
+      [ids]
+    );
+    if (
+      active.rowCount !== members.size ||
+      links.rows.some(
+        (link) =>
+          link.tenant_id !== input.tenantId ||
+          link.status !== 'linked' ||
+          link.account_status !== 'active'
+      )
+    )
+      throw new OrgSyncError(
+        'org_email_conflict',
+        '飞书成员对应的账号或企业成员关系已停用，请核验后重新预览。',
+        409
+      );
   }
 
   private replacementDigest(sourceDigest: string, plan: ReplacementPlan | null) {

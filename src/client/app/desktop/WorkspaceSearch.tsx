@@ -1,3 +1,4 @@
+import { settingsEntryState } from '../settings/settingsNavigation';
 import {
   WORKSPACE_SEARCH_PAGE_SIZE,
   type WorkspaceSearchCategory,
@@ -59,6 +60,13 @@ import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import { mobileSessionTime } from './mobileSessionTime';
+import { homeExcerpt } from './homeOverviewData';
+import { MobileHistoryMore } from '../session/MobileHistoryMore';
+import {
+  MobileSessionListContext,
+  MobileSessionRow,
+  useMobileSessionList
+} from '../session/MobileSessionList';
 import './WorkspaceSearch.css';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 
@@ -199,11 +207,6 @@ function WorkspaceSearchPanel({
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [active, setActive] = useState<number | null>(null);
-  const changeQuery = (value: string) => {
-    setQuery(value);
-    setOffset(0);
-    setActive(null);
-  };
   const recent = !query.trim() && category === 'all';
   const requestCategory = recent ? 'sessions' : category;
   const localCapabilities = native && signedIn && !response.categories?.includes('capabilities');
@@ -448,7 +451,7 @@ function WorkspaceSearchPanel({
     groups.push({ key: 'all', label: interfaceCopy('应用入口'), items: apps });
   else if (query.trim() && apps.length)
     groups.push({ key: 'all', label: interfaceCopy('应用'), items: apps });
-  if (recent)
+  if (recent && !compact)
     groups.forEach((group) => {
       group.items = group.items.slice(0, 9);
     });
@@ -496,7 +499,42 @@ function WorkspaceSearchPanel({
       if (group.key !== 'all') group.items = group.items.slice(0, 2);
     }
   }
-  const items = groups.flatMap((group) => group.items);
+  const mobileSessions = signedIn && compact && requestCategory === 'sessions';
+  const sessionGroup = mobileSessions
+    ? groups.find((group) => group.key === 'sessions')
+    : undefined;
+  const failed = error || response.unavailable.includes('sessions');
+  const loadMore = () => {
+    if (searchLoading) return;
+    setLoading(true);
+    if (failed) {
+      if (response.unavailable.includes('sessions')) setOffset(0);
+      setRetry((value) => value + 1);
+    } else setOffset(pageEnd);
+  };
+  const list = useMobileSessionList({
+    sessions: sessionGroup?.items ?? [],
+    active: mobileSessions,
+    scope: JSON.stringify([category, query]),
+    hasMore,
+    loading: searchLoading,
+    failed,
+    loadMore,
+    onChanged: () => {
+      setActive(null);
+      setOffset(0);
+      setRetry((value) => value + 1);
+    }
+  });
+  const closeSearch = () => {
+    if (list.busy) return;
+    if (list.selecting) list.cancel();
+    else onClose();
+  };
+  const visibleGroups = groups
+    .filter((group) => !list.selecting || group === sessionGroup)
+    .map((group) => (group === sessionGroup ? { ...group, items: list.sessions } : group));
+  const items = visibleGroups.flatMap((group) => group.items);
   const selectedIndex = Math.min(active ?? 0, items.length - 1);
   const selected = items[selectedIndex];
   useEffect(() => {
@@ -509,6 +547,7 @@ function WorkspaceSearchPanel({
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [listId, category, compact]);
   function openItem(item: Result) {
+    if (list.selecting || list.busy) return;
     if (beforeNavigate && !beforeNavigate()) return;
     onClose();
     if (item.category === 'capabilities' && (compact || native)) {
@@ -518,7 +557,7 @@ function WorkspaceSearchPanel({
         location.pathname === marketRootPath &&
         (href === applicationCatalog.todos.href || href === '/contacts');
       const state = href.startsWith('/settings/')
-        ? { settingsReturnTo: marketRootPath }
+        ? settingsEntryState(location)
         : href.startsWith('/market/') || catalogTool
           ? marketDetailOrigin(location)
           : undefined;
@@ -531,10 +570,17 @@ function WorkspaceSearchPanel({
     );
   }
   function changeCategory(next: Category) {
+    if (list.selecting || list.busy) return;
     setCategory(next);
     setOffset(0);
     setActive(null);
     input.current?.focus();
+  }
+  function changeQuery(value: string) {
+    if (list.selecting || list.busy) return;
+    setQuery(value);
+    setOffset(0);
+    setActive(null);
   }
   function clearSearch() {
     changeQuery('');
@@ -554,51 +600,18 @@ function WorkspaceSearchPanel({
       />
     </div>
   );
-  const panel = (
-    <section
-      className="os-search-panel"
-      data-selecting={active !== null || undefined}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        } else if (event.target === input.current && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-          event.preventDefault();
-          setActive((value) =>
-            Math.max(
-              0,
-              Math.min((value ?? 0) + (event.key === 'ArrowDown' ? 1 : -1), items.length - 1)
-            )
-          );
-        } else if (event.target === input.current && event.key === 'Enter' && selected) {
-          event.preventDefault();
-          openItem(selected);
-        } else if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
-          const item = items[Number(event.key) - 1];
-          if (item) {
-            event.preventDefault();
-            event.stopPropagation();
-            openItem(item);
-          }
-        }
-      }}
-    >
+  const searchHeader = (
+    <>
       {compact ? (
         <MobileTopBar
           className="os-search-top-bar"
-          back={{ onBack: onClose }}
+          back={{ onBack: closeSearch }}
           title={interfaceCopy('搜索')}
           actions={
             <IconButton
               label={interfaceCopy('关闭搜索')}
               icon={<img className="os-search-symbol" src={closeIcon} alt="" />}
-              onClick={onClose}
+              onClick={closeSearch}
             />
           }
         />
@@ -618,7 +631,7 @@ function WorkspaceSearchPanel({
             showLeadingIcon={compact}
             allowClear={compact}
             inputRef={input}
-            autoFocus
+            autoFocus={!mobileSessions}
             variant="borderless"
             size="large"
             type="search"
@@ -649,19 +662,60 @@ function WorkspaceSearchPanel({
         )}
       </div>
       {compact && scopes}
+    </>
+  );
+  const panel = (
+    <section
+      className="os-search-panel"
+      data-selecting={active !== null || undefined}
+      onKeyDown={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (
+          event.key === 'Escape' ||
+          ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeSearch();
+          return;
+        }
+        if (list.selecting || list.busy) return;
+        if (event.target === input.current && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault();
+          setActive((value) =>
+            Math.max(
+              0,
+              Math.min((value ?? 0) + (event.key === 'ArrowDown' ? 1 : -1), items.length - 1)
+            )
+          );
+        } else if (event.target === input.current && event.key === 'Enter' && selected) {
+          event.preventDefault();
+          openItem(selected);
+        } else if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
+          const item = items[Number(event.key) - 1];
+          if (item) {
+            event.preventDefault();
+            event.stopPropagation();
+            openItem(item);
+          }
+        }
+      }}
+    >
+      {list.selecting ? list.header : searchHeader}
       <div
         className="os-search-scroll"
         id={`${listId}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${listId}-${category}-tab`}
+        role={list.selecting ? undefined : 'tabpanel'}
+        aria-labelledby={list.selecting ? undefined : `${listId}-${category}-tab`}
       >
         <div
           id={listId}
-          role="listbox"
+          role={list.selecting ? 'group' : 'listbox'}
           aria-label={interfaceCopy('搜索结果')}
           aria-busy={searchLoading}
         >
-          {groups.map((group) => (
+          {visibleGroups.map((group) => (
             <div
               role="group"
               aria-label={group.label}
@@ -703,7 +757,7 @@ function WorkspaceSearchPanel({
                       aria-selected={index === selectedIndex}
                       className={`os-search-result${index === selectedIndex ? ' is-active' : ''}`}
                       key={`${result.kind}:${result.id}`}
-                      onMouseEnter={() => setActive(index)}
+                      onMouseEnter={mobileSessions ? undefined : () => setActive(index)}
                       onClick={() => openItem(result)}
                     >
                       {compact ? (
@@ -727,6 +781,12 @@ function WorkspaceSearchPanel({
                       )}
                     </ListItemButton>
                   );
+                  if (compact && result.category === 'sessions')
+                    return (
+                      <MobileSessionRow key={result.id} id={result.id}>
+                        {option}
+                      </MobileSessionRow>
+                    );
                   if (!compact || result.category !== 'files' || result.kind === 'folder')
                     return option;
                   return (
@@ -815,7 +875,7 @@ function WorkspaceSearchPanel({
             </StatusNotice>
           )
         ) : null}
-        {signedIn && secondary.length > 0 && (
+        {signedIn && !list.selecting && secondary.length > 0 && (
           <section className="os-search-other">
             <h2>{interfaceCopy(recent || !groups.length ? '搜索范围' : '其他结果')}</h2>
             {secondary.map(({ id, label }) => (
@@ -827,11 +887,18 @@ function WorkspaceSearchPanel({
             ))}
           </section>
         )}
-        {signedIn &&
-        !searchLoading &&
-        !error &&
-        category !== 'actions' &&
-        (hasMore || (recent && remoteItems.length > 9)) ? (
+        {mobileSessions ? (
+          <MobileHistoryMore
+            active={!failed && !list.busy}
+            hasMore={hasMore}
+            loading={searchLoading}
+            onLoad={loadMore}
+          />
+        ) : signedIn &&
+          !searchLoading &&
+          !error &&
+          category !== 'actions' &&
+          (hasMore || (recent && remoteItems.length > 9)) ? (
           category === 'all' && !recent ? (
             <p className="os-search-status">{interfaceCopy('选择搜索范围可查看更多结果')}</p>
           ) : recent ? (
@@ -868,31 +935,35 @@ function WorkspaceSearchPanel({
         )}
       </div>
       {!compact && scopes}
+      {list.footer}
+      {list.dialogs}
     </section>
   );
   return (
-    <Modal
-      open
-      centered
-      overlaySize={compact ? 'screen' : 'reading'}
-      footer={null}
-      closable={false}
-      onCancel={onClose}
-      className="os-search-modal"
-      classNames={{
-        root: 'workspace-search-overlay',
-        container: 'os-search-surface',
-        mask: 'os-search-backdrop'
-      }}
-      title={title}
-      headerHidden
-      zIndex={1500}
-      afterOpenChange={(visible) => {
-        if (visible) input.current?.focus();
-      }}
-    >
-      {panel}
-    </Modal>
+    <MobileSessionListContext value={list}>
+      <Modal
+        open
+        centered
+        overlaySize={compact ? 'screen' : 'reading'}
+        footer={null}
+        closable={false}
+        onCancel={closeSearch}
+        className="os-search-modal"
+        classNames={{
+          root: 'workspace-search-overlay',
+          container: 'os-search-surface',
+          mask: 'os-search-backdrop'
+        }}
+        title={title}
+        headerHidden
+        zIndex={1500}
+        afterOpenChange={(visible) => {
+          if (visible && !list.selecting) input.current?.focus();
+        }}
+      >
+        {panel}
+      </Modal>
+    </MobileSessionListContext>
   );
 }
 
@@ -908,10 +979,14 @@ const capabilityIcons: Record<string, string> = {
 function MobileSearchResult({ result }: { result: Result }) {
   const Icon = result.id === 'open-projects' ? FolderOpen : icons[result.category];
   const time = result.category === 'sessions' && mobileSessionTime(result.updatedAt);
+  const title = result.title;
+  const excerpt = result.category === 'sessions' ? homeExcerpt(result.excerpt) : result.excerpt;
   const detail =
     result.category === 'capabilities'
       ? [result.location, result.excerpt].filter(Boolean).join(' · ')
-      : result.excerpt || result.location || (!time && mobileSessionTime(result.updatedAt));
+      : (excerpt !== title && excerpt) ||
+        result.location ||
+        (!time && mobileSessionTime(result.updatedAt));
   const mark = result.category === 'capabilities' && capabilityIcons[result.kind];
   const icon = typeof result.icon === 'string' ? result.icon : undefined;
   const src = icon && /^(?:data:image\/|\/(?!\/))/i.test(icon) ? icon : undefined;
@@ -936,12 +1011,14 @@ function MobileSearchResult({ result }: { result: Result }) {
       )}
       <span className="os-search-result-body">
         <span className="os-search-subject">
-          <strong>{result.title || interfaceCopy('未命名会话')}</strong>
+          <strong>{title || interfaceCopy('未命名会话')}</strong>
           {time && <time dateTime={result.updatedAt}>{time}</time>}
         </span>
         {detail && <small title={result.location}>{detail}</small>}
       </span>
-      {result.category !== 'files' && <img className="os-search-symbol" src={chevronIcon} alt="" />}
+      {result.category !== 'files' && result.category !== 'sessions' && (
+        <img className="os-search-symbol" src={chevronIcon} alt="" />
+      )}
     </>
   );
 }

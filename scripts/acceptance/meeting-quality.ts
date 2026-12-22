@@ -174,6 +174,7 @@ export async function runMeetingQuality(
     let skills: PublishedSkill[] = [];
     {
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+      await call('GET', '/api/v1/meetings');
       await requireInstalledCapabilities(call, 'meeting', ['meeting.read', 'meeting.organize']);
       if (options.includeSkills)
         skills = (await call<{ data: PublishedSkill[] }>('GET', '/api/v1/skill')).data;

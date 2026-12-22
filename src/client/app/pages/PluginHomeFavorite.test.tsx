@@ -121,7 +121,7 @@ it('keeps plugin favorites independent of recent use', async () => {
   fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([]);
   expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
-  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
 });
 
 it('shows recommendations when the saved history contains only host applications', async () => {

@@ -1,0 +1,202 @@
+.keeco-monitor {
+  --keeco-color-primary: var(--capability-accent, var(--keeco-catalog-accent));
+  --keeco-color-border: var(--capability-line, var(--keeco-catalog-border));
+}
+.keeco-monitor[data-standalone] {
+  --mon-ink: var(--capability-ink, var(--keeco-catalog-heading));
+  --mon-muted: var(--capability-muted, var(--keeco-catalog-secondary));
+  --mon-line: var(--capability-line, var(--keeco-catalog-border));
+  --mon-accent: var(--capability-accent, var(--keeco-catalog-accent));
+  --mon-fill: var(--capability-wash, var(--keeco-catalog-canvas));
+  max-width: 1440px;
+}
+.keeco-monitor[data-standalone] .mon-tabs {
+  min-height: 88px;
+  border-block-end: 1px solid var(--mon-line);
+  margin: -24px 0 30px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.keeco-monitor[data-standalone] .mon-tabs a {
+  padding-inline: 4px;
+  border-radius: 0;
+  color: var(--mon-muted);
+  border-block-end: 2px solid transparent;
+  min-height: 46px;
+  text-decoration: none;
+}
+.keeco-monitor[data-standalone] .mon-tabs nav:first-of-type {
+  gap: 20px;
+}
+.keeco-monitor[data-standalone] .mon-tabs a[aria-current] {
+  background: transparent;
+  border-block-end-color: currentColor;
+  color: var(--mon-accent);
+}
+.keeco-monitor[data-standalone] .mon-tabs nav > :is(a, button) > svg:first-child {
+  display: none;
+}
+.mon-brand {
+  font-size: 20px;
+  color: var(--mon-ink);
+  font-weight: var(--keeco-catalog-bold);
+  gap: 12px;
+}
+.keeco-monitor[data-standalone] .mon-head {
+  padding-block: 0;
+  border: 0;
+}
+.keeco-monitor[data-standalone] .mon-head h1 {
+  font-size: 20px;
+  font-weight: var(--keeco-catalog-bold);
+}
+.keeco-monitor .monitor-filter {
+  display: inline-flex;
+  align-items: center;
+}
+.keeco-monitor .monitor-filter > span:first-child {
+  max-width: 13ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.monitor-filters,
+.monitor-filters label,
+.monitor-settings {
+  display: grid;
+  gap: 18px;
+}
+.monitor-filters label {
+  gap: 8px;
+}
+.monitor-filters > button {
+  justify-self: start;
+}
+.monitor-filters p,
+.monitor-settings p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.monitor-settings dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+  row-gap: 32px;
+}
+.monitor-settings dt {
+  color: var(--keeco-catalog-secondary);
+}
+.monitor-settings dd {
+  margin: 0;
+  text-align: end;
+}
+.monitor-blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: clamp(300px, 60dvh, 620px);
+  text-align: center;
+  color: var(--mon-muted);
+}
+.monitor-blank > svg {
+  box-sizing: content-box;
+  padding: 12px;
+  color: var(--mon-accent);
+  background: var(--mon-ice);
+  border-radius: 12px;
+}
+.keeco-monitor[data-standalone] .monitor-blank [data-button-type='primary'] {
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
+  border: 0;
+}
+.monitor-grouping {
+  padding-block: var(--keeco-space-3);
+  color: var(--mon-muted);
+}
+@container monitor (max-width: 880px) {
+  .keeco-monitor[data-standalone] .mon-tabs nav:first-of-type {
+    order: 1;
+    width: 100%;
+    justify-content: center;
+  }
+  .keeco-monitor .mon-brand {
+    font-size: 16px;
+    gap: 8px;
+  }
+}
+.mon-stats[data-usage='false'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.mon-decision-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 36px;
+  margin-block: 28px 12px;
+}
+.mon-decision-chart .mon-dist {
+  max-width: none;
+}
+.mon-decision-chart .mon-dist > span {
+  font-size: 16px;
+  font-weight: var(--keeco-weight-strong);
+}
+.mon-decision-chart .mon-dist ul {
+  margin: 34px 0 36px;
+  gap: clamp(4px, 1.8cqi, 30px);
+  height: 46px;
+}
+.mon-decision-chart .mon-dist li {
+  min-width: 0;
+  text-align: center;
+}
+.mon-decision-chart .mon-dist li small {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mon-muted);
+}
+@container monitor (max-width: 450px) {
+  .mon-decision-chart .mon-dist ul {
+    margin-bottom: 56px;
+  }
+}
+.mon-decision-chart .mon-dist i {
+  position: relative;
+}
+.mon-decision-chart .mon-dist i::after {
+  content: attr(data-count);
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  color: var(--mon-muted);
+}
+@container monitor (max-width: 830px) {
+  .mon-decision-chart {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .mon-stats[data-usage='true'] {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+}
+.monitor-overlay [data-button-type='primary']:not(:disabled) {
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
+  border: none;
+}
+.monitor-overlay :is(a, [data-button-type='link']) {
+  color: var(--keeco-color-primary);
+}
+.monitor-overlay .monitor-filters {
+  gap: 16px;
+}
+.monitor-overlay .monitor-filters label > * {
+  min-height: 44px;
+}

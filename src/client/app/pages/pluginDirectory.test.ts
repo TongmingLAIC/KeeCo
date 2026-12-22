@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrangePluginShelves, pluginShelf } from './pluginDirectory';
+import { arrangePluginShelves, catalogSections, pluginShelf } from './pluginDirectory';
 import type { PluginPackage } from './pluginLibraryPresentation';
 
 function plugin(
@@ -22,6 +22,56 @@ function plugin(
 }
 
 describe('plugin directory shelves', () => {
+  it('places the native controls with the other plugins for their platform', () => {
+    const keys = [
+      'android-accessibility',
+      'android-assistant',
+      'android-bluetooth-le',
+      'android-call-screening',
+      'android-device-policy',
+      'android-downloads',
+      'android-health',
+      'android-launcher',
+      'android-nfc',
+      'android-messaging',
+      'android-package-installer',
+      'android-phone',
+      'android-print',
+      'android-provider',
+      'android-wifi',
+      'ios-carrier-messaging',
+      'ios-dialer',
+      'ios-health',
+      'ios-launcher',
+      'ios-print',
+      'ios-provider',
+      'ios-screen-time',
+      'ios-wifi'
+    ];
+    const rows = keys.map((name) => plugin(name, { packageKey: '@keeco/plugins/' + name }));
+    const shelves = arrangePluginShelves(rows.reverse(), 'zh-CN');
+    expect(shelves.map(({ key }) => key)).toEqual(['keeco']);
+    expect(shelves[0]?.rows.map(({ name }) => name)).toEqual(keys);
+  });
+  it('finds bundled workspaces by their aliases and keeps single-character searches focused', () => {
+    const packages = [
+      plugin('灵玑织语', { packageKey: 'appweave', hostKey: 'appweave' }),
+      plugin('工作方法', { packageKey: 'work-methods', name: '工作方法', summary: '组织分析步骤' }),
+      plugin('内容订阅', {
+        packageKey: 'knowledge-subscription',
+        hostKey: 'knowledge-subscription'
+      })
+    ].map(({ pkg }) => pkg);
+    const names = (search: string) =>
+      catalogSections(packages, 'zh-CN', {
+        search,
+        cardSummary: (pkg) => String(pkg.summary ?? '')
+      }).sections.flatMap((section) => section.rows.map((row) => row.name));
+    expect(names('织')).toEqual(['灵玑织语']);
+    expect(names('组织')).toEqual(['工作方法']);
+    expect(names('灵玑快报')).toEqual(['KeeCo 内容订阅']);
+  });
+
   it('keeps purpose filters out of the shelf layout and orders each shelf', () => {
     const shelves = arrangePluginShelves(
       [

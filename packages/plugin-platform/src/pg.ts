@@ -10,11 +10,12 @@ import { StandardPluginError } from './standard-types.js';
  */
 export function pgPluginPlatformStore(
   pool: Pool,
-  resolveOwner?: (tenantId: string) => Promise<PluginOwner>
+  resolveOwner?: (tenantId: string) => Promise<PluginOwner>,
+  coordinator = postgresIsolatedEngine(pool)
 ): SqlStandardPluginStore {
   return new SqlStandardPluginStore({
     engine: postgresEngine(pool, { detached: true }),
-    coordinator: twoConnections(pool),
+    coordinator: twoConnections(pool, coordinator),
     ownerOf: async (tenantId) =>
       resolveOwner ? resolveOwner(tenantId) : { kind: 'enterprise', id: tenantId },
     partition: 'tenant',
@@ -23,8 +24,7 @@ export function pgPluginPlatformStore(
 }
 
 /** Owner IO runs on a second connection while the transition lock holds the first. */
-function twoConnections(pool: Pool) {
-  const engine = postgresIsolatedEngine(pool);
+function twoConnections(pool: Pool, engine: ReturnType<typeof postgresIsolatedEngine>) {
   const refuse = () => {
     if ((pool.options.max ?? 10) < 2)
       throw new StandardPluginError(

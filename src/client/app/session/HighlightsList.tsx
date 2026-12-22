@@ -367,7 +367,16 @@ export function HighlightsList({
                     : interfaceCopy('{{v0}}标记', { v0: view.actor.name ?? interfaceCopy('成员') })}
               </Tag>
               {view.status === 'dismissed' ? (
-                <Tag variant="filled">{interfaceCopy('已取消')}</Tag>
+                <>
+                  <Tag variant="filled">{interfaceCopy('已取消')}</Tag>
+                  {view.dismissedAt && (
+                    <time dateTime={view.dismissedAt}>
+                      {interfaceCopy('取消于 {{time}}', {
+                        time: new Date(view.dismissedAt).toLocaleString(interfaceLocale())
+                      })}
+                    </time>
+                  )}
+                </>
               ) : !view.source.available ? (
                 <Tag variant="filled">{interfaceCopy('已失效')}</Tag>
               ) : view.occurrence?.confirmation === 'proposed' ? (
@@ -377,6 +386,13 @@ export function HighlightsList({
               ) : view.currentStatus ? (
                 <Tag variant="filled">{view.currentStatus}</Tag>
               ) : null}
+              {/* The stored excerpt can outlive the source text it was taken
+                  from; say so rather than presenting it as current wording. */}
+              {view.source.available && view.excerptDrifted && (
+                <Tag variant="filled" color="orange">
+                  {interfaceCopy('原文已变化')}
+                </Tag>
+              )}
               {view.pinnedForMe && (
                 <span title={interfaceCopy('已为我置顶')} aria-label={interfaceCopy('已为我置顶')}>
                   ↑
@@ -521,6 +537,11 @@ export function HighlightsList({
             <div className="highlight-detail">
               <h3>{selected.title}</h3>
               {selected.excerpt && <blockquote>{selected.excerpt}</blockquote>}
+              {selected.source.available && selected.excerptDrifted && (
+                <StatusNotice as="p" tone="warning">
+                  {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                </StatusNotice>
+              )}
               {selected.reason && (
                 <p>
                   {interfaceCopy('发现依据：')}
@@ -607,6 +628,16 @@ export function HighlightsList({
                 {interfaceCopy('来源：')}
                 {selected.source.label} ·{' '}
                 {new Date(selected.createdAt).toLocaleString(interfaceLocale())}
+                {selected.updatedAt !== selected.createdAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={selected.updatedAt}>
+                      {interfaceCopy('更新于 {{time}}', {
+                        time: new Date(selected.updatedAt).toLocaleString(interfaceLocale())
+                      })}
+                    </time>
+                  </>
+                )}
               </p>
               {selected.source.available && (
                 <ControlButton className="sess-hl-link" onClick={() => source(selected)}>

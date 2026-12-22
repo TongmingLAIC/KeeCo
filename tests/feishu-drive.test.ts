@@ -158,3 +158,63 @@ describe('Feishu Drive folder browsing through the user connection', () => {
     ]);
   });
 });
+
+describe('Feishu document discovery', () => {
+  const hit = { docs_token: 'doccnA', docs_type: 'docx', title: '发布说明', owner_id: 'private' };
+  it('uses only the selected metadata filters and does not fetch contents or expose owner IDs', async () => {
+    const f = fixture(async (req) => {
+      expect(req.url).toBe('https://open.feishu.cn/open-apis/suite/docs-api/search/object');
+      expect(req.method).toBe('POST');
+      expect(await req.json()).toEqual({
+        search_key: '发布',
+        docs_types: ['doc', 'sheet'],
+        count: 20,
+        offset: 0
+      });
+      return { docs_entities: [hit], total: 2, has_more: true };
+    });
+    expect(
+      await f.invoke('search-documents', { query: ' 发布 ', types: ['doc', 'sheet'] })
+    ).toEqual({
+      files: [{ title: '发布说明', type: 'docx', token: 'doccnA' }],
+      total: 2,
+      nextOffset: 1
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect(connector.operations.find((op) => op.id === 'search-documents')).toMatchObject({
+      credentialIdentities: ['user'],
+      requiredScopeAlternatives: [['search:docs:read'], ['drive:drive:readonly'], ['drive:drive']]
+    });
+  });
+  it('stops at the provider offset limit and distinguishes truncation from no matches', async () => {
+    const f = fixture(async (req) => {
+      const { offset, count } = await req.json();
+      expect(offset + count).toBeLessThan(200);
+      return offset
+        ? { docs_entities: [hit], total: 243, has_more: true }
+        : { total: 0, has_more: false };
+    });
+    await expect(
+      f.invoke('search-documents', { query: '项目', offset: 198 })
+    ).resolves.toMatchObject({ truncated: true });
+    await expect(f.invoke('search-documents', { query: '不存在' })).resolves.toEqual({
+      files: [],
+      total: 0
+    });
+    await expect(f.invoke('search-documents', { query: ' ' })).rejects.toMatchObject({
+      code: 'feishu_invalid_input'
+    });
+    await expect(
+      f.invoke('search-documents', { query: '项目', offset: 199 })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
+  it('refuses a non-advancing page or malformed references', async () => {
+    for (const docs_entities of [[], [{ ...hit, docs_token: '../other' }]]) {
+      const f = fixture(() => ({ docs_entities, total: 2, has_more: true }));
+      await expect(f.invoke('search-documents', { query: '项目' })).rejects.toMatchObject({
+        code: 'feishu_response_invalid'
+      });
+    }
+  });
+});

@@ -18,11 +18,10 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     });
     expect(signup.statusCode, signup.body).toBe(201);
     const headers = { cookie: w.cookieOf(signup), host: 'localhost', origin: 'http://localhost' };
-    const installed = await w.app.inject({
-      url: '/api/v1/standard-plugins/installations',
-      headers
-    });
-    expect(installed.statusCode, installed.body).toBe(200);
+    for (const url of ['/api/v1/sessions', '/api/v1/projects']) {
+      const opened = await w.app.inject({ url, headers });
+      expect(opened.statusCode, opened.body).toBe(200);
+    }
     const post = async (url: string, payload: object) =>
       w.app.inject({ method: 'POST', url, headers, payload });
     const accountId = signup.json().accountId as string;
@@ -46,12 +45,10 @@ it('withdraws the enterprise membership from a bound Run across restart while th
       'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
       [member.userId, accountId, member.tenantId]
     );
-    // Enterprise tool use requires the tenant's explicit policy as well as the call approval.
     await w.pool.query(
-      `INSERT INTO capability_enterprise_policies
-         (tenant_id,capability,allow_use,allow_delegation,allow_persistent,require_confirmation,updated_by)
-       VALUES($1,'workspace.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
-      [member.tenantId, member.userId]
+      `INSERT INTO enterprise_resource_grants(id,tenant_id,kind,resource_id,scope,subject_id,granted_by_account_id)
+       VALUES ($1,$2,'Plugin','workspace-files','tenant',$2,$3),($4,$2,'Plugin','memory','tenant',$2,$3)`,
+      [newEntityId(), member.tenantId, accountId, newEntityId()]
     );
     const projects = pgProjects(w.pool);
     const orgProject = await projects.create(member, {
@@ -79,7 +76,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
         true
       );
     const commit = (call: Awaited<ReturnType<typeof write>>) =>
-      killResourceWriter({ config: w.config, call, point: 'after-commit' });
+      killResourceWriter({ world: w, call, point: 'after-commit' });
     const file = async (projectId: string) =>
       (
         await w.pool.query(
@@ -108,7 +105,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     expect(readable.body).toContain(projectMemory.text);
     const interrupted = await write(org, 1, 'Withdrawn');
     await killResourceWriter({
-      config: w.config,
+      world: w,
       call: interrupted,
       point: 'before-commit',
       expiringLeaseMs: 1500

@@ -11,10 +11,14 @@ import { MobileComposerAttachments } from '../mobile/MobileComposerAttachments';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
-import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
+import {
+  useComposerCommandCatalog,
+  useReservedComposerCommands,
+  useCommandCatalogDemand
+} from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useDesktopWindow } from './DesktopWindowContext';
-import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
+import { Button, ConfirmActionButton, InputNumber, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
 import {
   AlertCircle,
@@ -23,8 +27,15 @@ import {
   AtSign,
   Bot,
   Camera,
+  Mic,
+  Monitor,
+  ScanLine,
+  Video,
   ClipboardList,
   Image as ImageIcon,
+  Inbox,
+  Download,
+  Share2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,6 +48,7 @@ import {
   FileJson,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   GitFork,
   ListPlus,
   ListTodo,
@@ -85,7 +97,7 @@ import type {
 import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
-import { resolveModelParameterProfile } from '../../shared/modelParameters';
+import { composerModelParameters } from '../../shared/modelParameters';
 import { composerModelMarks } from '../../shared/composerModelCapabilities';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import {
@@ -489,14 +501,23 @@ export interface AgentInputComposerProps {
   headerActions?: ReactNode;
   headerActionsAlign?: 'start' | 'end';
   usageMeter?: ReactNode;
-  usageMeterOpen?: boolean;
   agents?: AgentInputComposerAgent[];
   agentsLoading?: boolean;
+  onCatalogViewChange?: (view: ComposerTrigger['kind'] | undefined) => void;
+  onModelMenuChange?: (open: boolean) => void;
+  folderMentions?: readonly string[];
   selectedParticipants?: AgentInputComposerParticipant[];
   onSelectedParticipantsChange?: (participants: AgentInputComposerParticipant[]) => void;
   attachments?: AgentInputComposerAttachment[];
   onFilesSelected?: (files: File[]) => void | Promise<void>;
   onSelectFiles?: ((onImported?: () => void) => void) | undefined;
+  incomingShare?: { draft: string; remote: boolean; receive: () => void } | undefined;
+  onExportAttachments?: (() => void) | undefined;
+  onShareAttachments?: (() => void) | undefined;
+  /** On a native host an absent action must never fall back to a browser capture. */
+  nativeCapture?:
+    | Partial<Record<'photo' | 'video' | 'screen' | 'audio' | 'scan', (() => void) | undefined>>
+    | undefined;
   onSelectPhotos?: (() => void) | undefined;
   attachmentPickerBusy?: boolean;
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
@@ -571,7 +592,7 @@ export interface AgentInputComposerProps {
   speed?: AgentInputComposerSpeedMode;
   onSpeedChange?: (speed: AgentInputComposerSpeedMode) => void;
   modelParameters?: Readonly<Record<string, ModelParameterValue>>;
-  onModelParameterChange?: (id: string, value: ModelParameterValue) => void;
+  onModelParameterChange?: (id: string, value: ModelParameterValue | undefined) => void;
   execution?: AgentInputComposerExecution;
   /** Keep the collaboration composer on one send/interrupt control. */
   actionLayout?: 'full' | 'single';
@@ -594,6 +615,9 @@ export function AgentInputComposer({
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
+  onCatalogViewChange,
+  onModelMenuChange,
+  folderMentions = [],
   ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
@@ -606,7 +630,6 @@ export function AgentInputComposer({
   headerActions,
   headerActionsAlign = 'end',
   usageMeter,
-  usageMeterOpen,
   connection,
   collaborationMode = 'adaptive',
   runtimeModes,
@@ -640,7 +663,7 @@ export function AgentInputComposer({
   onModelsReload,
   onModelsConfigure,
   modelParameters = {},
-  onModelParameterChange = () => undefined,
+  onModelParameterChange,
   onAttachmentPreview,
   onAttachmentRemove,
   onContentReferenceItemChange,
@@ -650,6 +673,10 @@ export function AgentInputComposer({
   onContentReferenceSelect,
   onFilesSelected,
   onSelectFiles,
+  incomingShare,
+  onExportAttachments,
+  onShareAttachments,
+  nativeCapture,
   onSelectPhotos,
   attachmentPickerBusy = false,
   onMessageReferenceRemove,
@@ -670,10 +697,10 @@ export function AgentInputComposer({
   compact,
   onSelectedParticipantsChange,
   onSuggestionSelect,
-  onSpeedChange = () => undefined,
+  onSpeedChange,
   onSubmit: submitMessage,
   onModifiedSubmit,
-  onThinkingChange = () => undefined,
+  onThinkingChange,
   onValueChange,
   permission = 'on_risk',
   placeholder = interfaceCopy(
@@ -696,7 +723,8 @@ export function AgentInputComposer({
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useMobileForm();
-  const mobileHome = useContext(MobileHomeComposerContext) && mobile;
+  const mobileSurface = useContext(MobileHomeComposerContext);
+  const mobileHome = Boolean(mobileSurface && mobile);
   const [mobileEditing, setMobileEditing] = useState(false);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
@@ -1030,11 +1058,18 @@ export function AgentInputComposer({
   const selectedModelCapabilities = modelOptions.find(
     (option) => option.value === effectiveModelId
   )?.capabilities;
-  const parameterProfile = resolveModelParameterProfile(
-    selectedModelSource?.protocolCapabilities,
-    selectedModelSource?.nativeProtocols
+  const {
+    controls: parameterControls,
+    values: parameterValues,
+    inherited
+  } = composerModelParameters(
+    (automaticModelSelected && automaticModelMode === 'auto') ||
+      (!onModelParameterChange &&
+        (selectedModelSource?.sessionParameterProfile || (!onThinkingChange && !onSpeedChange)))
+      ? undefined
+      : selectedModelSource,
+    { thinkingEffort: thinking, speedPreference: speed, modelParameters }
   );
-  const parameterControls = parameterProfile?.controls ?? [];
   const reasoningControl = parameterControls.find(
     (control) =>
       control.id === 'reasoning.effort' &&
@@ -1043,47 +1078,34 @@ export function AgentInputComposer({
   );
   const activeParameter = parameterControls.find((control) => control.id === activeParameterId);
 
-  function parameterValue(control: ModelParameterControl): ModelParameterValue | undefined {
-    const supported = (value: ModelParameterValue | undefined) =>
-      value !== undefined &&
-      (control.widget !== 'select' || control.options?.some((option) => option.value === value));
-    const configured = modelParameters[control.id];
-    if (supported(configured)) return configured;
-    if (supported(control.default)) return control.default;
-    const fallback =
-      control.id === 'reasoning.effort'
-        ? thinking === 'standard' && supported('medium')
-          ? 'medium'
-          : thinking
-        : control.id === 'execution.speed'
-          ? speed
-          : undefined;
-    return supported(fallback) ? fallback : undefined;
+  function parameterSummary(control: ModelParameterControl) {
+    const current = parameterValues[control.id];
+    if (typeof current === 'boolean') return interfaceCopy(current ? '开启' : '关闭');
+    return (
+      control.options?.find((option) => option.value === current)?.label ??
+      (current === undefined ? undefined : String(current))
+    );
   }
 
-  function selectParameter(control: ModelParameterControl, value: ModelParameterValue) {
-    onModelParameterChange(control.id, value);
+  function selectParameter(control: ModelParameterControl, value: ModelParameterValue | undefined) {
+    onModelParameterChange?.(control.id, value);
+    if (inherited) return;
     if (
       control.id === 'reasoning.effort' &&
       (value === 'low' || value === 'medium' || value === 'standard' || value === 'high')
     ) {
-      onThinkingChange(value === 'medium' ? 'standard' : value);
+      onThinkingChange?.(value === 'medium' ? 'standard' : value);
     }
     if (
       control.id === 'execution.speed' &&
       (value === 'fast' || value === 'balanced' || value === 'stable')
     ) {
-      onSpeedChange(value);
+      onSpeedChange?.(value);
     }
   }
   const primaryParameterControl = modelReadOnly ? undefined : parameterControls[0];
-  const primaryParameterValue = primaryParameterControl
-    ? parameterValue(primaryParameterControl)
-    : undefined;
   const primaryParameterSummary = primaryParameterControl
-    ? (primaryParameterControl.options?.find(
-        (candidate) => candidate.value === String(primaryParameterValue)
-      )?.label ?? (primaryParameterValue === undefined ? undefined : String(primaryParameterValue)))
+    ? parameterSummary(primaryParameterControl)
     : undefined;
   const activeModelProvider =
     modelProviders.find((provider) => provider.key === modelProviderKey) ??
@@ -1158,7 +1180,8 @@ export function AgentInputComposer({
           value,
           caretRef.current || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         )
       : undefined;
   const selectedCapabilities = capabilities.flatMap((group) => {
@@ -1206,7 +1229,25 @@ export function AgentInputComposer({
       ? undefined
       : detectedComposerTrigger;
   const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
+  useCommandCatalogDemand(
+    permissionStatus !== 'remote' &&
+      (composerPaletteKind === 'slash' ||
+        (composerPaletteKind === 'plus' && !mobile) ||
+        value.trimStart().startsWith('/'))
+  );
+  useEffect(() => {
+    onCatalogViewChange?.(composerPaletteKind);
+    return () => onCatalogViewChange?.(undefined);
+  }, [composerPaletteKind, onCatalogViewChange]);
+  useEffect(() => {
+    onModelMenuChange?.(modelMenuOpen);
+    return () => onModelMenuChange?.(false);
+  }, [modelMenuOpen, onModelMenuChange]);
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
+  const folderPalette = composerPaletteKind === 'mention' && folderMentions.length > 0;
+  const folderOptions = folderPalette
+    ? folderMentions.filter((path) => matchesComposerQuery(normalizedTriggerQuery, path))
+    : [];
   const pluginPalette = pluginControl?.palette;
   // `$` only picks skills, so the plugin operations stay with `@` and `/`.
   const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
@@ -1227,6 +1268,10 @@ export function AgentInputComposer({
   ).filter((option) =>
     matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
   );
+  const showPluginSection =
+    pluginPalette !== undefined &&
+    showsPluginPalette &&
+    (!folderPalette || pluginPalette.loading || !!pluginPalette.error || pluginOptions.length > 0);
   const shortcutPanelOpen =
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'slash' ||
@@ -1257,6 +1302,8 @@ export function AgentInputComposer({
   // Prefer the longest complete name; duplicate names require an explicit pick.
   const leadingMention =
     enabled.agents && /^\s*@/u.test(value) ? value.trimStart().toLocaleLowerCase() : undefined;
+  const choosingLeadingFolder =
+    folderOptions.length > 0 && composerTrigger?.start === value.search(/\S/u);
   const leadingMatches = leadingMention
     ? agents.flatMap((agent) => {
         const lengths = [agent.name, ...(agent.aliases ?? [])]
@@ -1291,6 +1338,7 @@ export function AgentInputComposer({
   useEffect(() => {
     if (
       agentsLoading ||
+      choosingLeadingFolder ||
       !unresolvedAgentMention ||
       leadingMentionAgents.length !== 1 ||
       selectedParticipants.length
@@ -1301,6 +1349,7 @@ export function AgentInputComposer({
     onSelectedParticipantsChange?.([...selectedParticipants, agentParticipant(agent)]);
   }, [
     agentsLoading,
+    choosingLeadingFolder,
     unresolvedAgentMention,
     leadingMentionAgents,
     onSelectedParticipantsChange,
@@ -1432,8 +1481,11 @@ export function AgentInputComposer({
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'skill';
   useEffect(() => {
-    if (browsingCapabilities) for (const group of capabilitiesRef.current) group.onOpen?.();
-  }, [browsingCapabilities]);
+    if (browsingCapabilities)
+      for (const group of capabilitiesRef.current) {
+        if (composerPaletteKind !== 'skill' || group.id === 'skill') group.onOpen?.();
+      }
+  }, [browsingCapabilities, composerPaletteKind]);
 
   function pickCapability(
     group: AgentInputComposerCapabilityGroup,
@@ -1468,7 +1520,7 @@ export function AgentInputComposer({
 
   /** Enter inside an open palette picks its first match, as typing a name implies. */
   function selectFirstPaletteMatch() {
-    if (!normalizedTriggerQuery) return;
+    if (!normalizedTriggerQuery && !folderOptions.length) return;
     if (composerPaletteKind === 'mention') {
       paletteRef.current
         ?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')
@@ -1507,7 +1559,8 @@ export function AgentInputComposer({
           value,
           caretRef.current || caret || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         );
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
@@ -1548,7 +1601,8 @@ export function AgentInputComposer({
     }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (
-        plusMenuOpen &&
+        (plusMenuOpen ||
+          (folderPalette && event.target === composerInputRef.current && !event.isComposing)) &&
         event.key === 'ArrowDown' &&
         !paletteRef.current?.contains(document.activeElement)
       ) {
@@ -1568,7 +1622,14 @@ export function AgentInputComposer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [composerInputRef, composerPaletteKind, mobilePanel, plusMenuOpen, dismissComposerTrigger]);
+  }, [
+    composerInputRef,
+    composerPaletteKind,
+    folderPalette,
+    mobilePanel,
+    plusMenuOpen,
+    dismissComposerTrigger
+  ]);
 
   useEffect(() => {
     if (plusMenuOpen && (mobilePanel || document.activeElement !== composerInputRef.current)) {
@@ -1604,46 +1665,88 @@ export function AgentInputComposer({
   }
 
   const mediaDisabled = inputDisabled || attachmentPickerBusy;
+  const [shareConfirmation, setShareConfirmation] = useState<string>();
+  const receiveShare = incomingShare
+    ? () => {
+        dismissComposerTrigger();
+        if (incomingShare.remote) setShareConfirmation(incomingShare.draft);
+        else incomingShare.receive();
+      }
+    : undefined;
+  useEffect(() => {
+    if (shareConfirmation && (shareConfirmation !== incomingShare?.draft || mediaDisabled))
+      setShareConfirmation(undefined);
+  }, [incomingShare?.draft, mediaDisabled, shareConfirmation]);
   const needsMobileActions = mobileHome || (mobile && plusMenuOpen);
+  const attachmentActions: MobileComposerMenuAction[] = [];
+  if (needsMobileActions && enabled.files && onFilesSelected) {
+    const addSource = (
+      id: string,
+      label: string,
+      icon: LucideIcon,
+      start: (() => void) | undefined,
+      artwork?: MobileComposerMenuAction['artwork']
+    ) => {
+      if (!start) return;
+      attachmentActions.push({
+        id,
+        label: interfaceCopy(label),
+        icon,
+        ...(artwork ? { artwork } : {}),
+        source: ![
+          'capture-scan',
+          'receive-share',
+          'export-attachments',
+          'share-attachments'
+        ].includes(id),
+        disabled: mediaDisabled,
+        onSelect: () => {
+          dismissComposerTrigger();
+          start();
+        }
+      });
+    };
+    addSource(
+      'camera',
+      '相机',
+      Camera,
+      nativeCapture ? nativeCapture.photo : () => cameraInputRef.current?.click(),
+      'mobile'
+    );
+    addSource(
+      'photos',
+      '照片',
+      ImageIcon,
+      onSelectPhotos ?? (nativeCapture ? undefined : () => photoInputRef.current?.click()),
+      'file-image'
+    );
+    addSource(
+      'files',
+      '文件',
+      Paperclip,
+      nativeCapture && !onSelectFiles ? undefined : handleAttachmentSelect,
+      'folder'
+    );
+    addSource('capture-video', '录像', Video, nativeCapture?.video);
+    addSource('capture-audio', '录音', Mic, nativeCapture?.audio);
+    addSource('capture-screen', '录屏', Monitor, nativeCapture?.screen);
+    addSource('capture-scan', '扫描为 PDF', ScanLine, nativeCapture?.scan);
+    addSource('receive-share', '接收系统分享', Inbox, receiveShare);
+    addSource(
+      'export-attachments',
+      interfaceCopy('导出本轮附件（{{count}}）', { count: attachments.length }),
+      Download,
+      onExportAttachments
+    );
+    addSource(
+      'share-attachments',
+      interfaceCopy('分享本轮附件（{{count}}）', { count: attachments.length }),
+      Share2,
+      onShareAttachments
+    );
+  }
   const mobileAddActions: MobileComposerMenuAction[] = [
-    ...(needsMobileActions && enabled.files && onFilesSelected
-      ? [
-          {
-            id: 'camera',
-            source: true,
-            artwork: 'mobile' as const,
-            label: interfaceCopy('相机'),
-            icon: Camera,
-            disabled: mediaDisabled,
-            onSelect: () => {
-              dismissComposerTrigger();
-              cameraInputRef.current?.click();
-            }
-          },
-          {
-            id: 'photos',
-            source: true,
-            artwork: 'file-image' as const,
-            label: interfaceCopy('照片'),
-            icon: ImageIcon,
-            disabled: mediaDisabled,
-            onSelect: () => {
-              dismissComposerTrigger();
-              if (onSelectPhotos) onSelectPhotos();
-              else photoInputRef.current?.click();
-            }
-          },
-          {
-            id: 'files',
-            source: true,
-            artwork: 'folder' as const,
-            label: interfaceCopy('文件'),
-            icon: Paperclip,
-            disabled: mediaDisabled,
-            onSelect: handleAttachmentSelect
-          }
-        ]
-      : []),
+    ...attachmentActions,
     ...(needsMobileActions ? extensionActions : []).map((action) => ({
       ...action,
       disabled: inputDisabled || action.disabled,
@@ -1697,6 +1800,15 @@ export function AgentInputComposer({
   ];
   const attachmentOptions = fileOptionVisible ? (
     <>
+      {receiveShare && (
+        <ComposerPaletteOption
+          icon={Inbox}
+          name={interfaceCopy('接收系统分享')}
+          description=""
+          disabled={mediaDisabled}
+          onSelect={receiveShare}
+        />
+      )}
       {onSelectPhotos ? (
         <ComposerPaletteOption
           icon={FileImage}
@@ -2546,7 +2658,7 @@ export function AgentInputComposer({
               aria-label={interfaceCopy('任务偏好')}
             >
               {modelProviderPanel}
-              {!inlineProviders && modelMenuView !== 'parameter' ? (
+              {!inlineProviders && (modelMenuView !== 'parameter' || !activeParameter) ? (
                 <div className="agent-home-model-main">
                   {!normalizedModelSearch ? (
                     <button
@@ -2817,12 +2929,22 @@ export function AgentInputComposer({
                         >
                           <span>{reasoningControl.label}</span>
                           <div className="agent-home-model-reasoning-options">
+                            {inherited && reasoningControl.default === undefined && (
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={parameterValues[reasoningControl.id] === undefined}
+                                onClick={() => selectParameter(reasoningControl, undefined)}
+                              >
+                                {interfaceCopy('默认')}
+                              </button>
+                            )}
                             {reasoningControl.options?.map((option) => (
                               <button
                                 key={option.value}
                                 type="button"
                                 role="menuitemradio"
-                                aria-checked={parameterValue(reasoningControl) === option.value}
+                                aria-checked={parameterValues[reasoningControl.id] === option.value}
                                 title={option.description}
                                 onClick={() => selectParameter(reasoningControl, option.value)}
                               >
@@ -2834,30 +2956,22 @@ export function AgentInputComposer({
                       ) : null}
                       {parameterControls
                         .filter((control) => control !== reasoningControl)
-                        .map((control) => {
-                          const current = parameterValue(control);
-                          const option = control.options?.find(
-                            (candidate) => candidate.value === String(current)
-                          );
-                          return (
-                            <button
-                              key={control.id}
-                              type="button"
-                              role="menuitem"
-                              title={control.description}
-                              onClick={() => {
-                                setActiveParameterId(control.id);
-                                setModelMenuView('parameter');
-                              }}
-                            >
-                              <b>{control.label}</b>
-                              <span>
-                                {option?.label ?? String(current ?? interfaceCopy('默认'))}
-                              </span>
-                              <ChevronRight size={16} aria-hidden />
-                            </button>
-                          );
-                        })}
+                        .map((control) => (
+                          <button
+                            key={control.id}
+                            type="button"
+                            role="menuitem"
+                            title={control.description}
+                            onClick={() => {
+                              setActiveParameterId(control.id);
+                              setModelMenuView('parameter');
+                            }}
+                          >
+                            <b>{control.label}</b>
+                            <span>{parameterSummary(control) ?? interfaceCopy('默认')}</span>
+                            <ChevronRight size={16} aria-hidden />
+                          </button>
+                        ))}
                     </div>
                   ) : null}
                 </div>
@@ -2874,20 +2988,38 @@ export function AgentInputComposer({
                     <h3>{activeParameter.label}</h3>
                   </header>
                   {activeParameter.description ? <p>{activeParameter.description}</p> : null}
+                  {inherited &&
+                    activeParameter.default === undefined &&
+                    activeParameter.widget !== 'integer' && (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={parameterValues[activeParameter.id] === undefined}
+                        onClick={() => {
+                          selectParameter(activeParameter, undefined);
+                          setModelMenuView('root');
+                        }}
+                      >
+                        <span>{interfaceCopy('跟随服务默认')}</span>
+                        {parameterValues[activeParameter.id] === undefined && (
+                          <Check size={16} aria-hidden />
+                        )}
+                      </button>
+                    )}
                   {activeParameter.widget === 'select' ? (
                     (activeParameter.options ?? []).map((option) => (
                       <button
                         key={option.value}
                         type="button"
                         role="menuitemradio"
-                        aria-checked={parameterValue(activeParameter) === option.value}
+                        aria-checked={parameterValues[activeParameter.id] === option.value}
                         onClick={() => {
                           selectParameter(activeParameter, option.value);
                           setModelMenuView('root');
                         }}
                       >
                         <span>{option.label}</span>
-                        {parameterValue(activeParameter) === option.value ? (
+                        {parameterValues[activeParameter.id] === option.value ? (
                           <Check size={16} aria-hidden />
                         ) : null}
                       </button>
@@ -2898,14 +3030,14 @@ export function AgentInputComposer({
                         key={String(option)}
                         type="button"
                         role="menuitemradio"
-                        aria-checked={parameterValue(activeParameter) === option}
+                        aria-checked={parameterValues[activeParameter.id] === option}
                         onClick={() => {
                           selectParameter(activeParameter, option);
                           setModelMenuView('root');
                         }}
                       >
                         <span>{option ? interfaceCopy('开启') : interfaceCopy('关闭')}</span>
-                        {parameterValue(activeParameter) === option ? (
+                        {parameterValues[activeParameter.id] === option ? (
                           <Check size={16} aria-hidden />
                         ) : null}
                       </button>
@@ -2913,14 +3045,18 @@ export function AgentInputComposer({
                   ) : (
                     <label>
                       <span>{activeParameter.label}</span>
-                      <input
-                        type="number"
+                      <InputNumber
+                        aria-label={activeParameter.label}
                         min={activeParameter.minimum}
                         max={activeParameter.maximum}
-                        value={Number(parameterValue(activeParameter) ?? 0)}
-                        onChange={(event) =>
-                          selectParameter(activeParameter, Number(event.target.value))
+                        precision={0}
+                        placeholder={interfaceCopy('跟随服务默认')}
+                        value={
+                          parameterValues[activeParameter.id] === undefined
+                            ? null
+                            : Number(parameterValues[activeParameter.id])
                         }
+                        onChange={(next) => selectParameter(activeParameter, next ?? undefined)}
                       />
                     </label>
                   )}
@@ -2944,13 +3080,15 @@ export function AgentInputComposer({
               .filter(Boolean)
               .join(' · ')}
           >
-            {mobileHome ? (
+            {mobile ? (
               <span className="mobile-home-composer-model" aria-hidden />
             ) : (
-              <Settings2 className="agent-home-model-config-icon" size={18} aria-hidden />
+              <>
+                <Settings2 className="agent-home-model-config-icon" size={18} aria-hidden />
+                <span className="agent-home-model-config-name">{triggerModelName}</span>
+                {modelReadOnly ? null : <ChevronDown size={14} aria-hidden />}
+              </>
             )}
-            <span className="agent-home-model-config-name">{triggerModelName}</span>
-            {modelReadOnly || mobileHome ? null : <ChevronDown size={14} aria-hidden />}
           </button>
         </Popover>
       ) : null}
@@ -3198,7 +3336,7 @@ export function AgentInputComposer({
       };
     }
 
-    if (unresolvedAgentMention && !loadingAgentMention) {
+    if (unresolvedAgentMention && !loadingAgentMention && !choosingLeadingFolder) {
       const agent = leadingMentionAgents.length === 1 ? leadingMentionAgents[0] : undefined;
       return {
         key: 'agent-unresolved',
@@ -3222,7 +3360,10 @@ export function AgentInputComposer({
     (hasMobileOptions || mobileHome) &&
     Boolean(
       (enabled.model && permissionStatus === 'remote') ||
-      (mobileHome && (attachments.length || usageMeterOpen)) ||
+      (mobileHome &&
+        (mobileSurface === 'home'
+          ? hasComposerContent || execution?.busy
+          : hasMobileOptions || attachments.length)) ||
       mobileEditing ||
       plusMenuOpen ||
       permissionOpen ||
@@ -3284,6 +3425,23 @@ export function AgentInputComposer({
       onDrop={handleComposerDrop}
     >
       {pluginControl?.panel}
+      {incomingShare?.remote && shareConfirmation === incomingShare.draft && !mediaDisabled && (
+        <Modal
+          title={interfaceCopy('接收系统分享？')}
+          overlaySize="compact"
+          centered
+          open
+          okText={interfaceCopy('确认接收')}
+          cancelText={interfaceCopy('取消')}
+          onCancel={() => setShareConfirmation(undefined)}
+          onOk={() => {
+            setShareConfirmation(undefined);
+            incomingShare.receive();
+          }}
+        >
+          {interfaceCopy('附件会立即上传到当前远端设备。文字会加入当前草稿，消息仍需你手动发送。')}
+        </Modal>
+      )}
       <Modal
         title={interfaceCopy('{{v0}} 状态', {
           v0: unavailableSelectedAgent?.name ?? interfaceCopy('智能体')
@@ -3754,7 +3912,7 @@ export function AgentInputComposer({
                 <div
                   ref={paletteRef}
                   onKeyDown={(event) => {
-                    if (!shortcutPanelOpen || event.defaultPrevented) return;
+                    if ((!shortcutPanelOpen && !folderPalette) || event.defaultPrevented) return;
                     if (
                       event.key === 'ArrowRight' &&
                       event.target instanceof HTMLButtonElement &&
@@ -3796,13 +3954,19 @@ export function AgentInputComposer({
                     composerPaletteKind === 'plus'
                       ? interfaceCopy('添加内容')
                       : composerPaletteKind === 'mention'
-                        ? interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
+                        ? folderPalette
+                          ? interfaceCopy('引用上下文')
+                          : interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
                         : composerPaletteKind === 'skill'
                           ? interfaceCopy('选择技能')
                           : interfaceCopy('选择快捷指令')
                   }
                 >
-                  {composerPaletteKind === 'mention' ? (
+                  {folderPalette ? (
+                    <header>
+                      <strong>@ {interfaceCopy('引用上下文')}</strong>
+                    </header>
+                  ) : composerPaletteKind === 'mention' ? (
                     <header>
                       <strong>
                         {interfaceCopy(pluginPalette ? '@ 选择插件' : '@ 指定智能体')}
@@ -3821,7 +3985,29 @@ export function AgentInputComposer({
                       <strong>{interfaceCopy('添加')}</strong>
                     </header>
                   ) : null}
-                  {pluginPalette && showsPluginPalette && (
+                  {folderOptions.length > 0 && (
+                    <section
+                      className="agent-home-palette-groups"
+                      aria-label={interfaceCopy('文件夹')}
+                    >
+                      <h3>{interfaceCopy('文件夹')}</h3>
+                      <div className="agent-home-palette-options">
+                        {folderOptions.map((path) => (
+                          <ComposerPaletteOption
+                            key={path}
+                            icon={FolderOpen}
+                            name={path.split(/[/\\]/).at(-1) || path}
+                            description={path}
+                            disabled={inputDisabled}
+                            onSelect={() =>
+                              applyComposerToken(path.includes('`') ? `"${path}"` : `\`${path}\``)
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {showPluginSection && (
                     <section
                       className="agent-home-palette-groups"
                       aria-label={interfaceCopy(
@@ -3884,7 +4070,10 @@ export function AgentInputComposer({
                     <MobileComposerMenu actions={mobileAddActions} />
                   ) : composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
-                      <div className="agent-home-palette-options">
+                      <div
+                        className={`agent-home-palette-options${folderPalette ? ' agent-home-palette-groups' : ''}`}
+                      >
+                        {folderPalette && <h3>{interfaceCopy('智能体')}</h3>}
                         {mentionSuggestions.map((agent) => (
                           <ComposerAgentOption
                             key={agent.installationId ?? agent.id}
@@ -3896,9 +4085,9 @@ export function AgentInputComposer({
                           />
                         ))}
                       </div>
-                    ) : !pluginPalette ? (
+                    ) : !showPluginSection && !folderOptions.length ? (
                       <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
-                        {interfaceCopy('没有匹配的智能体')}
+                        {interfaceCopy(folderPalette ? '没有匹配的结果' : '没有匹配的智能体')}
                       </StatusNotice>
                     ) : null
                   ) : composerPaletteKind === 'skill' ? (
@@ -4119,7 +4308,7 @@ export function AgentInputComposer({
             />
             {enabled.files && onFilesSelected ? (
               <>
-                {mobile ? (
+                {mobile && !nativeCapture ? (
                   <>
                     <input
                       ref={cameraInputRef}
@@ -4444,11 +4633,23 @@ function findComposerTrigger(
   value: string,
   caret = value.length,
   commands: readonly AgentInputComposerCommand[] = [],
-  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = []
+  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = [],
+  folderMentions: readonly string[] = []
 ): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
   const match = beforeCaret.match(/(^|\s)([@/+$])([^\s@/+]*)$/u);
   if (!match || match.index === undefined) {
+    const folder = folderMentions.length ? beforeCaret.match(/(^|\s)@([^\n@]+)$/u) : null;
+    if (
+      folder?.index !== undefined &&
+      folderMentions.some((path) => matchesComposerQuery(folder[2].toLocaleLowerCase(), path))
+    )
+      return {
+        kind: 'mention',
+        query: folder[2],
+        start: folder.index + folder[1].length,
+        end: caret
+      };
     // Command and plugin option names may contain spaces. Keep recognized names
     // open, so text following an inserted /command remains an ordinary requirement.
     const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);

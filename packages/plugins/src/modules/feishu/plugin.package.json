@@ -10,6 +10,10 @@
       "keeco-source": "./entry.ts",
       "import": "./dist/plugin.mjs"
     },
+    "./feishu/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
     "./feishu/client": {
       "types": "./src/client/index.tsx",
       "browser": "./src/client/index.tsx",
@@ -27,7 +31,9 @@
     "dsh",
     "icon.svg",
     "schemas/inputs.json",
+    "skills",
     "dist/plugin.mjs",
+    "dist/mobile.mjs",
     "src/client",
     "src/authorization-url.ts",
     "dist/authorization-url.mjs"
@@ -36,7 +42,7 @@
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
-        "platforms": ["desktop", "web"],
+        "platforms": ["desktop", "mobile", "web"],
         "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./feishu"
       }
@@ -47,6 +53,7 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/credentials": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/protocol-mcp": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
     "@keeco/identity": "0.1.0"
   },

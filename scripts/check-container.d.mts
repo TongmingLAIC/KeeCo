@@ -85,6 +85,31 @@ export function checkRuntimeLayout(text: string): Violations;
  */
 export function checkSymlinksInRoots(rootDir: string, roots: string[]): SymlinkCheckResult;
 
+interface LockEntry {
+  link?: boolean;
+  resolved?: string;
+  optional?: boolean;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}
+
+/** Lock locations the server workspaces resolve, each mapped to the location that reached it. */
+export function serverPackageClosure(
+  packages: Record<string, LockEntry>
+): Map<string, string | null>;
+
+/** Names the edge that pulls a browser-only package into the server closure. */
+export function checkServerPackages(
+  packages: Record<string, LockEntry>
+): Violations & { closure: Map<string, string | null> };
+
+/** Removes every node_modules entry outside the server closure under `root`. */
+export function pruneServerPackages(root: string): Violations & {
+  removed: string[];
+  kept: number;
+};
+
 /** Orchestrates every real-repo check; used by the CLI and the tests. */
 export function runStaticChecks(
   repo?: string

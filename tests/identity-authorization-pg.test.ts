@@ -7,7 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  migrateBaselineBefore,
+  migrateIdentityStoreDependencies,
+  migrationFile
+} from './helpers/migration-baseline.js';
+import { applyCurrentIdentityColumns } from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
   InvalidRolesError,
@@ -144,11 +149,25 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         await client.query(`SET search_path TO "${schemaName}"`);
         // Multi-statement candidate DDL through the simple query protocol.
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
+        // The current tenant anchor writes the kind 0073 adds, and the store
+        // joins the account memberships 0079 creates, whose trigger needs the
+        // function 0076 defines.
+        await client.query(await readFile(await migrationFile('0073'), 'utf8'));
+        await client.query(await readFile(await migrationFile('0076'), 'utf8'));
+        await client.query(await readFile(await migrationFile('0079'), 'utf8'));
+        await applyCurrentIdentityColumns(client);
       } finally {
         client.release();
       }
 
       // --- post-migration users take the strict binding path --------------
+      await migrateIdentityStoreDependencies(pool, '0040', [
+        '0073',
+        '0076',
+        '0079',
+        '0110',
+        '0368'
+      ]);
       const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({

@@ -20,7 +20,7 @@ export {
   validateCreateIdempotency,
   EDITOR_MIN_ZOOM
 } from './authoring.js';
-export type { AgentPlatformStore } from './store.js';
+export type { AgentDeletionCounts, AgentDeletionSummary, AgentPlatformStore } from './store.js';
 export { InMemoryAgentPlatformStore } from './memory.js';
 export { SqlAgentPlatformStore } from './sql-store.js';
 export { AgentAuthoringService } from './service.js';

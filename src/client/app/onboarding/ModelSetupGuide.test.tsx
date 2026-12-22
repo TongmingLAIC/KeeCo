@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { wordmarkUrl } from '@keeco/shared/productBrand';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import * as apiClient from '@keeco/shared/api/client';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
@@ -104,12 +105,17 @@ it('accepts a complete enterprise invitation and rejects a bare service address'
     target: { value: origin + '/' }
   });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
-  expect(screen.getByText('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。')).toBeTruthy();
+  const error = screen.getByRole('alert');
+  expect(error.textContent).toContain('连接内容无效，请粘贴完整的连接码或企业邀请链接。');
+  expect(input.getAttribute('aria-describedby')).toBe(error.id);
+  expect(input.getAttribute('aria-invalid')).toBe('true');
   expect(request).not.toHaveBeenCalled();
 
   fireEvent.change(input, {
     target: { value: origin + '/device/authorize#enterprise=ABCD-EFGH-JKMN' }
   });
+  expect(input.getAttribute('aria-invalid')).toBe('false');
+  expect(input.hasAttribute('aria-describedby')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   expect((await screen.findByRole('link', { name: '登录并确认' })).getAttribute('href')).toBe(
     origin + '/device/authorize#code=ABCD-1234-EFGH-5678&enterprise=ABCD-EFGH-JKMN'
@@ -148,6 +154,7 @@ it('keeps a mobile provider draft on back and rejects invalid organization invit
     removeEventListener: vi.fn()
   }));
   mount();
+  expect(screen.getByRole('img', { name: 'KeeCo' }).getAttribute('src')).toBe(wordmarkUrl);
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   click('个人使用');
   click('在本机配置模型');

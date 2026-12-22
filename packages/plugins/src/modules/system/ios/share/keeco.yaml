@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-share
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 系统分享
+  description: 在 iOS 分享面板中选择接收文字或所选附件的应用。也可以从其他应用分享到 KeeCo 草稿。系统可返回取消或交接结果，无法确认送达。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS sharing
+      description: Choose an app in the iOS share sheet for your text or selected attachments. Receive text and up to 8 files (16 MiB total) in a KeeCo draft. A handoff or cancellation can be reported, but delivery cannot be verified.
+  tags:
+    zh-CN:
+      - iOS
+      - 系统分享
+      - 文件分享
+    en:
+      - iOS
+      - Sharing
+      - File sharing
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-share
+        name: '@keeco/plugins/ios-share'
+  platforms: [ios]
+  operations:
+    file.share:
+      kind: application
+      entry: keeco-system-ios-share
+      version: 1.0.0
+      title: 分享文件
+      description: 一次将最多 8 个已授权的附件交给系统分享面板，合计不超过 16 MiB。接收应用由你选择，打开面板不能证明送达。
+      operation: file.share
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/file.share
+      permissions:
+        device:
+          resourceType: device
+          action: file.share
+    share.text:
+      kind: application
+      entry: keeco-system-ios-share
+      version: 1.0.0
+      title: 分享文字
+      description: 把文字交给系统分享面板，由你选择接收应用。分享结果不代表对方已收到。
+      operation: share.text
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/share.text
+      permissions:
+        device:
+          resourceType: device
+          action: share.text
+    share.receive:
+      kind: application
+      entry: keeco-system-ios-share
+      version: 1.0.0
+      title: 接收分享内容
+      description: 接收其他应用分享的文字和文件，最多 8 个文件，合计不超过 16 MiB。内容保留 10 分钟供你加入草稿，消息由你发送。
+      operation: share.receive
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/share.receive
+      permissions:
+        device:
+          resourceType: device
+          action: share.receive

@@ -1,0 +1,86 @@
+.device-action-review {
+  --device-ink: var(--keeco-mobile-ink, var(--keeco-catalog-heading));
+  --device-secondary: var(--keeco-mobile-secondary, var(--keeco-catalog-secondary));
+  .keeco-bottom-sheet-surface > .ant-drawer-section {
+    border-start-start-radius: var(--keeco-radius-xl);
+    border-start-end-radius: var(--keeco-radius-xl);
+  }
+  .ant-drawer-body {
+    color: var(--keeco-catalog-body);
+    line-height: var(--keeco-leading-body);
+    overflow-wrap: anywhere;
+  }
+  h3 {
+    font-size: var(--keeco-mobile-section, var(--keeco-font-content));
+    line-height: var(--keeco-leading-body);
+    color: var(--device-ink);
+    margin: var(--keeco-space-4) 0 var(--keeco-space-2);
+    font-weight: var(--keeco-weight-medium);
+  }
+  .keeco-sheet-paired-footer {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+.device-action-summary {
+  color: var(--device-ink);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--keeco-space-3);
+  align-items: center;
+  > img,
+  > svg {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    grid-row: span 2;
+  }
+  strong {
+    font-size: var(--keeco-font-title);
+    line-height: var(--keeco-leading-title);
+    font-weight: var(--keeco-catalog-bold);
+  }
+  span {
+    color: var(--device-secondary);
+  }
+}
+.device-action-details {
+  margin: 0;
+  color: var(--device-ink);
+  > div {
+    display: grid;
+    grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+    gap: var(--keeco-space-3);
+    align-items: baseline;
+    padding-block: var(--keeco-space-2);
+  }
+  dt {
+    font-weight: var(--keeco-weight-regular);
+    color: var(--device-secondary);
+  }
+  dd {
+    margin: 0;
+    text-align: end;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-weight: var(--keeco-weight-medium);
+  }
+}
+.device-action-note {
+  display: flex;
+  gap: var(--keeco-space-2);
+  border-block-start: 1px solid var(--keeco-mobile-split, var(--keeco-color-split));
+  color: var(--device-secondary);
+  padding-block-start: var(--keeco-space-4);
+  margin: var(--keeco-space-3) 0 0;
+  > span {
+    min-width: 0;
+    text-wrap: pretty;
+  }
+  svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  a {
+    color: var(--keeco-catalog-accent);
+  }
+}

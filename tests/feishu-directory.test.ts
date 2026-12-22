@@ -24,7 +24,11 @@ function member(openId: string, email?: string, enterpriseEmail?: string) {
 }
 
 /** A loader over a one-department tenant whose member listing is `users`. */
-function fixture(users: unknown[], departments?: { items: unknown[]; has_more?: boolean }) {
+function fixture(
+  users: unknown[],
+  departments?: { items: unknown[]; has_more?: boolean },
+  page?: (url: URL) => unknown
+) {
   const sent: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -33,6 +37,8 @@ function fixture(users: unknown[], departments?: { items: unknown[]; has_more?: 
       return Response.json({ tenant_access_token: 'tenant-token', expire: 7200 });
     if (url.includes('tenant/v2/tenant/query'))
       return Response.json({ code: 0, data: { tenant: { tenant_key: 'tenant-key-1' } } });
+    const override = page?.(new URL(url));
+    if (override) return Response.json({ code: 0, data: override });
     if (url.includes('/departments/0/children'))
       return Response.json({
         code: 0,
@@ -59,6 +65,45 @@ function fixture(users: unknown[], departments?: { items: unknown[]; has_more?: 
 }
 
 describe('Feishu directory loading', () => {
+  it.each(['departments/0/children', 'users/find_by_department'])(
+    'rejects truncated and cycling %s pages before issuing a snapshot',
+    async (endpoint) => {
+      for (const invalid of [
+        { items: [] },
+        { items: [], has_more: null },
+        { items: [], has_more: true, page_token: '   ' },
+        { items: [], has_more: true, page_token: 12 }
+      ]) {
+        const f = fixture([], undefined, (url) => url.pathname.endsWith(endpoint) && invalid);
+        await expect(f.load('tenant-key-1')).rejects.toMatchObject({ code: 'invalid_snapshot' });
+      }
+      let requests = 0;
+      const loop = fixture([], undefined, (url) => {
+        if (!url.pathname.endsWith(endpoint)) return;
+        return { items: [], has_more: true, page_token: ++requests % 2 ? 'a' : 'b' };
+      });
+      await expect(loop.load('tenant-key-1')).rejects.toMatchObject({ code: 'invalid_snapshot' });
+      expect(requests).toBe(3);
+    }
+  );
+
+  it('tracks member cursors independently for each department', async () => {
+    const f = fixture([], undefined, (url) => {
+      if (!url.pathname.endsWith('find_by_department')) return;
+      return url.searchParams.has('page_token')
+        ? { items: [member('ou-1', 'alice@example.com')], has_more: false }
+        : { items: [], has_more: true, page_token: 'offset+1' };
+    });
+    expect((await f.load('tenant-key-1')).users).toMatchObject([
+      { id: 'ou-1', departmentIds: ['0', 'od-1'] }
+    ]);
+  });
+
+  it('does not skip an unidentifiable member as an email warning', async () => {
+    const f = fixture([{ name: 'Member without ID' }]);
+    await expect(f.load('tenant-key-1')).rejects.toMatchObject({ code: 'invalid_snapshot' });
+  });
+
   it('syncs members with emails and skips members without one, reporting them as warnings', async () => {
     const f = fixture([member('ou-1', 'alice@example.com'), member('ou-2')]);
     const snapshot = await f.load('tenant-key-1');

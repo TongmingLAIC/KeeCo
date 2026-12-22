@@ -1,8 +1,21 @@
+import { desktopSystemBundles } from '../desktop-system-factories.generated.js';
+import { desktopNotificationSync } from '../desktop-notification-plugin.js';
 import { verifyConnectionInstance } from '@keeco/execution-plane';
+import type { FastifyRequest } from 'fastify';
 import type { StandardActor } from '@keeco/plugin-platform';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
-import { createCalendarResourcePlugin } from '@keeco/plugins/calendar';
-import { FEISHU_APP_REVISION, authMethodRegistration } from '@keeco/plugins/composition';
+import { mountDesktopFilePlugins } from '../desktop-file-plugins.js';
+import {
+  calendarPackage,
+  calendarProjection,
+  createCalendarResourcePlugin
+} from '@keeco/plugins/calendar';
+import { agendaCapabilityRoute, agendaSnapshotRoute } from '@keeco/contracts/agenda-routes';
+import {
+  FEISHU_APP_REVISION,
+  authMethodRegistration,
+  desktopSearchPredecessor
+} from '@keeco/plugins/composition';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { hostedLinkeeMem } from '../local-hosted-linkeemem.js';
 import { createMemoryServerHost } from '@keeco/plugins/memory/host/server';
@@ -24,7 +37,11 @@ import {
   registerInstalledSystemCalendarRoutes
 } from '../plugin-system-calendar.js';
 import { ConnectedPeerSessions } from '@keeco/connections';
-import type { Principal } from '@keeco/contracts';
+import {
+  releasePluginDeclaration,
+  storedBuiltinPackageName,
+  type Principal
+} from '@keeco/contracts';
 import {
   SqliteCapabilityPermissionStorage,
   createGoalModelBudgetResolver,
@@ -157,6 +174,22 @@ export async function composeApplications(d: SessionResourcesScope) {
     whiteboardPlugin
   } = d;
   const later = d as unknown as Later;
+  const localService =
+    <K extends 'whiteboard' | 'meeting' | 'meetingAgenda' | 'feishuConnection' | 'enterpriseLink'>(
+      name: K,
+      plugin: typeof agendaPlugin
+    ) =>
+    async (request?: FastifyRequest) => {
+      const current = d.runtime.context.get(name);
+      const actor = request?.localActor;
+      if (current || !actor) return current;
+      const binding = await plugin.resolve({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+      return binding ? d.runtime.context.get(name) : undefined;
+    };
   const whiteboardApplication = localWhiteboardAuthority({
     plugin: () => whiteboardPlugin,
     owner: () => d.owners.current(),
@@ -235,7 +268,7 @@ export async function composeApplications(d: SessionResourcesScope) {
   });
   mountWhiteboards(
     app,
-    () => d.runtime.context.get('whiteboard'),
+    localService('whiteboard', whiteboardPlugin),
     (request) => requestOwner(request)?.id,
     async (request, sessionId) => {
       const actor = request.localActor!;
@@ -511,12 +544,22 @@ export async function composeApplications(d: SessionResourcesScope) {
         }
       })
     });
+  const desktopFilePlugins = await mountDesktopFilePlugins({
+    platform: hostPlatform,
+    composition: d.runtime.composition,
+    channel: options.hostProfile === 'mobile' ? undefined : options.hostKey,
+    authority: d.localHostPlugin,
+    installationId: (key) => hostInstallationIds.get(key),
+    owner: () => d.owners.current(),
+    store: () => d.pluginPlatform?.store
+  });
   if (options.hostKey?.systemCalendar && options.hostProfile !== 'mobile') {
     const port: import('@keeco/contracts').SystemCalendarPort = (request) =>
       options.hostKey!.systemCalendar!(request);
     await d.runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/calendar',
+        name: calendarPackage,
+        projection: calendarProjection,
         plugin: createCalendarResourcePlugin({
           // The adapter is installed with the host port. Calendar operations report OS availability.
           service: port
@@ -553,6 +596,13 @@ export async function composeApplications(d: SessionResourcesScope) {
     });
   }
   await applyMeetingAgendaSchema(d.database);
+  const syncReminders = options.hostKey?.syncAgendaReminders?.bind(options.hostKey);
+  const reminderDelivery =
+    syncReminders && d.desktopSystem.notifications
+      ? desktopNotificationSync(d.desktopSystem.notifications, syncReminders)
+      : hostPlatform === 'linux'
+        ? syncReminders
+        : undefined;
   const agendaStore = createAgendaStore(sqliteEngine(d.database), { personalCalendar: true });
   const installedAgenda =
     d.runtime.context.pluginResources.feishuHost && d.resourceCredentialAuthority && connectorRuns
@@ -645,12 +695,11 @@ export async function composeApplications(d: SessionResourcesScope) {
             }
           : {}),
         store: agendaStore,
-        ...(options.hostKey?.syncAgendaReminders
+        ...(reminderDelivery
           ? {
               reminders: {
                 account: async () => (await resolveActor())?.ownerId ?? null,
-                sync: (batch: import('@keeco/contracts').AgendaReminderBatch) =>
-                  options.hostKey!.syncAgendaReminders!(batch)
+                sync: reminderDelivery
               }
             }
           : {}),
@@ -682,12 +731,21 @@ export async function composeApplications(d: SessionResourcesScope) {
   );
   mountFeishuConnection(
     app,
-    () => d.runtime.context.get('feishuConnection'),
+    localService('feishuConnection', feishuPlugin),
     (request) => requestOwner(request)?.id
   );
+  const agendaService = localService('meetingAgenda', agendaPlugin);
   mountMeetingAgenda(
     app,
-    () => d.runtime.context.get('meetingAgenda'),
+    (request) => {
+      const path = request.routeOptions.url;
+      // Project lookups and reminder checks must not install an unused agenda.
+      return agendaService(
+        path === agendaSnapshotRoute.path || path === agendaCapabilityRoute.path
+          ? request
+          : undefined
+      );
+    },
     (request) => requestOwner(request)?.id,
     (request) => {
       const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
@@ -708,7 +766,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     configurable: true,
     writable: true
   });
-  const meetings = sessionMeetings(host, () => d.runtime.context.get('meeting'));
+  const meetings = sessionMeetings(host, localService('meeting', meetingPlugin));
   d.product.sessionMeetings(meetings);
   Object.defineProperty(d, 'meetings', {
     value: meetings,
@@ -806,7 +864,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     agenda: 'every',
     sessions: 'every',
     projects: 'every',
-    calendar: 'every',
+    ...desktopSystemBundles,
     starmap: 'every',
     'permission-control': 'every',
     'system-one': 'platform',
@@ -841,15 +899,15 @@ export async function composeApplications(d: SessionResourcesScope) {
       return bundle;
     })
   );
-  const initializeLocalBundles = async (
-    service: Parameters<typeof initializeHostBundle>[0],
-    actor: StandardActor
-  ) => {
-    options.onStartupStage?.('builtin-apps');
-    await restoreLocalBundleResources(service, actor, hostBundles);
-    await service.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(service);
-    for (const bundle of hostBundles) {
+  const preparing = new Map<string, Promise<void>>();
+  const prepareLocalBundle = async (actor: StandardActor, packageKey: string) => {
+    const service = d.pluginPlatform?.service;
+    const bundle = hostBundles.find((bundle) => bundle.supply.packageKey === packageKey);
+    if (!bundle || !service || hostInstallationIds.has(packageKey)) return;
+    const key = JSON.stringify([actor.tenantId, actor.subjectId, packageKey]);
+    const pending = preparing.get(key);
+    if (pending) return pending;
+    const operation = (async () => {
       const available = d.runtime.composition.snapshot();
       const acquirable =
         supportsHostPlatform(bundle, hostPlatform) &&
@@ -867,7 +925,62 @@ export async function composeApplications(d: SessionResourcesScope) {
         enabled,
         recoverSystemCleanup: acquirable
       });
-      hostInstallationIds.set(bundle.supply.packageKey, installation.id);
+      hostInstallationIds.set(packageKey, installation.id);
+    })().finally(() => preparing.delete(key));
+    preparing.set(key, operation);
+    return operation;
+  };
+  const restoreLocalBundles = async (
+    service: Parameters<typeof initializeHostBundle>[0],
+    actor: StandardActor
+  ) => {
+    options.onStartupStage?.('builtin-apps');
+    await restoreLocalBundleResources(service, actor, hostBundles);
+    await service.restoreProcessResources(['model-service']);
+    readInstalledModelServicesFrom(service);
+    const installed = await service.listInstallations(actor, 'bundle-host');
+    // Carry the previous search choice forward before upgrading the combined
+    // files bundle. Its replacement no longer declares the search operation.
+    const searchKey = desktopFilePlugins?.pathSearch?.packageKey;
+    const previous = searchKey && desktopSearchPredecessor(searchKey);
+    if (
+      searchKey &&
+      previous &&
+      installed.some(
+        ({ installation, revision }) =>
+          installation.scopeKind === 'user' &&
+          installation.scopeId === actor.subjectId &&
+          storedBuiltinPackageName(revision.packageKey) === previous &&
+          releasePluginDeclaration(revision)?.capabilities.some(
+            (op) => op.id === 'local.paths.search'
+          )
+      )
+    )
+      await prepareLocalBundle(actor, searchKey);
+    for (const { installation, revision, control } of installed) {
+      if (
+        installation.scopeKind !== 'user' ||
+        installation.scopeId !== actor.subjectId ||
+        installation.observedState === 'tombstoned'
+      )
+        continue;
+      const packageKey = storedBuiltinPackageName(revision.packageKey);
+      if (hostInstallationIds.has(packageKey)) continue;
+      const bundle = hostBundles.find((item) => item.supply.packageKey === packageKey);
+      // Only remember the identity. Uses still check live admission, and upgrades,
+      // interrupted activations and missing manifest bindings still go through provisioning.
+      if (
+        bundle?.supply.digest === revision.digest &&
+        installation.observedState === 'active' &&
+        control.phase === 'idle' &&
+        (!bundle.supply.files.some((file) => file.path === 'keeco.yaml') ||
+          (revision.manifestIndex &&
+            control.manifestBindings?.some((binding) => binding.packageId === revision.packageId)))
+      ) {
+        hostInstallationIds.set(packageKey, installation.id);
+        continue;
+      }
+      await prepareLocalBundle(actor, packageKey);
     }
   };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
@@ -956,6 +1069,11 @@ export async function composeApplications(d: SessionResourcesScope) {
             memoryServer
           }
         : {}),
+      prepareLocalBundle,
+      onBuiltinInstalled: (key, id) => {
+        hostInstallationIds.set(key, id);
+        d.desktopSystem.installed(key);
+      },
       managedOffers: d.pluginContributions.map((contribution) => contribution.offer),
       community: resolveCommunity,
       cordisInventory: (actor) =>
@@ -1031,7 +1149,20 @@ export async function composeApplications(d: SessionResourcesScope) {
       hostBundles: {
         bundles: hostBundles,
         composition: d.runtime.composition,
-        platform: hostPlatform
+        platform: hostPlatform,
+        offerProbe(domain) {
+          if (
+            !Object.hasOwn(desktopSystemBundles, domain) ||
+            desktopSystemBundles[domain as keyof typeof desktopSystemBundles] !== 'desktop'
+          )
+            return;
+          // Only factories mounted for this OS can probe the native host. Disabled ones remain discoverable.
+          return (
+            d.desktopSystem.offerProbe(domain) ??
+            desktopFilePlugins?.offerProbe(domain) ??
+            (async () => false)
+          );
+        }
       },
       owners: {
         'session-command': commandPlugins,
@@ -1117,6 +1248,7 @@ export async function composeApplications(d: SessionResourcesScope) {
   }
   return {
     whiteboardMaterial,
+    starmap: localService('enterpriseLink', d.starmapPlugin),
     meetingSkillService,
     sessionPluginPolicy,
     sessionApplicationGuard,
@@ -1172,6 +1304,7 @@ export async function composeApplications(d: SessionResourcesScope) {
       restoreBrowserPage = value;
     },
     snapshotReadiness,
+    desktopFilePlugins,
     get localModelRouting() {
       return localModelRouting;
     },
@@ -1185,7 +1318,8 @@ export async function composeApplications(d: SessionResourcesScope) {
       localModelService = value;
     },
     hostBundles,
-    initializeLocalBundles,
+    restoreLocalBundles,
+    prepareLocalBundle,
     hostedMemory,
     memoryServer,
     openPluginPlatform

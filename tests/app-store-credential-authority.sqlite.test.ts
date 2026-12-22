@@ -61,6 +61,7 @@ it('fixes Feishu user/app identities to their original owned app and account wit
     }
   });
   let current = true;
+  const refresh = vi.fn(async () => null);
   const authority = new LocalPluginCredentialAuthority(
     Object.assign(
       {
@@ -69,6 +70,7 @@ it('fixes Feishu user/app identities to their original owned app and account wit
         core,
         catalog,
         management,
+        refresh,
         principal: async (requested: AppStoreOwner) =>
           current && requested.kind === owner.kind && requested.id === owner.id ? principal : null
       },
@@ -191,7 +193,24 @@ it('fixes Feishu user/app identities to their original owned app and account wit
     }
     await core.updateConnection(userConnection.connectionId, { expiresAt: null });
     await expect(authority.resolve(owner, use)).rejects.toThrow();
+    const expired = new Date(Date.now() - 1_000).toISOString();
+    await core.updateConnection(userConnection.connectionId, { expiresAt: expired });
+    await core.updateConnection(appConnection.connectionId, { expiresAt: expired });
+    // Both have a provider refresh hook. Only the application already has
+    // the lifecycle scope for its method. Listing cannot open either grant.
+    const options = await authority.optionsFor(principal, item.id, 'credential', ref.secretRef);
+    expect(options.selected?.available).toBe(false);
+    expect(
+      options.options.find((row) => row.externalAuthorizationId === appConnection.connectionId)
+    ).toMatchObject({ available: true });
+    await expect(authority.resolve(owner, use)).rejects.toThrow();
+    expect(await authority.authorization(principal, use)).toMatchObject({
+      connectionId: userConnection.connectionId,
+      expiresAt: expired
+    });
+    expect(refresh).not.toHaveBeenCalled();
     await core.updateConnection(userConnection.connectionId, { expiresAt: expiry });
+    await core.updateConnection(appConnection.connectionId, { expiresAt: expiry });
     withdraw();
     await expect(authority.resolve(owner, use)).rejects.toThrow();
     withdraw = registry.provider(feishuProviderDefinition());

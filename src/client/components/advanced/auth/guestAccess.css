@@ -3,6 +3,10 @@
 }
 
 .guest-access-empty-rail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
   padding: 4px var(--app-app-sidebar-item-pad, 8px) 0;
   color: var(--app-muted, #64748b);
   font-size: 13px;

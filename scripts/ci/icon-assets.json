@@ -1,0 +1,10 @@
+{
+  "comment": "Brand icon asset integrity manifest, asserted by icon-assets.test.mjs. Update via `node apps/desktop/scripts/generate-tray-icons.mjs` whenever public/keeco.png changes — every entry below derives from it.",
+  "assets": {
+    "public/keeco.png": "edf1d8f14d82c8f195ae1fea933707e835a948eb75854a25dad045eb432f6b17",
+    "public/logo-mark.png": "edf1d8f14d82c8f195ae1fea933707e835a948eb75854a25dad045eb432f6b17",
+    "apps/desktop/resources/icons/keeco.png": "edf1d8f14d82c8f195ae1fea933707e835a948eb75854a25dad045eb432f6b17",
+    "apps/desktop/resources/icons/keeco-tray.ico": "145865e1d054ff5c6b697777729726c89236b4d60ca00b903ec1b38a9e16f010",
+    "apps/desktop/resources/icons/keeco-tray.png": "7d57c8e9f7405eaaaebc210e36f4e6364341e480bbcb5c5af8d23ac7094bb42d"
+  }
+}

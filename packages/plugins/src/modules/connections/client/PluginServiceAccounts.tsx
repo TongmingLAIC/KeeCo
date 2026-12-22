@@ -1,6 +1,8 @@
 import type { AccountPresentation } from './AccountPresentation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
+  PluginConnectionOverview,
+  PluginConnectionCard,
   PluginConnectionMessage,
   PluginConnectionSection,
   PluginAccountRow,
@@ -17,12 +19,14 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import { managedConnectionSchema, type ManagedConnection } from '@keeco/contracts';
 import { BookMarked, Link2, Plus, RefreshCw, UserRound } from 'lucide-react';
 import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
 import { isIndexedConnection } from './connectionRows';
 import { listConnections } from './connectionAttempt';
+import { ServiceAccountReview } from './ServiceAccountReview';
+import { ConnectionReviewDialog } from './ConnectionReview';
 import { PluginAccountGrant } from './PluginAccountGrant';
 export { PluginAccountGrant };
 export type PluginAccountProvider = string;
@@ -151,6 +155,10 @@ export function PluginServiceAccounts({
   }
   const hasAccounts = connections.length > 0 || indexed.length > 0;
   const [detailsId, setDetailsId] = useState<string>();
+  const reviewing =
+    ui.domain &&
+    !indexed.some((row) => row.connectionId === detailsId) &&
+    connections.find((row) => row.connectionId === detailsId && row.status !== 'revoked');
   const primaryAvailable = services.some((entry) => entry.connectorId === ui.primaryConnectorId);
   const secondaryAvailable = services.some(
     (entry) => entry.connectorId === ui.secondaryConnectorId
@@ -164,18 +172,21 @@ export function PluginServiceAccounts({
       ? [
           ...indexed
             .filter((row) => row.status !== 'revoked')
-            .map((row) => ({
-              id: row.connectionId,
-              webAuthorization: row.authMethod === 'oauth-pkce' || row.authMethod === 'device-code',
-              label: row.displayLabel || interfaceCopy('账号') + ' · ' + row.connectionId.slice(-8),
-              status:
-                row.status === 'revoke_pending'
-                  ? '正在断开'
-                  : row.status === 'reauth_required' ||
-                      (row.expiresAt && Date.parse(row.expiresAt) <= Date.now())
-                    ? '需要重新授权'
-                    : '已连接'
-            })),
+            .map((row) => {
+              const active =
+                row.status === 'active' &&
+                (!row.expiresAt || Date.parse(row.expiresAt) > Date.now());
+              return {
+                id: row.connectionId,
+                webAuthorization:
+                  row.authMethod === 'oauth-pkce' || row.authMethod === 'device-code',
+                label:
+                  row.displayLabel || interfaceCopy('账号') + ' · ' + row.connectionId.slice(-8),
+                active,
+                status:
+                  row.status === 'revoke_pending' ? '正在断开' : active ? '已连接' : '需要重新授权'
+              };
+            }),
           ...connections
             .filter(
               (row) =>
@@ -187,6 +198,7 @@ export function PluginServiceAccounts({
               webAuthorization:
                 row.authorizationMethod === 'oauth' || row.connectorId === ui.primaryConnectorId,
               label: accountName(row.accountLabel, row.connectorId),
+              active: row.status === 'active',
               status: statusLabels[row.status]
             }))
         ]
@@ -204,6 +216,15 @@ export function PluginServiceAccounts({
       }}
     />
   );
+  function manageRepositories(connection: ManagedConnection) {
+    setTarget({
+      connectionId: connection.connectionId,
+      provider,
+      accountLabel: connection.accountLabel
+    });
+    setDetailsId(undefined);
+    setOpen(true);
+  }
   function accountRows(id?: string) {
     return (
       <ul className="plugin-service-list">
@@ -309,14 +330,7 @@ export function PluginServiceAccounts({
                               ? { variant: 'outlined' as const }
                               : { type: 'primary' as const })}
                             disabled={!service}
-                            onClick={() => {
-                              setTarget({
-                                connectionId: connection.connectionId,
-                                provider,
-                                accountLabel: connection.accountLabel
-                              });
-                              setOpen(true);
-                            }}
+                            onClick={() => manageRepositories(connection)}
                           >
                             {interfaceCopy(
                               connection.status === 'active' ? '管理仓库访问' : '重新授权'
@@ -350,6 +364,67 @@ export function PluginServiceAccounts({
       </ul>
     );
   }
+  const [managing, setManaging] = useState(false);
+  const first = summaryRows[0];
+  const connected = summaryRows.some((row) => row.active);
+  const manageInPermissions =
+    summaryRows.length > 1 || indexed.some((row) => row.connectionId === first?.id);
+  const overview =
+    !!useContext(PluginConnectionOverview) &&
+    compact &&
+    !!ui.domain &&
+    !readOnly &&
+    accounts.isSuccess &&
+    catalog.isSuccess &&
+    !!service;
+  const connectLabel = interfaceCopy(
+    hasConnectionMethods && !primaryAvailable
+      ? '配置日历同步'
+      : first
+        ? '连接另一个账号'
+        : ui.domain
+          ? '连接账号'
+          : '去认证'
+  );
+  const startConnection = () => {
+    setManaging(false);
+    setTarget(undefined);
+    if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
+    else setOpen(true);
+  };
+  const permissions = compact && accounts.isSuccess && (!!service || summaryRows.length > 0) && (
+    <PluginAccessPanel
+      triggerMode={!overview ? 'summary' : manageInPermissions ? 'external' : 'link'}
+      open={managing}
+      onOpenChange={setManaging}
+      title={interfaceCopy(ui.accessTitle ?? '操作授权')}
+      action={interfaceCopy(summaryRows.length && !readOnly ? '管理权限' : '查看权限')}
+    >
+      {summaryRows.length ? (
+        accountRows()
+      ) : service ? (
+        <PluginOperationList
+          operations={services.flatMap((entry) =>
+            entry.operations.map((op) => ({ ...op, id: entry.connectorId + '/' + op.id }))
+          )}
+        />
+      ) : (
+        <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
+      )}
+      {overview && first && (!hasConnectionMethods || !hasPrimaryAccount) && (
+        <FormActions>
+          <Button onClick={startConnection}>{connectLabel}</Button>
+        </FormActions>
+      )}
+      {primaryAvailable && secondaryAvailable && !readOnly && (
+        <FormActions>
+          <Button type="primary" onClick={() => setCalendarOpen(true)}>
+            {interfaceCopy('配置日历同步')}
+          </Button>
+        </FormActions>
+      )}
+    </PluginAccessPanel>
+  );
   return (
     <section
       className={
@@ -449,10 +524,13 @@ export function PluginServiceAccounts({
             title={interfaceCopy(
               hasConnectionMethods && !primaryAvailable && secondaryAvailable
                 ? '日历同步'
-                : '账号认证'
+                : ui.domain
+                  ? '连接与授权'
+                  : '账号认证'
             )}
           >
             {accounts.isSuccess &&
+              !overview &&
               summaryRows.map((row) => (
                 <PluginAccountRow
                   key={row.id}
@@ -461,7 +539,13 @@ export function PluginServiceAccounts({
                     row.status === '已连接' && row.webAuthorization ? '已认证' : row.status
                   )}
                   onManage={() => setDetailsId(row.id)}
-                />
+                >
+                  {ui.domain && (
+                    <Button variant="outlined" onClick={() => setDetailsId(row.id)}>
+                      {interfaceCopy('管理连接')}
+                    </Button>
+                  )}
+                </PluginAccountRow>
               ))}
             {accounts.isError || catalog.isError ? (
               <PluginConnectionMessage
@@ -490,61 +574,111 @@ export function PluginServiceAccounts({
               </PluginConnectionMessage>
             ) : readOnly && !summaryRows.length ? (
               <PluginConnectionMessage>{interfaceCopy('尚未连接账号')}</PluginConnectionMessage>
+            ) : overview ? (
+              <PluginConnectionCard
+                connected={connected}
+                account={
+                  summaryRows.length > 1
+                    ? interfaceCopy('{{count}} 个账号', { count: summaryRows.length })
+                    : first?.label
+                }
+                status={!connected && first ? interfaceCopy(first.status) : undefined}
+                description={
+                  connected && ui.connectedDescription
+                    ? interfaceCopy(ui.connectedDescription)
+                    : undefined
+                }
+                action={{
+                  label: first ? interfaceCopy('管理连接') : connectLabel,
+                  onClick: !first
+                    ? startConnection
+                    : manageInPermissions
+                      ? () => setManaging(true)
+                      : () => setDetailsId(first.id)
+                }}
+              >
+                {permissions}
+              </PluginConnectionCard>
             ) : (
               !readOnly &&
               (!hasConnectionMethods || !hasPrimaryAccount) && (
                 <ConnectAccountRow
                   prompt={!summaryRows.length}
-                  label={interfaceCopy(
-                    hasConnectionMethods && !primaryAvailable
-                      ? '配置日历同步'
-                      : summaryRows.length
-                        ? '连接另一个账号'
-                        : '去认证'
-                  )}
-                  onConnect={() => {
-                    setTarget(undefined);
-                    if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
-                    else setOpen(true);
-                  }}
+                  hint={
+                    ui.domain &&
+                    !summaryRows.length && (
+                      <span className="service-connect-summary">
+                        <Link2 size={19} aria-hidden />
+                        <span>
+                          <strong>{interfaceCopy('{{v0}} 账号', { v0: ui.title })}</strong>
+                          <small>{interfaceCopy('待连接')}</small>
+                          <span>
+                            {interfaceCopy(
+                              hasResourceBrowser
+                                ? '初次连接仅启用仓库和分支读取。'
+                                : '读取已授权账号的会议日程。'
+                            )}
+                          </span>
+                        </span>
+                      </span>
+                    )
+                  }
+                  label={connectLabel}
+                  onConnect={startConnection}
                 />
               )
             )}
           </PluginConnectionSection>
-          {accounts.isSuccess && (!!service || summaryRows.length > 0) && (
-            <PluginAccessPanel
-              title={interfaceCopy(ui.accessTitle ?? '操作授权')}
-              action={interfaceCopy(summaryRows.length && !readOnly ? '管理权限' : '查看权限')}
+          {!overview && permissions}
+          {reviewing && ui.domain ? (
+            <ServiceAccountReview
+              key={reviewing.connectionId}
+              logo={ui.icon}
+              domain={ui.domain}
+              service={ui.title}
+              name={accountName(reviewing.accountLabel, reviewing.connectorId)}
+              active={reviewing.status === 'active'}
+              status={interfaceCopy(statusLabels[reviewing.status])}
+              permissions={reviewing.grantedOperations.map(
+                (id) =>
+                  services
+                    .find((entry) => entry.connectorId === reviewing.connectorId)
+                    ?.operations.find((op) => op.id === id)?.title ?? id
+              )}
+              onClose={() => setDetailsId(undefined)}
+              onDisconnect={
+                !readOnly && isOwner(reviewing)
+                  ? () => disconnect(reviewing.connectionId)
+                  : undefined
+              }
             >
-              {summaryRows.length ? (
-                accountRows()
-              ) : service ? (
-                <PluginOperationList
-                  operations={services.flatMap((entry) =>
-                    entry.operations.map((op) => ({ ...op, id: entry.connectorId + '/' + op.id }))
+              {!readOnly && hasResourceBrowser && (
+                <div className="plugin-service-account-actions">
+                  {reviewing.status === 'active' && browseRepositories(reviewing.connectionId)}
+                  {isOwner(reviewing) && (
+                    <Button
+                      variant="outlined"
+                      disabled={!service}
+                      onClick={() => manageRepositories(reviewing)}
+                    >
+                      {interfaceCopy(reviewing.status === 'active' ? '管理仓库访问' : '重新授权')}
+                    </Button>
                   )}
-                />
-              ) : (
-                <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
+                </div>
               )}
-              {primaryAvailable && secondaryAvailable && !readOnly && (
-                <FormActions>
-                  <Button type="primary" onClick={() => setCalendarOpen(true)}>
-                    {interfaceCopy('配置日历同步')}
-                  </Button>
-                </FormActions>
-              )}
-            </PluginAccessPanel>
-          )}
-          {detailsId && (
-            <Modal
-              open
-              footer={null}
-              title={summaryRows.find((row) => row.id === detailsId)?.label}
-              onCancel={() => setDetailsId(undefined)}
-            >
-              {accountRows(detailsId)}
-            </Modal>
+            </ServiceAccountReview>
+          ) : (
+            detailsId &&
+            summaryRows.some((row) => row.id === detailsId) && (
+              <Modal
+                open
+                footer={null}
+                title={summaryRows.find((row) => row.id === detailsId)?.label}
+                onCancel={() => setDetailsId(undefined)}
+              >
+                {accountRows(detailsId)}
+              </Modal>
+            )
           )}
         </>
       ) : accounts.isPending ? (
@@ -578,44 +712,65 @@ export function PluginServiceAccounts({
         !accounts.isPending &&
         !compact &&
         connectionMethods}
-      {!ConnectionDialog && (
-        <Modal
-          title={
-            <ConnectionDialogTitle mark={ui.icon}>
-              {interfaceCopy(
-                target
-                  ? connections.some(
-                      (item) =>
-                        item.connectionId === target.connectionId && item.status === 'active'
-                    )
-                    ? '管理仓库访问'
-                    : '重新授权'
-                  : '连接账号'
-              )}{' '}
-              · {ui.title}
-            </ConnectionDialogTitle>
-          }
-          open={open}
-          onCancel={() => {
-            if (!busy) setOpen(false);
-          }}
-          closable={!busy}
-          mask={{ closable: !busy }}
-          footer={null}
-          overlaySize="compact"
-          destroyOnHidden
+      {!ConnectionDialog && compact && hasResourceBrowser && open ? (
+        <ConnectionReviewDialog
+          title={interfaceCopy(target ? '管理仓库访问' : '连接账号') + ' · ' + ui.title}
+          busy={busy}
+          onCancel={() => setOpen(false)}
         >
           <ConnectForm
             showTitle={false}
             fixedProvider={provider}
             connection={target}
+            review={{ logo: ui.icon, onClose: () => setOpen(false) }}
             onBusyChange={setBusy}
             onConnected={async () => {
               setOpen(false);
               await refreshAccounts();
             }}
           />
-        </Modal>
+        </ConnectionReviewDialog>
+      ) : (
+        !ConnectionDialog &&
+        !(compact && hasResourceBrowser) && (
+          <Modal
+            title={
+              <ConnectionDialogTitle mark={ui.icon}>
+                {interfaceCopy(
+                  target
+                    ? connections.some(
+                        (item) =>
+                          item.connectionId === target.connectionId && item.status === 'active'
+                      )
+                      ? '管理仓库访问'
+                      : '重新授权'
+                    : '连接账号'
+                )}{' '}
+                · {ui.title}
+              </ConnectionDialogTitle>
+            }
+            open={open}
+            onCancel={() => {
+              if (!busy) setOpen(false);
+            }}
+            closable={!busy}
+            mask={{ closable: !busy }}
+            footer={null}
+            overlaySize="compact"
+            destroyOnHidden
+          >
+            <ConnectForm
+              showTitle={false}
+              fixedProvider={provider}
+              connection={target}
+              onBusyChange={setBusy}
+              onConnected={async () => {
+                setOpen(false);
+                await refreshAccounts();
+              }}
+            />
+          </Modal>
+        )
       )}
       {ConnectionDialog && open && (
         <ConnectionDialog

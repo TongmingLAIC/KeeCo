@@ -1,16 +1,12 @@
+import { catalogDiscoveryTools } from '@keeco/contracts';
 import { modelOperationIds } from './model-routing/tool-contract.js';
 import { sessionToolNamespaces } from './sessions/tool-namespace.js';
 import { meetingTools } from './meeting/tool-contract.js';
-
-/**
- * Explicit, lazy inventory of the current baseline operations. The owning module
- * contains its handlers, business implementation and any private build units.
- * Package identities used by archived tasks are independent of source paths.
- */
+import { desktopFileToolIds, localPathSearchId } from './system-shared/desktop-file-copy.js';
 
 export type BuiltinMigrationStatus = 'migrated' | 'pending';
 
-export interface BuiltinModuleEntry {
+export interface BuiltinModuleDeclaration {
   /** Module identifier used to look up its operations and public entrypoint. */
   readonly module: string;
   /** Public entrypoint (`@keeco/plugins/<module>`). */
@@ -22,20 +18,9 @@ export interface BuiltinModuleEntry {
   readonly owner: string;
   /** Module-owned capability ids; absent until the module owns its catalogue. */
   readonly capabilities?: readonly string[];
-  /** Lazy entry import; throws for rows whose code has not migrated yet. */
-  readonly load: () => Promise<unknown>;
 }
 
-function lazy(importer: () => Promise<unknown>): () => Promise<unknown> {
-  let cached: Promise<unknown> | null = null;
-  return () =>
-    (cached ??= importer().catch((error: unknown) => {
-      cached = null;
-      throw error;
-    }));
-}
-
-export const builtinModules: readonly BuiltinModuleEntry[] = [
+export const builtinModuleDeclarations = [
   {
     module: 'authoring',
     entrypoint: '@keeco/plugins/authoring',
@@ -48,8 +33,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'creation.import',
       'creation.generate',
       'creation.edit'
-    ],
-    load: lazy(() => import('./authoring/index.js'))
+    ]
   },
   {
     module: 'files',
@@ -57,8 +41,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/files',
-    capabilities: ['files.list', 'files.read', 'files.manage'],
-    load: lazy(() => import('@keeco/files'))
+    capabilities: ['files.list', 'files.read', 'files.manage']
   },
   {
     module: 'knowledge',
@@ -66,8 +49,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/knowledge',
-    capabilities: ['knowledge.search', 'knowledge.bases.search', 'knowledge.sources.read'],
-    load: lazy(() => import('./knowledge/index.js'))
+    capabilities: ['knowledge.search', 'knowledge.bases.search', 'knowledge.sources.read']
   },
   {
     module: 'directory',
@@ -75,18 +57,17 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 2,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/directory',
-    capabilities: ['organization.people.search', 'organization.teams.search'],
-    load: lazy(() => import('@keeco/plugins/directory'))
+    capabilities: ['organization.people.search', 'organization.teams.search']
   },
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/sessions',
-    operationCount: sessionToolNamespaces.sessions.length + 9,
+    operationCount: sessionToolNamespaces.sessions.length + 8 + catalogDiscoveryTools.length,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/sessions',
     capabilities: [
       'tools.load',
-      'catalog.search',
+      ...catalogDiscoveryTools,
       'catalog.consult',
       'catalog.result',
       'agent.plan',
@@ -95,8 +76,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'agent.result',
       'intent.suggest',
       ...sessionToolNamespaces.sessions
-    ],
-    load: lazy(() => import('@keeco/plugins/sessions'))
+    ]
   },
   {
     module: 'meeting',
@@ -104,8 +84,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/meeting',
-    capabilities: Object.values(meetingTools),
-    load: lazy(() => import('@keeco/plugins/meeting'))
+    capabilities: Object.values(meetingTools)
   },
   {
     module: 'model-routing',
@@ -113,8 +92,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 2,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/model-routing',
-    capabilities: Object.values(modelOperationIds),
-    load: lazy(() => import('@keeco/plugins/model-routing'))
+    capabilities: Object.values(modelOperationIds)
   },
   {
     module: 'interactions',
@@ -122,8 +100,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/interactions',
-    capabilities: [...sessionToolNamespaces.interactions, 'genui.catalog', 'genui.publish'],
-    load: lazy(() => import('./interactions/index.js'))
+    capabilities: [...sessionToolNamespaces.interactions, 'genui.catalog', 'genui.publish']
   },
   {
     module: 'session-management',
@@ -131,8 +108,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 10,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/session-management',
-    capabilities: sessionToolNamespaces['session-management'],
-    load: lazy(() => import('./session-management/index.js'))
+    capabilities: sessionToolNamespaces['session-management']
   },
   {
     module: 'projects',
@@ -151,8 +127,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.materials.add',
       'project.materials.remove',
       'project.sessions.search'
-    ],
-    load: lazy(() => import('@keeco/plugins/projects'))
+    ]
   },
   {
     module: 'office',
@@ -192,8 +167,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'office.setdefaults',
       'office.previewtemplate',
       'office.use'
-    ],
-    load: lazy(() => import('@keeco/plugins/documents'))
+    ]
   },
   {
     module: 'workspace-files',
@@ -202,11 +176,11 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     status: 'migrated',
     owner: 'packages/plugins/src/modules/workspace-files',
     capabilities: [
-      'local.paths.search',
       'workspace.files.list',
       'workspace.files.read',
       'workspace.files.glob',
       'workspace.files.search',
+      'workspace.files.definition',
       'workspace.files.write',
       'workspace.files.edit',
       'workspace.files.remove',
@@ -215,8 +189,15 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'workspace.files.move',
       'workspace.files.copy',
       'workspace.files.remove_node'
-    ],
-    load: lazy(() => import('./workspace-files/index.js'))
+    ]
+  },
+  {
+    module: 'desktop-files',
+    entrypoint: '@keeco/plugins/system-shared/desktop-files',
+    operationCount: 1 + desktopFileToolIds.length,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/system-shared/desktop-files.ts',
+    capabilities: [localPathSearchId, ...desktopFileToolIds]
   },
   {
     module: 'project-files',
@@ -245,8 +226,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'device.handoff.receive',
       'device.handoff.status',
       'device.handoff.abort'
-    ],
-    load: lazy(() => import('./project-files/index.js'))
+    ]
   },
   {
     module: 'git',
@@ -265,8 +245,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'git.branch_change',
       'git.conflict_resolve',
       'git.operation'
-    ],
-    load: lazy(() => import('./git/index.js'))
+    ]
   },
   {
     module: 'shell',
@@ -274,8 +253,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/shell',
-    capabilities: ['shell.run', 'shell.wait', 'shell.stop'],
-    load: lazy(() => import('./shell/index.js'))
+    capabilities: ['shell.run', 'shell.wait', 'shell.stop']
   },
   {
     module: 'workflows',
@@ -293,8 +271,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'workflow-authoring.snapshot',
       'workflow-authoring.patch',
       'workflow-authoring.check'
-    ],
-    load: lazy(() => import('./workflows/index.js'))
+    ]
   },
   {
     module: 'skills',
@@ -334,8 +311,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'skill_optimize_read',
       'skill_optimize_record_requirements',
       'skill_optimize_configure'
-    ],
-    load: lazy(() => import('./skills/index.js'))
+    ]
   },
   {
     module: 'agents',
@@ -360,8 +336,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'agent_optimize_read',
       'agent_optimize_record_requirements',
       'agent_optimize_configure'
-    ],
-    load: lazy(() => import('./agents/index.js'))
+    ]
   },
   {
     module: 'browser',
@@ -380,8 +355,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'browser.upload',
       'browser.diagnostics',
       'browser.close'
-    ],
-    load: lazy(() => import('./browser/index.js'))
+    ]
   },
   {
     module: 'computer',
@@ -389,8 +363,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 4,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/computer',
-    capabilities: ['computer.open', 'computer.observe', 'computer.act', 'computer.close'],
-    load: lazy(() => import('./computer/index.js'))
+    capabilities: ['computer.open', 'computer.observe', 'computer.act', 'computer.close']
   },
   {
     module: 'research',
@@ -398,8 +371,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 2,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/research',
-    capabilities: ['research.fetch', 'report.html'],
-    load: lazy(() => import('./research/index.js'))
+    capabilities: ['research.fetch', 'report.html']
   },
   {
     module: 'websearch',
@@ -407,8 +379,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 2,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/websearch',
-    capabilities: ['web.search', 'web.fetch'],
-    load: lazy(() => import('./websearch/index.js'))
+    capabilities: ['web.search', 'web.fetch']
   },
   {
     module: 'memory',
@@ -416,8 +387,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 2,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/memory',
-    capabilities: ['memory.read', 'memory.write'],
-    load: lazy(() => import('./memory/index.js'))
+    capabilities: ['memory.read', 'memory.write']
   },
   {
     module: 'automation',
@@ -436,36 +406,16 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'automation.resume',
       'automation.delete',
       'automation.runs'
-    ],
-    load: lazy(() => import('./automation/index.js'))
+    ]
   }
-];
+] as const satisfies readonly BuiltinModuleDeclaration[];
 
-const capabilityOwners = new Map(
-  builtinModules.flatMap((entry) =>
+const capabilityOwners = new Map<string, string>(
+  builtinModuleDeclarations.flatMap((entry) =>
     (entry.capabilities ?? []).map((id) => [id, entry.module] as const)
   )
 );
 
 export function builtinCapabilityOwner(id: string): string | undefined {
   return capabilityOwners.get(id);
-}
-
-export function builtinModule(module: string): BuiltinModuleEntry | undefined {
-  return builtinModules.find((entry) => entry.module === module);
-}
-
-/** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 228;
-
-export function builtinOperationTotal(): number {
-  return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);
-}
-
-export function migratedBuiltinModules(): readonly BuiltinModuleEntry[] {
-  return builtinModules.filter((entry) => entry.status === 'migrated');
-}
-
-export function pendingBuiltinModules(): readonly BuiltinModuleEntry[] {
-  return builtinModules.filter((entry) => entry.status === 'pending');
 }

@@ -45,6 +45,7 @@ export function isPageAccessible(
       return (
         !!scopedApplication &&
         !!scopedPage &&
+        (!scopedPage.requiresSharedSpace || scope.kind !== 'personal') &&
         (!(scopedApplication.requiresOrganization || scopedPage.requiresOrganization) ||
           scope.kind === 'organization') &&
         holdsAny(scope.roles, scopedApplication.entrancePermissions) &&

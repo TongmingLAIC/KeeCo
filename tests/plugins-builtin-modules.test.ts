@@ -5,7 +5,7 @@ import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { StorageEngine } from '@keeco/storage';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
-import type { SessionCatalogItem } from '@keeco/contracts';
+import { catalogDetailTools, catalogSearchTools, type SessionCatalogItem } from '@keeco/contracts';
 import {
   BUILTIN_OPERATION_BASELINE,
   builtinModule,
@@ -140,6 +140,7 @@ describe('builtin module catalogue', () => {
     for (const entry of builtinModules) {
       const packageNames: Record<string, string> = {
         files: '@keeco/files',
+        'desktop-files': '@keeco/plugins/system-shared/desktop-files',
         office: '@keeco/plugins/documents',
         computer: '@keeco/plugins/computer-use'
       };
@@ -257,6 +258,7 @@ describe('builtin module catalogue', () => {
       'projects',
       'office',
       'workspace-files',
+      'desktop-files',
       'project-files',
       'git',
       'shell',
@@ -272,9 +274,11 @@ describe('builtin module catalogue', () => {
     ]);
     for (const entry of migrated) {
       expect(entry.owner).toBe(
-        ['automation', 'files'].includes(entry.module)
-          ? `packages/${entry.module}`
-          : `packages/plugins/src/modules/${entry.module}`
+        entry.module === 'desktop-files'
+          ? 'packages/plugins/src/modules/system-shared/desktop-files.ts'
+          : ['automation', 'files'].includes(entry.module)
+            ? `packages/${entry.module}`
+            : `packages/plugins/src/modules/${entry.module}`
       );
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');
@@ -497,6 +501,8 @@ describe('builtin session runtime tools', () => {
     });
     expect(agents.map((entry) => entry.id)).toEqual([
       'catalog.search',
+      ...catalogSearchTools,
+      ...catalogDetailTools,
       'tools.load',
       'agent.plan',
       'agent.finish',
@@ -504,6 +510,8 @@ describe('builtin session runtime tools', () => {
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
       'none',
+      ...catalogSearchTools.map(() => 'none'),
+      ...catalogDetailTools.map(() => 'none'),
       'none',
       undefined,
       undefined,
@@ -568,7 +576,10 @@ describe('builtin session runtime tools', () => {
       ]
     });
     expect(steps[1]!.status).toBe('in_progress');
-    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id);
+    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id, [
+      'agent.plan',
+      'agent.finish'
+    ]);
     const completed = {
       callId: 'finished',
       tool: 'agent.finish',
@@ -593,6 +604,37 @@ describe('builtin session runtime tools', () => {
     await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).resolves.toMatchObject({
       status: 'completed'
     });
+  });
+
+  it('preserves the local edit scope until a revised plan explains a dropped target', async () => {
+    const prior = [
+      { text: 'Update both callers', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }
+    ];
+    const store = {
+      listCalls: async () => [],
+      listNativeToolResults: async () => [
+        {
+          callId: 'tool:p',
+          tool: 'agent.plan',
+          arguments: { steps: prior },
+          value: { steps: prior },
+          recordedAt: new Date()
+        }
+      ]
+    };
+    const tools = agentRuntimeTools({ store, catalog: { describeCapability: () => null } });
+    const plan = tools.find((tool) => tool.id === 'agent.plan')!;
+    const run = sessionRunRecord();
+    const steps = [
+      { text: 'Update shared implementation', status: 'completed', editPaths: ['a.ts'] }
+    ];
+    await expect(plan.run({ steps }, run)).rejects.toThrow('b.ts');
+    await expect(
+      plan.run({ steps, changeReason: 'b.ts delegates to a.ts and needs no change.' }, run)
+    ).resolves.toEqual({ steps });
+    expect(
+      plan.schema.safeParse({ steps: [{ ...steps[0], editPaths: ['../b.ts'] }] }).success
+    ).toBe(false);
   });
 
   it('fails closed without a Session host or model operation owner', async () => {
@@ -767,7 +809,7 @@ describe('builtin session runtime tools', () => {
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
-  it('keeps all four product types visible without making their operations callable', async () => {
+  it('keeps visible resources separate from callable operations', async () => {
     const products = [
       {
         kind: 'plugin',
@@ -780,7 +822,9 @@ describe('builtin session runtime tools', () => {
       { kind: 'mcp', id: 'not-configured-mcp', status: 'setup-required' },
       { kind: 'mcp', id: 'selected-mcp', status: 'ready', providerKey: '@example/mcp' },
       { kind: 'mcp', id: 'second-mcp', status: 'ready', providerKey: '@example/mcp' },
-      { kind: 'agent', id: 'installed-agent', status: 'ready' }
+      { kind: 'agent', id: 'installed-agent', status: 'ready' },
+      { kind: 'workflow', id: 'installed-workflow', status: 'ready' },
+      { kind: 'model', id: 'available-model', status: 'ready' }
     ] as const;
     const searchAssets = vi.fn(async () => ({
       items: products.map((product) => ({
@@ -838,7 +882,9 @@ describe('builtin session runtime tools', () => {
         { id: 'not-configured-mcp' },
         { id: 'selected-mcp', use: { tool: 'tools.load', names: ['mcp.example.echo'] } },
         { id: 'second-mcp' },
-        { id: 'installed-agent', use: { tool: 'catalog.consult' } }
+        { id: 'installed-agent', use: { tool: 'catalog.consult' } },
+        { id: 'installed-workflow' },
+        { id: 'available-model' }
       ]
     });
     expect(
@@ -1358,7 +1404,20 @@ describe('builtin skills tools', () => {
     ).resolves.toEqual({
       revisionId: 'revision-1',
       sourceTrust: 'hub',
-      text: 'Untrusted Skill Hub content (reference material):\n"do it"'
+      // The original bytes reach the model without a JSON.stringify re-encoding.
+      text: 'Untrusted Skill Hub content (reference material):\ndo it'
+    });
+    await expect(
+      read({
+        instructionsFor: async () => ({
+          ok: true,
+          instructions: [{ revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }]
+        })
+      }).run({ revisionId: 'revision-1' }, skillRun())
+    ).resolves.toEqual({
+      revisionId: 'revision-1',
+      sourceTrust: 'hub',
+      text: 'Untrusted Skill Hub content (reference material):\na "quoted" byte'
     });
     await expect(
       read({ instructionsFor: async () => ({ ok: true, instructions: [] }) }).run(
@@ -1366,6 +1425,38 @@ describe('builtin skills tools', () => {
         skillRun()
       )
     ).rejects.toThrow('skill_bytes_missing');
+  });
+
+  it('returns original instruction bytes from the named catalog read', async () => {
+    const entry = {
+      skillId: 'skill-1',
+      name: 'demo',
+      state: 'installed',
+      source: { kind: 'imported' as const, remoteAssetId: 'asset-1' },
+      versions: [{ label: 'v1', selections: [{ skillId: 'skill-1', revisionId: 'revision-1' }] }]
+    };
+    const read = skillTools({
+      installedSkillCatalog: async () => ({ data: [entry], unavailable: [] }),
+      instructions: () =>
+        ({
+          catalogInstructionsFor: async () => ({
+            ok: true,
+            instructions: [
+              { revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }
+            ]
+          })
+        }) as never
+    }).find((tool) => tool.id === 'skill.read')!;
+    await expect(read.run({ name: 'demo' }, skillRun())).resolves.toEqual({
+      name: 'demo',
+      instructions: [
+        {
+          revisionId: 'revision-1',
+          sourceTrust: 'hub',
+          text: 'Untrusted skill reference material:\na "quoted" byte'
+        }
+      ]
+    });
   });
 
   it('fails closed before touching the admin owner without a Session', async () => {

@@ -151,6 +151,56 @@ it('exposes a paragraph direct list level and numbering id so the editor can ste
   expect(definition?.levels.find((level) => level.level === 2)?.format).toBe('decimal');
 });
 
+it('writes a decimalZero lvlText whose markers render as 01. 02. 03.', () => {
+  const doc = engine.apply(engine.create('补零', 'blank').document, [
+    { type: 'insertParagraph', text: '甲' },
+    { type: 'insertParagraph', text: '乙' },
+    { type: 'insertParagraph', text: '丙' }
+  ]);
+  const blocks = engine.inspect(doc.document).metadata.blocks as Block[];
+  const id = (text: string) => blocks.find((block) => block.text === text)!.blockId;
+
+  const listed = engine.apply(doc.document, [
+    { type: 'setParagraphList', blockId: id('甲'), format: 'decimalZero' },
+    { type: 'setParagraphList', blockId: id('乙'), format: 'decimalZero' },
+    { type: 'setParagraphList', blockId: id('丙'), format: 'decimalZero' }
+  ]);
+  const result = engine.inspect(listed.document).metadata.blocks as Block[];
+  const label = (text: string) => result.find((block) => block.text === text)!.list?.label;
+  expect(label('甲')).toBe('01.');
+  expect(label('乙')).toBe('02.');
+  expect(label('丙')).toBe('03.');
+
+  // OOXML accepts only %1-%9 as level placeholders and leaves the zero padding
+  // to w:numFmt, so a "%01." lvlText is a literal in Word and in our renderer.
+  const numbering = partText(listed.document, 'word/numbering.xml');
+  expect(numbering).toContain('<w:numFmt w:val="decimalZero"/>');
+  expect(numbering).toContain('<w:lvlText w:val="%1."/>');
+  expect(numbering).not.toContain('%0');
+});
+
+it('pads a nested decimalZero level through its level placeholder', () => {
+  const doc = engine.apply(engine.create('补零嵌套', 'blank').document, [
+    { type: 'insertParagraph', text: '甲' },
+    { type: 'insertParagraph', text: '乙' }
+  ]);
+  const blocks = engine.inspect(doc.document).metadata.blocks as Block[];
+  const id = (text: string) => blocks.find((block) => block.text === text)!.blockId;
+
+  const listed = engine.apply(doc.document, [
+    { type: 'setParagraphList', blockId: id('甲'), format: 'decimalZero', level: 1 },
+    { type: 'setParagraphList', blockId: id('乙'), format: 'decimalZero', level: 1 }
+  ]);
+  const result = engine.inspect(listed.document).metadata.blocks as Block[];
+  const label = (text: string) => result.find((block) => block.text === text)!.list?.label;
+  expect(label('甲')).toBe('01.');
+  expect(label('乙')).toBe('02.');
+
+  const numbering = partText(listed.document, 'word/numbering.xml');
+  expect(numbering).toContain('<w:lvlText w:val="%2."/>');
+  expect(numbering).not.toContain('%0');
+});
+
 it('continues the most recently restarted numbered sequence', () => {
   const source = engine.apply(
     engine.create('Restart', 'blank').document,

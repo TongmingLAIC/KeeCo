@@ -889,7 +889,7 @@ class TrustedHttpFacilityInstrumentedTest {
      * public self-signed test certificate — never a business key — and its
      * PEM text is never logged.
      */
-    private fun serverSslContext(): SSLContext {
+    internal fun serverSslContext(): SSLContext {
         val fingerprint = testCertificate().encoded.let { encoded ->
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(encoded)
             digest.joinToString(":") { byte -> "%02X".format(byte) }
@@ -915,7 +915,7 @@ class TrustedHttpFacilityInstrumentedTest {
      * platform hostname verifier stays installed (the certificate's SAN is
      * 127.0.0.1) and nothing global is touched.
      */
-    private fun testPinnedConnectionFactory(): TrustedQuickJsEngine.ConnectionFactory {
+    internal fun testPinnedConnectionFactory(): TrustedQuickJsEngine.ConnectionFactory {
         val keyStore = KeyStore.getInstance(KeyStore.getDefaultType())
         keyStore.load(null, null)
         keyStore.setCertificateEntry("keeco-test-tls", testCertificate())
@@ -937,7 +937,7 @@ class TrustedHttpFacilityInstrumentedTest {
      * by [stop]; every thread is a daemon. The per-connection [handler] owns
      * its socket's staging (never the test body).
      */
-    private class TlsPeer(
+    internal class TlsPeer(
         sslContext: SSLContext,
         private val handler: (SSLSocket) -> Unit
     ) {

@@ -5,6 +5,7 @@ import './BrandLogoAvatar.css';
 interface BrandLogoAvatarProps {
   logo?: BrandLogoRecord | null;
   label?: string;
+  size?: number;
   className?: string;
   imgClassName?: string;
   fallbackClassName?: string;
@@ -15,6 +16,7 @@ interface BrandLogoAvatarProps {
 export function BrandLogoAvatar({
   logo,
   label,
+  size,
   className = '',
   imgClassName = '',
   fallbackClassName = '',
@@ -38,6 +40,8 @@ export function BrandLogoAvatar({
         <img
           className={`keeco-brand-logo-img ${imgClassName}`.trim()}
           src={logo.src}
+          width={size}
+          height={size}
           alt=""
           loading="lazy"
           onError={onError}

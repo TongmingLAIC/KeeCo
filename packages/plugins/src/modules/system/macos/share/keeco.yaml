@@ -1,0 +1,79 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: macos-share
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 文件分享
+  description: 由你确认后，将授权目录中的原文件或 KeeCo 文件交给 macOS 分享菜单。由你选择收件人并发送，KeeCo 无法确认送达。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: macOS file sharing
+      description: Confirm before handing a file from an authorized local folder or KeeCo to the macOS share menu. You choose the recipient and send the file. Delivery is unverified.
+  tags:
+    zh-CN:
+      - macOS
+      - 分享
+      - 系统分享菜单
+    en:
+      - macOS
+      - Share
+      - Share menu
+spec:
+  patches:
+    insert:
+      - id: keeco-system-macos-share
+        name: '@keeco/plugins/macos-share'
+  platforms:
+    - macos
+  operations:
+    file.share:
+      kind: application
+      entry: keeco-system-macos-share
+      version: 1.0.0
+      title: 交给系统分享菜单
+      description: 由你从系统菜单中选择应用和收件人。交接后请在系统中核对，取消不会重新发起。
+      operation: file.share
+      availability: host
+      effect: external-unknown
+      permissions:
+        files:
+          resourceType: files
+          action: files.read
+    os.share.file:
+      kind: application
+      entry: keeco-system-macos-share
+      version: 1.0.0
+      title: 分享本机原文件
+      description: 仅交接你确认的单个文件，由 macOS 分享菜单处理。不会自动发送。
+      operation: os.share.file
+      availability: host
+      effect: external-unknown
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+        projects:
+          resourceType: projects
+          action: projects.files.read
+  publicActions:
+    os.share.file:
+      order: 1
+      requirements: 需要当前会话读取所选文件夹的权限。项目目录还需项目文件读取权限。由你在 macOS 分享菜单中选择应用并发送。
+      metadata:
+        i18n:
+          en:
+            title: Share a local original
+            description: Confirm the original file to hand it off to the macOS share menu. Sending is unconfirmed.
+            requirements: Allow this session to read the selected folder. Project folders also require project file read access. Choose an app and send from the macOS share menu.
+    file.share:
+      order: 2
+      requirements: 需要读取所选 KeeCo 文件的权限。由你在 macOS 分享菜单中选择应用并发送。
+      metadata:
+        i18n:
+          en:
+            title: Share a KeeCo file
+            description: Hand off a single document to the macOS share menu. KeeCo cannot verify delivery.
+            requirements: Allow reading the selected KeeCo file. Choose an app and send from the macOS share menu.

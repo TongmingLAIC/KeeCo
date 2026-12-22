@@ -1,5 +1,5 @@
 import { createServer, request } from 'node:http';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,10 @@ import {
   STDIO_PROFILE_ID,
   STDIO_PROFILE_VERSION
 } from '@keeco/agent-runtime';
-import { seatbeltStdioProfile } from '../packages/agent-runtime/src/execution/sandbox-policy.js';
+import {
+  seatbeltStdioProfile,
+  writeStdioSeatbelt
+} from '../packages/agent-runtime/src/execution/sandbox-policy.js';
 it('does not grant IPC or other runtime images without explicit host configuration', () => {
   const base = { denyRead: [], readRoots: ['/tmp'], writeRoots: ['/tmp'] };
   expect(seatbeltStdioProfile(base)).not.toContain('unix-socket');
@@ -21,6 +24,67 @@ it('does not grant IPC or other runtime images without explicit host configurati
   expect(seatbeltStdioProfile({ ...base, runtimeExecutables: ['/fixed/runtime'] })).toContain(
     '(literal (param "EXEC0"))'
   );
+});
+it('remaps privateSocketWriteRoot after writeRoots deduplication and rejects / or empty targets', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'keeco-seatbelt-policy-'));
+  try {
+    const shifted = writeStdioSeatbelt(scratch, {
+      agentBin: '/usr/bin/env',
+      denyRead: [],
+      readRoots: ['/tmp/work'],
+      writeRoots: ['/tmp/work', '/tmp/work', '/tmp/sock', '/tmp/other'],
+      privateSocketWriteRoot: 2
+    });
+    const shiftedProfile = await readFile(shifted.profilePath, 'utf8');
+    expect(shifted.argvPrefix).toContain('W1=/tmp/sock');
+    expect(shifted.argvPrefix).toContain('W2=/tmp/other');
+    expect(shiftedProfile).toContain('(remote unix-socket (subpath (param "W1")))');
+    expect(shiftedProfile).not.toContain('(remote unix-socket (subpath (param "W2")))');
+
+    const trailing = writeStdioSeatbelt(scratch, {
+      agentBin: '/usr/bin/env',
+      denyRead: [],
+      readRoots: ['/tmp/work'],
+      writeRoots: ['/tmp/work', '/tmp/work', '/tmp/sock'],
+      privateSocketWriteRoot: 2
+    });
+    const trailingProfile = await readFile(trailing.profilePath, 'utf8');
+    expect(trailing.argvPrefix).toContain('W1=/tmp/sock');
+    expect(trailingProfile).toContain('(remote unix-socket (subpath (param "W1")))');
+
+    const filteredPrefix = writeStdioSeatbelt(scratch, {
+      agentBin: '/usr/bin/env',
+      denyRead: [],
+      readRoots: ['/tmp/work'],
+      writeRoots: ['/', '', '/tmp/sock', '/tmp/other'],
+      privateSocketWriteRoot: 2
+    });
+    const filteredProfile = await readFile(filteredPrefix.profilePath, 'utf8');
+    expect(filteredPrefix.argvPrefix).toContain('W0=/tmp/sock');
+    expect(filteredProfile).toContain('(remote unix-socket (subpath (param "W0")))');
+
+    expect(() =>
+      writeStdioSeatbelt(scratch, {
+        agentBin: '/usr/bin/env',
+        denyRead: [],
+        readRoots: ['/tmp/work'],
+        writeRoots: ['/', '/tmp/sock'],
+        privateSocketWriteRoot: 0
+      })
+    ).toThrow('private socket root cannot be /');
+
+    expect(() =>
+      writeStdioSeatbelt(scratch, {
+        agentBin: '/usr/bin/env',
+        denyRead: [],
+        readRoots: ['/tmp/work'],
+        writeRoots: ['', '/tmp/sock'],
+        privateSocketWriteRoot: 0
+      })
+    ).toThrow('private socket root must be a host write root');
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });
 it.skipIf(!probePlatformIsolation().osIsolation)(
   'mediates model credentials, refuses other models/anonymous proxy callers and confines private IPC',

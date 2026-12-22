@@ -195,6 +195,23 @@ describe('data: personal local device trust pairing invitations', () => {
         })
       ).rejects.toMatchObject({ code: 'PAIRING_EXPIRED' });
 
+      // A stored expiry that cannot be parsed is expired, never open-ended.
+      const corrupted = await ctx.trust.createPairingInvitation({
+        token,
+        purpose: 'device-connect'
+      });
+      await ctx.db.query(
+        "UPDATE identity_pairing_invitations SET expires_at='not-a-timestamp' WHERE id=?",
+        [corrupted.invitationId]
+      );
+      await expect(
+        ctx.trust.consumePairingInvitation({
+          code: corrupted.code,
+          deviceKey: 'corrupt-taker',
+          metadata: metadata('corrupt-taker')
+        })
+      ).rejects.toMatchObject({ code: 'PAIRING_EXPIRED' });
+
       const revoked = await ctx.trust.createPairingInvitation({ token, purpose: 'device-connect' });
       await ctx.trust.revokePairingInvitation({ token, invitationId: revoked.invitationId });
       // Revoking again is idempotent, not an error.

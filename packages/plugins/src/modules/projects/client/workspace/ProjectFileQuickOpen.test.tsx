@@ -116,7 +116,7 @@ it('searches references alongside files and opens the reference instead of a fil
   );
   await screen.findByText('2 个匹配');
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '需求' } });
-  expect(screen.getByText('项目参考 · 固定 v2')).toBeTruthy();
+  expect(screen.getByText('项目参考 · 固定 v2 · 已有新版本 v3')).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
   expect(referenceOpen).toHaveBeenCalledWith('project', 'reference', '需求说明.md');
   expect(fileOpen).not.toHaveBeenCalled();

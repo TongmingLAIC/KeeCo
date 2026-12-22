@@ -3,7 +3,11 @@ import { mkdtemp, rm, writeFile, symlink, chmod, readFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
-import { createStandardStdioHost, type InstalledMcpArtifactPort } from '@keeco/protocol-mcp';
+import {
+  createStandardStdioHost,
+  McpBoundaryError,
+  type InstalledMcpArtifactPort
+} from '@keeco/protocol-mcp';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import { invocation } from './fixtures/mcp-host/helpers.js';
 
@@ -208,4 +212,51 @@ it('runs a package-relative executable after preparation, without assigning sema
     context
   );
   expect(result.args).toEqual([result.env.PLUGIN_ROOT, '${UNKNOWN}']);
+});
+
+it('refuses inherited Object.prototype command names as McpBoundaryError instead of TypeError', async () => {
+  const f = await fixture();
+  for (const command of ['toString', 'constructor', 'valueOf']) {
+    let observed: unknown;
+    try {
+      await f.host.prepare(f.context, { type: 'stdio', command }, f.signal);
+    } catch (error) {
+      observed = error;
+    }
+    expect(observed, command).toBeInstanceOf(McpBoundaryError);
+    expect((observed as McpBoundaryError).code, command).toBe('executable_not_approved');
+  }
+});
+
+it('rejects NaN, non-finite, and fractional asset.sizeBytes before opening any artifact reader', async () => {
+  const f = await fixture();
+  let readerOpened = 0;
+  const host = createStandardStdioHost({
+    ...f.options,
+    root: join(f.root, 'bad-size'),
+    artifacts: {
+      openReader: async (...args) => {
+        readerOpened += 1;
+        return f.options.artifacts.openReader(...args);
+      }
+    }
+  });
+  for (const badSize of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+    let observed: unknown;
+    try {
+      await host.prepare(
+        {
+          ...f.context,
+          assets: [{ ...f.context.assets[0]!, sizeBytes: badSize }]
+        },
+        f.config,
+        f.signal
+      );
+    } catch (error) {
+      observed = error;
+    }
+    expect(observed, String(badSize)).toBeInstanceOf(McpBoundaryError);
+    expect((observed as McpBoundaryError).code, String(badSize)).toBe('package_resource_limit');
+  }
+  expect(readerOpened).toBe(0);
 });

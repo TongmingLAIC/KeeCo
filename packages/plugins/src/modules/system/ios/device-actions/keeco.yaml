@@ -1,0 +1,150 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-device-actions
+  version: 1.2.0
+  icon: icon.svg
+  title: iOS 设备状态与权限
+  description: 查看设备状态、系统授权和最近访问记录。你可在插件页面申请权限、调整数据访问范围。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Device status and permissions
+      description: Check device status, permissions and recent access. Request permissions or change data access limits on the plugin page.
+  tags:
+    zh-CN:
+      - iOS
+      - 系统操作
+      - 手机状态
+    en:
+      - iOS
+      - System actions
+      - Phone status
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-device-actions
+        name: '@keeco/plugins/ios-device-actions'
+  platforms: [ios]
+  operations:
+    status.read:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 读取手机状态
+      description: 读取电量、网络类型、时区和系统版本等手机状态。
+      operation: status.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/status.read
+      permissions:
+        device:
+          resourceType: device
+          action: status.read
+    access.read:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 查看系统授权状态
+      description: 列出各项系统授权现在是否已经允许。只看状态，不会弹出系统授权。
+      operation: access.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/access.read
+      permissions:
+        device:
+          resourceType: device
+          action: access.read
+    access.request:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 请求系统授权
+      description: 由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。
+      operation: access.request
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/access.request
+      permissions:
+        device:
+          resourceType: device
+          action: access.request
+    access.select:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 调整部分授权
+      description: 部分授权时，由你在系统选择器中调整照片和视频，或选择可访问的联系人。只记录是否打开，不读取选中项。
+      operation: access.select
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/access.select
+      permissions:
+        device:
+          resourceType: device
+          action: access.select
+    access.minimum:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 按需申请系统授权
+      description: 首次授权时，仅请求添加日历事件或照片，不申请读取。记录系统实际返回的授权范围。
+      operation: access.minimum
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/access.minimum
+      permissions:
+        device:
+          resourceType: device
+          action: access.minimum
+    scope.read:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 查看读取范围
+      description: 查看你给各类手机数据设定的读取范围。
+      operation: scope.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/scope.read
+      permissions:
+        device:
+          resourceType: device
+          action: scope.read
+    scope.write:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 设定读取范围
+      description: 由你在插件页面上设定各类手机数据的读取范围。智能体不能修改它。
+      operation: scope.write
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/scope.write
+      permissions:
+        device:
+          resourceType: device
+          action: scope.write
+    accesses.read:
+      kind: application
+      entry: keeco-system-ios-device-actions
+      version: 1.0.0
+      title: 查看最近访问
+      description: 仅限你本人查看这台设备的近期操作结果和读取数量，不保存文件内容或分享正文。
+      operation: accesses.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/accesses.read
+      permissions:
+        device:
+          resourceType: device
+          action: accesses.read

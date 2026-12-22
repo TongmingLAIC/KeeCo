@@ -138,7 +138,12 @@ export function createStandardStdioHost(options: {
     for (const asset of context.assets) {
       signal.throwIfAborted();
       inventoryPath(asset.path);
-      if (paths.has(asset.path) || asset.sizeBytes > 2 * 1024 * 1024 || asset.sizeBytes < 0)
+      if (
+        paths.has(asset.path) ||
+        !Number.isSafeInteger(asset.sizeBytes) ||
+        asset.sizeBytes > 2 * 1024 * 1024 ||
+        asset.sizeBytes < 0
+      )
         fail('package_resource_limit');
       paths.add(asset.path);
       total += asset.sizeBytes;
@@ -241,8 +246,11 @@ export function createStandardStdioHost(options: {
       if (!contained(root, await realpath(entry))) fail('package_path_denied');
       await chmod(entry, 0o500);
     } else {
-      const approved = options.executables[config.command];
-      if (!approved || !isAbsolute(approved.entry)) fail('executable_not_approved');
+      const approved = Object.hasOwn(options.executables, config.command)
+        ? options.executables[config.command]
+        : undefined;
+      if (!approved || typeof approved.entry !== 'string' || !isAbsolute(approved.entry))
+        fail('executable_not_approved');
       entry = await realpath(approved.entry);
       prefix = approved.args ?? [];
     }
