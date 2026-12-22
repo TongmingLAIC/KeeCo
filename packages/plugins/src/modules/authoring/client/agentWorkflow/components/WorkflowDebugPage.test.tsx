@@ -2,7 +2,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkflowObservationTimelineEvent } from '@keeco/shared/api';
+import type {
+  WorkflowEffectJournalView,
+  WorkflowObservationTimelineEvent
+} from '@keeco/shared/api';
 import { WorkflowDebugPage } from './WorkflowDebugPage';
 
 vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
@@ -23,7 +26,7 @@ const timeline: WorkflowObservationTimelineEvent[] = [
   { kind: 'execution', at: '2026-09-08T07:16:30Z' }
 ];
 
-function renderPage() {
+function renderPage(effects: WorkflowEffectJournalView[] = []) {
   return render(
     <AntApp>
       <MemoryRouter>
@@ -38,7 +41,7 @@ function renderPage() {
           nodeIO={[]}
           outputs={[]}
           timeline={timeline}
-          effects={[]}
+          effects={effects}
           inputText=""
           submittedInput=""
           onInputText={() => {}}
@@ -70,5 +73,40 @@ describe('WorkflowDebugPage', () => {
       .filter((value): value is string => Boolean(value));
     expect(times).toContain('2026-09-08T07:15:00Z');
     expect(times).toContain('2026-09-08T07:16:30Z');
+  });
+
+  it('distinguishes an idempotent write from an external effect', async () => {
+    renderPage([
+      {
+        id: 'effect-idempotent',
+        nodeRunId: 'run-1',
+        class: 'idempotent',
+        status: 'applied',
+        requestDigest: 'digest-1',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-09-08T07:15:00Z',
+        updatedAt: '2026-09-08T07:15:00Z'
+      },
+      {
+        id: 'effect-external',
+        nodeRunId: 'run-2',
+        class: 'external-unknown',
+        status: 'applied',
+        requestDigest: 'digest-2',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-09-08T07:16:00Z',
+        updatedAt: '2026-09-08T07:16:00Z'
+      }
+    ]);
+    fireEvent.click(screen.getByRole('tab', { name: '调用过程' }));
+    // The server only journals side effects (none are filtered out), so each is
+    // either idempotent or external-unknown; labelling every row 外部操作 would
+    // misdescribe a retry-safe write as an unverifiable external one.
+    const rows = await screen.findAllByRole('listitem');
+    const text = rows.map((row) => row.textContent ?? '').join('\n');
+    expect(text).toMatch(/可重复写入/);
+    expect(text).toMatch(/外部影响/);
   });
 });
