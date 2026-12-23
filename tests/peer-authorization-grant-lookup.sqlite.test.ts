@@ -148,6 +148,42 @@ describe('PeerAuthorizationStore exact grant lookups beyond 100 grants', () => {
     expect(await h.auth.grantById(h.pairingId, newEntityId())).toBeNull();
   });
 
+  it('fails closed on a grant whose stored expiry cannot be parsed', async () => {
+    const h = await openPairedHarness();
+    const sessionId = newEntityId();
+    const target = await h.auth.approve(
+      h.boot.token,
+      {
+        pairingId: h.pairingId,
+        resourceId: h.local.deviceId,
+        action: 'session.access',
+        session: { sessionIds: [sessionId], actions: ['read', 'input.submit'] },
+        purpose: 'long-lived active session',
+        ttlSeconds: 86_400
+      },
+      async () => {}
+    );
+    const issued = await h.auth.issue(h.local.deviceId, h.peer, h.pairingId, target.id);
+    const binding = {
+      pairingId: h.pairingId,
+      grantId: target.id,
+      revision: target.revision,
+      deviceId: h.peer.deviceId,
+      sessionId
+    };
+    expect(await h.auth.permitsSession(binding)).toBe(true);
+
+    await h.db.query("UPDATE identity_peer_grants SET expires_at='not-a-timestamp' WHERE id=?", [
+      target.id
+    ]);
+    expect(await h.auth.permitsSession(binding)).toBe(false);
+    await expect(h.auth.issue(h.local.deviceId, h.peer, h.pairingId, target.id)).rejects.toThrow(
+      'peer_grant_unavailable'
+    );
+    await expect(
+      h.auth.authorize(h.local.deviceId, h.peer, issued.token, h.local.deviceId, 'session.access')
+    ).rejects.toThrow('peer_resource_denied');
+  });
 
   it('keeps active grants usable across approve, permitsSession, visible, issue, and authorize after >100 newer revoked grants', async () => {
     const h = await openPairedHarness();

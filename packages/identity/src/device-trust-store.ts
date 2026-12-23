@@ -209,7 +209,7 @@ function invitationOf(row: Row): InvitationRow {
 function mapInvitationState(row: InvitationRow, now: string): never {
   if (row.revoked_at) throw new DeviceTrustError('PAIRING_REVOKED');
   if (row.consumed_at) throw new DeviceTrustError('PAIRING_ALREADY_USED');
-  if (row.expires_at <= now) throw new DeviceTrustError('PAIRING_EXPIRED');
+  if (isExpiredTimestamp(row.expires_at, now)) throw new DeviceTrustError('PAIRING_EXPIRED');
   if (row.attempts >= row.max_attempts) throw new DeviceTrustError('PAIRING_TOO_MANY_ATTEMPTS');
   throw new DeviceTrustError('PAIRING_NOT_FOUND');
 }
@@ -411,7 +411,7 @@ export class DeviceTrustStore
     const effective = await this.effective();
     const row = (
       await this.engine.query(
-        `SELECT s.account_id,s.device_id FROM identity_account_sessions s
+        `SELECT s.account_id,s.device_id,s.expires_at FROM identity_account_sessions s
          JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
          JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
          JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
@@ -419,7 +419,8 @@ export class DeviceTrustStore
         [this.identityCrypto.sha256Hex(token), effective]
       )
     ).rows[0];
-    if (!row) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    if (!row || isExpiredTimestamp(String(row['expires_at']), effective))
+      throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
     return { account_id: String(row['account_id']), device_id: String(row['device_id']) };
   }
 
@@ -524,7 +525,7 @@ export class DeviceTrustStore
     if (
       invitation.revoked_at ||
       invitation.consumed_at ||
-      invitation.expires_at <= observed ||
+      isExpiredTimestamp(invitation.expires_at, observed) ||
       invitation.attempts >= invitation.max_attempts
     )
       mapInvitationState(invitation, observed);
