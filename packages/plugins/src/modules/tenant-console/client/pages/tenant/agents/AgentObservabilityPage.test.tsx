@@ -470,6 +470,39 @@ describe('AgentObservabilityPage', () => {
     expect(text).toContain('外部影响');
   });
 
+  it('labels a resolved-but-unattested effect instead of leaking its outcome code', () => {
+    // status is `resolved_outcome ?? row.status`, and a resolution
+    // (workflow_effect_resolutions) need not carry an attestation, so the
+    // standalone step sees status='confirmed_applied' with no attestation. The
+    // local label map must still name it instead of printing the raw code.
+    observation.nodeRuns = [];
+    journal.effects = [
+      {
+        id: 'effect-resolved',
+        nodeRunId: 'run-1',
+        class: 'external-unknown',
+        status: 'confirmed_applied',
+        requestDigest: 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        attemptNumber: 1,
+        version: 2,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:00:00Z'
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('已核验发生');
+    expect(text).not.toContain('confirmed_applied');
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
