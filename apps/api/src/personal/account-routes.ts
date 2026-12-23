@@ -1,10 +1,13 @@
+import repositories, {
+  type RepositoryProvider
+} from '@keeco/plugins/composition/bindings/repository.provider';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { createGovernedVideoGateway } from '@keeco/execution-plane';
 import {
   ModelDescriptorRevisionService,
   modelCheckRequest,
   startVideoGatewayPump
 } from '@keeco/model-gateway';
-import { ModelPublicationSource } from '@keeco/plugins/composition';
 import { registerNativeMediaRoutes } from '../gateway-native.js';
 import { createPeerConnectivityPlugin } from '../local-peer-relay.js';
 import { localModelStoreAuthority } from '../model-store-authority.js';
@@ -23,7 +26,6 @@ import { mountLocalAgentAttachments } from '../local-agent-attachments.js';
 import { localDataGateway, localModelGovernance } from '../local-data-models.js';
 import { localFileArtifacts, readLocalReport } from '../local-file-artifacts.js';
 import { unavailableHostFeatures } from '../host-feature-availability.js';
-import { ArkModelConnection } from '@keeco/plugins/volcengine-ark/service';
 import { registerPeerConnectionRoutes } from '../peer-connections.js';
 import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
 import { readSessionToken } from '../session-auth.js';
@@ -102,7 +104,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       const work = () =>
         d.localFileAdmission!({ kind: 'human', principal }, actor, capability, args, action);
       return typeof attachmentId === 'string'
-        ? d.whiteboardMaterial.read(actor, attachmentId, () =>
+        ? d.materialAccess.read(actor, attachmentId, () =>
             d.meetingAudio.read(actor, attachmentId, work)
           )
         : work();
@@ -121,7 +123,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
           await d.localFileAdmission(
             { kind: 'human', principal },
             actor,
-            'files.read',
+            resourceOperation('readFile'),
             { attachmentId: id },
             async () => {}
           );
@@ -194,12 +196,16 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     });
     const modelSourceAuthority = localModelStoreAuthority(resolveActor);
     const modelDescriptors = new ModelDescriptorRevisionService(catalog);
-    const modelStoreSource = new ModelPublicationSource(
-      d.runtime.context.pluginResources.catalog,
-      modelDescriptors,
-      modelSourceAuthority
-    );
-    d.runtime.context.pluginResources.attachModelSource(modelStoreSource);
+    const modelStoreSource =
+      d.runtime.context.pluginResources.attachModelSource &&
+      d.runtime.context.pluginResources.ModelPublicationSource
+        ? new d.runtime.context.pluginResources.ModelPublicationSource(
+            d.runtime.context.pluginResources.catalog,
+            modelDescriptors,
+            modelSourceAuthority
+          )
+        : null;
+    if (modelStoreSource) d.runtime.context.pluginResources.attachModelSource?.(modelStoreSource);
     let videoGateway = d.localVideoGateway;
     if (secrets) {
       const credentials = new ProviderCredentialResolver(await secrets.box());
@@ -240,14 +246,16 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       terminalHomeDirectory() !== userInfo().homedir;
     models = {
       authority: modelSourceAuthority,
-      publication: {
-        source: modelStoreSource,
-        descriptors: modelDescriptors,
-        admin: async () => false
-      },
+      publication: modelStoreSource
+        ? {
+            source: modelStoreSource,
+            descriptors: modelDescriptors,
+            admin: async () => false
+          }
+        : null,
       catalog: {
         ...(videoGateway ? { videoGateway } : {}),
-        ...(isolatedDesktop ? { arkConnection: new ArkModelConnection() } : {}),
+        localConnections: !!isolatedDesktop,
         service: modelService,
         graphs: managementStores.modelGraphs,
         checkModel: async (actor, identifier, signal) => {
@@ -278,7 +286,9 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
         // speech model's voices can never be matched again, so they are forgotten.
         onSpeechModelRemoved: async (request, modelId) => {
           const owner = request.localActor;
-          if (owner) await d.knowledgePlans?.forgetSpeechModel(owner, modelId);
+          if (owner)
+            for (const producer of d.producers.values())
+              await producer.onSpeechModelRemoved?.(owner, modelId);
         },
         connected: {
           list: (actor, operation) =>
@@ -294,29 +304,24 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       resolveReadiness: () => nativeRuntimeModeReadiness(false)
     });
   }
-  d.product.connectors({
-    repositoryOAuth: {
-      prepareConnection: (_, actor, connector) =>
-        d.prepareConnectionProvider(
-          actor,
-          connector === 'feishu-calendar'
-            ? 'feishu'
-            : connector === 'tencent-meeting-cli' || connector === 'tencent-meeting-calendar'
-              ? 'tencent-meeting'
-              : connector
-        ),
-      configs: repositoryOAuthConfigs,
-      hosting: {
-        github: { ...repositoryDns, ...options.repositoryHosting?.github },
-        gitee: { ...repositoryDns, ...options.repositoryHosting?.gitee }
-      }
-    },
-    connections,
-    projects,
-    readToken: readConnectionToken,
-    // 新连接面（§6）接管 GET /api/v1/connections 并并入旧行。
-    omitListRoute: true
-  });
+  if (connections)
+    d.product.connectors({
+      repositoryOAuth: {
+        prepareConnection: (_, actor, connector) => d.prepareConnectionProvider(actor, connector),
+        configs: repositoryOAuthConfigs,
+        hosting: Object.fromEntries(
+          (repositories as readonly RepositoryProvider[]).map(({ id }) => [
+            id,
+            { ...repositoryDns, ...options.repositoryHosting?.[id] }
+          ])
+        )
+      },
+      connections,
+      projects,
+      readToken: readConnectionToken,
+      // 新连接面（§6）接管 GET /api/v1/connections 并并入旧行。
+      omitListRoute: true
+    });
   // P1 production outbound enrollment (2026-10-18): the WRITE half of the
   // same durable registry the delegation dispatch reads. Session-gated by
   // app-core (no public exemption); the credential facts — generation,
@@ -330,7 +335,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     return flow;
   };
   const prepareLink = async (request: FastifyRequest) => {
-    if (!(await d.starmap(request))) throw new PluginUnavailableError('KeeCo 织星');
+    if (!(await d.enterpriseLink(request))) throw new PluginUnavailableError('KeeCo 织星');
   };
   d.product.outboundEnrollment({
     requireActive: prepareLink,
@@ -345,7 +350,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
   registerLocalAccountConnection(app, {
     flow: enterpriseFlow,
-    installed: () => d.hostInstallationIds.has(d.starmapPlugin.packageKey),
+    installed: () => !!d.starmapPlugin && d.hostInstallationIds.has(d.starmapPlugin.packageKey),
     prepare: prepareLink,
     actor: host.actor,
     coordinate: (work) => d.database.coordinate('account-connection', work)
@@ -353,7 +358,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   registerDeviceDiscoveryRoutes(app, {
     actor: host.actor,
     discovery: async (request) =>
-      outboundSealer && (await d.starmap(request)) && d.runtime.context.get('peerConnections')
+      outboundSealer && (await d.peerConnections(request))
         ? d.runtime.context.deviceDiscovery
         : undefined
   });
@@ -371,9 +376,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     token: (request) => readSessionToken(request.headers.cookie, config.identity.cookieName) ?? '',
     vaultAvailable: () => Boolean(outboundSealer),
     service: async (request) =>
-      outboundSealer && (await d.starmap(request))
-        ? d.runtime.context.get('peerConnections')?.service
-        : undefined
+      outboundSealer ? (await d.peerConnections(request))?.service : undefined
   });
   registerLocalAccountResources(app, {
     requireActive: enterpriseFlow,

@@ -1,5 +1,5 @@
 import type { RunRecord } from '@keeco/agent-runtime';
-import type { officeUseAuthorizer } from '@keeco/plugins/documents';
+import type { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import type { ResidentAgentStore } from '../resident-agent-store.js';
 
 export function residentDocumentRead(

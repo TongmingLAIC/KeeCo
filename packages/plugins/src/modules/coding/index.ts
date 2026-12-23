@@ -5,7 +5,7 @@ import {
   type AssetLocalization,
   type InstalledSkillEntry
 } from '@keeco/contracts';
-import { loadAuthoringSkillDocument } from '@keeco/authoring-guidance';
+import { loadPackagedSkillDocument } from '@keeco/imports/packaged-skill';
 import {
   SkillError,
   instructionSkillManifest,
@@ -25,7 +25,7 @@ export interface CodingSkillDefinition extends Omit<AssetLocalization, 'name' | 
   instruction: string;
 }
 function loadCodingSkill(slug: string) {
-  const { skill, frontmatter } = loadAuthoringSkillDocument(
+  const { skill, frontmatter } = loadPackagedSkillDocument(
     new URL(`../../../src/modules/coding/skills/${slug}/SKILL.md`, import.meta.url),
     slug
   );

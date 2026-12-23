@@ -1566,7 +1566,7 @@ export function artifactTemplateBlobs(artifacts: {
       return bytes;
     },
     async retain() {
-      // The revision row is the pin. Artifact collection asks officeTemplateBytesRetained.
+      // The revision row pins the bytes even after the plugin is removed.
     },
     async releaseUnretained() {}
   };
@@ -1822,29 +1822,4 @@ export function membershipVisibleTenants(
       throw error;
     }
   };
-}
-
-/** True while a template revision still names these bytes. */
-export async function officeTemplateBytesRetained(
-  query: (sql: string, params: readonly unknown[]) => Promise<Record<string, unknown>[]>,
-  fact: { artifactId: string; digest: string | null },
-  dialect: 'pg' | 'sqlite' = 'pg'
-): Promise<boolean> {
-  const revisionText =
-    'SELECT 1 FROM office_template_revisions WHERE artifact_id=? OR digest=? LIMIT 1';
-  const brandText =
-    'SELECT 1 FROM office_brand_kits WHERE logo_artifact_id=? OR logo_digest=? LIMIT 1';
-  const sql = (text: string) => (dialect === 'pg' ? pgSql(text) : text);
-  try {
-    const revisions = await query(sql(revisionText), [fact.artifactId, fact.digest]);
-    if (revisions.length > 0) return true;
-  } catch {
-    return false;
-  }
-  try {
-    const brands = await query(sql(brandText), [fact.artifactId, fact.digest]);
-    return brands.length > 0;
-  } catch {
-    return false;
-  }
 }

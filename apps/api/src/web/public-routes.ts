@@ -12,11 +12,7 @@ import { registerImportRoutes } from '../imports.js';
 import { readSessionToken } from '../session-auth.js';
 import { registerTeamSpaceRoutes } from '../team-spaces.js';
 import { DeviceAccess } from '@keeco/identity';
-import {
-  AccountClaimStore,
-  PgSessionAdmission,
-  type SqlSessionStore
-} from '@keeco/plugins/sessions';
+import { AccountClaimStore, PgSessionAdmission, type SqlSessionStore } from '@keeco/session';
 import { registerConnectionTransportRoutes } from '../connection-transport.js';
 import { createIdentityClaimView } from '../identity-claim-view.js';
 import { registerWebDeviceAccess } from '../web-device-access.js';
@@ -127,7 +123,7 @@ export async function mountPublicRoutes(d: LifecycleScope) {
           };
         })()
       : null;
-  if (connectionService && deviceTrust && accountIdentity)
+  if (d.webConnection?.connectors && connectionService && deviceTrust && accountIdentity)
     registerConnectionTransportRoutes(app, {
       connections: connectionService,
       ...(cloudAccountMerge ? { accountMerge: cloudAccountMerge } : {}),
@@ -144,7 +140,8 @@ export async function mountPublicRoutes(d: LifecycleScope) {
   if (pool && accountIdentity && deviceTrust)
     registerWebDeviceAuthorization(app, {
       admitDevicePlugin: async (proof) => {
-        if (!nativePluginAdmission || !connectionService) throw new PluginUnavailableError();
+        if (!nativePluginAdmission || !d.webConnection?.connectors)
+          throw new PluginUnavailableError();
         const use = await nativePluginAdmission.resolve(proof, 'starmap');
         return (client) => nativePluginAdmission.check(client, use, true);
       },
@@ -167,7 +164,7 @@ export async function mountPublicRoutes(d: LifecycleScope) {
         if (!proof || proof.kind !== 'account-session') {
           throw Object.assign(new Error('plugin_account_session_required'), { statusCode: 403 });
         }
-        if (!nativePluginAdmission || !connectionService || !accountIdentity)
+        if (!nativePluginAdmission || !d.webConnection?.connectors || !accountIdentity)
           throw new PluginUnavailableError();
         await nativePluginAdmission.resolve(proof, 'starmap');
       },

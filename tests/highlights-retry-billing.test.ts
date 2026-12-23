@@ -1,3 +1,4 @@
+import { sessionItemVisibleSql } from '@keeco/session';
 import { randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -50,6 +51,7 @@ describe.skipIf(!url)('highlight incident safety (disposable PostgreSQL)', () =>
     );
   const discovery = (run: () => Promise<number>) => {
     const d = new HighlightsDiscovery(pool, {} as never, {
+      sessionItemVisibleSql,
       analyzer: { analyze: async () => ({ candidates: [] }) }
     });
     Object.assign(d, { analyzeSession: run });

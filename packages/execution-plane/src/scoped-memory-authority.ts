@@ -5,11 +5,7 @@ import {
   type StorageTransaction
 } from '@keeco/storage';
 import type { AccountAuthentication, ResourceIdentity } from '@keeco/identity';
-import {
-  CoreMemoryError,
-  type MemoryScopeAccess,
-  type MemoryScopeAuthority
-} from '@keeco/plugins/memory';
+import { CoreMemoryError, type MemoryScopeAccess, type MemoryScopeAuthority } from '@keeco/memory';
 
 /** Constructed only from verified HTTP credentials or a sealed execution principal. */
 export interface ScopedMemoryActor {

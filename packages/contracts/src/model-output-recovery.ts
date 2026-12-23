@@ -1,13 +1,19 @@
+/** One answer may continue this often, as long as every cut-off reply added text. */
+export const MAX_OUTPUT_RECOVERIES = 4;
+
 /** Only a confirmed length stop permits a new, independently authorized model call.
  * A cut-off tool following effects is ambiguous. Never replay its arguments. */
 export function planOutputRecovery(input: {
-  attempted: boolean;
+  /** Recoveries already spent since the last user input or successful tool result. */
+  attempts: number;
   partialText: string;
   hasToolCall: boolean;
-  priorToolResult: boolean;
+  priorEffect: boolean;
   completionTokens?: number | undefined;
 }) {
-  if (input.attempted || (input.hasToolCall && input.priorToolResult)) return null;
+  if (input.hasToolCall && input.priorEffect) return null;
+  const advanced = !input.hasToolCall && !!input.partialText.trim();
+  if (input.attempts >= (advanced ? MAX_OUTPUT_RECOVERIES : 1)) return null;
   const tokens = input.completionTokens;
   const last = input.partialText.trim() && input.partialText.match(/.$/su)?.[0];
   return {

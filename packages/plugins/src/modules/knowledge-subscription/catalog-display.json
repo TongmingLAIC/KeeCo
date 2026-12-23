@@ -1,5 +1,9 @@
 {
   "knowledge-subscription": {
-    "searchAliases": ["KeeCo快内容生成", "灵玑快报"]
+    "searchAliases": ["KeeCo快内容生成", "灵玑快报"],
+    "shelf": "keeco",
+    "order": 70,
+    "sectionOverride": "apps",
+    "displayName": "KeeCo 内容订阅"
   }
 }

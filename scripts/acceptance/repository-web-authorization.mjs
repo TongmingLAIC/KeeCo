@@ -92,6 +92,23 @@ try {
     })
   );
   api = Fastify();
+  const installationPath = '/apps/keeco-fixture-app/installations/new';
+  // Playwright routing may skip redirect hops. Keep the browser on the fixture origin.
+  api.addHook('onSend', async (request, reply, payload) => {
+    const location = reply.getHeader('location');
+    if (location && reply.statusCode >= 300 && reply.statusCode < 400) {
+      reply.removeHeader('location');
+      assert.equal(request.routeOptions.url, '/integrations/connections/github/callback');
+      assert.equal(reply.statusCode, 303);
+      assert.equal(location, `https://github.com${installationPath}`);
+      reply.header('location', installationPath);
+    }
+    return payload;
+  });
+  api.get(installationPath, async (_request, reply) => {
+    installed = true;
+    return reply.type('text/html; charset=utf-8').send('<h1>已选择 demo 仓库</h1>');
+  });
   registerConnectorRoutes(api, {
     connections,
     resolveActor: () => actor,
@@ -202,15 +219,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
           await route.continue();
           return;
         }
-        if (['github.com', 'gitee.com'].includes(url.hostname)) {
-          if (url.pathname === '/apps/keeco-fixture-app/installations/new') {
-            installed = true;
-            await route.fulfill({
-              contentType: 'text/html; charset=utf-8',
-              body: '<h1>已选择 demo 仓库</h1>'
-            });
-            return;
-          }
+        if (url.origin + url.pathname === repositoryProtocol(provider).authorization.authorize) {
           const callback = new URL(url.searchParams.get('redirect_uri'));
           callback.searchParams.set('state', url.searchParams.get('state'));
           callback.searchParams.set('code', 'approved');
@@ -232,7 +241,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       const name = provider === 'github' ? 'GitHub' : 'Gitee';
       const connect = page.getByRole('button', { name: `连接 ${name}`, exact: true });
       await connect.waitFor();
-      assert.equal(await page.getByLabel('访问令牌', { exact: true }).count(), 0);
+      assert.equal(await page.getByLabel(/访问令牌/).count(), 0);
       assert.equal(await page.getByLabel('账号名称', { exact: true }).count(), 0);
       await page.screenshot({
         path: join(output, `${provider}-${width}-consent.png`),
@@ -252,7 +261,9 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       await page.getByRole('button', { name: '取消授权' }).click();
       await connect.waitFor();
       await cancelled.getByRole('link', { name: '同意授权', exact: true }).click();
-      await cancelled.getByRole('heading', { name: '授权未完成' }).waitFor();
+      await cancelled.getByRole('heading', { name: '授权链接已失效' }).waitFor();
+      assert.equal(new URL(cancelled.url()).search, '');
+      await cancelled.getByRole('button', { name: '返回 KeeCo' }).waitFor();
       await cancelled.close();
       assert.equal(
         (await connections.listServices(actor.tenantId, actor.userId)).filter(
@@ -262,16 +273,11 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       );
       const popup = await open(connect);
       await popup.getByRole('link', { name: '同意授权', exact: true }).click();
-      await popup.getByRole('heading', { name: '平台授权已确认' }).waitFor();
-      if (provider === 'github') {
-        const installationPopup = context.waitForEvent('page');
-        await page.getByRole('link', { name: '在 GitHub 选择仓库' }).click();
-        const installation = await installationPopup;
-        await installation.getByRole('heading', { name: '已选择 demo 仓库' }).waitFor();
-        const check = page.getByRole('button', { name: '检查仓库访问权限' });
-        if (await check.isVisible()) await check.click();
-        await installation.close();
-      }
+      await popup
+        .getByRole('heading', {
+          name: provider === 'github' ? '已选择 demo 仓库' : 'Gitee 授权已确认'
+        })
+        .waitFor();
       await chooseGiteeRepository();
       await page.waitForFunction(() => !!window.__connection);
       await page.getByText(`${provider}-user/demo`, { exact: true }).waitFor();

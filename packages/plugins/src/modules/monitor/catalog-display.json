@@ -1,5 +1,9 @@
 {
   "monitor": {
-    "detailParams": { "monitorView": "about" }
+    "detailParams": {
+      "monitorView": "about"
+    },
+    "shelf": "keeco",
+    "order": 50
   }
 }

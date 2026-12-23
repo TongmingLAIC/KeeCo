@@ -1,17 +1,10 @@
+import type { AttachmentUnderstanding as DocumentAttachmentUnderstanding } from '@keeco/document/portable';
 import type { OfficeFormat } from './formats-core.js';
 import { attachmentTextFromInspection } from './attachment-text.js';
 
-export interface AttachmentUnderstanding {
-  attachmentId: string;
-  name: string;
+export interface AttachmentUnderstanding extends DocumentAttachmentUnderstanding {
   format: OfficeFormat;
-  contentDigest: string;
   parserVersion: 'office-understanding-v1';
-  text: string;
-  /** Original format-specific blocks, pages, sheets, cells and coverage facts. */
-  structure: Record<string, unknown>;
-  coverage: 'complete' | 'partial' | 'no-extractable-text';
-  target: Record<string, unknown> | null;
 }
 
 export function understandingFromInspection(input: {

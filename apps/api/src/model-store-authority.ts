@@ -4,7 +4,7 @@ import type { Principal, AppStoreOwner } from '@keeco/contracts';
 import type { AccountParticipationService, AccountAuthentication } from '@keeco/identity';
 import type { CatalogActor, ModelSourceAuthor } from '@keeco/model-gateway';
 import { CatalogError } from '@keeco/model-gateway';
-import type { ModelPublicationAuthority } from '@keeco/plugins/composition';
+import type { ModelPublicationAuthority } from '@keeco/plugins/composition/libraries/publication/model';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { managementRequestContext } from './management-credentials.js';
 

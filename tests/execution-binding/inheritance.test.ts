@@ -37,13 +37,13 @@ describe('execution-binding authority: inheritance cross-checks (round-4 defect 
     // Replay authenticates the exact model input, including whitespace.
     const digest = (value: string) => createHash('sha256').update(value).digest('hex');
     expect(digest(nativeSessionInstructions(continued.sessionGuidanceVersion, false))).toBe(
-      'b759e7fe877d42071ff8cf3a79309ca3b28c47a19dd33e39b47df5b478d04794'
+      'c3d1917e58dd9c85d992ad1d9df2954f5da87699775ba8f8d32a6b0a30efeb1e'
     );
     expect(digest(nativeSessionInstructions(continued.sessionGuidanceVersion, true))).toBe(
-      'e45911cb20b75e3cebfe2f2e9fad06c8e6bfd2e5f677f31cedee4af1610157c9'
+      'cda41792d614af3339f543997fbe5492e16a1a54e60be2c6363256b957bc934b'
     );
     expect(digest(sessionExecutionInstructions(continued))).toBe(
-      '9b268fae4be05f9998896dc6eb694ffc3016a6e14062d6df953be5218f11c825'
+      '2e850c6b59809ff2353561a5ab1f847feea2de0e77a718b66f8c7e5148adc1f5'
     );
   });
 
@@ -70,7 +70,7 @@ describe('execution-binding authority: inheritance cross-checks (round-4 defect 
   it('refuses unknown guidance even with a matching closure digest', async () => {
     const fixture = makeAuthority();
     const { closureDigest, ...facts } = bindingOf(await submit(fixture));
-    Reflect.set(facts, 'sessionGuidanceVersion', 3);
+    Reflect.set(facts, 'sessionGuidanceVersion', 99);
     expect(() => buildExecutionBinding(facts)).toThrow('invalid_session_guidance_version');
     const existing = { ...facts, closureDigest: bindingClosureDigest(facts) };
     expect(existing.closureDigest).not.toBe(closureDigest);

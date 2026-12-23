@@ -1,7 +1,7 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { expect, vi } from 'vitest';
 import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
-import * as composition from '@keeco/plugins/composition';
+import * as publication from '@keeco/plugins/composition/bindings/skill.publication';
 import { ExecutionBindingAuthority, buildExecutionBinding } from '@keeco/agent-runtime';
 import { skillAuthorityOf } from '@keeco/execution-plane';
 import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
@@ -11,7 +11,7 @@ import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 it('imports the full scanned encrypted package idempotently and reads its original relative references after reopening', async () => {
   const w = await externalWorld();
-  let host: composition.SkillInstallationHost | undefined;
+  let host: publication.SkillInstallationHost | undefined;
   try {
     const input = w.input('Summarize the supplied text using [notes](notes.md).');
     input.files.push({
@@ -50,7 +50,7 @@ it('imports the full scanned encrypted package idempotently and reads its origin
       sourceEvidenceDigest: raw.sourceEvidenceDigest,
       artifactDigest: raw.artifactDigest
     };
-    const port = composition.externalSkillPackageAccess(w.catalog, w.service.source, async () => ({
+    const port = publication.externalSkillPackageAccess(w.catalog, w.service.source, async () => ({
       owner: w.owner,
       scope: w.actor.scope
     }));
@@ -70,11 +70,11 @@ it('imports the full scanned encrypted package idempotently and reads its origin
     };
     const installations = await openSqliteAppStoreInstallations(w.db!);
     const pins = new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!));
-    const native = new composition.SkillPublicationSource(w.catalog, skills, pins, {
+    const native = new publication.SkillPublicationSource(w.catalog, skills, pins, {
       authorize: async () => false,
       owner: async () => null
     });
-    const external = new composition.ExternalSkillPublicationSource(
+    const external = new publication.ExternalSkillPublicationSource(
       w.catalog,
       w.service.source,
       skills,
@@ -86,7 +86,7 @@ it('imports the full scanned encrypted package idempotently and reads its origin
       hostId: principal.deviceId
     };
     const incarnation = newEntityId();
-    host = new composition.SkillInstallationHost(w.catalog, installations, native, {
+    host = new publication.SkillInstallationHost(w.catalog, installations, native, {
       owner: w.owner,
       target,
       tenantId: w.actor.scope.tenantId,

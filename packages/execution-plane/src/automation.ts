@@ -4,6 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import { defineTable, type StorageEngine } from '@keeco/storage';
 import {
   automationSignalSourceLabel,
+  isResearchCapability,
   runSubmitSchema,
   type ScheduledTaskHandoff,
   type ToolApprovalMode
@@ -12,7 +13,7 @@ import {
   AgentPlatformError,
   isGraphAgentSpec,
   type AgentLifecycleService
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import {
   AgentRunService,
   isBindingIntact,
@@ -459,7 +460,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         spec.executionRequirements.sandbox ||
         spec.pluginBindings.length ||
         spec.workflowId ||
-        binding.tools.some((tool) => !['research.fetch', 'report.html'].includes(tool.capability))
+        binding.tools.some((tool) => !isResearchCapability(tool.capability))
       )
         throw new AutomationAdmissionRefused('automation_research_scope_changed');
     }

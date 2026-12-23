@@ -1,4 +1,10 @@
+import history from './plugin-history.json' with { type: 'json' };
 import { z } from 'zod';
+import {
+  pluginCapabilityRequirementSchema,
+  pluginClientRequirementsSchema,
+  pluginPackageSelection
+} from './plugin-requirements.js';
 import {
   pluginDeclarationSchema,
   pluginClientMembers,
@@ -7,6 +13,18 @@ import {
   type PluginDeclaration
 } from './plugin-capability-declaration.js';
 export * from './plugin-capability-declaration.js';
+export {
+  pluginClientRequirementsSchema,
+  pluginCapabilityRequirementsSchema,
+  type PluginClientRequirement,
+  type PluginCapabilityRequirement
+} from './plugin-requirements.js';
+
+/** Existing materials must retain their original authorization boundary after uninstall. */
+export function pluginMaterialDomain(key: string): string | undefined {
+  if (key.startsWith('plugin-material:')) return key.split(':', 2)[1] ?? '';
+  return Object.entries(history.materialPrefixes).find(([prefix]) => key.startsWith(prefix))?.[1];
+}
 
 export const pluginEntityIdSchema = z
   .string()
@@ -43,6 +61,27 @@ export function pluginOwnerKey(owner: PluginOwner): string {
 }
 
 export const pluginDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+const runtimeProvider = pluginCapabilityRequirementSchema.pick({ kind: true, id: true }).extend({
+  version: z.string().min(1),
+  packageKey: z.string().min(1),
+  installationId: pluginEntityIdSchema,
+  controlVersion: z.number().int().positive(),
+  digest: pluginDigestSchema
+});
+export const pluginRuntimeCapabilitiesSchema = z.object({
+  providers: z.array(runtimeProvider),
+  dependencies: z.array(
+    z.object({
+      installationId: pluginEntityIdSchema,
+      requires: pluginCapabilityRequirementSchema,
+      provider: runtimeProvider.nullable(),
+      issue: z
+        .enum(['missing', 'incompatible', 'inactive', 'ambiguous', 'cycle', 'blocked'])
+        .optional()
+    })
+  )
+});
+export type PluginRuntimeCapabilities = z.infer<typeof pluginRuntimeCapabilitiesSchema>;
 /** A live contribution, sealed by the installation owner and never supplied by plugin arguments. */
 export const pluginComponentBindingSchema = z.strictObject({
   installationId: pluginEntityIdSchema,
@@ -57,59 +96,25 @@ export const pluginComponentBindingSchema = z.strictObject({
 });
 export type PluginComponentBinding = z.infer<typeof pluginComponentBindingSchema>;
 
-// Historical package coordinates are immutable. Only these shipped products changed names.
-const renamedBuiltins = new Set([
-  'agenda',
-  'appweave',
-  'calendar',
-  'computer',
-  'contacts',
-  'data',
-  'device-actions',
-  'device-link',
-  'directory',
-  'documents',
-  'enterprise-link',
-  'feishu',
-  'files',
-  'gitee',
-  'github',
-  'http-request',
-  'klein',
-  'knowledge-subscription',
-  'meeting',
-  'notifications',
-  'photos',
-  'projects',
-  'sessions',
-  'sms',
-  'tencent-meeting',
-  'todos',
-  'whiteboard'
-]);
+// Retired identities must remain blocked even after removing their last provider.
+// Keep existing private runtime data out of package discovery even after uninstall.
+export const reservedPluginDirectories: readonly string[] = history.reservedDirectories;
+
+const renamedBuiltins = new Set(history.renamed);
+const withdrawn = new Map(
+  history.withdrawn.flatMap((row) => row.packages.map((key) => [key, row.message] as const))
+);
 
 export function storedBuiltinPackageName(name: string): string {
   const match = /^@keeco\/(?:bundle-)?([a-z0-9-]+)$/.exec(name);
   return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
 }
 
-/** Withdrawn packages stay in history and are excluded from installation and execution. */
-export function isWithdrawnBuiltinPackage(name: string): boolean {
-  return (
-    name === 'appweave-mcp' ||
-    name === 'keeco-command-permission' ||
-    name === '@keeco/h2h' ||
-    name === 'h2h' ||
-    name === 'keeco-h2h' ||
-    /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
-    [
-      '@keeco/plugins/ios-wallet',
-      '@keeco/plugins/folders',
-      '@keeco/plugins/http-request',
-      '@keeco/plugins/device-link',
-      '@keeco/plugins/enterprise-link'
-    ].includes(storedBuiltinPackageName(name))
-  );
+export function withdrawalReason(name: string) {
+  return withdrawn.get(storedBuiltinPackageName(name));
+}
+export function isWithdrawnBuiltinPackage(name: string) {
+  return withdrawalReason(name) !== undefined;
 }
 
 export const pluginPackageNameSchema = z
@@ -135,10 +140,8 @@ export const pluginPackagePathSchema = z
   );
 
 const pluginExportSchema = z.string().regex(/^\.\/[a-z0-9][a-z0-9-]*$/);
-const profileSelection =
-  /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*)(?:\/([a-z0-9][a-z0-9-]*))?$/;
 export function profileBundlePackageName(selection: string): string {
-  const match = profileSelection.exec(selection);
+  const match = pluginPackageSelection.exec(selection);
   if (!match) throw new Error('Invalid Profile Bundle selection');
   return match[1]!;
 }
@@ -169,13 +172,14 @@ const bundleSchema = z.strictObject({
 });
 const profileSchema = z.strictObject({
   bundles: z
-    .array(z.string().min(1).max(214).regex(profileSelection))
+    .array(z.string().min(1).max(214).regex(pluginPackageSelection))
     .max(1024)
     .refine((names) => new Set(names).size === names.length, 'Duplicate Bundle selection')
     .default([])
 });
 const clientSchema = z.strictObject({
   platform: z.string().min(1).max(80),
+  requires: pluginClientRequirementsSchema.optional(),
   inject: z.array(pluginPackageNameSchema).max(256).optional(),
   immediately: z.boolean().optional(),
   external: z.array(z.string().min(1).max(214)).max(256).optional()
@@ -456,6 +460,8 @@ export const pluginClientModuleSchema = z
       .min(1)
       .max(1024),
     dependencies: z.array(z.string().min(1)).max(128),
+    requires: pluginClientRequirementsSchema.optional(),
+    immediately: z.boolean().optional(),
     external: z.array(z.string().min(1)).max(128)
   })
   .strict();

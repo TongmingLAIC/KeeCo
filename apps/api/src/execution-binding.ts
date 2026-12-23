@@ -98,6 +98,12 @@ export class ExecutionBindingService
     return this.authority.catalogInstructionsFor(...args);
   }
 
+  catalogReferenceFor(
+    ...args: Parameters<ExecutionBindingAuthority['catalogReferenceFor']>
+  ): ReturnType<ExecutionBindingAuthority['catalogReferenceFor']> {
+    return this.authority.catalogReferenceFor(...args);
+  }
+
   referenceFor(
     ...args: Parameters<ExecutionBindingAuthority['referenceFor']>
   ): ReturnType<ExecutionBindingAuthority['referenceFor']> {

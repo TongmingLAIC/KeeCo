@@ -17,6 +17,7 @@ import {
 import { buildExecutionBinding, modelSemanticDigest } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { foldInputProcessing } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { SessionSeq } from '@keeco/harness/runtime/session';
@@ -75,7 +76,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           `CREATE TABLE native_crash_children(run_id text NOT NULL,call_id text NOT NULL,ready boolean NOT NULL DEFAULT false,PRIMARY KEY(run_id,call_id))`
         );
         store = new PgRunStore(pool);
-        ledger = new PgRunLedgerPort(pool);
+        ledger = new PgRunLedgerPort(pool, { canCommitResource });
       });
       afterEach(async () => {
         await Promise.all(

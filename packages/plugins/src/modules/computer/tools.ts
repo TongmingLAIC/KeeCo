@@ -11,8 +11,8 @@
  */
 
 import { z } from 'zod';
-import type { ComputerUseService, RunContext } from '@keeco/computer-use';
-import type { InteractionScope } from '@keeco/interaction-runtime';
+import type { ComputerUseService } from '@keeco/computer-use';
+
 import type { Observation, ObservationPart } from '@keeco/interaction-contracts';
 
 /**
@@ -76,15 +76,13 @@ function observationMedia(observation: Observation) {
   return images.length ? { modelContentParts: images } : {};
 }
 
-/** Side-effect classification the tool bridge consumes. */
-export type ToolSideEffect = 'read' | 'write';
-
-export interface ComputerToolSpec {
-  readonly id: string;
-  readonly description: string;
-  readonly sideEffect: ToolSideEffect;
-  readonly schema: Record<string, unknown>;
-}
+import type { ComputerToolSpec, ToolInvoke } from '../../composition/slots/computer.integration.js';
+export type {
+  ComputerToolSpec,
+  ComputerToolContext,
+  ToolInvoke,
+  ToolSideEffect
+} from '../../composition/slots/computer.integration.js';
 
 /**
  * JSON Schema for an action's `target` — the exact quotation rule the server
@@ -293,19 +291,6 @@ const appRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/);
 const resourceIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-
-/** The per-call execution context every tool handler receives. */
-export interface ComputerToolContext {
-  readonly scope: InteractionScope;
-  readonly run: RunContext;
-  readonly resourceId?: string;
-}
-
-export type ToolInvoke = (
-  id: string,
-  args: Record<string, unknown>,
-  context: ComputerToolContext
-) => Promise<Record<string, unknown>>;
 
 /** Bind the whitelist to a service — the only execution path for these tools. */
 export function createComputerUseToolAccess(service: ComputerUseService): ToolInvoke {

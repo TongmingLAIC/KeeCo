@@ -1,9 +1,5 @@
 import { executionValueDigest, nativeToolDispatchQuery } from '@keeco/agent-runtime';
-import {
-  desktopFileTools,
-  localPathSearchTool,
-  localWorkspaceSession
-} from '@keeco/plugins/system-shared/desktop-files';
+import { desktopFiles, desktopPathSearch } from './desktop-file-support.js';
 import { localWorkspaceTargetGuard } from './local-project-context.js';
 import type { mountLocalBuiltinTools } from './local-builtin-tools.js';
 
@@ -21,10 +17,11 @@ export function desktopWorkspaceTools(
 ) {
   const { db, runs, permissions, context, desktopFilePlugins: plugins } = input;
   const folders = context.localProjectFolders;
-  if (!plugins || !folders) return [];
+  if (!desktopFiles || !plugins || !folders) return [];
+  const { tools: desktopFileTools, workspaceSession: localWorkspaceSession } = desktopFiles;
   const paths =
-    plugins.pathSearch && input.canSearchLocalPaths
-      ? [localPathSearchTool(folders, plugins.pathSearch, input.canSearchLocalPaths)]
+    desktopPathSearch && plugins.pathSearch && input.canSearchLocalPaths
+      ? [desktopPathSearch.tool(folders, plugins.pathSearch, input.canSearchLocalPaths)]
       : [];
   if (!context.get('workspaceFiles')) return paths;
   const workspace = desktopFileTools(async (operation, args, run, signal, dispatch) => {

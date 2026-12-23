@@ -10,7 +10,7 @@ import type {
   ProjectRepository,
   SessionStore,
   SessionSqliteDatabase
-} from '../sessions/index.js';
+} from '@keeco/session';
 import type { DesktopExternalAgentLibrary } from './library.js';
 
 type Actor = ProjectActor;

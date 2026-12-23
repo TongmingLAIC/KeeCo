@@ -420,6 +420,9 @@ describe('workflow.task target: T4 unit chain', () => {
         plan: structuredClone(f.plan),
         input: parseGraphValue('{"question":"run it"}')
       });
+      Object.defineProperty(f.graphPort, 'artifacts', {
+        value: { execution: async () => ({ status: 'running', cancelRequestedAt: null }) }
+      });
       const submitted = await f.submit('workflow:nest-unit');
       if (submitted.outcome !== 'created') throw new Error('run expected');
       await f.service.drain();

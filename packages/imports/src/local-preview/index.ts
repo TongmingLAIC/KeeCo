@@ -8,5 +8,6 @@ export { manifestPackageSupply, UnsupportedManifestTarget } from './manifest-tar
 
 export type { ManifestInstallIndex, ManifestInstallMember } from './manifest-install.js';
 export { manifestInstallIndex } from './manifest-install.js';
+export { assertPluginRequirementRanges } from '@keeco/imports/manifest';
 export { matchesManifestRelease, manifestUses } from './manifest-assembly.js';
 export { agentPluginResourceNames } from './agent-plugin-manifest.js';

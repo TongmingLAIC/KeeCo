@@ -158,15 +158,18 @@ describe('plugin scope and static catalog caching', () => {
         db,
         artifacts,
         workspaceId: 'default',
-        prepareMeetingSkills: async () => {
+        context: ctx,
+        actor: async () => ({ tenantId, userId, ownerId })
+      });
+      ctx.provide('meetingSkills', {
+        ensure: async () => {
           meetingCalls += 1;
           if (meetingCalls === 1) {
             await new Promise<void>((resolve) => {
               releaseFirstPrepare = resolve;
             });
           }
-        },
-        actor: async () => ({ tenantId, userId, ownerId })
+        }
       });
 
       await localSkills.listInstalled({ tenantId, userId, ownerId }, true);
@@ -174,7 +177,7 @@ describe('plugin scope and static catalog caching', () => {
       expect(await localSkills.service.listSkills(tenantId)).toHaveLength(0);
       const firstPass = prepare(tenantId);
       // Wait until codingSkills + automationSkills have already created skill_owner_state
-      // (so revision transitioned null -> N) while prepareMeetingSkills is still in flight.
+      // (so revision transitioned null -> N) while meeting preparation is still in flight.
       await vi.waitFor(async () => {
         const rows = (
           await db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
@@ -223,15 +226,18 @@ describe('plugin scope and static catalog caching', () => {
           db,
           artifacts,
           workspaceId: 'default',
-          prepareMeetingSkills: async () => {
+          context: concurrentCtx,
+          actor: async () => ({ tenantId, userId, ownerId })
+        });
+        concurrentCtx.provide('meetingSkills', {
+          ensure: async () => {
             mutatedPassCalls += 1;
             if (mutatedPassCalls === 1) {
               await new Promise<void>((resolve) => {
                 releaseMutatedPass = resolve;
               });
             }
-          },
-          actor: async () => ({ tenantId, userId, ownerId })
+          }
         });
         const inFlight = prepare(tenantId);
         await vi.waitFor(() => expect(mutatedPassCalls).toBe(1));
@@ -266,7 +272,11 @@ describe('plugin scope and static catalog caching', () => {
           db,
           artifacts,
           workspaceId: 'default',
-          prepareMeetingSkills: async () => {
+          context: noisyCtx,
+          actor: async () => ({ tenantId, userId, ownerId })
+        });
+        noisyCtx.provide('meetingSkills', {
+          ensure: async () => {
             noisyCalls += 1;
             await localSkillsNoisy.service.createFromInstruction({
               tenantId,
@@ -274,8 +284,7 @@ describe('plugin scope and static catalog caching', () => {
               name: `持续写入-${noisyCalls}`,
               instruction: `第 ${noisyCalls} 次`
             });
-          },
-          actor: async () => ({ tenantId, userId, ownerId })
+          }
         });
         await prepare(tenantId);
         expect(noisyCalls).toBe(2);

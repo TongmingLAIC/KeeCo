@@ -11,7 +11,7 @@ import {
   type ShellRequest,
   type ShellScope,
   type ShellOutputCursor
-} from '@keeco/plugins/shell';
+} from '@keeco/plugins/composition/libraries/workspace/shell';
 import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './shell-output.js';
 import { runShell, type ShellExit } from './shell-sandbox.js';
 import type { ShellNetworkOptions } from './shell-network.js';
@@ -22,6 +22,16 @@ interface LiveShell {
   stdout: ShellOutput;
   stderr: ShellOutput;
   done: Promise<void>;
+}
+
+type SourceFiles = Readonly<Record<string, string>>;
+
+/** The files a command added, and the ones it modified or removed. */
+function sourceChanges(before: SourceFiles, after: SourceFiles) {
+  return {
+    added: Object.keys(after).filter((path) => !Object.hasOwn(before, path)),
+    altered: Object.keys(before).filter((path) => before[path] !== after[path])
+  };
 }
 
 export class LocalShell {
@@ -129,10 +139,10 @@ export class LocalShell {
     }, 500);
     let status: string;
     let exit: ShellExit | undefined;
-    let before: string | undefined;
+    let before: SourceFiles | undefined;
     let error: string | undefined;
     try {
-      before = await scope.sourceDigest?.().catch(() => undefined);
+      before = await scope.sourceFiles?.().catch(() => undefined);
       if (!scope.grant) throw Error('shell_grant_missing');
       exit = await runShell(
         scope.grant,
@@ -157,14 +167,17 @@ export class LocalShell {
     } finally {
       clearInterval(timer);
     }
-    const after = before && (await scope.sourceDigest?.().catch(() => undefined));
-    const sourceChanged = before && after ? before !== after : null;
+    const after = before && (await scope.sourceFiles?.().catch(() => undefined));
+    const changes = before && after ? sourceChanges(before, after) : null;
+    const changed = changes ? changes.added.length + changes.altered.length : null;
     await this.db.query('UPDATE shell_executions SET status=?, result=? WHERE id=?', [
       status,
       JSON.stringify({
         ...exit,
         error,
-        sourceChanged,
+        sourceChanged: changed === null ? null : changed > 0,
+        // Too long a list is left out, and the change then counts as unattributed.
+        ...(changed !== null && changed <= 64 ? { sourceChanges: changes } : {}),
         stdout: job.stdout.finish(),
         stderr: job.stderr.finish()
       }),
@@ -206,6 +219,7 @@ export class LocalShell {
     const row = await this.lookup(scope, id);
     type StoredResult = Partial<ShellExit> & {
       error?: string;
+      sourceChanges?: unknown;
       stdout: ShellOutputSnapshot;
       stderr: ShellOutputSnapshot;
     };
@@ -221,6 +235,7 @@ export class LocalShell {
         status: 'interrupted',
         error: '命令结果未知，请核验目录中的文件。'
       };
+    delete result.sourceChanges;
     return {
       ...result,
       executionId: id,

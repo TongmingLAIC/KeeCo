@@ -13,12 +13,7 @@ import {
   type ModelCatalogRouteContext,
   type ModelCheckRouteContext
 } from '@keeco/model-gateway/portable';
-import {
-  nativeRuntimeModeReadiness,
-  runtimeModesRoute,
-  type RuntimeModeRouteContext
-} from '@keeco/plugins/agents';
-
+import { runtimeEntries } from './trusted-runtime.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
@@ -237,26 +232,18 @@ export function buildTrustedModelEntries(
     }
   });
 
-  const runtimeModes = trustedRouteEntry<RuntimeModeRouteContext>(runtimeModesRoute, {
-    payload: optionalObject,
-    invalid: { ok: false, status: 400, code: 'invalid_request', message: 'Invalid request' },
-    failure: refusalOf,
-    async context() {
-      const owner = await resolveOwner();
-      if (!owner?.scope) throw new RouteError(401, 'E100002', 'Authentication required');
-      return {
-        tenantId: owner.scope.tenantId,
-        userId: owner.scope.userId,
-        async readiness() {
-          const facts = await executionFacts();
-          if (isModelRefusal(facts)) throw new RouteError(facts.status, facts.code, facts.message);
-          return nativeRuntimeModeReadiness(
-            facts.fetchPresent && (facts.catalogRows > 0 || facts.connectedRows > 0)
-          );
-        }
-      };
-    }
-  });
+  const extensions = runtimeEntries((extension) =>
+    extension.modelEntries?.({
+      payload: optionalObject,
+      failure: refusalOf,
+      resolveOwner,
+      async modelAvailable() {
+        const facts = await executionFacts();
+        if (isModelRefusal(facts)) throw new RouteError(facts.status, facts.code, facts.message);
+        return facts.fetchPresent && (facts.catalogRows > 0 || facts.connectedRows > 0);
+      }
+    })
+  );
 
   /**
    * The native agent catalog: the ONE built-in agent this runtime itself
@@ -295,7 +282,7 @@ export function buildTrustedModelEntries(
     ['model.default.get', modelDefaultGet],
     ['model.default.save', modelDefaultSave],
     [saveModelPreferenceRoute.operation, modelSettingsSave],
-    ['runtime.modes', runtimeModes],
+    ...extensions,
     ['agent.catalog', agentCatalog]
   ]);
 }

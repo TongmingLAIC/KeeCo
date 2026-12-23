@@ -1,0 +1,1 @@
+DROP TABLE office_word_collaboration_revisions;

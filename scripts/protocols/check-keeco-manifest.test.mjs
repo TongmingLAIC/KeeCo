@@ -186,12 +186,20 @@ test('the published example preserves the Cordis insert and all operation entry 
 
 test('validates connection scopes, authentication methods and endpoint origins in the shipping Feishu manifest', () => {
   const url = new URL('../../packages/plugins/src/modules/feishu/keeco.yaml', import.meta.url);
-  const plugin = parse(readFileSync(url, 'utf8'));
-  assert.deepEqual(checkManifest(encode([plugin])), { root: 'Plugin/feishu', resources: 1 });
+  const resources = parseAllDocuments(readFileSync(url, 'utf8')).map((doc) => doc.toJS());
+  const plugin = resources.find(({ kind }) => kind === 'Plugin');
+  assert.deepEqual(checkManifest(encode(resources)), {
+    root: 'Plugin/feishu',
+    resources: resources.length
+  });
   function rejects(change, error) {
     const { spec } = globalThis.structuredClone(plugin);
     change(spec, spec.connections.feishu);
-    assert.throws(() => checkManifest(encode([{ ...plugin, spec }])), error);
+    assert.throws(
+      () =>
+        checkManifest(encode(resources.map((row) => (row === plugin ? { ...plugin, spec } : row)))),
+      error
+    );
   }
   rejects((_, c) => {
     c.endpoints.token = 'https://example.invalid/token';

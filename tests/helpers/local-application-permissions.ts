@@ -10,7 +10,7 @@ export async function setLocalPluginAvailability(
   host: PersonalLocalRuntime,
   headers: Record<string, string>,
   ownerId: string,
-  domain: 'meeting' | 'projects' | 'sessions' | 'documents' | 'files',
+  domain: 'agenda' | 'meeting' | 'projects' | 'sessions' | 'documents' | 'files',
   operations: readonly string[],
   enabled = true
 ) {

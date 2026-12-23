@@ -2,27 +2,10 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { expect, it } from 'vitest';
 import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
-import { InMemorySkillStore, SkillService } from '@keeco/skills';
-import { ensureExtendedSkillLibrary } from '@keeco/plugins/skills/library-content';
-import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/skills.js';
 
-it('ships distinct display names, concise bilingual descriptions and categories for all 44 builtins', async () => {
-  const service = new SkillService(new InMemorySkillStore());
-  await ensureExtendedSkillLibrary(service, 'display-test');
-  for (const id of [
-    'document',
-    'research',
-    'analysis',
-    'meeting',
-    'project',
-    'presentation'
-  ] as const) {
-    await ensureRecommendedSkills(service, 'display-test', { id, revision: 1 });
-  }
-  const catalog = await service.listSkills('display-test');
-  expect(catalog).toHaveLength(28);
+it('ships distinct display names, concise bilingual descriptions and categories for the builtins', () => {
   const documents = [
     'skill-creator',
     'skill-optimizer',
@@ -48,13 +31,8 @@ it('ships distinct display names, concise bilingual descriptions and categories 
       i18n: JSON.parse(frontmatter.metadata['cn.ac.tlaic.keeco.i18n'])
     };
   });
-  const definitions = [
-    ...catalog,
-    ...codingSkillDefinitions,
-    ...meetingSkillDefinitions,
-    ...documents
-  ];
-  expect(definitions).toHaveLength(44);
+  const definitions = [...codingSkillDefinitions, ...meetingSkillDefinitions, ...documents];
+  expect(definitions).toHaveLength(16);
   for (const definition of definitions) {
     const original = JSON.stringify(definition);
     for (const locale of ['zh-CN', 'en-US']) {

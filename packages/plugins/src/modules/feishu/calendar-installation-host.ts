@@ -37,34 +37,8 @@ export function retainsFeishuConfiguration(
   );
 }
 
-export interface FeishuAppNativeHost {
-  owner: AppStoreOwner;
-  target: AppStorePreparationTarget;
-  probe(): Promise<{ incarnation: string; version: string; entryId: string }>;
-  /** Original reference/identity authority; no credential payload crosses this port. */
-  credential(
-    owner: AppStoreOwner,
-    itemId: string,
-    secretRef: string,
-    configurationKey?: string
-  ): Promise<void | {
-    providerAppId: string;
-    externalAccountId: string;
-    tenantKey: string;
-    identityKind: 'user' | 'app';
-  }>;
-  /** Container preparation retains its lease guard; credential/owner guards span the atomic receipt commit. */
-  prepare(
-    operation: AppStoreOperation,
-    scope: AppStorePreparationScope,
-    commit: () => Promise<void>
-  ): Promise<void>;
-  cleanup(
-    operation: AppStoreOperation,
-    scope: AppStorePreparationScope,
-    commit: () => Promise<void>
-  ): Promise<void>;
-}
+import type { CalendarPreparationHost as FeishuAppNativeHost } from '../../libraries/calendar/installation.js';
+export type { CalendarPreparationHost as FeishuAppNativeHost } from '../../libraries/calendar/installation.js';
 const ABI = 'keeco-feishu-application-v1';
 
 /** Prepares the installed provider and isolated data container. Grants no domain rights. */
@@ -236,6 +210,11 @@ export class FeishuCalendarInstallationHost {
       throw new AppStoreError('app_store_operation_stale');
     return { installation, revision, plan, scope };
   }
+  async inspectActions(owner: AppStoreOwner, installationId: string) {
+    await this.resolve(owner, installationId);
+    return { feishuCalendarsAvailable: true };
+  }
+
   /** Consumers keep the original revision; ordinary updates do not replace a running binding. */
   async resolve(owner: AppStoreOwner, installationId: string, revisionId?: string) {
     const facts = await this.inspect(owner, installationId, revisionId);

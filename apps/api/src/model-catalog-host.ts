@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type { CatalogActor, ModelDescriptorRevisionService } from '@keeco/model-gateway';
-import type { ModelPublicationSource } from '@keeco/plugins/composition';
+import type { ModelPublicationSource } from '@keeco/plugins/composition/libraries/publication/model';
 import type { Host, HostActor } from './host.js';
 import type { ModelCatalogRouteOptions } from './model-catalog.js';
 import type { ModelRootSourceAuthority } from './model-store-authority.js';

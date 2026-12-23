@@ -35,6 +35,11 @@ export type SessionProjectFileTarget =
 
 /** The actor owns the project. File versions guard content; subtree revisions guard tree mutations. */
 export interface ProjectFileStore {
+  readSessionImage?(
+    actor: ProjectActor,
+    projectId: string,
+    path: string
+  ): Promise<Uint8Array | null>;
   /** Version-pinned bytes for the shared viewer; storage and authorization stay with the owner. */
   readBytes?(
     actor: ProjectActor,

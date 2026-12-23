@@ -1,8 +1,8 @@
-import { extendEvidencePageSchema } from '@keeco/plugins/sessions';
+import { extendEvidencePageSchema } from '@keeco/plugins/composition/evidence-page';
 import { nativeToolParameters } from './tool-parameters.js';
-import { parseInvocation } from '@keeco/office/portable';
-import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
-import { operationRisk } from '@keeco/plugins/permission-control';
+import { validateSessionTool } from '@keeco/plugins/composition/session-policy';
+import { isMetadataDiscovery } from '../session-internal-tools.js';
+import { operationRisk } from '@keeco/plugins/composition/tool-risk';
 import {
   APPROVAL_POLICY_UNAVAILABLE,
   effectiveApprovalMode,
@@ -28,6 +28,7 @@ export type RunToolApprovalPolicy = (input: {
   }) => Promise<{ choice: 'allow' | 'ask' | 'deny'; reason: string }>;
   mandatoryReason?: string | undefined;
   preparation?: import('@keeco/contracts').NativeToolPreparationReference;
+  planRead?: true | undefined;
   runId: string;
   tenantId: string;
   callId?: string;
@@ -54,6 +55,7 @@ export function callDecisionFrom(policy: RunToolApprovalPolicy): CallDecisionPol
         capabilityId: input.capabilityId,
         arguments: input.arguments,
         sideEffect: input.sideEffect,
+        planRead: input.planRead,
         signal: input.signal ?? new AbortController().signal
       });
       if (decision.kind === 'allow') return { kind: 'allow' };
@@ -199,19 +201,14 @@ export function createRunToolApprovalPolicyCore(
       };
     // The JSON schema covers structure; run the same domain parser BEFORE
     // creating a declaration or asking a person about an impossible request.
-    if (toolName.startsWith('office.') || toolName === 'office.use') {
-      const args = input.toolArguments ?? input.arguments;
-      const operation = toolName === 'office.use' ? args.operation : toolName.slice(7);
-      try {
-        if (typeof operation !== 'string') throw new Error('office: operation is required');
-        parseInvocation(operation, JSON.stringify(args.arguments));
-      } catch (error) {
-        return {
-          kind: 'deny',
-          reason: error instanceof Error ? error.message : 'office: invalid arguments',
-          info: { name: 'ToolArgsError', code: 'INVALID_ARGS' }
-        };
-      }
+    try {
+      validateSessionTool(toolName, input.toolArguments ?? input.arguments);
+    } catch (error) {
+      return {
+        kind: 'deny',
+        reason: error instanceof Error ? error.message : 'invalid tool arguments',
+        info: { name: 'ToolArgsError', code: 'INVALID_ARGS' }
+      };
     }
     let waiver: Awaited<ReturnType<ToolApprovalPolicy['waiver']>> = null;
     try {
@@ -275,7 +272,7 @@ export function createRunToolApprovalPolicyCore(
       }
       try {
         await permissions.declareApplicationCall?.(
-          input.preparation,
+          input.planRead ? 'plan-read' : input.preparation,
           run,
           definition.id,
           input.toolArguments ?? input.arguments,
@@ -381,7 +378,7 @@ export function createRunToolApprovalPolicyCore(
         input.mandatoryReason ?? (mandatory ? '此操作必须由你逐次确认。' : undefined),
       sessionOwned:
         waiver === 'session-owned' ||
-        isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments),
+        isMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments),
       taskCoversOperation: taskCovered,
       review: async () => {
         if (!input.review) return undefined;

@@ -37,6 +37,7 @@ import type {
   SkillRevocationRecord
 } from './types.js';
 import type { SkillStore } from './store.js';
+import { upsertInstructionSkill } from './builtin.js';
 
 const newId = (_prefix: string) => newEntityId();
 
@@ -62,6 +63,19 @@ export class SkillService {
     private readonly artifacts?: SkillArtifactAccess,
     private readonly externalPackages?: SkillExternalPackageAccess
   ) {}
+
+  async ensureBuiltinInstruction(
+    input: Pick<
+      Parameters<typeof upsertInstructionSkill>[1],
+      'tenantId' | 'actor' | 'key' | 'name' | 'description' | 'instruction'
+    >
+  ): Promise<void> {
+    try {
+      await upsertInstructionSkill(this, input);
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+    }
+  }
 
   withReadCommitGuard<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
     if (!this.store.withReadCommitGuard)

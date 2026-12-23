@@ -6,11 +6,21 @@ import { expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import { StandardPluginService, openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
-import { PLUGIN_SCHEMA } from '@keeco/imports';
+import { PLUGIN_SCHEMA, toBundlePackageSupply } from '@keeco/imports';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import { readHostBundle } from '@keeco/plugins/composition';
+import { Context } from '@keeco/cordis';
+import { ConnectionsHost } from '@keeco/connections';
+import { InMemoryCredentialStore } from '@keeco/credentials';
+import {
+  HostBundleOwner,
+  initializeHostBundle,
+  openComposition,
+  readHostBundle
+} from '@keeco/plugins/composition';
+import github from '@keeco/plugins/github';
+import starmap, { starmapProjection } from '@keeco/plugins/starmap';
 it('refuses personal plugin imports into an enterprise or a different personal catalog before staging bytes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-personal-plugin-scope-'));
   const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
@@ -95,6 +105,10 @@ it('refuses personal plugin imports into an enterprise or a different personal c
       name: { 'zh-CN': 'KeeCo 模型路由', en: 'KeeCo Model Routing' },
       localizedTags: { 'zh-CN': ['模型'], en: ['Models'] }
     };
+    const discovery = await app.inject('/api/v1/standard-plugins/runtime-capabilities');
+    expect(discovery.statusCode, discovery.body).toBe(200);
+    expect(discovery.headers['cache-control']).toBe('private, no-store');
+    expect(discovery.json()).toEqual({ providers: [], dependencies: [] });
     const catalog = (await app.inject(catalogRoute)).json();
     expect(catalog.platformPlugins).toBeUndefined();
     expect(catalog.builtins).toEqual([expect.objectContaining(modelRouting)]);
@@ -114,3 +128,238 @@ it('refuses personal plugin imports into an enterprise or a different personal c
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('offers an imported update to a preinstalled plugin without transferring its native identity', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-plugin-upgrade-'));
+  const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
+  const app = Fastify();
+  try {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const account = { kind: 'account' as const, id: newEntityId() };
+    const service = new StandardPluginService(
+      await openSqliteStandardPluginStore(db, async () => account),
+      {
+        artifacts: new ArtifactService(
+          await openSqliteArtifactMetaStore(db),
+          new FsBlobStore(join(directory, 'bytes'))
+        ),
+        authority: { authorize: async () => true }
+      }
+    );
+    const bundle = await readHostBundle('permission-control');
+    const { packageKey, digest } = bundle.supply;
+    let available = true;
+    registerStandardPluginRoutes(app, {
+      service,
+      hostBundles: [bundle],
+      builtins: [
+        {
+          key: 'permission-control',
+          bundle,
+          scope: async () => 'user',
+          available: async () => available
+        }
+      ],
+      resolveActor: () => actor
+    });
+    const api = '/api/v1/standard-plugins';
+    const post = async (path: string, payload: Record<string, unknown>) => {
+      const response = await app.inject({ method: 'POST', url: api + path, payload });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json();
+    };
+    const original = await post('/builtins/permission-control/install', {});
+    const { revision } = await post('/imports', {
+      format: 'bundle',
+      idempotencyKey: 'independent',
+      expectedHeadDigest: digest,
+      files: [
+        ...bundle.supply.files,
+        { path: 'release-note.txt', content: Buffer.from('independent') }
+      ].map(({ path, content }) => ({
+        path,
+        contentBase64: Buffer.from(content).toString('base64')
+      }))
+    });
+    for (available of [true, false]) {
+      const catalog = (await app.inject(api + '/packages')).json();
+      expect(catalog.builtins).toBeUndefined();
+      expect(catalog.packages[0]).toMatchObject({
+        packageKey,
+        digest: revision.digest,
+        origin: 'user'
+      });
+      expect(catalog.packages[0].hostRequirement).toBeUndefined();
+      expect(catalog.packages[0].hostKey).toBeUndefined();
+      expect((await app.inject(api + '/updates')).json()).toEqual({ packageKeys: [packageKey] });
+    }
+    available = true;
+    const installed = await post('/installations/' + original.id + '/upgrade', {
+      targetPackageId: revision.packageId,
+      expectedControlVersion: original.controlVersion
+    });
+    expect(installed).toMatchObject({
+      id: original.id,
+      packageId: revision.packageId,
+      desiredState: 'disabled'
+    });
+    const [row] = (await app.inject(api + '/installations')).json();
+    expect(row.managedRevisionDigest).toBeUndefined();
+    expect(row.codeApproved).toBe(false);
+    expect((await app.inject(api + '/updates')).json()).toEqual({ packageKeys: [] });
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  ['github', false],
+  ['starmap', false],
+  ['starmap', true]
+] as const)(
+  'upgrades and enables the owner’s reviewed %s bundle with initial activation %s',
+  async (key, active) => {
+    const bundle = await readHostBundle(key);
+    const context = new Context();
+    const composition = openComposition(
+      context,
+      bundle.entries.map((entry) => ({ ...entry, disabled: true })),
+      [bundle]
+    );
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-builtin-upgrade-'));
+    const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
+    const app = Fastify();
+    try {
+      if (key === 'github') new ConnectionsHost(context, { store: new InMemoryCredentialStore() });
+      await composition.mountAll([
+        {
+          name: bundle.supply.packageKey,
+          ...(key === 'github'
+            ? { plugin: github }
+            : { plugin: starmap, projection: starmapProjection })
+        }
+      ]);
+      const actor = {
+        tenantId: newEntityId(),
+        subjectId: newEntityId(),
+        subjectKind: 'user' as const
+      };
+      const account = { kind: 'account' as const, id: newEntityId() };
+      const owner: HostBundleOwner = new HostBundleOwner({
+        bundles: [bundle],
+        composition,
+        platform: 'desktop',
+        service: () => service
+      });
+      const service: StandardPluginService = new StandardPluginService(
+        await openSqliteStandardPluginStore(db, async () => account),
+        {
+          artifacts: new ArtifactService(
+            await openSqliteArtifactMetaStore(db),
+            new FsBlobStore(join(directory, 'bytes'))
+          ),
+          authority: { authorize: async () => true },
+          owners: { 'bundle-host': owner }
+        }
+      );
+      const previous = toBundlePackageSupply(
+        bundle.supply.files.map(({ path, content }) => ({
+          path,
+          content: path === 'package.json' ? Buffer.concat([content, Buffer.from('\n')]) : content
+        }))
+      );
+      const original = await initializeHostBundle(
+        service,
+        actor,
+        { ...bundle, supply: previous },
+        { enabled: active }
+      );
+      expect(original.observedState).toBe(active ? 'active' : 'installed_disabled');
+      let subjectId = actor.subjectId;
+      registerStandardPluginRoutes(app, {
+        service,
+        hostBundles: [bundle],
+        builtins: [{ key, bundle, scope: async () => 'user' }],
+        resolveActor: () => ({ ...actor, subjectId })
+      });
+      const api = '/api/v1/standard-plugins';
+      const { builtins, packages } = (await app.inject(api + '/packages')).json();
+      expect(packages).toMatchObject([{ packageId: original.packageId, digest: previous.digest }]);
+      expect(builtins).toMatchObject([{ key, digest: bundle.supply.digest }]);
+      expect(builtins[0].packageId).toBeUndefined();
+      const upgrade = (
+        expectedControlVersion = original.controlVersion,
+        targetDigest = bundle.supply.digest,
+        replaceActive = active
+      ) =>
+        app.inject({
+          method: 'POST',
+          url: api + '/builtins/' + key + '/install',
+          payload: {
+            upgrade: {
+              installationId: original.id,
+              expectedControlVersion,
+              targetDigest,
+              ...(replaceActive && { replaceActive: true })
+            }
+          }
+        });
+      subjectId = newEntityId();
+      expect((await upgrade()).statusCode).toBe(409);
+      subjectId = actor.subjectId;
+      expect((await upgrade(original.controlVersion, previous.digest)).statusCode).toBe(409);
+      expect((await upgrade(original.controlVersion + 1)).statusCode).toBe(409);
+      const mismatched = await upgrade(original.controlVersion, bundle.supply.digest, !active);
+      expect(mismatched.statusCode).toBe(409);
+      expect(mismatched.json()).toMatchObject({ error: { code: 'cas_conflict' } });
+      expect((await service.inspect(actor, original.id)).installation).toEqual(original);
+      expect(owner.lifetime(bundle.supply.packageKey, original.id).active).toBe(active);
+      const updated = await upgrade();
+      expect(updated.statusCode, updated.body).toBe(200);
+      expect(owner.lifetime(bundle.supply.packageKey, original.id).active).toBe(false);
+      const controlVersion = original.controlVersion + 1;
+      expect(updated.json()).toMatchObject({
+        id: original.id,
+        controlVersion,
+        observedState: 'installed_disabled'
+      });
+      const enable = (expectedControlVersion: number) =>
+        app.inject({
+          method: 'POST',
+          url: api + '/installations/' + original.id + '/enable',
+          payload: { expectedControlVersion, approvedDigest: bundle.supply.digest }
+        });
+      const stale = await enable(original.controlVersion);
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toMatchObject({ error: { code: 'cas_conflict' } });
+      const expected = {
+        installation: { id: original.id, controlVersion, desiredState: 'disabled' },
+        revision: { digest: bundle.supply.digest },
+        codeApproved: false
+      };
+      expect((await app.inject(api + '/installations')).json()).toMatchObject([expected]);
+      const { installations } = (await app.inject(api + '/packages?include=installations')).json();
+      expect(installations).toMatchObject([expected]);
+      const [current] = installations;
+      const enabled = await enable(current.installation.controlVersion);
+      expect(enabled.statusCode, enabled.body).toBe(200);
+      expect(enabled.json()).toMatchObject({ id: original.id, observedState: 'active' });
+      expect(owner.lifetime(bundle.supply.packageKey, original.id).active).toBe(true);
+      expect((await app.inject(api + '/installations')).json()).toMatchObject([
+        { codeApproved: true }
+      ]);
+    } finally {
+      await composition.dispose();
+      await context.fiber.dispose();
+      await app.close();
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);

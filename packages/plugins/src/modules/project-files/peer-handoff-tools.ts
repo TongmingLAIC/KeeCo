@@ -1,19 +1,12 @@
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
-import type { PeerHandoffPort } from '@keeco/connections';
 import { sessionToolContext } from '../tool-context.js';
 import { ownBuiltinTools } from '../owned-tools.js';
 import type { BuiltinToolContribution } from '../types.js';
 import type { PeerFileAuthority } from './peer-tools.js';
 
-export interface PeerHandoffCommands extends PeerHandoffPort {
-  execute(
-    ownerId: string,
-    action: 'grants' | 'receive' | 'status' | 'abort',
-    input: unknown,
-    assert: () => Promise<void>
-  ): Promise<unknown>;
-}
+import type { PeerHandoffCommands } from '../../libraries/workspace/peers.js';
+export type { PeerHandoffCommands } from '../../libraries/workspace/peers.js';
 export function createPeerHandoffPlugin(
   service: PeerHandoffCommands,
   authority: PeerFileAuthority
@@ -42,6 +35,7 @@ export function createPeerHandoffPlugin(
           })
           .strict(),
         sideEffect: action === 'receive' || action === 'abort' ? 'idempotent' : 'none',
+        parallelRead: false,
         executionTimeoutMs: 120000,
         async run(args, run, signal, dispatch) {
           const context = sessionToolContext(run, dispatch);
@@ -65,9 +59,4 @@ export function createPeerHandoffPlugin(
       ctx.effect(() => ctx.peerConnections.service.attachHandoff(service));
     }
   };
-}
-declare module '@keeco/cordis' {
-  interface Context {
-    peerHandoff: { service: PeerHandoffCommands; tools: readonly BuiltinToolContribution[] };
-  }
 }

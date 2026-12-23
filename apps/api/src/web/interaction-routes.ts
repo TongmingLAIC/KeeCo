@@ -1,3 +1,4 @@
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import { ClientPortService } from '@keeco/interaction-view';
@@ -242,7 +243,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
               if (!owner) throw new Error('computer_owner_unavailable');
               return computerSettings.setResourceAccess(
                 owner.userId,
-                'computer.open',
+                resourceOperation('openComputer'),
                 enabled,
                 revision
               );

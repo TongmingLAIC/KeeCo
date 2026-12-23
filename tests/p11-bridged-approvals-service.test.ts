@@ -172,7 +172,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
       ctx: { get: () => undefined },
       session: { workingEvents: () => events }
     } as unknown as Agent;
-    const check = (input: Record<string, unknown>, tool = name, callId = 'retry') =>
+    const check = (input: Record<string, unknown>, tool = name, callId = 'retry', pin = tool) =>
       localService.check(
         {
           agent,
@@ -182,7 +182,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
           signal: new AbortController().signal
         } as never,
         {
-          executionPin: { capability: tool },
+          executionPin: { capability: pin },
           parameters: {},
           sideEffect: 'external-unknown'
         } as never
@@ -192,6 +192,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
       info: { code: 'DEVICE_ACTION_CANCELLED' }
     });
     expect(policy).not.toHaveBeenCalled();
+    expect(await check(args, name, 'retry', 'device.music.status')).toEqual({ kind: 'ask' });
     expect(await check({ ...args, ref: '120' })).toEqual({ kind: 'ask' });
     expect(await check({ command: 'pause' })).toEqual({ kind: 'ask' });
     expect(await check({}, 'device.music.status')).toEqual({ kind: 'ask' });

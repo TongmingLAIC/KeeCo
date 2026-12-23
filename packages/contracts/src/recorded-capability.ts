@@ -1,3 +1,5 @@
+export const retiredApplicationPrefix = 'app.';
+
 const renamed: Readonly<Record<string, string>> = {
   'project.files.list': 'workspace.files.list',
   'project.files.read': 'workspace.files.read',

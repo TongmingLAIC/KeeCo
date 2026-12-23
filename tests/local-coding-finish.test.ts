@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { verifyLocalCodingFinish } from '../apps/api/src/local-coding-finish.js';
+import { HarnessError } from '@keeco/harness/runtime/types';
+import {
+  openCodingDelivery,
+  verifyLocalCodingFinish
+} from '../apps/api/src/local-coding-finish.js';
 
 it('lets read-only work finish without a runner and verifies workspace changes against the selected root', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-coding-finish-'));
@@ -47,8 +51,8 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await record('workspace.files.read', 'index.ts');
     await record('workspace.files.edit', 'README.md');
     await expect(verify()).resolves.toBeUndefined();
-    await db.query('CREATE TABLE shell_executions(run_id,status,result)');
-    await db.query("INSERT INTO shell_executions VALUES(?,'running',NULL)", [run]);
+    await db.query('CREATE TABLE shell_executions(run_id,call_id,status,result)');
+    await db.query("INSERT INTO shell_executions VALUES(?,'shell','running',NULL)", [run]);
     await expect(verify(true)).rejects.toThrow('running shell command');
     await db.query("UPDATE shell_executions SET status='completed',result=?", [
       JSON.stringify({ sourceChanged: false })
@@ -86,6 +90,144 @@ it('lets read-only work finish without a runner and verifies workspace changes a
   }
 });
 
+it('asks for a test only where this Run changed source and left it behind', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-coding-source-'));
+  const db = await SqliteDatabase.open(join(directory, 'test.db'));
+  try {
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const root = newEntityId(),
+      session = newEntityId(),
+      run = newEntityId();
+    await db.query(
+      'CREATE TABLE agent_call_correlations(run_id,kind,provider_or_tool,intent,dispatch_state,receipt,call_id,receipt_recorded_at,intent_recorded_at)'
+    );
+    await db.query('CREATE TABLE shell_executions(run_id,call_id,status,result)');
+    let step = 0;
+    const call = async (tool: string, args: object, value: object = {}) => {
+      const id = `call${++step}`;
+      await db.query(
+        "INSERT INTO agent_call_correlations VALUES(?,'tool',?,?,'completed',?,?,?,?)",
+        [
+          run,
+          tool,
+          JSON.stringify({ arguments: args }),
+          JSON.stringify({ outcome: 'succeeded', result: { value } }),
+          'tool:' + id,
+          `2026-10-01T00:00:${10 + step}Z`,
+          `2026-10-01T00:00:${10 + step}Z`
+        ]
+      );
+      return id;
+    };
+    const shell = async (added: string[], altered: string[]) =>
+      db.query("INSERT INTO shell_executions VALUES(?,?,'completed',?)", [
+        run,
+        await call('shell.run', {}),
+        JSON.stringify({ sourceChanged: true, sourceChanges: { added, altered } })
+      ]);
+    const present = new Set<string>();
+    const reviewTestedSource = vi.fn(async () => ({
+      ok: false,
+      issues: [],
+      verifiedExecutionIds: [] as string[]
+    }));
+    const verify = () =>
+      verifyLocalCodingFinish(db, { reviewTestedSource }, actor, root, session, run, undefined, {
+        currentFolderRevision: async () => 1,
+        sourceInputs: async (_actor, _root, paths) =>
+          paths.filter((path) => present.has(path)).map((path) => ({ path })) as never
+      });
+
+    for (const path of ['会议材料.docx', '要点.txt', '数据.csv', '附件.pdf'])
+      await call('workspace.files.write', { path, expectedVersion: 0 });
+    await shell(['输出/月报.xlsx'], ['会议材料.docx']);
+    await expect(verify()).resolves.toBeUndefined();
+
+    present.add('_extract.js').add('.build/dump.py');
+    await call('workspace.files.write', { path: '_extract.js', expectedVersion: 0 });
+    await shell(['.build/dump.py'], []);
+    await expect(verify()).rejects.toThrow(
+      'This Run created ["_extract.js",".build/dump.py"]. Remove any that only helped'
+    );
+    present.clear();
+    await shell([], ['_extract.js']);
+    await call(
+      'workspace.files.remove_node',
+      { path: '.build' },
+      { kind: 'directory', files: ['.build/dump.py'] }
+    );
+    await call('project.process.run', {});
+    reviewTestedSource.mockClear();
+    await expect(verify()).resolves.toBeUndefined();
+    expect(reviewTestedSource).not.toHaveBeenCalled();
+
+    await call('git.branch_change', {});
+    await expect(verify()).rejects.toThrow('No passing test receipt');
+    expect(reviewTestedSource).toHaveBeenLastCalledWith(actor, root, session, run, false);
+
+    await call(
+      'workspace.files.remove_node',
+      { path: 'lib' },
+      { kind: 'directory', files: ['lib/old.js'] }
+    );
+    await expect(verify()).rejects.toThrow('No passing test receipt');
+    expect(reviewTestedSource).toHaveBeenLastCalledWith(actor, root, session, run, true);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('raises unverified source changes at a plain ending only while the Run can still test them', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-coding-delivery-'));
+  const db = await SqliteDatabase.open(join(directory, 'test.db'));
+  try {
+    const id = newEntityId();
+    await db.query(
+      'CREATE TABLE agent_call_correlations(run_id,kind,provider_or_tool,intent,dispatch_state,receipt,call_id,receipt_recorded_at)'
+    );
+    const save = (path: string, callId: string, at: string) =>
+      db.query(
+        "INSERT INTO agent_call_correlations VALUES(?,'tool','workspace.files.write',?,'completed',?,?,?)",
+        [
+          id,
+          JSON.stringify({ arguments: { path } }),
+          JSON.stringify({ outcome: 'succeeded', result: { value: {} } }),
+          callId,
+          at
+        ]
+      );
+    const verify = vi.fn(async () => {
+      throw new HarnessError('No passing test receipt', 'DISPATCH_REFUSED');
+    });
+    const open = (capability: string) =>
+      openCodingDelivery(
+        db,
+        { id, binding: { tools: [{ capability }] } } as unknown as Parameters<
+          typeof openCodingDelivery
+        >[1],
+        verify
+      );
+    await save('notes.md', 'notes', '2026-10-01');
+    expect(await open('project.process.run')).toEqual([]);
+    await save('index.ts', 'first', '2026-10-02');
+    expect(await open('workspace.files.write')).toEqual([]);
+    expect(verify).not.toHaveBeenCalled();
+    expect(await open('project.process.run')).toMatchObject([
+      { subject: 'code', revision: 'first', text: expect.stringContaining('No passing test') }
+    ]);
+    await save('index.ts', 'second', '2026-10-03');
+    expect(await open('project.process.run')).toMatchObject([{ revision: 'second' }]);
+    verify.mockResolvedValueOnce(undefined as never);
+    expect(await open('project.process.run')).toEqual([]);
+    verify.mockRejectedValueOnce(new Error('database is closed'));
+    await expect(open('project.process.run')).rejects.toThrow('database is closed');
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('checks planned saves against current versions and never probes a path from a different folder revision', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-saves-'));
   const db = await SqliteDatabase.open(join(directory, 'test.db'));
@@ -113,10 +255,10 @@ it('checks planned saves against current versions and never probes a path from a
       JSON.stringify(file)
     ]);
     await db.query(
-      'CREATE TABLE agent_call_correlations(run_id,call_id,attempt_id,kind,provider_or_tool,intent,dispatch_state,receipt,receipt_recorded_at)'
+      'CREATE TABLE agent_call_correlations(run_id,call_id,attempt_id,kind,provider_or_tool,intent,dispatch_state,receipt,receipt_recorded_at,intent_recorded_at)'
     );
     await db.query(
-      "INSERT INTO agent_call_correlations VALUES(?,'tool:save','a','tool','workspace.files.write',?,'completed',?,NULL)",
+      "INSERT INTO agent_call_correlations VALUES(?,'tool:save','a','tool','workspace.files.write',?,'completed',?,NULL,'2026-10-01')",
       [
         run,
         JSON.stringify({ arguments: { path: file.path } }),

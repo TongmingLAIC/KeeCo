@@ -519,17 +519,40 @@ export class SessionEventReader {
 const frameKey = (frame: SessionPreviewFrame): string =>
   [frame.itemId, frame.attemptId, frame.streamEpoch, frame.chunkIndex].join('\u0000');
 
-const MAX_FRAMES_PER_SESSION = 512;
+// Leave room for live traffic in the SSE delivery queue while it checks a resumed message.
+const MAX_FRAMES_PER_SESSION = 256;
+const MAX_BYTES_PER_SESSION = 128 * 1024;
+
+function messageStream(frame: SessionPreviewFrame) {
+  if (
+    !frame.itemId.startsWith(`message:${frame.runId}:`) ||
+    frame.processRole === 'control' ||
+    frame.modelRetry !== undefined ||
+    frame.modelThinking !== undefined ||
+    (frame.contentKind !== undefined &&
+      frame.contentKind !== 'text' &&
+      frame.contentKind !== 'reasoning_summary')
+  )
+    return undefined;
+  return JSON.stringify([
+    frame.runId,
+    frame.itemId,
+    frame.attemptId,
+    frame.streamEpoch,
+    frame.anchorItemId
+  ]);
+}
 
 /**
  * In-process, droppable preview frames (contract §9). Nothing here is durable
- * and nothing here is authoritative. A reconnecting client can recover the
- * current model status; streamed text is only sent to live subscribers.
- * Committed items and superseded stream epochs still take precedence.
+ * and nothing here is authoritative. Committed items and superseded stream
+ * epochs still take precedence.
  */
 export class SessionPreviewHub {
-  private readonly frames = new Map<string, SessionPreviewFrame[]>();
-  private readonly keys = new Map<string, Set<string>>();
+  private readonly frames = new Map<
+    string,
+    { bytes: number; entries: Map<string, { frame: SessionPreviewFrame; bytes: number }> }
+  >();
   private readonly statusFrames = new Map<string, Map<string, SessionPreviewFrame>>();
   private readonly subscribers = new Map<string, Set<(frame: SessionPreviewFrame) => void>>();
 
@@ -537,17 +560,15 @@ export class SessionPreviewHub {
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
     if (frame.modelThinking !== undefined && !isSessionThinkingFrame(frame)) return;
-    if (utf8ByteLength(JSON.stringify(frame)) > SESSION_PREVIEW_FRAME_BYTES) return;
+    const bytes = utf8ByteLength(JSON.stringify(frame));
+    if (bytes > SESSION_PREVIEW_FRAME_BYTES) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
       this.clear(this.frames.keys().next().value!);
     let buffer = this.frames.get(sessionKey);
-    let seen = this.keys.get(sessionKey);
-    if (buffer === undefined || seen === undefined) {
-      buffer = [];
-      seen = new Set();
+    if (!buffer) {
+      buffer = { bytes: 0, entries: new Map() };
       this.frames.set(sessionKey, buffer);
-      this.keys.set(sessionKey, seen);
     }
     if (frame.modelRetry !== undefined || frame.modelThinking !== undefined) {
       let statuses = this.statusFrames.get(sessionKey);
@@ -559,12 +580,13 @@ export class SessionPreviewHub {
       if (statuses.size > 32) statuses.delete(statuses.keys().next().value!);
     }
     const key = frameKey(frame);
-    if (seen.has(key)) return;
-    seen.add(key);
-    buffer.push(frame);
-    if (buffer.length > Math.min(MAX_FRAMES_PER_SESSION, 32)) {
-      const dropped = buffer.splice(0, buffer.length - Math.min(MAX_FRAMES_PER_SESSION, 32));
-      for (const item of dropped) seen.delete(frameKey(item));
+    if (buffer.entries.has(key)) return;
+    buffer.entries.set(key, { frame, bytes });
+    buffer.bytes += bytes;
+    while (buffer.entries.size > MAX_FRAMES_PER_SESSION || buffer.bytes > MAX_BYTES_PER_SESSION) {
+      const [oldest, entry] = buffer.entries.entries().next().value!;
+      buffer.entries.delete(oldest);
+      buffer.bytes -= entry.bytes;
     }
     const listeners = this.subscribers.get(sessionKey);
     if (listeners !== undefined) for (const listener of listeners) listener(frame);
@@ -584,11 +606,30 @@ export class SessionPreviewHub {
     listeners.add(listener);
     for (const frame of this.currentModelStatuses(sessionId)) listener(frame);
     return () => {
-      if (listeners?.delete(listener) && listeners.size === 0) {
-        this.subscribers.delete(sessionId);
-        if (!this.statusFrames.has(sessionId)) this.clear(sessionId);
-      }
+      if (listeners?.delete(listener) && listeners.size === 0) this.subscribers.delete(sessionId);
     };
+  }
+
+  /** A durable cursor cannot resume deltas. Only a fresh continuation can identify
+   * a live message. Its retained fragments must pass the same checks as live ones. */
+  subscribeWithMessageRecovery(sessionId: string, listener: (frame: SessionPreviewFrame) => void) {
+    const pending = new Set<string>();
+    for (const { frame } of this.frames.get(sessionId)?.entries.values() ?? []) {
+      const stream = messageStream(frame);
+      if (stream) pending.add(stream);
+    }
+    return this.subscribe(sessionId, (frame) => {
+      const stream = pending.size ? messageStream(frame) : undefined;
+      if (stream && pending.delete(stream) && frame.chunkIndex > 0) {
+        const earlier: SessionPreviewFrame[] = [];
+        for (const { frame: prior } of this.frames.get(sessionId)?.entries.values() ?? []) {
+          if (prior.chunkIndex < frame.chunkIndex && messageStream(prior) === stream)
+            earlier.push(prior);
+        }
+        earlier.sort((a, b) => a.chunkIndex - b.chunkIndex).forEach(listener);
+      }
+      listener(frame);
+    });
   }
 
   currentModelStatuses(sessionId: string): SessionPreviewFrame[] {
@@ -600,7 +641,6 @@ export class SessionPreviewHub {
   /** Drop all retained frames for a session (tombstone / test teardown). */
   clear(sessionId: string): void {
     this.frames.delete(sessionId);
-    this.keys.delete(sessionId);
     this.statusFrames.delete(sessionId);
   }
 }

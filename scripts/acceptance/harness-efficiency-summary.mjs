@@ -1,27 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import * as contracts from '@keeco/contracts';
+import { catalogAssetKind, catalogSearchTool } from '@keeco/contracts';
 import { decimalToPicos, formatPicos, reportedCosts } from '@keeco/usage/money';
 import { isMonitorRead, summarizeMeasurements } from '@keeco/monitor';
 import { reconcileAttempts } from './harness-efficiency-usage.mjs';
 
-// The same meter must run against hosts that expose only the joint catalog.
-const domains = new Map(
-  contracts.catalogSearchTools?.map((name, i) => [name, contracts.catalogAssetKind.options[i]])
-);
-export const isDiscoveryTool = (name) =>
-  name === 'tools.load' || name === 'catalog.search' || domains.has(name);
-
-export function catalogScope(args, value) {
-  const kinds = args?.kind ? [args.kind] : (args?.kinds ?? value?.searchedKinds);
-  if (
-    !Array.isArray(kinds) ||
-    !kinds.length ||
-    !kinds.every((kind) => contracts.catalogAssetKind.options.includes(kind))
-  )
-    return;
-  return kinds.length === 1 ? kinds[0] : 'multiple';
-}
+const domains = new Map(catalogAssetKind.options.map((kind) => [catalogSearchTool(kind), kind]));
+export const catalogScope = (name) => domains.get(name);
+export const isDiscoveryTool = (name) => name === 'tools.load' || domains.has(name);
 
 // Compare admitted intents in one run. No arguments or fingerprints leave this closure.
 export function classifyRunTools() {
@@ -132,16 +118,7 @@ function sampleMetrics(result, protocol, attemptsById) {
     sample: measured(result.sample),
     status: result.failure ? 'error' : statuses.has(last) ? last : 'unknown',
     passed: typeof result.passed === 'boolean' ? result.passed : null,
-    searches:
-      searches?.map(({ name, catalogScope: scope }) => ({
-        name,
-        scope:
-          name === 'catalog.search'
-            ? scope === 'multiple' || contracts.catalogAssetKind.options.includes(scope)
-              ? scope
-              : 'unspecified'
-            : domains.get(name)
-      })) ?? null,
+    searches: searches?.map(({ name }) => ({ name, scope: catalogScope(name) })) ?? null,
     reconciliation: checkUsage(result, calls, usage, protocol, attemptsById),
     reportedCostByCurrency: reportedCost(
       priced?.map((row) => [row.currency, row.costDecimal]) ?? []
@@ -250,7 +227,7 @@ function catalogMetrics(results, samples) {
       if (
         !Array.isArray(kinds) ||
         !kinds.length ||
-        !kinds.every((kind) => contracts.catalogAssetKind.options.includes(kind))
+        !kinds.every((kind) => catalogAssetKind.options.includes(kind))
       )
         continue;
       const key = context ? 'context' : kinds.length === 1 ? kinds[0] : 'multiple';

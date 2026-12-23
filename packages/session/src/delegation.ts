@@ -63,10 +63,10 @@ export function validateDelegationResult(
     case 'object':
       if (!isPlainObject(value)) return { ok: false, path, message: 'expected an object' };
       for (const key of schema.required ?? [])
-        if (!(key in value))
+        if (!Object.hasOwn(value, key))
           return { ok: false, path, message: `missing required property '${key}'` };
       for (const [key, child] of Object.entries(schema.properties ?? {}))
-        if (key in value) {
+        if (Object.hasOwn(value, key)) {
           const nested = validateDelegationResult(child, value[key], `${path}.${key}`);
           if (!nested.ok) return nested;
         }
@@ -589,7 +589,7 @@ export type RecoveryOutcome =
   | { delegationId: string; outcome: 'ledger_holds'; status: string }
   | { delegationId: string; outcome: 'settlement_missing'; status: string }
   | { delegationId: string; outcome: 'awaiting_resolution' }
-  | { delegationId: string; outcome: 'run_status_unavailable' };
+  | { delegationId: string; outcome: 'run_status_unavailable' | 'recovery_failed' };
 
 export class SessionDelegation {
   private readonly store: SessionStore;
@@ -665,9 +665,15 @@ export class SessionDelegation {
     const position = await this.delegationReadingPosition(scope, actor, sessionId);
     if (!position) return null;
     return (await this.delegations.listDelegations(scope, sessionId)).filter((record) => {
-      const floor = (record.authorityCeiling as { historyFromInputSeq?: number } | null)
-        ?.historyFromInputSeq;
-      return contentVisible(position, 'members', floor ?? null);
+      const ceiling = record.authorityCeiling as {
+        historyFromInputSeq?: number;
+        sessionPlan?: unknown;
+      } | null;
+      // A plan receipt can only be released after its sources are authorized again.
+      return (
+        !ceiling?.sessionPlan &&
+        contentVisible(position, 'members', ceiling?.historyFromInputSeq ?? null)
+      );
     });
   }
 
@@ -683,6 +689,7 @@ export class SessionDelegation {
     const ceiling = row?.authorityCeiling as {
       historyFromInputSeq?: number;
       sessionPlan?: unknown;
+      revisionTask?: boolean;
     } | null;
     return row &&
       row.createdById === actor.id &&
@@ -690,6 +697,8 @@ export class SessionDelegation {
       row.state === 'settled' &&
       row.resultValid &&
       !ceiling?.sessionPlan &&
+      // Only the revision owner can authorize the current attempt and all its sources.
+      !ceiling?.revisionTask &&
       contentVisible(position, 'members', ceiling?.historyFromInputSeq ?? null)
       ? row
       : null;
@@ -764,7 +773,7 @@ export class SessionDelegation {
     input: {
       delegationId: string;
       parentRunId: string;
-      sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
+      sessionPlan?: import('@keeco/contracts').SessionPlanSubmission;
       catalogTarget?: SessionCatalogTarget;
       kind?: DelegationKind;
       taskPrompt: string;
@@ -2018,80 +2027,100 @@ export class SessionDelegation {
    */
   async recoverPending(
     scope: SessionTenantScope & { workspaceId: string },
-    sessionId: string
+    sessionId: string,
+    onFailure?: () => void
   ): Promise<readonly RecoveryOutcome[]> {
     const results: RecoveryOutcome[] = [];
     const delegations = await this.delegations.listDelegations(scope, sessionId);
     for (const record of delegations) {
       if (record.state !== 'dispatched' || record.childRunId === null) continue;
-      if (!this.execution.runStatus) {
-        results.push({ delegationId: record.id, outcome: 'run_status_unavailable' });
-        continue;
-      }
-      const run = await this.execution.runStatus(scope.tenantId, record.childRunId);
-      if (run === null) {
-        const childRunId = await this.submitChild(scope, sessionId, record);
-        if (childRunId) {
-          results.push({ delegationId: record.id, outcome: 'resubmitted', childRunId });
-        } else {
+      try {
+        if (!this.execution.runStatus) {
           results.push({ delegationId: record.id, outcome: 'run_status_unavailable' });
+          continue;
         }
-        continue;
-      }
-      if (run.status === 'pending' || run.status === 'running' || run.status === 'canceling') {
-        results.push({ delegationId: record.id, outcome: 'ledger_holds', status: run.status });
-        continue;
-      }
-      if (
-        record.kind === 'code' &&
-        record.recoveryCapability === 'unknown_writes' &&
-        record.state === 'dispatched'
-      ) {
-        await this.delegations.setDelegationState(
+        const run = await this.execution.runStatus(scope.tenantId, record.childRunId);
+        if (run === null) {
+          const childRunId = await this.submitChild(scope, sessionId, record);
+          if (childRunId) {
+            results.push({ delegationId: record.id, outcome: 'resubmitted', childRunId });
+          } else {
+            results.push({ delegationId: record.id, outcome: 'run_status_unavailable' });
+          }
+          continue;
+        }
+        if (run.status === 'pending' || run.status === 'running' || run.status === 'canceling') {
+          results.push({ delegationId: record.id, outcome: 'ledger_holds', status: run.status });
+          continue;
+        }
+        if (
+          record.kind === 'code' &&
+          record.recoveryCapability === 'unknown_writes' &&
+          record.state === 'dispatched'
+        ) {
+          await this.delegations.setDelegationState(
+            scope,
+            sessionId,
+            record.id,
+            'awaiting_resolution',
+            this.now()
+          );
+          results.push({ delegationId: record.id, outcome: 'awaiting_resolution' });
+          continue;
+        }
+        if (
+          run.sessionId !== sessionId ||
+          !['succeeded', 'failed', 'canceled'].includes(run.status) ||
+          (run.status === 'succeeded' && run.output === undefined)
+        ) {
+          results.push({
+            delegationId: record.id,
+            outcome: 'settlement_missing',
+            status: run.status
+          });
+          continue;
+        }
+        let output = run.output;
+        if (typeof output === 'string' && record.resultSchema.type !== 'string') {
+          try {
+            output = JSON.parse(output);
+          } catch {
+            /* settleChild records the actual contract failure. */
+          }
+        }
+        const settlement = await this.settleChild(
           scope,
+          DELEGATION_ACTOR,
           sessionId,
           record.id,
-          'awaiting_resolution',
-          this.now()
+          run.status === 'succeeded'
+            ? { status: 'succeeded', output }
+            : run.status === 'canceled'
+              ? { status: 'canceled' }
+              : {
+                  status: 'failed',
+                  failure: run.failure ?? { code: 'child_failed', message: '子任务失败。' }
+                }
         );
-        results.push({ delegationId: record.id, outcome: 'awaiting_resolution' });
-        continue;
-      }
-      if (
-        run.sessionId !== sessionId ||
-        !['succeeded', 'failed', 'canceled'].includes(run.status) ||
-        (run.status === 'succeeded' && run.output === undefined)
-      ) {
-        results.push({
-          delegationId: record.id,
-          outcome: 'settlement_missing',
-          status: run.status
-        });
-        continue;
-      }
-      let output = run.output;
-      if (typeof output === 'string' && record.resultSchema.type !== 'string') {
-        try {
-          output = JSON.parse(output);
-        } catch {
-          /* settleChild records the actual contract failure. */
+        if (settlement.outcome === 'settled') {
+          results.push({
+            delegationId: record.id,
+            outcome: 'settled',
+            status:
+              settlement.delegation.state === 'settled' ? 'succeeded' : settlement.delegation.state
+          });
+        } else if (settlement.outcome !== 'already_terminal') {
+          results.push({
+            delegationId: record.id,
+            outcome: 'settlement_missing',
+            status: run.status
+          });
         }
+      } catch (error) {
+        if (!onFailure) throw error;
+        onFailure();
+        results.push({ delegationId: record.id, outcome: 'recovery_failed' });
       }
-      await this.settleChild(
-        scope,
-        DELEGATION_ACTOR,
-        sessionId,
-        record.id,
-        run.status === 'succeeded'
-          ? { status: 'succeeded', output }
-          : run.status === 'canceled'
-            ? { status: 'canceled' }
-            : {
-                status: 'failed',
-                failure: run.failure ?? { code: 'child_failed', message: '子任务失败。' }
-              }
-      );
-      results.push({ delegationId: record.id, outcome: 'settled', status: run.status });
     }
     return results;
   }
@@ -2103,8 +2132,12 @@ export class SessionDelegation {
    * forever. Idempotent: submitChild's deterministic `delegation:{id}` key
    * converges a double dispatch onto one child run.
    */
-  async dispatchPending(scope: SessionTenantScope, sessionId: string): Promise<void> {
-    await this.dispatchJoinUnblocked(scope, sessionId);
+  async dispatchPending(
+    scope: SessionTenantScope,
+    sessionId: string,
+    onFailure?: () => void
+  ): Promise<void> {
+    await this.dispatchJoinUnblocked(scope, sessionId, onFailure);
   }
 
   /**
@@ -2270,7 +2303,7 @@ export class SessionDelegation {
         ? {
             sessionPlan: (
               record.authorityCeiling as {
-                sessionPlan: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
+                sessionPlan: import('@keeco/contracts').SessionPlanSubmission;
               }
             ).sessionPlan
           }
@@ -2372,11 +2405,20 @@ export class SessionDelegation {
   }
 
   /** After a settlement/answer, dispatch every pending delegation whose join completed. */
-  private async dispatchJoinUnblocked(scope: SessionTenantScope, sessionId: string): Promise<void> {
+  private async dispatchJoinUnblocked(
+    scope: SessionTenantScope,
+    sessionId: string,
+    onFailure?: () => void
+  ): Promise<void> {
     const all = await this.delegations.listDelegations(scope, sessionId);
     for (const record of all) {
       if (record.state !== 'pending') continue;
-      await this.dispatchIfReady(scope, sessionId, record);
+      try {
+        await this.dispatchIfReady(scope, sessionId, record);
+      } catch (error) {
+        if (!onFailure) throw error;
+        onFailure();
+      }
     }
   }
 }

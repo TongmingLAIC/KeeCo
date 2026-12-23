@@ -1,68 +1,23 @@
-import {
-  projectFileNativeTools,
-  type ProjectFileToolHost
-} from '../modules/workspace-files/index.js';
+import providers from './bindings/agent.tools.js';
 import type { Context, Fiber } from '@keeco/cordis';
 import { builtinCapabilityOwner } from '../modules/catalog.js';
 import { ownBuiltinTools } from '../modules/owned-tools.js';
 import type { BuiltinToolContribution } from '../modules/types.js';
-import {
-  agentRuntimeTools,
-  sessionRuntimeTools,
-  type SessionRuntimeHost
-} from '../modules/sessions/index.js';
-import { memoryTools } from '../modules/memory/index.js';
-import { websearchTools } from '../modules/websearch/index.js';
-import { skillTools } from '../modules/skills/index.js';
-import { interactionNativeTools } from '../modules/interactions/index.js';
-import { projectManagementTools, projectContextTools } from '../modules/projects/index.js';
-import { gitTools, type GitToolHost } from '../modules/git/index.js';
-import type { ProjectToolHost } from '../modules/projects/tools.js';
-import { projectProcessNativeTools } from '../modules/project-files/index.js';
-import type { ProjectProcessToolHost } from '../modules/project-files/tools.js';
-import { sessionManagementTools } from '../modules/session-management/index.js';
-import type { WorkManagement } from '../modules/work-management/index.js';
 
-/** Composition owns business selection; the execution target owns sealed dispatch only. */
-export function createCoreToolContributions(options: {
-  runtime: Parameters<typeof agentRuntimeTools>[0];
-  memory: Parameters<typeof memoryTools>[0];
-  web?: Parameters<typeof websearchTools>[0];
-  skills: Parameters<typeof skillTools>[0];
-  session: () =>
-    | (SessionRuntimeHost &
-        ProjectToolHost &
-        GitToolHost &
-        ProjectFileToolHost &
-        ProjectProcessToolHost & { management?: WorkManagement })
-    | null;
-}): BuiltinToolContribution[] {
-  const beforePublish: NonNullable<typeof options.runtime.beforeFinish> = async (run, checks) => {
-    await options.runtime.beforeFinish?.(run, checks);
-    await options.session()?.revisionTasks?.beforePublish(run);
-  };
+type Intersection<T> = (T extends unknown ? (arg: T) => void : never) extends (arg: infer I) => void
+  ? I
+  : never;
+type Options = Intersection<Parameters<(typeof providers)[number]['create']>[0]>;
+type Factory = (options: Options) => BuiltinToolContribution[];
+
+// Session control tools must precede the tools they expose to the driver.
+export function createCoreToolContributions<T extends Options>(
+  options: T
+): BuiltinToolContribution[] {
+  const factories: readonly { prepare?: Factory; create: Factory }[] = providers;
   return [
-    ...agentRuntimeTools({
-      ...options.runtime,
-      resourceAccess: options.session,
-      moduleForCapability: builtinCapabilityOwner,
-      beforeFinish: beforePublish
-    }),
-    ...memoryTools(options.memory),
-    ...(options.web ? websearchTools(options.web) : []),
-    ...skillTools(options.skills),
-    ...sessionRuntimeTools({
-      resolve: options.session,
-      interactions: interactionNativeTools(options.session)
-    }),
-    ...sessionManagementTools(() => options.session()?.management),
-    ...projectManagementTools(() => options.session()?.management),
-    ...projectContextTools(options.session),
-    ...gitTools(options.session),
-    ...projectFileNativeTools(options.session, async (run) => {
-      await options.session()?.revisionTasks?.beforePublish(run);
-    }),
-    ...projectProcessNativeTools(options.session)
+    ...factories.flatMap((entry) => entry.prepare?.(options) ?? []),
+    ...factories.flatMap((entry) => entry.create(options))
   ];
 }
 

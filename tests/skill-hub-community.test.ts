@@ -10,6 +10,7 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { artifactsSkillAccess } from '@keeco/execution-plane';
 import {
   SkillHubClient,
+  SkillHubError,
   SkillService,
   openSqliteSkillStore,
   SkillPublicationService,
@@ -99,6 +100,55 @@ describe('community Skill adapter', () => {
       'skill-hub.search',
       'skill-hub.request_install'
     ]);
+  });
+
+  it('reports a refused installation without a review link and preserves transient failures', async () => {
+    const previewPublic = vi.fn();
+    const request = skillTools({
+      skillHub: async () => ({ acquisitions: { previewPublic } }) as never
+    }).find((tool) => tool.id === 'skill-hub.request_install')!;
+    const run = {
+      input: {
+        principal: { tenantId: newEntityId(), subject: { kind: 'user', id: newEntityId() } },
+        sessionContext: { sessionId: newEntityId() }
+      }
+    } as never;
+    const input = {
+      url: `https://linkee.ac.cn/api/skills/package?id=${newEntityId()}&version=1.0.2`
+    };
+    for (const code of [
+      'hub_redirect_refused',
+      'hub_incompatible_platform',
+      'hub_invalid_request'
+    ] as const) {
+      previewPublic.mockRejectedValueOnce(new SkillHubError(code, 'Reason from the host'));
+      const result = await request.run(input, run);
+      expect(result).toMatchObject({
+        status: 'installation_refused',
+        installed: false,
+        installable: false,
+        code,
+        message: 'Reason from the host',
+        retriable: false,
+        guidance: expect.stringContaining('stop')
+      });
+      expect(result).not.toHaveProperty('reviewUrl');
+    }
+    previewPublic.mockResolvedValueOnce([
+      {
+        record: {
+          installable: false,
+          findings: [{ severity: 'blocking', code: 'entry_too_large', message: 'Entry too large' }]
+        }
+      }
+    ]);
+    expect(await request.run(input, run)).toMatchObject({
+      status: 'installation_refused',
+      code: 'entry_too_large'
+    });
+    const timeout = new SkillHubError('hub_timeout', 'Timed out');
+    previewPublic.mockRejectedValueOnce(timeout);
+    await expect(request.run(input, run)).rejects.toBe(timeout);
   });
 
   it('converts translations independently of install slugs and refuses optimistic platform/version guesses', async () => {

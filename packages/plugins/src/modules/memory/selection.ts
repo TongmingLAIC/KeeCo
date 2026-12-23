@@ -1,8 +1,3 @@
-import {
-  activeSkillContexts,
-  skillContextContributors,
-  type RecallSignals
-} from '../../composition/skill-context.js';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Plugin } from '@keeco/cordis';
 import type {
@@ -31,9 +26,9 @@ import { readAgentMemory, type AgentMemorySource, type AgentMemoryContexts } fro
 import {
   collaborationMethod,
   collaborationInstructions,
-  personalRecall
+  personalRecall,
+  type RecallSignals
 } from './personal-recall.js';
-export { hasSkillContext, memorySkillContinuity } from '../../composition/skill-context.js';
 
 export interface MemorySelectionOptions {
   readonly memory: AgentMemorySource | (() => AgentMemorySource | null);
@@ -135,29 +130,14 @@ function boundedMemoryReference(
 }
 
 function recallFor(options: MemorySelectionOptions) {
-  const resolve = async (request: AgentReferenceRequest) => {
+  return async (request: AgentReferenceRequest) => {
     const memory = typeof options.memory === 'function' ? options.memory() : options.memory;
     const text = memory ? await readAgentMemory(memory, request, options.contexts) : null;
     const source = text === null ? null : parseResourceMemoryMaterials(JSON.parse(text));
     const intent = (await options.queryFor?.(request)) ?? '';
     const signals = typeof intent === 'string' ? { prompt: intent, previous: [] } : intent;
-    const contexts = await activeSkillContexts(signals);
-    const plan = personalRecall(source?.materials ?? [], signals, contexts);
+    const plan = personalRecall(source?.materials ?? [], signals);
     return { source, intent, query: signals.prompt, ...plan };
-  };
-  // Share only a concurrent read of the same assembly. Dispatch must open a fresh authorization snapshot.
-  const pending = new WeakMap<AbortSignal, { key: string; read: ReturnType<typeof resolve> }>();
-  return (request: AgentReferenceRequest) => {
-    const { signal, ...facts } = request;
-    if (!signal || !options.queryFor) return resolve(request);
-    const key = sourceDigest(facts);
-    const existing = pending.get(signal);
-    if (existing?.key === key) return existing.read;
-    const read = resolve(request).finally(() => {
-      if (pending.get(signal)?.read === read) pending.delete(signal);
-    });
-    pending.set(signal, { key, read });
-    return read;
   };
 }
 
@@ -165,9 +145,9 @@ function recallFor(options: MemorySelectionOptions) {
  * The trace belongs to the authorized reference snapshot, not a second memory store. */
 export function selectingMemoryContributor(
   selection: Pick<ContextPolicyService, 'select'>,
-  options: MemorySelectionOptions,
-  recall = recallFor(options)
+  options: MemorySelectionOptions
 ): AgentContextContributor {
+  const recall = recallFor(options);
   const maxBytes = options.maxBytes ?? DEFAULT_MEMORY_BYTES;
   const maxReferenceBytes = options.maxReferenceBytes ?? DEFAULT_MEMORY_BYTES;
   if (!Number.isSafeInteger(maxReferenceBytes) || maxReferenceBytes < 0)
@@ -315,18 +295,8 @@ export function createMemoryContextPlugin(
       if (!ctx.get('contextPolicy')) await ctx.plugin(contextPolicyPlugin);
       await ctx.inject(['contextPolicy'], (scope) => {
         const selection = scope.contextPolicy;
-        const recall = recallFor(options);
-        if (options.queryFor) {
-          for (const contributor of skillContextContributors(recall)) {
-            scope.effect(
-              () => options.composer.addContributor(contributor),
-              'memory-context:skill-references'
-            );
-          }
-        }
         scope.effect(
-          () =>
-            options.composer.addContributor(selectingMemoryContributor(selection, options, recall)),
+          () => options.composer.addContributor(selectingMemoryContributor(selection, options)),
           'memory-context:selection'
         );
       });

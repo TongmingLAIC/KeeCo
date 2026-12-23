@@ -2,7 +2,7 @@ import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import type { DocumentAttachmentBytes } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
-import type { AttachmentUnderstanding } from '@keeco/plugins/documents';
+import type { AttachmentUnderstanding } from '@keeco/document/portable';
 import { attachmentTextWindow, ATTACHMENT_TURN_BYTES } from './attachment-text-window.js';
 
 /** Original media is never gated on a text parser; Office data retains its source structure. */
@@ -15,7 +15,7 @@ export async function prepareAttachmentInput(input: {
   /** A host with direct PDF transport can bound the original independently of the text window. */
   nativePdfMaxBytes?: number | undefined;
   understand?: () => Promise<AttachmentUnderstanding>;
-  extractText?: () => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
+  extractText?: () => Promise<import('@keeco/document/portable').AttachmentTextExtraction>;
 }): Promise<{
   text: string;
   contentParts: readonly ModelContentPart[];
@@ -132,6 +132,7 @@ export async function prepareAttachmentInput(input: {
         source: {
           kind: 'attachment',
           processing,
+          name: file.name,
           attachmentId: file.id,
           mediaType: file.mediaType,
           byteSize: file.content.length,

@@ -280,7 +280,8 @@ async function consumeAnthropicSse(
       ...(usage ? { usage } : {})
     },
     undefined,
-    stopped || stop !== undefined
+    stopped || stop !== undefined,
+    stop
   );
 }
 

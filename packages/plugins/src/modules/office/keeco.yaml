@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/host-service: mobile
   name: documents
   version: 1.0.0
   icon: icon.svg
@@ -27,6 +29,7 @@ metadata:
       - Office documents
       - Document editing
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-office

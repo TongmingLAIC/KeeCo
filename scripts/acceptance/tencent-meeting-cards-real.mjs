@@ -9,8 +9,9 @@ import { parseArgs } from 'node:util';
 import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
-import { createTencentCliDriver } from '@keeco/plugins/tencent-meeting';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { createTencentCliDriver } = await pluginTool('meeting.tencent-cli');
 
 const { values } = parseArgs({ options: { profile: { type: 'string' } } });
 if (!values.profile || !isAbsolute(values.profile))

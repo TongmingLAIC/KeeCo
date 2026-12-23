@@ -27,7 +27,7 @@ export const researchReportSchema = z.strictObject({
   limitations: z.array(text).max(20)
 });
 export type ResearchReport = z.infer<typeof researchReportSchema>;
-export const REPORT_MEDIA_TYPE = 'text/html; profile=keeco-report';
+export { REPORT_MEDIA_TYPE } from '../../libraries/evidence/report.js';
 const escape = (value: string) =>
   value.replace(
     /[&<>"']/g,

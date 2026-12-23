@@ -1,12 +1,9 @@
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
 import type { EngineValue, StorageEngine } from '@keeco/storage';
 import type { ArtifactByteReader, ArtifactRecord } from '@keeco/artifacts';
-import type {
-  ResourceAuthority,
-  ResourceDescription,
-  SessionActorRef
-} from '@keeco/plugins/sessions';
-import { FORMATS, isOfficeFormat } from '@keeco/plugins/documents';
+import type { ResourceAuthority, ResourceDescription } from '@keeco/session';
+import type { SessionActorRef } from '@keeco/session/portable';
+import { FORMATS, isOfficeFormat } from '@keeco/office';
 
 /**
  * US09 production ResourceAuthority for session delivery manifests. Bytes
@@ -56,7 +53,11 @@ export interface DocumentRevisionSource {
 /** Structural slice of ArtifactService the authority needs. */
 export interface ArtifactByteAuthority {
   get(tenantId: string, id: string): Promise<ArtifactRecord | null>;
-  openReader(tenantId: string, id: string): Promise<{ readonly reader: ArtifactByteReader }>;
+  currentRecord?(tenantId: string, id: string): Promise<ArtifactRecord>;
+  openReader(
+    tenantId: string,
+    id: string
+  ): Promise<{ readonly reader: ArtifactByteReader; readonly record?: ArtifactRecord }>;
 }
 
 const REVISION_SCOPE = 'tenant_id=? AND document_id=? AND version=? AND owner_user_id=?';
@@ -364,10 +365,19 @@ export class SessionResourceAuthority implements ResourceAuthority {
       record.createdBy !== input.actor.id
     )
       return null;
-    if (input.versionRef !== record.digest && input.versionRef !== 'v1') return null;
+    const current = record.blobKey?.startsWith('originals/')
+      ? await this.sources.artifacts?.currentRecord?.(input.tenantId, artifactId).catch(() => null)
+      : record;
+    if (!current?.digest || current.createdBy !== input.actor.id) return null;
+    if (
+      input.versionRef !== record.digest &&
+      input.versionRef !== current.digest &&
+      input.versionRef !== 'v1'
+    )
+      return null;
     return {
-      digest: record.digest,
-      contentLength: record.sizeBytes,
+      digest: current.digest,
+      contentLength: current.sizeBytes,
       name: record.name,
       mediaType: record.mediaType
     };
@@ -403,10 +413,12 @@ export class SessionResourceAuthority implements ResourceAuthority {
       ? input.resourceId.slice(ARTIFACT_PREFIX.length)
       : input.resourceId;
     if (!this.sources.artifacts) throw new Error('artifact_authority_unavailable');
-    const { reader } = await this.sources.artifacts.openReader(input.tenantId, artifactId);
+    const { reader, record } = await this.sources.artifacts.openReader(input.tenantId, artifactId);
     const chunks: Uint8Array[] = [];
     let total = 0;
     try {
+      if (input.purpose === 'export' && record && record.digest !== described.digest)
+        throw new Error('resource_not_authorized');
       for (;;) {
         const next = await reader.next();
         if (next.done) break;

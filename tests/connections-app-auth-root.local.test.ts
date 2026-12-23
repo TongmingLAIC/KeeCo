@@ -62,12 +62,14 @@ it('offers actual application authentication on the trusted local root and refus
     const installations = async () => {
       const response = await app.inject({ url: '/api/v1/standard-plugins/installations', headers });
       expect(response.statusCode, response.body).toBe(200);
-      return response.json<
-        {
-          revision: { packageKey: string };
-          installation: { id: string; controlVersion: number };
-        }[]
-      >();
+      return response
+        .json<
+          {
+            revision: { packageKey: string };
+            installation: { id: string; controlVersion: number };
+          }[]
+        >()
+        .filter((row) => /\/(?:feishu|github)$/.test(row.revision.packageKey));
     };
     for (const url of ['/api/v1/connections/providers', '/api/v1/connections/apps'])
       expect((await app.inject({ url, headers })).statusCode).toBe(200);

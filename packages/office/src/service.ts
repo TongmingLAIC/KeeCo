@@ -1,5 +1,16 @@
+import {
+  isCollaborativeOfficeFormat,
+  officeCollaboration,
+  summarizeOfficeHumanEdits
+} from './collaboration.js';
 import { inspectTemplateSlots } from './slots.js';
 import { templateExcerpt } from './template-excerpt.js';
+import {
+  modelWriteReceipt,
+  pptxInspectionWindow,
+  withIssues,
+  wordInspectionWindow
+} from './model-view.js';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { officeBytes, concatOfficeBytes, equalOfficeBytes } from './platform.js';
@@ -46,6 +57,7 @@ import {
   invalidRequest,
   notFound,
   conflict,
+  OFFICE_WRITE_CONFLICT,
   reviewScope,
   OfficeArgumentError,
   OfficeServiceError,
@@ -74,6 +86,7 @@ import {
 } from './arguments.js';
 import {
   COMMAND_REGISTRY,
+  commandArgumentNames,
   DECK_THEMES,
   inspectDocument,
   listThemeLayouts,
@@ -350,6 +363,7 @@ function assertGenerationDeliverable(
 export interface OfficeInvocationContext {
   /** Project library authorized by the host for this invocation only. */
   projectTemplates?: { id: string; assertAccess(): Promise<void> };
+  assertTemplateAccess?: () => Promise<void>;
   /** Original authenticated host/native dispatch evidence; never decoded from arguments. */
   application?: ApplicationInvocation;
   /** Exact native dispatch arguments, retained separately from scope-normalized Office arguments. */
@@ -531,13 +545,33 @@ export interface OfficeTemplatePort {
   revoke(actor: DocumentActor, revisionId: string): Promise<void>;
 }
 
+export interface OfficeCollaborationVersion {
+  first: number;
+  last: number;
+  author: 'agent' | 'human';
+  replaySafeAfter: number;
+}
+
 export interface OfficeServiceOptions {
   writeActivity?: {
     before(
       context: OfficeInvocationContext,
       operation: Operation,
       current: DocumentRevision
-    ): Promise<((next: DocumentRevision) => Promise<void>) | undefined>;
+    ): Promise<
+      | ((
+          next: DocumentRevision,
+          receipt: { key: string; digest: string; publish: boolean; replaySafe: boolean }
+        ) => Promise<void>)
+      | undefined
+    >;
+    collaborationVersions(
+      actor: DocumentActor,
+      documentId: string,
+      throughVersion: number,
+      afterVersion?: number,
+      runId?: string
+    ): Promise<OfficeCollaborationVersion[]>;
   };
   /** Host-owned publication review. Sources and reviewer cannot be supplied by tool arguments. */
   reviewPublication?(
@@ -1675,33 +1709,17 @@ export class OfficeService {
       this.assertActive();
       const result = await this.invokeInner(context, operation, body, key);
       this.assertActive();
-      if (
-        context.source === 'model' &&
-        ['compose', 'transact'].includes(operation) &&
-        isPlainObject(result) &&
-        ['docx', 'pptx', 'xlsx'].includes(String(result['format'])) &&
-        isPlainObject(result['metadata'])
-      ) {
-        const metadata = { ...result['metadata'] };
-        for (const field of [
-          'inspect',
-          'text',
-          'blocks',
-          'styles',
-          'pageLayout',
-          'pageStories',
-          'statistics',
-          'styleParts',
-          'templateProfile',
-          'sheets',
-          'slides',
-          'tables',
-          'paragraphs'
-        ])
-          delete metadata[field];
-        return { ...result, metadata: { ...metadata, inspectionRequired: true } };
-      }
-      return result;
+      return context.source === 'model' && isPlainObject(result)
+        ? modelWriteReceipt(
+            operation,
+            result,
+            context.reviews?.some(
+              (scope) =>
+                scope.documentId === result.documentId &&
+                (!!scope.blockId || !!scope.slideId || !!scope.elementId)
+            )
+          )
+        : result;
     } catch (error) {
       mapDomainError(error);
     }
@@ -1803,6 +1821,7 @@ export class OfficeService {
     const signal = controller.signal;
     const assertCurrent = async (): Promise<void> => {
       await context.projectTemplates?.assertAccess();
+      await context.assertTemplateAccess?.();
       signal.throwIfAborted();
       if (
         !(await this.options.installationAuthorizer.authorize({
@@ -2026,14 +2045,29 @@ export class OfficeService {
           if (editingContract && tx.current().digest !== before.digest)
             assertWordTemplateStructure(before.content, tx.current().content);
           await assertCurrent();
-          if (
-            stageWrite &&
-            (operation !== 'create' || invocation.args.plan !== undefined) &&
-            operation !== 'startgeneration' &&
-            operation !== 'updateoutline'
-          ) {
+          if (stageWrite) {
             const next = tx.current();
-            if (next.version > before.version) await stageWrite(next);
+            if (next.version > before.version && isCollaborativeOfficeFormat(next.format)) {
+              const generation = operation === 'generatepage' ? stateOrNull(before) : null;
+              const appendPage =
+                generation?.designMode === 'newTheme' &&
+                !initialReplacement(generation, generation.completedPages) &&
+                (invocation.args.pageIndex ?? generation.completedPages + 1) ===
+                  generation.completedPages + 1;
+              await stageWrite(next, {
+                key,
+                digest: requestDigestValue,
+                publish:
+                  operation !== 'startgeneration' &&
+                  operation !== 'updateoutline' &&
+                  (operation !== 'create' || invocation.args.plan !== undefined),
+                replaySafe:
+                  appendPage ||
+                  officeCollaboration[next.format].replaySafe(
+                    operation === 'transact' ? commandsArray(invocation.args) : []
+                  )
+              });
+            }
           }
           return value;
         },
@@ -2080,6 +2114,33 @@ export class OfficeService {
               partial: committed['status'] === 'partially_committed'
             })
             .catch(() => undefined); // Durable revision reconciliation repairs callback delivery.
+        }
+      }
+      if (
+        context.source === 'human' &&
+        !reviews.length &&
+        this.options.writeActivity &&
+        isPlainObject(result) &&
+        isCollaborativeOfficeFormat(result['format']) &&
+        typeof result['version'] === 'number'
+      ) {
+        // A missing history projection must not turn a committed edit into a failed save.
+        const turns = await this.options.writeActivity
+          .collaborationVersions(context.actor, documentId, result['version'])
+          .catch(() => []);
+        if (turns.length) {
+          const latest = turns.at(-1)!;
+          return {
+            ...result,
+            collaborationVersions: turns.map(({ first, last, author }) => ({
+              first,
+              last,
+              author
+            })),
+            ...(latest.last === result['version']
+              ? { replaySafeAfter: latest.replaySafeAfter }
+              : {})
+          };
         }
       }
       return publicationReview && isPlainObject(result)
@@ -2134,7 +2195,7 @@ export class OfficeService {
     }>,
     imported?: Awaited<ReturnType<AttachmentsPort['read']>>
   ): Promise<unknown> {
-    const args = parsed.args;
+    let args = parsed.args;
     const creating = operation === 'create' || operation === 'open';
     const current = tx.current();
     // Imported copies and selected-range edits must not opt in to whole-sheet layout.
@@ -2155,7 +2216,10 @@ export class OfficeService {
         if (!format) throw invalidRequest();
         const result = await compute({ operation: 'inspect', format, content: current.content });
         const generation = format === 'pptx' ? stateOrNull(current) : null;
-        return response(current, format, result.metadata, generation ? { generation } : {});
+        return response(current, format, result.metadata, {
+          attachmentCopy: 'existing',
+          ...(generation ? { generation } : {})
+        });
       }
       if (current.version !== 0) throw conflict();
       let content: Uint8Array;
@@ -2413,6 +2477,7 @@ export class OfficeService {
         createdMetadata ??
         (await compute({ operation: 'inspect', format, content: document.content })).metadata;
       return response(document, format, metadata, {
+        ...(imported ? { attachmentCopy: 'new' } : {}),
         ...(templateSource ? { template: templateSource } : {}),
         ...(appliedBrandId ? { brand: { brandId: appliedBrandId } } : {})
       });
@@ -2448,6 +2513,55 @@ export class OfficeService {
       ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand', 'updateoutline'].includes(
         operation
       );
+    let mergedHumanEdits: ReturnType<typeof summarizeOfficeHumanEdits> | undefined;
+    const baseVersion = args.baseVersion;
+    if (
+      isCollaborativeOfficeFormat(format) &&
+      operation === 'transact' &&
+      !reviews.length &&
+      context.source === 'model' &&
+      context.application?.kind === 'agent' &&
+      this.options.writeActivity &&
+      baseVersion &&
+      baseVersion > 0 &&
+      baseVersion < document.version
+    ) {
+      const turns = await this.options.writeActivity.collaborationVersions(
+        context.actor,
+        documentId,
+        document.version,
+        baseVersion - 1,
+        context.application.principal.runId
+      );
+      const last = turns.at(-1);
+      if (
+        turns[0]?.first === baseVersion &&
+        last?.author === 'human' &&
+        last.first <= baseVersion + 1 &&
+        last.last === document.version &&
+        baseVersion >= last.replaySafeAfter
+      ) {
+        const base = await tx.revision(baseVersion);
+        if (base.format === format && base.digest === args.baseDigest) {
+          const commands = officeCollaboration[format].rebase(
+            base.content,
+            document.content,
+            commandsArray(args)
+          );
+          if (commands) {
+            mergedHumanEdits = summarizeOfficeHumanEdits(format, base.content, document.content);
+            if (!commands.length)
+              return response(document, format, null, { mergedHumanEdits, alreadyApplied: true });
+            args = {
+              ...args,
+              baseVersion: document.version,
+              baseDigest: document.digest,
+              commands: JSON.stringify(commands)
+            };
+          }
+        }
+      }
+    }
     if (
       (nativeWrite ||
         (explicitWrite && reviews.length === 0) ||
@@ -2456,6 +2570,19 @@ export class OfficeService {
       (Number(args['baseVersion'] ?? 0) !== document.version ||
         String(args['baseDigest'] ?? '') !== document.digest)
     ) {
+      if (
+        isCollaborativeOfficeFormat(format) &&
+        context.source === 'model' &&
+        (operation === 'transact' || operation === 'compose')
+      ) {
+        if (!reviews.length) throw conflict(OFFICE_WRITE_CONFLICT);
+        if (
+          reviews.some(
+            (scope) => scope.documentId === documentId && !scopeMatchesRevision(scope, document)
+          )
+        )
+          throw reviewScope('office: selected revision is stale');
+      }
       throw conflict(`base version/digest does not match document version ${document.version}`);
     }
 
@@ -2532,6 +2659,7 @@ export class OfficeService {
         });
         return response(source, format, result.metadata, {});
       }
+      const unscopedModel = context.source === 'model' && reviews.length === 0;
       if (format === 'xlsx') {
         if (
           parsed.fields.has('sourceOffset') ||
@@ -2551,14 +2679,44 @@ export class OfficeService {
           ...(target ? { sheetTarget: JSON.stringify(target) } : {}),
           ...(search !== undefined ? { sheetSearch: search } : {})
         });
-        return response(source, format, result.metadata, {});
+        return response(
+          source,
+          format,
+          unscopedModel && search === undefined ? withIssues(result.metadata) : result.metadata,
+          {}
+        );
       }
+      const textResponse = (
+        {
+          metadata,
+          next
+        }: { metadata: unknown; next?: { offset: number; contentOffset?: number } | undefined },
+        target?: unknown
+      ) =>
+        response(
+          source,
+          format,
+          metadata,
+          next
+            ? {
+                next: {
+                  operation: 'inspect',
+                  input: {
+                    documentId: source.id,
+                    targetVersion: source.version,
+                    ...(target ? { target } : {}),
+                    ...next
+                  }
+                }
+              }
+            : {}
+        );
       if (format === 'docx') {
         if (
           parsed.fields.has('sourceOffset') ||
           parsed.fields.has('sourceSearch') ||
-          parsed.fields.has('offset') ||
-          parsed.fields.has('contentOffset') ||
+          (args.offset !== undefined && !unscopedModel) ||
+          (args.contentOffset !== undefined && args.offset === undefined) ||
           parsed.fields.has('formulaDependencies')
         )
           throw invalidRequest();
@@ -2569,7 +2727,7 @@ export class OfficeService {
             Object.keys(target).some((field) => field !== 'blockId') ||
             typeof target['blockId'] !== 'string' ||
             target['blockId'] === '' ||
-            (args['textSearch'] === undefined && reviews.length === 0))
+            (args['textSearch'] === undefined && reviews.length === 0 && !unscopedModel))
         )
           throw invalidRequest();
         if (reviews.some((scope) => scope.blockId) && args['textSearch'] !== undefined)
@@ -2584,6 +2742,21 @@ export class OfficeService {
                 wordTarget: target ? String(target['blockId']) : ''
               })
         });
+        if (
+          unscopedModel &&
+          args.textSearch === undefined &&
+          (target || args.offset !== undefined)
+        ) {
+          return textResponse(
+            wordInspectionWindow(
+              result.metadata,
+              target ? String(target.blockId) : undefined,
+              args.offset,
+              args.contentOffset
+            ),
+            target
+          );
+        }
         const selected = reviews.length
           ? selectedDocxMetadata(
               result.metadata,
@@ -2597,11 +2770,22 @@ export class OfficeService {
       }
       if (parsed.fields.has('sourceOffset') || parsed.fields.has('sourceSearch'))
         throw invalidRequest();
+      if (
+        format === 'pptx' &&
+        context.source === 'model' &&
+        (args.offset !== undefined || args.contentOffset !== undefined) &&
+        (!unscopedModel || args.offset === undefined || args.target !== undefined)
+      )
+        throw invalidRequest();
       const result = await computeForFormat({ operation: 'inspect', content: source.content });
+      const inspected =
+        format === 'pptx' && unscopedModel ? withIssues(result.metadata) : result.metadata;
+      if (format === 'pptx' && unscopedModel && args.offset !== undefined)
+        return textResponse(pptxInspectionWindow(inspected, args.offset, args.contentOffset, true));
       const selected =
         format === 'pptx' && reviews.length
           ? selectedPptxMetadata(result.metadata, reviews)
-          : result.metadata;
+          : inspected;
       if (selected === undefined) throw reviewScope();
       const generation = format === 'pptx' && !reviews.length ? stateOrNull(source) : null;
       return response(source, format, selected, generation ? { generation } : {});
@@ -2844,6 +3028,23 @@ export class OfficeService {
       if (document.version < 2) throw conflict();
       let restore = document.version - 1;
       if (args['targetVersion'] !== undefined) restore = Number(args['targetVersion']);
+      else if (
+        operation === 'undo' &&
+        isCollaborativeOfficeFormat(format) &&
+        context.source === 'human' &&
+        this.options.writeActivity
+      ) {
+        const versions = await this.options.writeActivity.collaborationVersions(
+          context.actor,
+          document.id,
+          document.version
+        );
+        const current = versions.at(-1);
+        if (current?.last === document.version) {
+          if (current.first === 1) throw conflict();
+          restore = current.first - 1;
+        }
+      }
       if (operation === 'redo' && args['targetVersion'] === undefined) throw invalidRequest();
       if (!Number.isSafeInteger(restore) || restore < 1 || restore >= document.version)
         throw invalidRequest();
@@ -2979,7 +3180,12 @@ export class OfficeService {
     document.content = officeBytes(result.document);
     document.digest = documentDigest(document.content);
     await tx.commit(document);
-    return response(document, format, reviews.some(hasDocxTextRange) ? null : result.metadata, {});
+    return response(
+      document,
+      format,
+      reviews.some(hasDocxTextRange) ? null : result.metadata,
+      mergedHumanEdits ? { mergedHumanEdits } : {}
+    );
   }
 
   /** Legacy confirm/reject: digest/status validation, human-only confirm,
@@ -3451,7 +3657,7 @@ export class OfficeService {
   }
 
   private async runGeneration(
-    tx: { commit(document: MutableRevision): Promise<void> },
+    tx: OfficeTransaction,
     operation: 'startgeneration' | 'updateoutline' | 'generatepage',
     args: OfficeArguments,
     format: OfficeFormat,
@@ -3667,27 +3873,42 @@ export class OfficeService {
     plan['replaceExisting'] = initialReplacement(state, index);
     const reuseTemplate = designMode === 'preserveTemplate';
     const before = await snapshots(document.content);
-    let edited = false;
     if (reuseTemplate) {
-      // A bound page is a persistent editing target, not a prototype to append after
-      // every model call or retry.
       slide['templateSlideId'] = page.slideId ?? page.templateSlideId;
       plan['reuseTemplateSlides'] = true;
-      // Someone changed this page since it was bound or last generated. Their work stands
-      // unless the caller says to write over it.
-      const bound = before.find((item) => item.slideId === slide['templateSlideId']);
+    }
+    const boundId = reuseTemplate ? slide['templateSlideId'] : replacing ? page.slideId : undefined;
+    const position = before.findIndex((item) => item.slideId === boundId);
+    let edited = false;
+    if (reuseTemplate || replacing) {
+      const bound = before[position];
       if (!bound)
         throw new GenerationError(
           'commandInvalid',
           `第 ${pageIndex} 页已被移除，请检查当前文档及大纲。`
         );
-      edited = page.fingerprint !== undefined && bound.fingerprint !== page.fingerprint;
-      if (edited && args.overwrite !== true)
-        throw new GenerationError(
-          'commandInvalid',
-          `第 ${pageIndex} 页在生成期间被手动修改，没有覆盖，文档未保存。可以保留手动修改；确需重写时带 overwrite: true 重新提交。`
-        );
+      // Older decks may only have the version of the last completed page.
+      const baseline =
+        page.fingerprint ??
+        (page.version && page.version <= document.version
+          ? (await snapshots((await tx.revision(page.version)).content)).find(
+              (item) => item.slideId === boundId
+            )?.fingerprint
+          : undefined);
+      edited = !baseline || bound.fingerprint !== baseline;
+    } else if (plan['replaceExisting']) {
+      const source = state.baseVersion;
+      const original =
+        source && source < document.version
+          ? await snapshots((await tx.revision(source)).content)
+          : undefined;
+      edited = !original || JSON.stringify(original) !== JSON.stringify(before);
     }
+    if (edited && args.overwrite !== true)
+      throw new GenerationError(
+        'commandInvalid',
+        `第 ${pageIndex} 页在生成期间被手动修改，没有覆盖，文档未保存。请保留手动修改，只有用户明确要求重写时才使用 overwrite: true。`
+      );
     if (replay && !edited)
       return response(document, format, { generation: state, generatedPage: index + 1 }, {});
     const composeResult = await compute({
@@ -3710,13 +3931,18 @@ export class OfficeService {
     const commands: Array<Record<string, unknown>> = [];
     if (!reuseTemplate && replacing && page.slideId)
       commands.push({ type: 'deleteSlide', slideId: page.slideId });
-    if (!reuseTemplate && index > 0) {
-      const predecessor = after[index - 1]?.slideId;
-      if (predecessor)
-        commands.push({ type: 'moveSlide', slideId: newSlideId, afterSlideId: predecessor });
-    } else if (!reuseTemplate && after.length > 1) {
-      // An absent afterSlideId moves the slide to the front.
-      commands.push({ type: 'moveSlide', slideId: newSlideId });
+    if (!reuseTemplate) {
+      const predecessor = replacing
+        ? before[position - 1]?.slideId
+        : state.pages[index - 1]?.slideId;
+      if (predecessor && !after.some((item) => item.slideId === predecessor))
+        throw new GenerationError('commandInvalid', '上一页已被移除，请检查当前文档及大纲。');
+      if (predecessor || after.length > 1)
+        commands.push({
+          type: 'moveSlide',
+          slideId: newSlideId,
+          ...(predecessor ? { afterSlideId: predecessor } : {})
+        });
     }
     let current = composeResult.document;
     if (commands.length > 0) {
@@ -3725,10 +3951,7 @@ export class OfficeService {
       ).document;
     }
     page.slideId = newSlideId;
-    if (reuseTemplate) {
-      const written = after.find((item) => item.slideId === newSlideId);
-      if (written) page.fingerprint = written.fingerprint;
-    }
+    page.fingerprint = after.find((item) => item.slideId === newSlideId)!.fingerprint;
     page.status = 'completed';
     page.requestDigest = pageRequestDigest;
     page.version = document.version + 1;
@@ -3988,7 +4211,11 @@ function capabilitiesView(format?: OfficeFormat): Record<string, unknown> {
         ...(descriptor.name === 'pptx'
           ? {
               commands: Object.keys(COMMAND_REGISTRY),
-              commandSchemas: COMMAND_REGISTRY,
+              commandSchemas: Object.fromEntries(
+                (Object.keys(COMMAND_REGISTRY) as Array<keyof typeof COMMAND_REGISTRY>).map(
+                  (key) => [key, { ...COMMAND_REGISTRY[key], fields: commandArgumentNames(key) }]
+                )
+              ),
               themes: DECK_THEMES,
               // Structural themes the rearrangeTheme command swaps in; each
               // carries its color variants so the client needs no local table.

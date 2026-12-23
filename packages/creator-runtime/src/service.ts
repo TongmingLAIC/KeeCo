@@ -30,7 +30,7 @@ import {
 export interface CreatorServiceOptions {
   store: CreatorStore;
   registry: CreatorRegistry;
-  domains: Record<CreatorKind, CreatorDomain>;
+  domains: Partial<Record<CreatorKind, CreatorDomain>>;
   resolveDomain?(kind: CreatorKind, pin: CreatorPin): Promise<CreatorDomain>;
   /** Checks actual Session ownership and personal resource scope on every call. */
   authorize(actor: CreatorActor, operation: 'read' | 'create' | 'test' | 'publish'): Promise<void>;
@@ -168,8 +168,10 @@ export class CreatorService {
     const pin = job.pins[`${kind}.create`];
     if (!pin) throw new CreatorError('creator_domain_binding_missing');
     await this.options.registry.ensure(pin);
-    if (!this.options.resolveDomain) return this.options.domains[kind];
-    return this.options.resolveDomain(kind, pin);
+    if (this.options.resolveDomain) return this.options.resolveDomain(kind, pin);
+    const domain = this.options.domains[kind];
+    if (!domain) throw new CreatorError('creator_domain_binding_missing');
+    return domain;
   }
 
   private async available(job: CreatorJob): Promise<void> {

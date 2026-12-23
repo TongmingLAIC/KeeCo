@@ -1,0 +1,2 @@
+ALTER TABLE office_collaboration_revisions DROP COLUMN replay_safe;
+ALTER TABLE office_collaboration_revisions RENAME TO office_word_collaboration_revisions;

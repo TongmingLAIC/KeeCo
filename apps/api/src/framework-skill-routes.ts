@@ -1,5 +1,5 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
-import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { LocalActor } from './app-core.js';

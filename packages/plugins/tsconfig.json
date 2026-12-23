@@ -5,8 +5,11 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts", "src/modules/feishu/catalog/labels.json"],
+  "include": ["src/**/*.ts", "src/modules/**/catalog/labels.json"],
   "references": [
+    {
+      "path": "../client-ui"
+    },
     {
       "path": "../files"
     },
@@ -101,6 +104,18 @@
       "path": "../creator-runtime"
     },
     {
+      "path": "./src/modules/authoring/agent-creator"
+    },
+    {
+      "path": "./src/modules/authoring/agent-optimizer"
+    },
+    {
+      "path": "./src/modules/authoring/skill-creator"
+    },
+    {
+      "path": "./src/modules/authoring/skill-optimizer"
+    },
+    {
       "path": "../optimization-runtime"
     },
     {
@@ -152,10 +167,19 @@
       "path": "../evaluation"
     },
     {
+      "path": "../bench-skillsbench"
+    },
+    {
       "path": "../repository-hosting"
     },
     {
       "path": "../plugin-permissions"
+    },
+    {
+      "path": "./src/modules/browser/mcp"
+    },
+    {
+      "path": "../office-kernel"
     }
   ],
   "exclude": [
@@ -168,6 +192,7 @@
     "src/modules/authoring/agent-creator/**",
     "src/modules/authoring/skill-creator/**",
     "src/modules/**/client",
+    "src/libraries/**/client",
     "src/modules/*/tests/**"
   ]
 }

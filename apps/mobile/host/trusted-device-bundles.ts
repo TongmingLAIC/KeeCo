@@ -112,6 +112,7 @@ export async function registerDeviceBundles(
       })
     );
   }
+  await plugins.resumeInstalled();
   return async (action, expected) => {
     const domain = domainOf(action);
     const host = domain && hosts.get(domain);

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, opendir, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
 import { dirname, join } from 'node:path';
-import type { ExecutionGrant } from '@keeco/plugins/shell';
+import type { ExecutionGrant } from '@keeco/plugins/composition/libraries/workspace/shell';
 
 let usable: boolean | undefined;
 /** Presence of bwrap alone does not prove usable user namespaces; run it once. */
@@ -129,7 +129,16 @@ export async function bubblewrapArguments(input: {
       ...argv
     ];
   }
-  args.push('--chdir', input.cwd, '--', '/bin/bash', '-c', linuxLauncher, 'keeco-launcher', ...argv);
+  args.push(
+    '--chdir',
+    input.cwd,
+    '--',
+    '/bin/bash',
+    '-c',
+    linuxLauncher,
+    'keeco-launcher',
+    ...argv
+  );
   return { args, env };
 }
 

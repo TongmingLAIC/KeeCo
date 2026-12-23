@@ -1,3 +1,4 @@
+import { requireCollaboration } from '../collaboration-bridge.js';
 import { z } from 'zod';
 import {
   AutomationAdmissionRefused,
@@ -62,7 +63,8 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
     const { connections, automation } = d.runtime.context;
     const service = connections?.invocation;
     const credentials = d.credentialStore;
-    const provider = connections.registry.providerOf('feishu');
+    const collaborationApplication = requireCollaboration();
+    const provider = connections?.registry.providerOf(collaborationApplication.id);
     if (!service || !credentials || !provider || !connections.management) throw unavailable();
     const user = {
       tenantId: actor.tenantId,
@@ -75,6 +77,7 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
     const principal = { ...primary.localOwnerAuthentication, scope: actor };
     await connections.management.authorizeConnection(principal, connectionId, 'connection.bind');
     const core = d.connectionCoreStore;
+    if (!core) throw unavailable();
     const account = await core.connectionOf(connectionId);
     if (!account?.externalAccountId || !account.providerAppId) throw unavailable();
     const external = await core.externalAccountOf(account.externalAccountId);
@@ -83,7 +86,7 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
       external.subject.startsWith('app:') ||
       !external.tenantKey ||
       external.providerAppId !== account.providerAppId ||
-      external.providerId !== 'feishu'
+      external.providerId !== collaborationApplication.id
     )
       throw unavailable();
     const signal = AbortSignal.timeout(20_000);
@@ -122,10 +125,10 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
       const app = await core.appOf(external.providerAppId);
       if (
         app?.status !== 'active' ||
-        app.providerId !== 'feishu' ||
+        app.providerId !== collaborationApplication.id ||
         row?.tenantId !== actor.tenantId ||
         row.userId !== actor.userId ||
-        row.providerId !== 'feishu' ||
+        row.providerId !== collaborationApplication.id ||
         row.status !== 'active' ||
         row.externalAccountId !== external.id ||
         row.providerAppId !== external.providerAppId ||

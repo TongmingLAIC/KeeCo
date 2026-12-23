@@ -1,10 +1,11 @@
 import { newEntityId } from '@keeco/ids';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
+import { memoryHost, type MemoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import { z } from 'zod';
 import type { StandardMcpSession } from './standard-mcp-session.js';
-export { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
+export const ownedMemoryLibraryComponent: MemoryHost['ownedMemoryLibraryComponent'] = (...args) =>
+  memoryHost?.ownedMemoryLibraryComponent(...args);
 
 // The pinned master reports index incompatibility as a text-only MCP tool error.
 const indexRebuildError = z.object({

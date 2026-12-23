@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/alarms.js';
+export { default } from '../../../../libraries/devices/alarms/actions.js';

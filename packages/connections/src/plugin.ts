@@ -293,6 +293,7 @@ export class ConnectionsHost extends Service {
       options.authorization
         ? new ConnectionInvocationService({
             registry: this.registry,
+            services: this.service,
             store: options.coreStore,
             credentials,
             egress: options.egress,

@@ -69,6 +69,39 @@ it('checks the resource grantor in the same SQLite transaction as the setting an
   }
 });
 
+it('checks the current provider switch for child operations without granting a separate switch', async () => {
+  const w = await world();
+  try {
+    const { userId } = w.owner;
+    const capability = 'external.codex.status';
+    const operation = { ...w.catalog[0]!, id: capability, capability };
+    w.catalog.push(operation);
+    const allowed = () =>
+      w.permissions.allows(userId, {
+        capability,
+        title: operation.title,
+        executorKey: 'external:codex',
+        scope: {
+          kind: 'resources',
+          contextIds: [userId],
+          definitionDigest: permissionDigest(operation.schema)
+        },
+        scopeLabel: '',
+        canRemember: false
+      });
+    await expect(w.permissions.setResourceAccess(userId, capability, true, 0)).rejects.toThrow(
+      'resource_access_setting_invalid'
+    );
+    expect(await allowed()).toBe(false);
+    await w.permissions.setResourceAccess(userId, 'external.codex.run', true, 0);
+    expect(await allowed()).toBe(true);
+    await w.permissions.setResourceAccess(userId, 'external.codex.run', false, 1);
+    expect(await allowed()).toBe(false);
+  } finally {
+    await w.close();
+  }
+});
+
 it('keeps resource switch writes and events atomic and versioned after reopening', async () => {
   const w = await world();
   let reopened: SqliteDatabase | undefined;

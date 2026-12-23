@@ -3,7 +3,7 @@ import {
   type ExternalAgentAvailability,
   type SessionCatalogItem
 } from '@keeco/contracts';
-import { AgentPlatformError, type AgentReleaseRecord, type AgentSpec } from '@keeco/plugins/agents';
+import { AgentPlatformError, type AgentReleaseRecord, type AgentSpec } from '@keeco/agent-platform';
 import { definitionDetail, labels, storeDetail } from './details.js';
 import { sessionGrantTargets } from '../session-catalog.js';
 import type {

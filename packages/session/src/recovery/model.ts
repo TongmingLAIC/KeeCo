@@ -1,3 +1,4 @@
+import type { ConversationRecovery } from '@keeco/contracts';
 import { requireDefaultSessionsHash } from '../platform-hash.js';
 import { newEntityId } from '@keeco/ids';
 import { SessionError, type SessionRecord } from '../domain.js';
@@ -13,30 +14,13 @@ type RecoverySession = Pick<
   | 'conversationRecovery'
 >;
 
-export interface RecoveryRange {
-  fromInputSeq: number;
-  throughInputSeq: number;
-  afterEventSeq: number;
-  throughEventSeq: number;
-}
-export interface RecoveryDraft {
-  text: string;
-  attachmentVersionIds: string[];
-  runtimeMode: { id: string; revision: string } | null;
-}
-export interface RecoveryReceipt {
-  id: string;
-  actorId: string;
-  commandKey: string;
-  inputSeq: number;
-  throughInputSeq: number;
-  draft: RecoveryDraft;
-}
-export interface ConversationRecovery {
-  version: 1;
-  ranges: RecoveryRange[];
-  latest?: RecoveryReceipt;
-}
+export {
+  itemInRecovery,
+  type ConversationRecovery,
+  type RecoveryRange,
+  type RecoveryDraft,
+  type RecoveryReceipt
+} from '@keeco/contracts';
 export interface RecoverConversationCommand {
   tenantId: string;
   sessionId: string;
@@ -71,27 +55,6 @@ export function inputInRecovery(recovery: ConversationRecovery | undefined, seq:
   return (
     recovery?.ranges.some((range) => seq >= range.fromInputSeq && seq <= range.throughInputSeq) ??
     false
-  );
-}
-
-/** Used by the memory reader and mirrored by both SQL stores before pagination. */
-export function itemInRecovery(
-  recovery: ConversationRecovery | undefined,
-  payload: unknown,
-  throughSeq: number
-): boolean {
-  const p = (payload ?? {}) as Record<string, unknown>;
-  const first = Number(p.firstSeq ?? throughSeq);
-  // sourceInputSeq is the history visibility floor. Use it as a legacy
-  // fallback only when the item has no explicit input or answering turn.
-  const turns = [p.inputSeq, p.answeringInputSeq].filter((seq) => typeof seq === 'number');
-  if (!turns.length && typeof p.sourceInputSeq === 'number') turns.push(p.sourceInputSeq);
-  return (
-    recovery?.ranges.some(
-      (range) =>
-        (first > range.afterEventSeq && first <= range.throughEventSeq) ||
-        turns.some((seq) => seq >= range.fromInputSeq && seq <= range.throughInputSeq)
-    ) ?? false
   );
 }
 

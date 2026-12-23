@@ -91,6 +91,8 @@ export interface CallDecisionInput {
   readonly capabilityId: string;
   readonly arguments: Record<string, unknown>;
   readonly sideEffect: CallRecord['sideEffect'];
+  /** Asks what a session plan's read would be told. The answer declares and grants nothing. */
+  readonly planRead?: true;
   readonly signal?: AbortSignal;
 }
 

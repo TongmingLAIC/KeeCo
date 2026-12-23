@@ -60,7 +60,8 @@ export async function openTrustedAttachments(
   understand?: (
     actor: DocumentActor,
     id: string
-  ) => Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>
+  ) => Promise<import('@keeco/document/portable').AttachmentUnderstanding>,
+  accepts?: (name: string) => boolean
 ) {
   const meta = await openSqliteArtifactMetaStore(driver);
   const blobs = new MobileArtifactBlobStore(files);
@@ -183,7 +184,7 @@ export async function openTrustedAttachments(
           const file = await attachments.read(current, id);
           characters = decodeUtf8Bytes(file.content).length;
           textExtractionStatus = 'ready';
-        } else if (understand && /\.(docx|pptx|xlsx)$/iu.test(saved.name)) {
+        } else if (understand && accepts?.(saved.name)) {
           const result = await understand(current, id);
           if (result.contentDigest === saved.digest && result.coverage !== 'no-extractable-text') {
             characters = result.text.length;

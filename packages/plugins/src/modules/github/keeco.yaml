@@ -1,6 +1,9 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/host-service: desktop
+    keeco.dev/web-installation: account
   name: github
   version: 1.0.0
   icon: icon.svg
@@ -48,9 +51,8 @@ spec:
         - public
         - confidential
       authMethods:
-        - device-code
         - oauth-pkce
-        - secret-input
+        - device-code
       scopes:
         repo:
           title: 仓库（含私有仓库读写）
@@ -518,6 +520,7 @@ spec:
       description: 读取可访问的仓库
       connector: github-repository
       operation: repositories
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.repositories
@@ -537,6 +540,7 @@ spec:
       description: 读取仓库信息
       connector: github-repository
       operation: repository
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.repository
@@ -556,6 +560,7 @@ spec:
       description: 读取仓库分支
       connector: github-repository
       operation: branches
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.branches
@@ -575,6 +580,7 @@ spec:
       description: 查看版本标签
       connector: github-repository
       operation: tags
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.tags
@@ -594,6 +600,7 @@ spec:
       description: 查看发布版本
       connector: github-repository
       operation: releases
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.releases
@@ -613,6 +620,7 @@ spec:
       description: 读取合并请求列表
       connector: github-repository
       operation: pull-requests
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.pull-requests
@@ -632,6 +640,7 @@ spec:
       description: 读取合并请求详情
       connector: github-repository
       operation: pull-request
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.pull-request
@@ -651,6 +660,7 @@ spec:
       description: 读取合并请求文件差异
       connector: github-repository
       operation: pull-files
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/github.pull-files

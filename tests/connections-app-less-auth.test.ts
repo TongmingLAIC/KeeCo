@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
@@ -123,6 +123,27 @@ it('connects an HTTP token and service address without inventing an OAuth applic
     completed: true,
     connection: { connectionId: id, credentialRevision: 2 }
   });
+});
+
+it('allows secret rotation but rejects a changed server before credential verification', async () => {
+  const f = await fixture();
+  const hooks = f.registry.providerOf(f.input.providerId)!.hooks;
+  hooks.sameSecretAccount = (stored, submitted) =>
+    (stored as { audience: string }).audience === submitted['audience'];
+  const buildCredential = vi.spyOn(hooks, 'buildCredential');
+  const first = await f.complete((await f.auth.begin(f.input)).attemptId);
+  if (!first.completed) throw new Error('Expected completion');
+  const connectionId = first.connection.connectionId;
+  const renew = async (token: string, audience: string) =>
+    f.complete((await f.auth.begin({ ...f.input, connectionId })).attemptId, token, audience);
+  expect((await renew('rotated-secret', 'https://service.example')).completed).toBe(true);
+  await expect(renew('replacement-secret', 'https://other.example')).rejects.toMatchObject({
+    code: 'connection_conflict'
+  });
+  expect(buildCredential).toHaveBeenCalledTimes(2);
+  expect(
+    await f.credentials.readRecord(f.scope.tenantId, credentialKey('connection', connectionId))
+  ).toMatchObject({ token: 'rotated-secret', audience: 'https://service.example' });
 });
 
 it('keeps the original credential when revocation wins app-less reauthorization', async () => {

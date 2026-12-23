@@ -388,12 +388,9 @@ it.each([false, true])(
           .create(owner.ownerId, { title: '未经派发的变更', commandKey: 'unbound-command' })
       ).rejects.toThrow('application_arguments_changed');
       expect(event.title).toBe(createArgs.title);
-      const updateArgs = {
-        id: event.id,
-        title: '原生更新标题',
-        completed: true,
-        expectedRevision: 1
-      };
+      expect(created.readBack).toEqual({ unexpected: [] });
+      const updateBody = { title: '原生更新标题', completed: true, expectedRevision: 1 };
+      const updateArgs = { updates: [{ id: event.id, ...updateBody }] };
       const updateCapability = 'todos.update';
       const updateDefinition = host.runtime.harness.capabilityCatalog
         .list()
@@ -427,7 +424,6 @@ it.each([false, true])(
         updateArgs,
         updateNative
       );
-      const { id: updateId, ...updateBody } = updateArgs;
       expect(
         await tools
           .find((tool) => tool.id === 'todos.update')!
@@ -435,17 +431,20 @@ it.each([false, true])(
             callId: updateReference.callId.slice(5),
             native: updateNative
           })
-      ).toMatchObject({ todo: { title: '原生更新标题', completed: true, revision: 2 } });
+      ).toMatchObject({
+        todos: [{ title: '原生更新标题', completed: true, revision: 2 }],
+        readBack: { unexpected: [] }
+      });
       await expect(
         host.runtime.context.personalTodos
           .forInvocation(updateAccess.invocation)
-          .update(newEntityId(), updateId, updateBody)
+          .update(newEntityId(), event.id, updateBody)
       ).rejects.toThrow();
       await expect(
         invocation.invocation(
           run,
           updateCapability,
-          { ...updateArgs, completed: false },
+          { updates: [{ ...updateArgs.updates[0], completed: false }] },
           updateNative
         )
       ).rejects.toThrow();

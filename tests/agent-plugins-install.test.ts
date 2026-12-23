@@ -108,7 +108,7 @@ describe('standard plugin durable installation boundary', () => {
       scopeId: actor.subjectId,
       idempotencyKey: 'personal'
     });
-    expect(await h.service.updatablePackages(actor, new Map())).toEqual([]);
+    expect(await h.service.updatablePackages(actor)).toEqual([]);
     const next = await h.service.importPackage(
       actor,
       supply('next', 'changed'),
@@ -119,20 +119,17 @@ describe('standard plugin durable installation boundary', () => {
       ...h.options,
       authority: { authorize: async (_actor, action) => action === 'read' }
     });
-    expect(await readOnly.updatablePackages(actor, new Map())).toEqual([]);
+    expect(await readOnly.updatablePackages(actor)).toEqual([]);
     const hidden = new StandardPluginService(h.store, {
       ...h.options,
       authority: { authorize: async (_actor, _action, target) => !target.installationId }
     });
-    expect(await hidden.updatablePackages(actor, new Map())).toEqual([]);
-    expect(
-      await h.service.updatablePackages(actor, new Map([['sample', revision.digest]]))
-    ).toEqual([]);
-    expect(await h.service.updatablePackages(actor, new Map())).toEqual(['sample']);
+    expect(await hidden.updatablePackages(actor)).toEqual([]);
+    expect(await h.service.updatablePackages(actor)).toEqual(['sample']);
     await h.service.upgrade(actor, row.id, row.controlVersion, next.packageId);
-    expect(await h.service.updatablePackages(actor, new Map())).toEqual(['sample']);
+    expect(await h.service.updatablePackages(actor)).toEqual(['sample']);
     await h.service.revoke(actor, secondInstall.id, secondInstall.controlVersion, 'removed');
-    expect(await h.service.updatablePackages(actor, new Map())).toEqual([]);
+    expect(await h.service.updatablePackages(actor)).toEqual([]);
   });
   it('keeps a healthy Skill available when only the MCP artifact is unavailable', async () => {
     const f = ownerFixture();

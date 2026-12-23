@@ -1,0 +1,12 @@
+{
+  "appweave": {
+    "shelf": "linkee",
+    "order": 40,
+    "displayName": "灵玑织语",
+    "generator": {
+      "name": "AppWeave",
+      "order": 20,
+      "section": "apps"
+    }
+  }
+}

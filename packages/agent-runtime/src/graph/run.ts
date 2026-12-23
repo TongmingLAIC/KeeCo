@@ -55,6 +55,8 @@ export type GraphDriverPort = {
 };
 
 export interface GraphExecutionPort {
+  /** A workflow may have a durable cancellation not yet acknowledged by the run ledger. */
+  canAdvance?(run: Pick<RunRecord, 'id' | 'tenantId' | 'idempotencyKey'>): Promise<boolean>;
   decideIntent?(
     request: GraphNodeRequest,
     run: RunRecord,
@@ -380,6 +382,8 @@ export class GraphRunDriver {
   }
 
   async initialize(run: RunRecord): Promise<boolean> {
+    if (this.options.execution.canAdvance && !(await this.options.execution.canAdvance(run)))
+      return true;
     const loaded = await this.options.execution.load(run);
     if (!loaded) return false;
     this.checkBinding(run, loaded.plan);
@@ -432,6 +436,7 @@ export class GraphRunDriver {
         !hasGraphDriverState(run.driverState)
       )
         return;
+      if (execution.canAdvance && !(await execution.canAdvance(run))) return;
       const loaded = await execution.load(run);
       if (!loaded)
         throw new GraphDriverError(

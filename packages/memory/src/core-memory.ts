@@ -58,6 +58,7 @@ export interface MemoryResourceWrite {
   readonly writer: Parameters<StorageEngine['resourceMutation']>[1];
   /** Refuses the write unless the scope's document is enabled as its transaction reads it. */
   readonly enabledOnly: boolean;
+  readonly expectedRecordId?: string;
   /** A saved document keeps the privacy its transaction reads rather than the one supplied. */
   readonly keepPrivacy: boolean;
   /** Runs first in the write's transaction, on its `tx`; a rejection refuses the write. */
@@ -216,6 +217,14 @@ export class CoreMemory<Actor> {
     const access = scopes.find((item) => sameScope(item, scope) && (!write || item.writable));
     if (!access) throw new CoreMemoryError('memory_denied');
     return access;
+  }
+  /** A host checks these owner bindings before and after a resource read.
+   * They stay out of the public scope list. */
+  scopeAccess(actor: Actor) {
+    return this.gate.run(
+      () => new Error('core_memory_closed'),
+      () => this.authority.scopes(actor, false)
+    );
   }
   scopes(actor: Actor) {
     return this.read(actor, async (scopes) =>
@@ -562,13 +571,16 @@ export class CoreMemory<Actor> {
               throw new CoreMemoryError('memory_denied');
             if (current?.deleted && input.id) throw new CoreMemoryError('memory_deleted');
             const currentRevision = current ? Number(current.revision) : 0;
+            const combinedRevision = documents.reduce((sum, row) => sum + Number(row.revision), 0);
+            const observedRevision =
+              !input.id && documents.length ? combinedRevision : currentRevision;
             if (
+              (call?.expectedRecordId !== undefined && call.expectedRecordId !== id) ||
               (input.expectedRevision !== undefined &&
-                currentRevision !== input.expectedRevision) ||
+                observedRevision !== input.expectedRevision) ||
               (input.id !== undefined && !current)
             )
               throw new CoreMemoryError('memory_conflict');
-            const combinedRevision = documents.reduce((sum, row) => sum + Number(row.revision), 0);
             const now = await tx.now();
             if (documents.length > 1 && current && !forgotten) {
               const combined = {

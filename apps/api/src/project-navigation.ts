@@ -1,8 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { ProjectView } from '@keeco/contracts';
-import type { NativeAgentCatalogLinks } from '@keeco/plugins/external-agents';
-import type { ProjectActor, ProjectRepository } from '@keeco/plugins/sessions';
+import type { NativeAgentCatalogLinks } from '@keeco/plugins/composition/libraries/external-protocol';
+import type { ProjectActor, ProjectRepository } from '@keeco/session';
 
 type Catalog = Pick<ProjectRepository, 'list'>;
 type Sources = Pick<NativeAgentCatalogLinks, 'sources'>;

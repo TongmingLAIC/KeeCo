@@ -8,6 +8,11 @@ import {
 } from '@keeco/model-gateway/portable';
 import { newEntityId } from '@keeco/ids';
 import {
+  isLanguageProtocol,
+  isTransientProviderRefusal,
+  transientRetryDelay
+} from '@keeco/model-adapters';
+import {
   compileModelParameters,
   parameterProfileOf,
   parameterProfileDigest
@@ -15,11 +20,15 @@ import {
 
 import type { SqliteDatabase } from '@keeco/storage';
 import { QuotaGuard, openSqliteBudgetReservations, type RateWindow } from '@keeco/quota';
-import { createGovernedNativeModelCall } from '@keeco/execution-plane';
+import {
+  createGovernedNativeModelCall,
+  type GoalModelBudgetResolver
+} from '@keeco/execution-plane';
 import {
   PersonalLocalModelAccessPolicy,
   createProviderUsageLookup,
   type ModelCatalogStore,
+  type NativeModelCall,
   type TraceSink,
   type ProviderCredentialResolver
 } from '@keeco/model-gateway';
@@ -74,6 +83,14 @@ export function dataGenerationBody(input: {
   if (Object.keys(compiled.headers).length || compiled.url !== url)
     throw Error('data_model_parameter_transport_unsupported');
   return compiled.body;
+}
+
+const localBudgets = new WeakMap<SqliteDatabase, GoalModelBudgetResolver>();
+export function configureLocalModelBudget(
+  db: SqliteDatabase,
+  resolve: GoalModelBudgetResolver
+): void {
+  localBudgets.set(db, resolve);
 }
 
 const localTransports = new WeakMap<SqliteDatabase, typeof fetch>();
@@ -153,18 +170,66 @@ export async function localDataGateway(
   db: SqliteDatabase,
   store: ModelCatalogStore,
   credentials: ProviderCredentialResolver,
-  timeoutMs?: number
-) {
+  timeoutMs?: number,
+  retry?: { refusedInferenceUntil: number }
+): Promise<NativeModelCall> {
   configureLocalUsageLookup(
     db,
     createProviderUsageLookup(store, credentials, localTransports.get(db))
   );
-  return createGovernedNativeModelCall({
+  const options: Parameters<typeof createGovernedNativeModelCall>[0] = {
     graphs: await openSqliteModelGraphStore(db),
+    goalBudget: (origin) => {
+      const resolve = localBudgets.get(db);
+      if (!resolve) throw new Error('model_budget_unavailable');
+      return resolve(origin);
+    },
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     store,
     credentials,
     policy: new PersonalLocalModelAccessPolicy(store, async (principal) => [principal]),
     ...(await localModelGovernance(db))
-  });
+  };
+  const direct = createGovernedNativeModelCall(options);
+  if (!retry) return direct;
+  return async (input) => {
+    const { request } = input;
+    if (
+      !request.signal ||
+      !isLanguageProtocol(request.protocol) ||
+      (request.operation ?? 'inference') !== 'inference' ||
+      request.body instanceof FormData ||
+      request.body.stream ||
+      request.body.tools
+    )
+      return direct(input);
+    request.signal.throwIfAborted();
+    const windowMs = Math.ceil(retry.refusedInferenceUntil - performance.now());
+    if (windowMs <= 0) throw new DOMException('Inference window exceeded', 'TimeoutError');
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(windowMs)]);
+    // Route fallback and refusal recovery share one limit. Only dispatch is
+    // repeatable: the consumer owns the first response and any read failure.
+    let retries = 0;
+    const claim = () => {
+      if (signal.aborted || retries >= 2) return false;
+      retries++;
+      return true;
+    };
+    const dispatch = createGovernedNativeModelCall({
+      ...options,
+      inferenceRetry: { claim, providerReadyAt: new Map() }
+    });
+    for (;;) {
+      signal.throwIfAborted();
+      try {
+        return await dispatch({ ...input, request: { ...request, signal } });
+      } catch (error) {
+        if (!isTransientProviderRefusal(error) || !claim()) throw error;
+        const delay = (error as { retryAfterMs?: number }).retryAfterMs ?? 0;
+        if (!Number.isFinite(delay) || delay >= retry.refusedInferenceUntil - performance.now())
+          throw error;
+        await transientRetryDelay(retries - 1, signal, delay);
+      }
+    }
+  };
 }

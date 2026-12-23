@@ -1,6 +1,8 @@
 import type { LocalActor } from './app-core.js';
 import {
   assetLocalization,
+  isStandaloneSkillRevision,
+  isUserInvocableSkill,
   type InstalledSkillEntry,
   type InstalledSkillCatalog
 } from '@keeco/contracts';
@@ -9,19 +11,15 @@ import {
   StandardPluginError,
   type StandardPluginService
 } from '@keeco/plugin-platform';
-import {
-  SkillError,
-  type SkillService,
-  type SkillHubAcquisitionService
-} from '@keeco/plugins/skills';
+import { SkillError, type SkillService, type SkillHubAcquisitionService } from '@keeco/skills';
 import type { AppStoreManagementService } from '@keeco/plugin-platform/resources';
 import { storeItemOrigin } from '@keeco/plugin-platform/resources';
 import type { PluginResourceRequestPrincipal } from './plugin-resources.js';
-import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
+import { catalogDetails, standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
-import { isShippedLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { installedSkillGuide, type SkillGuideHost } from './installed-skill-guide.js';
+import { bundledSkillProvider, installedSkillProviders, skillGuides } from './skill-providers.js';
 import { shippedSkillInvocation } from '@keeco/plugins/composition/skill-offers';
-import { installedCodingSkills } from '@keeco/plugins/coding';
 
 export interface InstalledCatalogOptions {
   /** Host-authenticated discovery only; skill use keeps its live installation checks. */
@@ -29,7 +27,7 @@ export interface InstalledCatalogOptions {
   standard?: StandardPluginService | null;
   workspaceId?: string;
   service: SkillService | null;
-  memoryGuide?: (actor: Actor, service: SkillService) => Promise<InstalledSkillEntry | null>;
+  guideHost?: SkillGuideHost;
   builtinSkills?: (actor: Actor) => Promise<InstalledSkillEntry[]>;
   standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   hostBundles?: StandardPluginRoutesOptions['hostBundles'];
@@ -51,7 +49,7 @@ async function standardEntries(
   options: InstalledCatalogOptions,
   actor: Actor,
   principalOwner: PluginResourceRequestPrincipal | null,
-  memoryGuide: InstalledSkillEntry | null
+  guides: readonly InstalledSkillEntry[]
 ) {
   if (!options.standard || !options.service) return [];
   const service = options.service;
@@ -109,10 +107,13 @@ async function standardEntries(
       control.phase === 'idle';
     for (const member of members) {
       if (
-        memoryGuide?.source.kind === 'builtin' &&
-        revision.packageKey === memoryGuide.source.packageKey &&
-        isShippedLinkeeMemDigest(revision.digest) &&
-        member.component?.id === memoryGuide.source.memberKey
+        guides.some(
+          ({ source }) =>
+            source.kind === 'builtin' &&
+            revision.packageKey === source.packageKey &&
+            member.component?.id === source.memberKey
+        ) &&
+        catalogDetails(revision.packageKey)?.shipped?.(revision.digest)
       )
         continue;
       const text = assetLocalization({
@@ -136,6 +137,7 @@ async function standardEntries(
           kind: 'standard',
           installationId: installation.id,
           packageKey: revision.packageKey,
+          standalone: isStandaloneSkillRevision(revision),
           packageId: revision.packageId,
           memberKey: member.key,
           slug: member.slug,
@@ -176,12 +178,9 @@ async function standardEntries(
               )
             );
           }
-        } else if (
-          (pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') &&
-          !member.component
-        ) {
-          // These host-supplied bundles register first-party revisions through the native SkillService.
-          const owner = pkg.hostKey === 'documents' ? 'office' : 'meeting';
+        } else if (pkg.hostKey && !member.component) {
+          const source = bundledSkillProvider(revision.packageKey)?.source;
+          if (!source || source.bundle !== pkg.hostKey) return;
           const skill = await service
             .getSkill(actor.tenantId, { key: member.key })
             .catch((error: unknown) => {
@@ -189,7 +188,7 @@ async function standardEntries(
               throw error;
             });
           if (
-            skill?.createdBy === 'system:' + owner + '-skills' &&
+            skill?.createdBy === source.actor &&
             skill.status === 'active' &&
             skill.latestRevisionId &&
             skill.latestRevisionStatus === 'ready' &&
@@ -359,34 +358,51 @@ export async function installedSkillCatalog(
   principal: PluginResourceRequestPrincipal | null,
   canReadPlugins: boolean
 ): Promise<InstalledSkillCatalog> {
-  const guide =
-    canReadPlugins && options.service && options.memoryGuide
-      ? options.memoryGuide(actor, options.service)
-      : Promise.resolve(null);
-  const skills = options.service?.listSkills(actor.tenantId) ?? Promise.resolve([]);
+  const { service, guideHost } = options;
+  const guides =
+    canReadPlugins && service && guideHost
+      ? skillGuides.map((guide) =>
+          installedSkillGuide(guide, guideHost, actor, service).then((entry) =>
+            entry ? [entry] : []
+          )
+        )
+      : [];
+  const skills = service?.listSkills(actor.tenantId) ?? Promise.resolve([]);
   const sources = [
     [
       'standard',
       canReadPlugins
-        ? guide.catch(() => null).then((entry) => standardEntries(options, actor, principal, entry))
+        ? Promise.all(guides.map((guide) => guide.catch(() => []))).then((entries) =>
+            standardEntries(options, actor, principal, entries.flat())
+          )
         : []
     ],
     ['published', publishedEntries(options, principal)],
     ['community', communityEntries(options, actor)],
     ['imported', skills.then((rows) => importedEntries(options, actor, rows))],
-    ['builtin', guide.then((entry) => (entry ? [entry] : []))],
+    ...guides.map((guide) => ['builtin', guide] as const),
     ['builtin', options.builtinSkills?.(actor) ?? []],
-    [
-      'builtin',
-      canReadPlugins ? skills.then((rows) => installedCodingSkills(actor.tenantId, rows)) : []
-    ]
+    ...installedSkillProviders.map(
+      (installed) =>
+        [
+          'builtin',
+          canReadPlugins ? skills.then((rows) => installed(actor.tenantId, rows)) : []
+        ] as const
+    )
   ] as const;
   const results = await Promise.allSettled(sources.map(([, entries]) => entries));
   const catalog: InstalledSkillCatalog = { data: [], unavailable: [] };
   for (const [index, result] of results.entries()) {
     const [source] = sources[index]!;
-    if (result.status === 'fulfilled') catalog.data.push(...result.value);
-    else if (!catalog.unavailable.includes(source)) catalog.unavailable.push(source);
+    if (result.status === 'fulfilled') {
+      for (const entry of result.value) {
+        catalog.data.push(
+          isUserInvocableSkill(entry)
+            ? entry
+            : { ...entry, invocation: { model: entry.invocation?.model ?? true, user: false } }
+        );
+      }
+    } else if (!catalog.unavailable.includes(source)) catalog.unavailable.push(source);
   }
   if (
     !catalog.data.length &&

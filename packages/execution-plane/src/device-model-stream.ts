@@ -16,9 +16,9 @@ import type { ModelStreamDelta } from '@keeco/agent-runtime/portable';
 export const DEVICE_MODEL_STREAM_TYPE = 'application/x-ndjson';
 const MAX_RESPONSE_BYTES = 16_000_000;
 const MAX_FRAME_BYTES = 4_000_000;
-/** A stream silent past this window is a stalled provider hop, not a slow
- * answer; it terminates as provider_timeout so retry policy decides. */
-const FRAME_IDLE_TIMEOUT_MS = 30_000;
+/** Matches the direct provider timeout: a peer without heartbeats is silent
+ * for as long as its model thinks. */
+const FRAME_IDLE_TIMEOUT_MS = 120_000;
 const deltaSchema = z.strictObject({
   reset: z.boolean().optional(),
   text: z.string().optional(),
@@ -209,8 +209,9 @@ export async function readDeviceModelResponse(
 /** A peer's terminal envelope confirms this inference failed. An interrupted
  * transport does not prove that; leave those errors outside automatic retry. */
 function terminalModelFailure(code: string): Error {
+  // A timed-out inference may have been billed, so it is never repeated automatically.
+  if (code === 'provider_timeout') return new ProviderHttpError(code, 0, code, undefined, false);
   if (
-    code === 'provider_timeout' ||
     code === 'provider_unreachable' ||
     code === 'provider_empty_completion' ||
     code === 'provider_stream_interrupted'

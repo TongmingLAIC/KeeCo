@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   mkdir,
@@ -11,6 +12,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Fastify from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { SqliteRunStore } from '@keeco/agent-runtime';
@@ -22,8 +24,10 @@ import {
   ProjectFilePreconditionError
 } from '@keeco/session/portable';
 import { LocalCodeFiles } from '@keeco/plugins/project-files';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
 import { SqliteDatabase } from '@keeco/storage';
 import { LocalFolderRunLedger } from '../apps/api/src/local-folder-write-recovery.js';
+import { registerProjectRoutes } from '../apps/api/src/projects.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -76,12 +80,103 @@ async function localStore() {
   const files = new LocalCodeFiles(db as never, folders as never);
   const actor = { tenantId: 'tenant', userId: 'owner' } as never;
   const projectId = 'project';
-  const put = async (path: string, content: string) => {
+  const put = async (path: string, content: string | Buffer) => {
     await mkdir(join(root, path, '..'), { recursive: true });
     await writeFile(join(root, path), content);
   };
   return { root, files, actor, projectId, state, put };
 }
+
+it('follows local image edits only in the bound session and preserves explicit revision checks', async () => {
+  const h = await localStore();
+  const sessionId = newEntityId();
+  const projectId = newEntityId();
+  const path = 'images/photo (1).png';
+  const bytes = Buffer.alloc(1024 * 1024 + 1);
+  bytes.write(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  await h.put(path, bytes);
+  const projectFiles = createProjectFileToolsAccess({
+    files: h.files,
+    target: async () => ({ projectId, lifecycle: 'active' })
+  });
+  const tool = projectFileNativeTools(() => ({ projectFiles })).find(
+    (tool) => tool.id === 'workspace.files.read'
+  )!;
+  const input = {
+    principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'owner' } },
+    sessionContext: { sessionId }
+  };
+  const result = await tool.run({ path }, { input } as never, undefined, { callId: 'view' });
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const url = `/api/v1/projects/${projectId}/files/content?path=images%2Fphoto%20%281%29.png&expectedVersion=1&expectedDigest=${digest}&sessionId=${sessionId}`;
+  expect(result).toMatchObject({ formatClass: 'binary', mediaType: 'image/png', previewUrl: url });
+
+  const app = Fastify();
+  cleanups.push(() => app.close());
+  app.decorateRequest('localActor', null);
+  app.addHook('preHandler', async (request) => {
+    request.localActor = { tenantId: 'tenant', userId: 'owner', ownerId: 'owner' };
+  });
+  let bound = true;
+  registerProjectRoutes(app, {
+    projects: { sessionProjects: async () => ({}) } as never,
+    files: h.files,
+    localFolders: {
+      sessionFolder: async (_actor: unknown, id: string) =>
+        bound && id === sessionId ? { id: projectId } : null
+    } as never
+  });
+  const preview = await app.inject(url);
+  expect(preview.statusCode).toBe(200);
+  expect(preview.rawPayload.equals(bytes)).toBe(true);
+  bound = false;
+  expect((await app.inject(url)).statusCode).toBe(403);
+  expect((await app.inject(url.split('&sessionId=')[0]!)).statusCode).toBe(200);
+  bound = true;
+  const edited = Buffer.from(bytes);
+  edited[edited.length - 1] = 1;
+  await h.put(path, edited);
+  expect((await app.inject(url)).rawPayload.equals(edited)).toBe(true);
+  expect((await app.inject(url.split('&sessionId=')[0]!)).statusCode).toBe(409);
+  await h.put(path, 'changed');
+  expect((await app.inject(url)).statusCode).toBe(409);
+  await h.put(path, 'x'.repeat(bytes.length));
+  await expect(h.files.read(h.actor, projectId, path)).rejects.toMatchObject({
+    code: 'project_file_too_large'
+  });
+});
+
+it('reads PDF and Office originals above the text limit and protects ASCII PDFs from text edits', async () => {
+  const h = await localStore();
+  for (const [path, header] of [
+    ['book.pdf', '%PDF-1.7'],
+    ['slides.pptx', 'PK\x03\x04']
+  ] as const) {
+    const bytes = Buffer.alloc(1024 * 1024 + 1);
+    bytes.write(header);
+    await h.put(path, bytes);
+    const page = await h.files.read(h.actor, h.projectId, path);
+    expect(page.formatClass).toBe('binary');
+    const original = await h.files.readBytes(h.actor, h.projectId, path, page.file.version);
+    expect(original.bytes.equals(bytes)).toBe(true);
+  }
+  const path = 'small.pdf';
+  const content = '%PDF-1.7\n%%EOF';
+  await h.put(path, content);
+  const page = await h.files.read(h.actor, h.projectId, path);
+  expect(page.formatClass).toBe('binary');
+  await expect(
+    h.files.write(h.actor, h.projectId, {
+      path,
+      expectedVersion: page.file.version,
+      content: 'text'
+    })
+  ).rejects.toMatchObject({ code: 'project_file_invalid_path' });
+  expect(await readFile(join(h.root, path), 'utf8')).toBe(content);
+});
 
 it('preserves the sandbox tree order and empty directories without reading unrelated archives', async () => {
   const h = await localStore();
@@ -95,6 +190,9 @@ it('preserves the sandbox tree order and empty directories without reading unrel
   await h.put('archive', '');
   await truncate(join(h.root, 'archive'), projectSourceLimits.fileBytes + 1);
   await expect(snapshot()).rejects.toMatchObject({ code: 'project_file_too_large' });
+  expect(
+    await h.files.sourceDigests(h.actor, h.projectId, (path) => path !== 'archive')
+  ).toHaveProperty(['packages/shared/y.ts']);
   const paths = ['tsconfig.json', 'packages/shared/x.ts', 'packages/api'];
   expect(await snapshot([...paths, 'packages/api', 'packages/api/src'])).toEqual(full);
   expect(await h.files.sourceInputs(h.actor, h.projectId, ['packages/api', 'missing'])).toEqual([]);
@@ -259,6 +357,13 @@ it('a local mutation refused before it changes anything stays a known refusal', 
   expect(refusal).not.toBeInstanceOf(ProjectEffectUnconfirmedError);
   expect((refusal as ProjectError).code).toBe('project_file_version_conflict');
   expect((await readdir(join(h.root, 'dir'))).sort()).toEqual(['a.txt', 'b.txt']);
+  const current = await h.files.observeNode(h.actor, h.projectId, 'dir');
+  expect(
+    await h.files.removeNode(h.actor, h.projectId, {
+      path: 'dir',
+      expectedRevision: current.revision
+    })
+  ).toEqual({ path: 'dir', kind: 'directory', files: ['dir/a.txt', 'dir/b.txt'] });
 });
 
 it('a local mutation that fails after changing the filesystem reports an unconfirmed effect', async () => {

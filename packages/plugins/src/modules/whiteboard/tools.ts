@@ -56,6 +56,7 @@ export function whiteboardTools(
     ...d,
     ...(owner ? { lifecycle: owner.lifecycle } : {}),
     sideEffect: d.id === 'whiteboard.apply' || d.id === 'whiteboard.note' ? 'idempotent' : 'none',
+    parallelRead: false,
     async run(input, run, signal, dispatch) {
       const context = sessionToolContext(run, dispatch);
       if (

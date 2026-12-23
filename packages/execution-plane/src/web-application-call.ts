@@ -7,70 +7,43 @@ import {
   toolUserArguments,
   type RunRecord
 } from '@keeco/agent-runtime';
-import type { NativeToolDispatchReference, NativeToolPreparationReference } from '@keeco/contracts';
-import { permissionDigest } from '@keeco/plugin-permissions';
-import { workManagementSpecs } from '@keeco/plugins/work-management';
 import {
-  isDesktopFileTool,
-  localFileDefinition,
-  projectFileDeclaration,
-  workspaceFileDeclaration
-} from '@keeco/plugins/workspace-files';
-import { sessionAttachmentReader } from '@keeco/plugins/sessions';
-import { gitToolDeclaration } from '@keeco/plugins/git';
+  currentCapabilityId,
+  type NativeToolDispatchReference,
+  type NativeToolPreparationReference
+} from '@keeco/contracts';
+import { permissionDigest } from '@keeco/plugin-permissions';
+import {
+  hostResourcePermissions,
+  webResourceFor
+} from '@keeco/plugins/composition/resource-policy';
+import { workspaceWriter } from './session-tool-roles.js';
 import { readResourceIdentity } from '@keeco/identity';
-import { directorySearchSchema } from '@keeco/plugins/directory/capabilities';
 import type { Pool } from 'pg';
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
-import { personalTodoToolSchemas } from '@keeco/plugins/todos';
-import { applicationDomain, workspaceProjectPermission } from './application-permission-port.js';
+import { applicationDomain } from './application-permission-port.js';
 
-const scopedReaders = new Map<
-  string,
-  { schema: typeof sessionAttachmentReader.schema; webDomains: readonly string[] }
->([[sessionAttachmentReader.id, sessionAttachmentReader]]);
-
-const isFileWrite = (id: string) => id === 'workspace.files.write' || id === 'project.files.write';
-const fileDeclaration = (id: string) => workspaceFileDeclaration(id) ?? projectFileDeclaration(id);
-
-function webToolSchema(capability: string) {
-  if (capability === localFileDefinition.id || isDesktopFileTool(capability)) return;
-  const file = fileDeclaration(capability);
-  // The web mutation adapter currently implements only the fenced single-file write.
-  if (file?.resourcePermission === 'projects.files.read' || isFileWrite(capability))
-    return file?.schema;
-  const git = gitToolDeclaration(capability);
-  if (git?.sideEffect === 'none') return git.schema;
-  const reader = scopedReaders.get(capability);
-  if (reader) return reader.schema;
-  if (Object.hasOwn(personalTodoToolSchemas, capability))
-    return personalTodoToolSchemas[capability as keyof typeof personalTodoToolSchemas];
-  return capability === 'organization.people.search' || capability === 'organization.teams.search'
-    ? directorySearchSchema
-    : workManagementSpecs.find(
-        (operation) => operation.id.startsWith('project.') && operation.id === capability
-      )?.schema;
-}
+const isFileWrite = (id: string) =>
+  !!workspaceWriter && currentCapabilityId(id) === workspaceWriter;
 
 export function isWebApplicationTool(capability: string) {
-  return webToolSchema(capability) !== undefined;
+  return webResourceFor(capability) !== undefined;
 }
 
 /** Every required host plugin must still be installed for this account. */
 export async function webApplicationMode(pool: Pool, run: RunRecord, capability: string) {
-  if (!webToolSchema(capability)) return undefined;
+  const resource = webResourceFor(capability);
+  if (!resource) return undefined;
   const auth = run.input.principal?.accountAuthentication;
   if (auth?.kind !== 'account-session') return 'deny';
   const domain = applicationDomain(capability);
   if (!domain) return 'deny';
-  const domains = new Set(scopedReaders.get(capability)?.webDomains);
-  // The host authorizes core file access. Only installed plugins have lifecycle state to check.
-  if (domain !== 'files') domains.add(domain);
-  if (capability.startsWith('project.')) domains.add('sessions');
-  if (workspaceProjectPermission(capability)) domains.add('projects');
-  if (Object.hasOwn(personalTodoToolSchemas, capability)) {
+  const domains = new Set<string>();
+  if (!Object.hasOwn(hostResourcePermissions, domain)) domains.add(domain);
+  for (const required of resource.domains ?? []) domains.add(required);
+  if (resource.componentPackage) {
     const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;
-    if (!pin || pin.packageKey !== '@keeco/plugins/todos') return 'deny';
+    if (!pin || pin.packageKey !== resource.componentPackage) return 'deny';
   }
   const rows = await pgExecutor(pool).query<{ available: boolean }>(
     `SELECT NOT EXISTS (
@@ -97,13 +70,13 @@ type Check = { run: RunRecord; capability: string; args: Record<string, unknown>
  * ledger. Only its original, live call can provide a declaration for this resource owner. */
 export async function webApplicationCall(pool: Pool, check: Check): Promise<boolean> {
   const { run, capability, args } = check;
-  const schema = webToolSchema(capability);
-  if (!schema) return false;
+  const resource = webResourceFor(capability);
+  if (!resource) return false;
+  const { schema, sessionRequired } = resource;
   const runs = new PgRunStore(pool);
   const live = await runs.getRun(run.id);
   const principal = live?.input.principal;
   const auth = principal?.accountAuthentication;
-  const workspace = workspaceProjectPermission(capability) || fileDeclaration(capability);
   if (
     !live?.binding ||
     !isBindingIntact(live.binding) ||
@@ -115,18 +88,18 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
     principal.tenantId !== live.tenantId ||
     principal.workspaceId !== live.workspaceId ||
     live.status !== 'running' ||
-    (isFileWrite(capability) && live.executionKind !== 'harness') ||
+    (resource.requiresHarness && live.executionKind !== 'harness') ||
     live.barrier.active ||
     live.leaseGeneration !== run.leaseGeneration ||
     live.binding.closureDigest !== run.binding?.closureDigest ||
     permissionDigest(principal) !== permissionDigest(live.binding.principal) ||
     !((runDeadlineAt(live) ?? Infinity) > Date.now()) ||
-    (workspace && !live.input.sessionContext?.sessionId) ||
+    (sessionRequired && !live.input.sessionContext?.sessionId) ||
     !(
       await revalidateSessionRun(
         pool,
         run.id,
-        workspace ? live.input.sessionContext?.sessionId : undefined
+        sessionRequired ? live.input.sessionContext?.sessionId : undefined
       )
     ).ok
   )

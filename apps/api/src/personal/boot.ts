@@ -1,3 +1,9 @@
+import communityProviderEntries, {
+  type CommunityProvider
+} from '@keeco/plugins/composition/bindings/community.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
+import { personalAuthorities } from './authorities.js';
 import type { readSessionStandardProducts } from '../session-product-catalog.js';
 import { selectApplicationStorage } from '@keeco/config';
 import {
@@ -9,11 +15,9 @@ import {
   resolveSessionConnectors
 } from '@keeco/execution-plane';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
-import { monitorPackage } from '@keeco/plugins/monitor';
-import { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
-import { CommunityError } from '@keeco/plugins/linkee-community';
+import panels, { type DiagnosticPanel } from '@keeco/plugins/composition/bindings/diagnostic.panel';
+import { CommunityError } from '@keeco/plugins/composition/libraries/community/client';
 import { BundleSession } from '../bundle-session.js';
-import type { SkillsAdmin } from '@keeco/plugins/skills';
 import { LocalPluginCredentialAuthority } from '../plugin-credential-authority.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import {
@@ -31,7 +35,6 @@ import {
   GraphSessionCompositions,
   NativeAgentTools,
   SessionEvidenceReader,
-  applicationDomain,
   createGoalModelBudgetResolver,
   createGovernedDispatchModelClient,
   createPersonalLocalModelTarget,
@@ -52,7 +55,8 @@ import type { CatalogOwnerResolver } from '@keeco/model-gateway';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
 import { type PersonalLocalModelCatalogServices } from '@keeco/plugins';
 import { type LocalPluginContribution } from '@keeco/plugins/composition';
-import { externalAgentPlugins } from '@keeco/plugins/external-agents';
+import { externalIntegration } from '@keeco/plugins/composition/libraries/external-integration';
+
 import { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
@@ -97,6 +101,10 @@ import {
   createProviderBackedHostIdentity,
   type PersonalLocalOptions
 } from '../local-entry.js';
+const communityProvider = optionalProvider<CommunityProvider>(
+  communityProviderEntries,
+  'community.provider'
+);
 
 type Entry = { config: AppConfig; options: PersonalLocalOptions };
 
@@ -179,22 +187,7 @@ type Later = {
   connectedModels: LocalConnectedModels;
   localTools: NativeAgentTools | undefined;
   owners: LocalOwnerStore;
-  localHostFacts: {
-    profile: 'web' | 'desktop' | 'mobile' | 'worker';
-    platform: 'ios' | 'android' | 'linux' | 'darwin' | 'win32';
-    arch: 'arm64' | 'x64';
-    publicIngress: boolean;
-    loopbackCallback: boolean;
-    keystore: 'none' | 'secure-enclave' | 'android-keystore' | 'tpm' | 'keychain' | 'server-kms';
-    clis: Record<
-      string,
-      {
-        version: string;
-        sha256: string;
-      }
-    >;
-    confidentialAppStorage?: boolean | undefined;
-  };
+  localHostFacts: import('@keeco/contracts').HostFacts | null;
   composeLocalPlugins: (
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
     selections: readonly SessionPluginSelection[],
@@ -446,11 +439,6 @@ export async function composeBoot(d: Entry) {
     if (!id) throw new Error('plugin_installation_unavailable');
     return id;
   };
-  const requireNativeService = <K extends 'whiteboard' | 'meeting' | 'meetingAgenda'>(key: K) => {
-    const service = later.runtime.context.get(key);
-    if (!service) throw new PluginUnavailableError();
-    return service;
-  };
   const memoizedOwner = () =>
     memoizePluginOwner(later.owners, 'device', () => later.owners.current());
   const localHostPlugin = (packageKey: string) =>
@@ -478,7 +466,6 @@ export async function composeBoot(d: Entry) {
         return pluginPlatform.hostBundles.lifetime(packageKey);
       }
     });
-  let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
   let ttsSpeechList:
     | ((
         actor: LocalActor
@@ -486,8 +473,8 @@ export async function composeBoot(d: Entry) {
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
-  const starmapPlugin = localHostPlugin('@keeco/plugins/starmap');
-  const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
+  const approval = approvalProvider();
+  const linkeePlugin = communityProvider && localHostPlugin(communityProvider.packageKey);
   const resolveCommunity: import('../community-plugin-catalog.js').ResolveCommunity = async (
     request,
     mode
@@ -498,46 +485,12 @@ export async function composeBoot(d: Entry) {
       subjectId: request.localActor.userId,
       subjectKind: 'user' as const
     };
-    if (!(await linkeePlugin.resolve(actor, undefined, mode))) return null;
+    if (!(await linkeePlugin?.resolve(actor, undefined, mode))) return null;
     const service = later.runtime.context.get('linkeeCommunity');
     return service ? { actor, service } : null;
   };
-  const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
-  const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
-  const appweavePlugin = localHostPlugin('@keeco/plugins/appweave');
-  const todoPlugin = localHostPlugin('@keeco/plugins/todos');
-  const notificationPlugin = localHostPlugin('@keeco/plugins/notifications');
-  const documentsPlugin = localHostPlugin('@keeco/plugins/documents');
-  const directoryPlugin = localHostPlugin('@keeco/plugins/directory');
-  const whiteboardPlugin = localHostPlugin('@keeco/plugins/whiteboard');
-  const meetingPlugin = localHostPlugin('@keeco/plugins/meeting');
-  const agendaPlugin = localHostPlugin('@keeco/plugins/agenda');
-  const calendarPlugin = localHostPlugin('@keeco/plugins/calendar');
-  const feishuPlugin = localHostPlugin('@keeco/plugins/feishu');
-  const connectionPlugins = new Map([
-    ['feishu', feishuPlugin],
-    ['github', localHostPlugin('@keeco/plugins/github')],
-    ['gitee', localHostPlugin('@keeco/plugins/gitee')],
-    ['tencent-meeting', localHostPlugin('@keeco/plugins/tencent-meeting')]
-  ]);
-  const sessionsPlugin = localHostPlugin('@keeco/plugins/sessions');
-  const projectsPlugin = localHostPlugin('@keeco/plugins/projects');
-  const domainPlugins: Partial<Record<string, LocalPluginAuthority>> = {
-    'knowledge-subscription': knowledgePlugin,
-    klein: kleinPlugin,
-    appweave: appweavePlugin,
-    todos: todoPlugin,
-    notifications: notificationPlugin,
-    documents: documentsPlugin,
-    directory: directoryPlugin,
-    whiteboard: whiteboardPlugin,
-    meeting: meetingPlugin,
-    agenda: agendaPlugin,
-    sessions: sessionsPlugin,
-    projects: projectsPlugin
-  };
-  const builtinComponentAuthority = (capability: string) =>
-    domainPlugins[applicationDomain(capability) ?? ''];
+  const personalPlugins = personalAuthorities(localHostPlugin);
+  const { authority, connectionPlugins, builtinComponentAuthority } = personalPlugins;
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
   let localDataDependencies: ReturnType<typeof dataSourceDependencies> | undefined;
   let pluginContributions: LocalPluginContribution[] = [];
@@ -547,7 +500,6 @@ export async function composeBoot(d: Entry) {
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
   let localGraphCompositions: GraphSessionCompositions | undefined;
   let localAuthoring: Awaited<ReturnType<typeof openLocalAuthoring>> | undefined;
-  let skillsAdmin: SkillsAdmin | null = null;
   let residentAgents: ResidentAgents | undefined;
   let localAgents: Awaited<ReturnType<typeof openLocalAgents>> | undefined;
   let localWorkflows: Awaited<ReturnType<typeof openLocalWorkflowExecution>> | undefined;
@@ -625,11 +577,14 @@ export async function composeBoot(d: Entry) {
             }),
             connectionTools: () =>
               Promise.resolve(
-                connectionToolPins(later.runtime.context.connections.registry, later.localHostFacts)
+                connectionToolPins(
+                  later.runtime.context.get('connections')?.registry ?? null,
+                  later.localHostFacts
+                )
               ),
             sessionConnectors: (principal, selections) =>
               resolveSessionConnectors(
-                () => later.runtime.context.connections.service,
+                () => later.runtime.context.get('connections')?.service ?? null,
                 principal,
                 selections
               ),
@@ -723,11 +678,12 @@ export async function composeBoot(d: Entry) {
           options.projectDependencies
         )
       : [];
-  const agentPlatform = hostOperatingSystem(process.platform);
-  const hostPlatform = options.hostProfile === 'mobile' ? 'mobile' : process.platform;
+  const systemPlatform = process.platform;
+  const agentPlatform = hostOperatingSystem(systemPlatform);
+  const hostPlatform = options.hostProfile === 'mobile' ? 'mobile' : systemPlatform;
   const desktopAgents =
-    options.hostKey && options.hostProfile !== 'mobile'
-      ? externalAgentPlugins.filter(
+    externalIntegration && options.hostKey && options.hostProfile !== 'mobile'
+      ? externalIntegration.releases.filter(
           (item) =>
             item.platforms.some((platform) => platform === agentPlatform) &&
             (!item.executable || (options.admissionRuns && secrets))
@@ -834,14 +790,7 @@ export async function composeBoot(d: Entry) {
     },
     hostInstallationIds,
     hostInstallationId,
-    requireNativeService,
     memoizedOwner,
-    get knowledgePlans() {
-      return knowledgePlans;
-    },
-    set knowledgePlans(value) {
-      knowledgePlans = value;
-    },
     get ttsSpeechList() {
       return ttsSpeechList;
     },
@@ -849,23 +798,20 @@ export async function composeBoot(d: Entry) {
       ttsSpeechList = value;
     },
     linkeePlugin,
-    starmapPlugin,
-    permissionPlugin: localHostPlugin('@keeco/plugins/permission-control'),
-    monitorPanel: localHostPlugin(monitorPackage),
+    starmapPlugin: personalPlugins.linkAuthority,
+    permissionPlugin: approval && localHostPlugin(approval.registration(true).name),
+    diagnosticPanels: (panels as readonly DiagnosticPanel[]).map((panel) =>
+      localHostPlugin(panel.packageKey)
+    ),
     resolveCommunity,
-    knowledgePlugin,
-    kleinPlugin,
-    appweavePlugin,
-    todoPlugin,
-    notificationPlugin,
-    documentsPlugin,
-    directoryPlugin,
-    whiteboardPlugin,
-    meetingPlugin,
-    agendaPlugin,
-    calendarPlugin,
+    personalPlugins,
+    todoPlugin: authority('todos'),
+    documentsPlugin: authority('documents'),
+    meetingPlugin: authority('meeting'),
+    agendaPlugin: authority('agenda'),
+    calendarPlugin: authority('calendar'),
     localHostPlugin,
-    feishuPlugin,
+    feishuPlugin: authority('feishu'),
     async prepareConnectionProvider(
       scope: { tenantId: string; userId: string },
       providerId: string
@@ -879,8 +825,8 @@ export async function composeBoot(d: Entry) {
       });
       if (!binding) throw new PluginUnavailableError();
     },
-    sessionsPlugin,
-    projectsPlugin,
+    sessionsPlugin: authority('sessions'),
+    projectsPlugin: authority('projects'),
     get localPluginModelClient() {
       return localPluginModelClient;
     },
@@ -929,12 +875,6 @@ export async function composeBoot(d: Entry) {
     },
     set localAuthoring(value) {
       localAuthoring = value;
-    },
-    get skillsAdmin() {
-      return skillsAdmin;
-    },
-    set skillsAdmin(value) {
-      skillsAdmin = value;
     },
     get residentAgents() {
       return residentAgents;
@@ -1004,6 +944,7 @@ export async function composeBoot(d: Entry) {
     submissionWake,
     workspacePlugins,
     hostPlatform,
+    systemPlatform,
     desktopAgents
   };
 }

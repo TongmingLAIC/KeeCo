@@ -1,8 +1,8 @@
 import type { HttpRemoteIndexOptions } from '@keeco/connections';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import type { AccountConnections } from '@keeco/identity';
-import { AgentPlatformError } from '@keeco/plugins/agents';
-import { SkillError } from '@keeco/plugins/skills';
+import { AgentPlatformError } from '@keeco/agent-platform';
+import { SkillError } from '@keeco/skills';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';

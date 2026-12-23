@@ -25,7 +25,7 @@ export function createUIPluginStateReader(incarnation: string, snapshot: Composi
 
 export type UIPluginBinding = ReturnType<
   ReturnType<typeof createUIPluginStateReader>
->['bindings'][number];
+>['bindings'][number] & { installationId?: string; moduleId?: string };
 
 export interface UIPluginStateRouteContext {
   snapshot(): { bindings: UIPluginBinding[] };

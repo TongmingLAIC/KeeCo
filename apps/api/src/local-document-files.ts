@@ -1,3 +1,7 @@
+import documentRuntimeEntries, {
+  type DocumentRuntime
+} from '@keeco/plugins/composition/bindings/document.runtime';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import type { FastifyInstance } from 'fastify';
 import { FsObjectStore, type SqliteDatabase } from '@keeco/storage';
 import {
@@ -9,23 +13,19 @@ import {
 import type { Context } from '@keeco/cordis';
 import type { Composition } from '@keeco/plugins';
 import type { InstructionSkillArtifacts, SkillService } from '@keeco/skills';
-import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
 import {
-  officeProjection,
   officeAttachmentsFromDocumentHost,
   firstPartyOfficeAuthorizer,
-  OFFICE_DEPLOYMENT_INSTALLATION,
-  membershipVisibleTenants,
-  localOfficeTemplateCatalog,
-  localTemplateBlobs,
-  OfficeServiceError,
-  openOfficeUseWrites,
-  createLocalOfficeUseTool,
-  officeBuiltinTools,
-  type OfficeNativeAuthorizer,
-  type createOfficeUseTarget
-} from '@keeco/plugins/documents';
-import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
+  OFFICE_DEPLOYMENT_INSTALLATION
+} from '@keeco/plugins/composition/libraries/documents/authorization';
+import { OfficeServiceError } from '@keeco/office';
+import { openOfficeUseWrites } from '@keeco/plugins/composition/libraries/documents/writing';
+import { type OfficeNativeAuthorizer } from '@keeco/plugins/composition/libraries/documents/runtime';
+import { type OfficeUseTargetOptions } from '@keeco/plugins/composition/libraries/documents/session-authority';
+import { parseInvocation, withThemeVariants } from '@keeco/office';
+import { requestPrincipal } from './host.js';
+import { withTemplateLibrary } from './template-library-invoker.js';
+import type { LocalPluginAdmission } from './local-plugin-authority.js';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
 import { FileError } from './files.js';
 import { DocumentCollaboration } from './document-collaboration.js';
@@ -44,6 +44,10 @@ import type { LocalActor } from './app-core.js';
 import type { ProductDomains } from './shared-domains.js';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { applyDocumentCollaborationSchema, applyOfficeTemplateSchema } from '@keeco/local-schema';
+const documentRuntime = optionalProvider<DocumentRuntime>(
+  documentRuntimeEntries,
+  'document.runtime'
+);
 
 type OfficeHost = Context['office'];
 
@@ -56,6 +60,7 @@ export async function mountLocalDocumentFiles(input: {
   >;
   app: FastifyInstance;
   context: Context;
+  templatesPlugin: LocalPluginAdmission | undefined;
   composition: Composition;
   db: SqliteDatabase;
   documents: SqliteDocumentStore;
@@ -68,7 +73,7 @@ export async function mountLocalDocumentFiles(input: {
   attachments: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>;
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
-  reviewPublication?: import('@keeco/plugins/documents').OfficeServiceOptions['reviewPublication'];
+  reviewPublication?: import('@keeco/office').OfficeServiceOptions['reviewPublication'];
   authorizeTool: OfficeNativeAuthorizer;
   officeUse?: {
     readRun(
@@ -82,7 +87,7 @@ export async function mountLocalDocumentFiles(input: {
   };
   documentsAuthority: {
     input: import('@keeco/document').DocumentConsumerGuard;
-    guard: NonNullable<import('@keeco/plugins/documents').OfficeServiceOptions['invocationGuard']>;
+    guard: NonNullable<import('@keeco/office').OfficeServiceOptions['invocationGuard']>;
     evaluator: ResourceEvaluator;
   };
   fileAuthority: { admission: FileAdmission; evaluator: ResourceEvaluator };
@@ -105,80 +110,89 @@ export async function mountLocalDocumentFiles(input: {
     return host;
   };
   const { app, context, db, documents } = input;
-  const officeUse = input.officeUse;
-  const writes = officeUse
-    ? await openOfficeUseWrites(db, documents, officeUse.readRun)
-    : undefined;
-  const templateHistory = input.nativeFiles && join(input.nativeFiles.templates, '.revisions');
-  if (templateHistory) {
-    await mkdir(templateHistory, { recursive: true, mode: 0o700 });
-    if (!(await lstat(templateHistory)).isDirectory())
-      throw new Error('local_template_history_invalid');
-  }
-  await applyOfficeTemplateSchema(db);
-  const templateBlobs = localTemplateBlobs(
-    db,
-    templateHistory ? new FsObjectStore(templateHistory) : undefined
-  );
-  const templates = localOfficeTemplateCatalog(
-    db,
-    templateBlobs,
-    membershipVisibleTenants(
-      async (sql, params) =>
-        (await db.query(sql, params as never[])).rows as Record<string, unknown>[],
-      'sqlite'
-    ),
-    builtinTemplateManifest
-  );
-  if (input.nativeFiles)
-    await mountLocalTemplateDirectory({
-      app,
-      db,
-      root: input.nativeFiles.templates,
-      catalog: templates,
-      blobs: templateBlobs,
-      owner: input.nativeFiles.owner
-    });
-  const officeOptions = {
-    ...(writes ? { writeActivity: writes.activity } : {}),
-    ...(input.reviewPublication ? { reviewPublication: input.reviewPublication } : {}),
-    invocationGuard: input.documentsAuthority.guard,
-    templates,
-    installationAuthorizer: firstPartyOfficeAuthorizer({
-      installations: [OFFICE_DEPLOYMENT_INSTALLATION],
-      isLive: () => officeLive() !== undefined
-    }),
-    attachments: officeAttachmentsFromDocumentHost(input.attachments),
-    ...(input.skills && input.skillArtifacts
-      ? { skills: input.skills, skillArtifacts: input.skillArtifacts }
-      : {})
-  } satisfies Parameters<typeof createDocumentOfficePlugin>[0];
-  const officePlugin = createDocumentOfficePlugin(officeOptions);
   const releaseDocumentsEvaluator = context.authorization.evaluator(
     'documents',
     input.documentsAuthority.evaluator
   );
-  await input.composition.mountAll([
-    {
-      id: 'keeco-office',
-      name: '@keeco/plugins/documents',
-      projection: officeProjection,
-      plugin: officePlugin
+  async function mountOffice(provider: DocumentRuntime) {
+    const officeUse = input.officeUse;
+    const writes = officeUse
+      ? await openOfficeUseWrites(db, documents, officeUse.readRun)
+      : undefined;
+    const templateHistory = input.nativeFiles && join(input.nativeFiles.templates, '.revisions');
+    if (templateHistory) {
+      await mkdir(templateHistory, { recursive: true, mode: 0o700 });
+      if (!(await lstat(templateHistory)).isDirectory())
+        throw new Error('local_template_history_invalid');
     }
-  ]);
-  input.product.pluginTools({
-    invoker: createOfficePluginToolInvoker({
+    await applyOfficeTemplateSchema(db);
+    const { catalog: templates, blobs: templateBlobs } = provider.templates(
+      db,
+      templateHistory ? new FsObjectStore(templateHistory) : undefined
+    );
+    if (input.nativeFiles)
+      await mountLocalTemplateDirectory({
+        app,
+        db,
+        root: input.nativeFiles.templates,
+        catalog: templates,
+        blobs: templateBlobs,
+        owner: input.nativeFiles.owner
+      });
+    const officeOptions = {
+      ...(writes ? { writeActivity: writes.activity } : {}),
+      ...(input.reviewPublication ? { reviewPublication: input.reviewPublication } : {}),
+      invocationGuard: input.documentsAuthority.guard,
+      templates,
+      installationAuthorizer: firstPartyOfficeAuthorizer({
+        installations: [OFFICE_DEPLOYMENT_INSTALLATION],
+        isLive: () => officeLive() !== undefined
+      }),
+      attachments: officeAttachmentsFromDocumentHost(input.attachments),
+      ...(input.skills && input.skillArtifacts
+        ? { skills: input.skills, skillArtifacts: input.skillArtifacts }
+        : {})
+    } satisfies Parameters<DocumentRuntime['local']>[0];
+    const officeRegistration = provider.local(officeOptions);
+    await input.composition.mountAll([officeRegistration]);
+    const officeInvoker = createOfficePluginToolInvoker({
       invokeWithContext: (actor, operation, body, key) =>
         requireOffice().invokeWithContext(actor, operation, body, key)
-    })
-  });
-  input.product.officeTemplates({ office: () => officeLive() });
-  if (officeUse && writes)
-    input.product.officeUseWrites({
-      writes,
-      canReadSession: officeUse.canReadSession,
-      available: () => officeLive() !== undefined
     });
+    input.product.pluginTools({
+      invoker: withTemplateLibrary(input.context, officeInvoker, async (request) => {
+        const principal = requestPrincipal(request);
+        if (
+          !principal?.ownerId ||
+          principal.ownerId !== (await input.nativeFiles?.owner())?.ownerId
+        )
+          return null;
+        const actor = {
+          tenantId: principal.tenantId,
+          subjectId: principal.userId,
+          subjectKind: 'user' as const
+        };
+        const plugin = input.templatesPlugin;
+        if (!plugin) return null;
+        const binding = await plugin.resolve(actor, undefined, 'installed');
+        if (!binding) return null;
+        return {
+          assertCurrent: () => plugin.assert(actor, binding),
+          withCommit: (invoke) => plugin.withCommit(actor, binding, invoke)
+        };
+      })
+    });
+    input.product.officeTemplates({ office: () => officeLive() });
+    if (officeUse && writes)
+      input.product.officeUseWrites({
+        writes,
+        canReadSession: officeUse.canReadSession,
+        available: () => officeLive() !== undefined
+      });
+
+    return { templates, officeOptions, registration: officeRegistration };
+  }
+  const mounted = documentRuntime && (await mountOffice(documentRuntime));
   await applyDocumentCollaborationSchema(db);
   const reviewState = new DocumentCollaboration(sqliteEngine(db), documents);
   input.product.documentCollaboration({
@@ -378,16 +392,11 @@ export async function mountLocalDocumentFiles(input: {
       return request.localActor;
     }
   });
-  const invoke: Parameters<typeof createOfficeUseTarget>[0]['invoke'] = async (
-    input,
-    operation,
-    body,
-    key,
-    report
-  ) => {
+  const invoke: OfficeUseTargetOptions['invoke'] = async (input, operation, body, key, report) => {
     requireOffice();
     const scope = context.isolate('office').isolate('officeSkills');
-    const fiber = scope.plugin(createDocumentOfficePlugin(officeOptions));
+    if (!mounted) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+    const fiber = scope.plugin(mounted.registration.plugin);
     let host: typeof context.office | undefined;
     try {
       await fiber;
@@ -427,6 +436,8 @@ export async function mountLocalDocumentFiles(input: {
     args,
     revisions
   ) => {
+    if (!mounted) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+    const { templates } = mounted;
     const parsed = parseInvocation(operation, JSON.stringify(args));
     if (!['listtemplates', 'listthemes', 'listbrands'].includes(operation))
       throw new OfficeServiceError('permission_denied', 'Unsupported catalog history read');
@@ -463,20 +474,24 @@ export async function mountLocalDocumentFiles(input: {
       await db.query('SELECT id FROM office_templates LIMIT 0');
       return host.probe();
     },
-    tools: [
-      ...officeBuiltinTools(
+    tools:
+      documentRuntime?.tools(
         { invokeWithContext: (...args) => requireOffice().invokeWithContext(...args) },
+        sqliteEngine(db),
+        invoke,
         input.authorizeTool
-      ),
-      createLocalOfficeUseTool(sqliteEngine(db), invoke, input.authorizeTool)
-    ],
+      ) ?? [],
     extractAttachmentText,
     extractFileText,
     withCachedFileText,
     understandAttachment,
     close: async () => {
       await fileService.dispose();
-      await input.composition.setEnabled('keeco-office', false);
+      if (mounted)
+        await input.composition.setEnabled(
+          mounted.registration.id ?? mounted.registration.name,
+          false
+        );
       releaseDocumentsEvaluator();
     }
   };

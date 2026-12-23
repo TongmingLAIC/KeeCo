@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { AgentAuthoringService } from '@keeco/agent-platform';
-import type { AgentCreationExecutionContext } from '@keeco/agent-platform';
-import { agentDerivationSourceSchema } from '@keeco/agent-platform';
-import type { Principal } from '@keeco/contracts';
 import type { BuiltinToolContribution } from '../types.js';
-import type { AuthoringActor, AuthoringActorGate } from '../authoring/gate.js';
+import type { AuthoringActor, AuthoringActorGate } from '../../libraries/authoring/gate.js';
 
 /**
  * `agent-authoring.*`: the five agent-design draft operations the model may
@@ -22,21 +19,11 @@ export interface AgentAuthoringHost {
   creation?: AgentCreationProvenanceReader;
 }
 
-export type AgentCreationProvenanceReader = (input: {
-  run: RunRecord;
-  arguments: Record<string, unknown>;
-  dispatch: NonNullable<Parameters<BuiltinToolContribution['run']>[3]>;
-}) => Promise<{ principal: Principal; execution: AgentCreationExecutionContext }>;
-
-/** Exact pre-source contract retained for already bound native dispatches. */
-export const agentCreationArgumentsWithoutSourceSchema = z.strictObject({
-  displayName: z.string().trim().min(1).max(256),
-  spec: z.record(z.string(), z.unknown()).optional()
-});
-export const agentCreationArgumentsSchema = agentCreationArgumentsWithoutSourceSchema.extend({
-  sourceCandidate: agentDerivationSourceSchema.optional()
-});
-
+import {
+  agentCreationArgumentsSchema,
+  type AgentCreationProvenanceReader
+} from '../../libraries/authoring/agent-creation.js';
+export * from '../../libraries/authoring/agent-creation.js';
 const title = '智能体设计';
 const operations: Record<string, string> = {
   list: '查找',
@@ -65,6 +52,7 @@ export function agentAuthoringTools(host: AgentAuthoringHost): BuiltinToolContri
     description,
     schema,
     sideEffect: mutates ? 'idempotent' : 'none',
+    parallelRead: !mutates,
     async run(input, run, signal, dispatch) {
       signal?.throwIfAborted();
       const capturedInput = structuredClone(input);

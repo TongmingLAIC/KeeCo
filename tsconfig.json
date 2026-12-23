@@ -8,21 +8,6 @@
       "path": "./packages/dsh-conversation-core"
     },
     {
-      "path": "./packages/plugins/src/modules/computer/cua"
-    },
-    {
-      "path": "./packages/computer-use"
-    },
-    {
-      "path": "./packages/creator-runtime"
-    },
-    {
-      "path": "./packages/plugins/src/modules/authoring/agent-creator"
-    },
-    {
-      "path": "./packages/plugins/src/modules/authoring/skill-creator"
-    },
-    {
       "path": "./packages/ids"
     },
     {
@@ -41,15 +26,6 @@
       "path": "./packages/interaction-node"
     },
     {
-      "path": "./packages/plugins/src/modules/browser/playwright"
-    },
-    {
-      "path": "./packages/plugins/src/modules/browser/mcp"
-    },
-    {
-      "path": "./packages/browser-use"
-    },
-    {
       "path": "./packages/traces"
     },
     {
@@ -57,9 +33,6 @@
     },
     {
       "path": "./packages/agent-context"
-    },
-    {
-      "path": "./packages/agent-platform"
     },
     {
       "path": "./apps/api"
@@ -110,13 +83,7 @@
       "path": "./packages/imports"
     },
     {
-      "path": "./packages/plugins/src/modules/knowledge/engine"
-    },
-    {
       "path": "./packages/legacy-history"
-    },
-    {
-      "path": "./packages/memory"
     },
     {
       "path": "./packages/highlights"
@@ -149,16 +116,10 @@
       "path": "./packages/secrets"
     },
     {
-      "path": "./packages/skills"
-    },
-    {
       "path": "./packages/storage"
     },
     {
       "path": "./packages/usage"
-    },
-    {
-      "path": "./packages/office-kernel"
     },
     {
       "path": "./packages/branding"
@@ -171,12 +132,6 @@
     },
     {
       "path": "./packages/protocol-mcp"
-    },
-    {
-      "path": "./packages/office"
-    },
-    {
-      "path": "./packages/websearch"
     },
     {
       "path": "./packages/conversion"
@@ -207,18 +162,6 @@
     },
     {
       "path": "./packages/model-adapters"
-    },
-    {
-      "path": "./packages/optimization-runtime"
-    },
-    {
-      "path": "./packages/plugins/src/modules/authoring/skill-optimizer"
-    },
-    {
-      "path": "./packages/plugins/src/modules/authoring/agent-optimizer"
-    },
-    {
-      "path": "./packages/authoring-guidance"
     },
     {
       "path": "packages/connections"

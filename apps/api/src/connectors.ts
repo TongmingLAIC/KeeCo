@@ -2,7 +2,7 @@ import {
   registerRepositoryAuthorization,
   type RepositoryOAuthOptions
 } from './repository-authorization.js';
-import { ProjectError, type ProjectRepository } from '@keeco/plugins/sessions';
+import { ProjectError, type ProjectRepository } from '@keeco/session';
 import {
   repositoryIntegrateReviewSchema,
   repositoryIntegrateSchema,
@@ -29,7 +29,11 @@ import {
 } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
+import {
+  ConnectionError,
+  ConnectorInvokeError,
+  type ConnectionOperations
+} from '@keeco/connections';
 import { DeviceTrustError } from '@keeco/identity';
 
 /**
@@ -37,7 +41,7 @@ import { DeviceTrustError } from '@keeco/identity';
  *
  * Routes stay thin (validate → map errors → call the service): the
  * connection lifecycle, scope rules and revoke propagation live in the
- * credential seam's ConnectionsService, and every response is a
+ * credential service, and every response is a
  * presence view — the sealed credential material never crosses this surface,
  * never enters an AgentSpec, and never appears in a run binding.
  *
@@ -81,7 +85,7 @@ const STATUS_OF_CODE: Record<string, number> = {
 };
 
 export interface ConnectorRouteOptions {
-  connections: ConnectionsService;
+  connections: ConnectionOperations;
   repositoryOAuth?: RepositoryOAuthOptions;
   projects?: ProjectRepository;
   readToken?: (request: FastifyRequest) => string | null;

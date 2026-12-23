@@ -10,15 +10,16 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import {
+import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { modelCallGraph } from '../../tests/helpers/graph-driver-fixtures.ts';
+import { openConnectedCodingModel } from './connected-coding-model.ts';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const {
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService,
   openSqliteAgentPlatformStore
-} from '@keeco/plugins/agents';
-import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
-import { modelCallGraph } from '../../tests/helpers/graph-driver-fixtures.ts';
-import { openConnectedCodingModel } from './connected-coding-model.ts';
+} = await pluginTool('workflow.authoring');
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-real-'));
 const evidence = resolve(process.argv[2] ?? '.local/workflow-runtime-real');

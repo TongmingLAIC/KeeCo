@@ -117,3 +117,5 @@ apps/mobile/dist-ui/
 
 /.playwright-mcp/
 /.runtime/
+/src/client/.capabilities/
+/packages/plugins/src/composition/bindings/

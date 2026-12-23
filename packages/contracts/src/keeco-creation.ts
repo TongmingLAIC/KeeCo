@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const keecoCreationPlugin = {
   entryId: 'keeco-creation',
+  packageKey: 'keeco-creation',
   packageName: '@keeco/plugins/authoring',
   uiKey: 'keeco.creation',
   version: '0.1.0'

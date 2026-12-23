@@ -6,10 +6,12 @@ export interface KernelHost {
   themePackage?(id: string): Uint8Array;
 }
 
-export const MAX_ZIP_ENTRIES = 10_000;
-export const MAX_PART_BYTES = 64 * 1024 * 1024;
-export const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
-export const MAX_COMPRESSION_RATIO = 100;
+export {
+  MAX_ZIP_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_UNCOMPRESSED_BYTES,
+  MAX_COMPRESSION_RATIO
+} from '@keeco/zip';
 export const MAX_XML_DEPTH = 64;
 export const MAX_XML_ATTRIBUTES = 512;
 export const MAX_XML_NODES = 500_000;

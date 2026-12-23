@@ -14,6 +14,8 @@ export interface BoundGraph {
     parentRunId: string;
     callId: string;
     proposal: import('@keeco/contracts').SessionPlan;
+    /** The reads the plan may make, as declared when it was submitted. */
+    operations: import('@keeco/contracts').SessionPlanOperations;
     schemaDigest: string;
     capabilityDigest: string;
   };
@@ -53,6 +55,7 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
       !id(graph.fragment.callId) ||
       !digest(graph.fragment.schemaDigest) ||
       !digest(graph.fragment.capabilityDigest) ||
+      !graph.fragment.operations ||
       graph.models.length ||
       graph.nodes.length)
   )

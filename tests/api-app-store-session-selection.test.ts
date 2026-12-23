@@ -10,9 +10,9 @@ import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@ke
 import {
   pluginResourceRegistration,
   openComposition,
-  sqliteOwnerRegistration,
-  SkillPublicationSource
+  sqliteOwnerRegistration
 } from '@keeco/plugins/composition';
+import { SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import { registerPluginResourceRoutes } from '../apps/api/src/plugin-resources.js';
 import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
@@ -52,9 +52,9 @@ async function fixture(composed = false) {
       owner: async (creation) => creation.creator
     }
   );
-  store.attachSkillSource(source);
+  store.attachSkillSource!(source);
   const incarnation = newEntityId();
-  const host = store.attachSkillHost({
+  const host = store.attachSkillHost!({
     owner,
     target,
     tenantId,

@@ -1,11 +1,12 @@
-import { localPathSearchGuidance } from '@keeco/plugins/system-shared/desktop-files';
-import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
+import { desktopPathSearch } from './desktop-file-support.js';
+import type { LocalProjectFolders } from '@keeco/plugins/composition/libraries/workspace/folders';
+import type { ProjectApplicationGuard } from '@keeco/session/portable';
 import {
   hasShellSandbox,
   type ProjectCheckpoint,
   type ProjectContextSource
 } from '@keeco/execution-plane';
-import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/plugins/sessions';
+import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/session';
 import type { SqliteStatement } from '@keeco/storage';
 import { commandDirectories } from './local-session-scope.js';
 
@@ -78,6 +79,8 @@ export function localProjectContextSource(options: {
     session: string,
     additional?: { edits: number; commands: number; folderRevision?: number }
   ) => Promise<ProjectCheckpoint | undefined>;
+  /** Whether data.ingest can parse documents for this owner. */
+  parsesDocuments?: (actor: { tenantId: string; userId: string }) => Promise<boolean>;
   /** The host can run shell commands, so a session without a project still has a scope. */
   runsCommands?: boolean;
   /** Folders the owner granted to the session besides its scope. */
@@ -140,8 +143,9 @@ export function localProjectContextSource(options: {
           projectId: null,
           instructions: [
             '当前会话未关联项目。写代码、解释代码或交付独立源码文件可以直接在会话中完成。',
+            desktopPathSearch &&
             (await options.canSearchPaths?.(actor, sessionId).catch(() => false))
-              ? localPathSearchGuidance
+              ? desktopPathSearch.guidance
               : '',
             options.runsCommands
               ? '需要运行命令或脚本时，可发现 shell.run：它在 KeeCo 为本会话保留的工作目录中执行，回执的 scope.path 是该目录。'
@@ -167,6 +171,7 @@ export function localProjectContextSource(options: {
               })
               .catch(() => undefined)
           : undefined;
+      const parses = (await options.parsesDocuments?.(actor).catch(() => false)) ?? true;
       signal?.throwIfAborted();
       return {
         format: 'keeco.project-context.v1' as const,
@@ -191,7 +196,10 @@ export function localProjectContextSource(options: {
           storage: project.localFolder ? ('local-folder' as const) : ('managed' as const),
           folderRevision: project.folderRevision ?? 0,
           instructions:
-            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。' +
+            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。' +
+            (parses
+              ? '资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。'
+              : '') +
             (project.lifecycle === 'active'
               ? codingGuidance + (project.localFolder ? localPlanGuidance : '')
               : '')

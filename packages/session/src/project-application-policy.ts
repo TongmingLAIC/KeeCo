@@ -1,17 +1,12 @@
 import type { ProjectNavigationPort } from '@keeco/contracts/project-routes';
 import { isExpectationFailure } from './projects-store.js';
 
-/** Project application settings intersect the original project/resource authority. */
-export const PROJECT_APPLICATION_PERMISSIONS = [
-  'projects.read',
-  'projects.create',
-  'projects.manage',
-  'projects.files.read',
-  'projects.files.write',
-  'projects.execute',
-  'projects.git'
-] as const;
-export type ProjectApplicationPermission = (typeof PROJECT_APPLICATION_PERMISSIONS)[number];
+import {
+  PROJECT_APPLICATION_PERMISSIONS,
+  type ProjectApplicationPermission
+} from '@keeco/contracts/project-routes';
+export { PROJECT_APPLICATION_PERMISSIONS, type ProjectApplicationPermission };
+
 export interface ProjectApplicationPrincipal {
   readonly tenantId: string;
   readonly userId: string;

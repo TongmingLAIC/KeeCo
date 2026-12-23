@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { mergeWordText } from '@keeco/office/word-merge';
+import { DocxFormatEngine, rebaseWordCommands } from '../../packages/office/src/docx-format.js';
 import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -37,6 +38,32 @@ function documentFixture(): Uint8Array {
 }
 
 describe('Word format computation', () => {
+  test('never applies an outstanding edit to a replacement paragraph with the same text', () => {
+    const engine = new DocxFormatEngine();
+    const insert = { type: 'insertParagraph', text: '原文' };
+    const original = engine.apply(documentFixture(), [insert]).document;
+    const last = (engine.inspect(original).metadata.blocks as { blockId: string }[]).at(
+      -1
+    )!.blockId;
+    const deleted = engine.apply(original, [{ type: 'deleteParagraph', blockId: last }]).document;
+    const changed = engine.apply(deleted, [insert]).document;
+    expect(
+      rebaseWordCommands(original, changed, [{ type: 'setTextBody', blockId: last, text: '替换' }])
+    ).toBeUndefined();
+    expect(
+      (engine.inspect(changed).metadata.blocks as { blockId: string }[]).at(-1)!.blockId
+    ).not.toBe(last);
+  });
+
+  test('maps Unicode offsets across independent changes and refuses ambiguous alignment', () => {
+    const base = '甲😀乙丙丁戊';
+    expect(mergeWordText(base, '甲😀乙C丁戊', '改😀乙丙丁尾')).toBe('改😀乙C丁尾');
+    expect(mergeWordText(base, '甲😀乙C丁戊', '甲😀乙D丁戊')).toBeUndefined();
+    expect(mergeWordText('甲乙', '甲人乙', '甲机乙')).toBeUndefined();
+    expect(mergeWordText('甲甲甲', '甲甲', '甲乙甲')).toBeUndefined();
+    expect(mergeWordText('甲乙', '甲丙乙', '甲丙乙')).toBe('甲丙乙');
+  });
+
   test('keeps composed headings with their body and enables paragraph widow control', () => {
     const engine = new DocxFormatEngine();
     const result = engine.compose(engine.create('Report', 'blank').document, {
@@ -407,6 +434,60 @@ describe('Word format computation', () => {
         (block) => block['table'] === 't2'
       )
     ).toHaveLength(21);
+  });
+
+  test('keeps a populated table and subsequent paragraphs in order under the same heading', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'insertParagraph', afterBlockId: 'p10', text: '选择依据' },
+      {
+        type: 'insertTable',
+        afterBlockId: 'p10',
+        rows: [
+          ['方式', '权衡'],
+          ['A & B', '<成本>']
+        ]
+      },
+      { type: 'insertParagraph', text: '附录' },
+      { type: 'insertParagraph', afterBlockId: 'p10', text: '小结' }
+    ]);
+    const blocks = engine.inspect(result.document).metadata.blocks as Array<
+      Record<string, unknown>
+    >;
+    expect(blocks.map((block) => block.text).filter(Boolean)).toEqual([
+      'Hello\t world',
+      '选择依据',
+      '方式',
+      '权衡',
+      'A & B',
+      '<成本>',
+      '小结',
+      'Cell',
+      '附录'
+    ]);
+    expect(blocks.filter((block) => block.table === 't1' && block.editable)).toHaveLength(4);
+    expect(new Set(blocks.map((block) => block.blockId)).size).toBe(blocks.length);
+  });
+
+  test('refuses malformed or nested populated tables before saving the batch', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    for (const table of [
+      { rows: [] },
+      { rows: [[]] },
+      { rows: [['a'], ['b', 'c']] },
+      { rows: [[1]] },
+      { rows: [['\u0000']] },
+      { rows: [['a']], columns: 1 },
+      { rows: [['a']], afterBlockId: 'p11' }
+    ])
+      expect(() =>
+        engine.apply(source, [
+          { type: 'insertParagraph', text: '未保存' },
+          { type: 'insertTable', ...table }
+        ])
+      ).toThrow(/Word table|columns/);
+    expect(engine.inspect(source).metadata.blocks).toHaveLength(3);
   });
 
   test('fills and vertically aligns a Word table cell, and clears both', () => {

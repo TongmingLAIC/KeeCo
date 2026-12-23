@@ -22,17 +22,17 @@ import {
   type SessionToolEvidence,
   type SessionSummarySource
 } from '@keeco/agent-runtime/portable';
+import { evidencePage } from '@keeco/plugins/composition/evidence-page';
+import { type ContextRunPort } from '@keeco/session';
 import {
-  evidencePage,
   contentSourceInputSeq,
   derivationSourceAllowed,
   readingPositionOf,
   sessionItemEvidence,
   type SessionItemEvidence,
   type SessionStore,
-  type SessionProjectionStore,
-  type ContextRunPort
-} from '@keeco/plugins/sessions';
+  type SessionProjectionStore
+} from '@keeco/session/portable';
 
 // Use the existing trusted host facility. Portable consumers retain the same
 // JSON-domain fallback; each assertion still compares the current facts.
@@ -60,12 +60,8 @@ export interface SessionEvidenceOptions {
 /** Proof of the reader's original Session/trace checks, not a resource grant.
  * Only valid inside the source authorization callback. Historical consumers
  * must still authenticate the original execution ledger and current policy. */
-export interface SessionEvidenceSourceScope {
-  readonly kind: 'session-evidence-source-scope';
-  readonly active: boolean;
-  onDispose(callback: () => void): () => void;
-}
-
+import type { SessionEvidenceSourceScope } from '@keeco/plugins/composition/libraries/evidence/source-scopes';
+export type { SessionEvidenceSourceScope } from '@keeco/plugins/composition/libraries/evidence/source-scopes';
 const sourceScopes = new WeakMap<
   SessionEvidenceSourceScope,
   {

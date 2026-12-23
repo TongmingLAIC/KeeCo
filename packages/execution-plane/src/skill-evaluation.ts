@@ -7,13 +7,17 @@ import {
   createBenchmarkRegistryPlugin,
   createEvaluationPlugin
 } from '@keeco/evaluation';
-import {
-  createSkillsBenchPlugin,
-  skillsBenchConfigSchema,
-  skillsBenchContribution
-} from '@keeco/bench-skillsbench';
+import contributions, {
+  type BenchmarkProvider
+} from '@keeco/plugins/composition/bindings/evaluation.benchmark';
+
+const providers: readonly (BenchmarkProvider & { key: string })[] = contributions;
+
 /** Same assembly in API and worker. Configuration is host-owned, never a tool argument. */
-export function createSkillEvaluationComposition(pool: Pool, config?: { skillsbench?: unknown }) {
+export function createSkillEvaluationComposition(
+  pool: Pool,
+  config?: Readonly<Record<string, unknown>>
+) {
   const registry = new BenchmarkRegistry();
   const service = new EvaluationService(
     registry,
@@ -24,16 +28,9 @@ export function createSkillEvaluationComposition(pool: Pool, config?: { skillsbe
     registrations: [
       { name: '@keeco/evaluation/registry', plugin: createBenchmarkRegistryPlugin(registry) },
       { name: '@keeco/evaluation', plugin: createEvaluationPlugin(service) },
-      ...(config?.skillsbench
-        ? [
-            {
-              name: '@keeco/bench-skillsbench',
-              plugin: createSkillsBenchPlugin(
-                skillsBenchContribution(skillsBenchConfigSchema.parse(config.skillsbench))
-              )
-            }
-          ]
-        : [])
+      ...providers.flatMap(({ key, name, create }) =>
+        config?.[key] ? [{ name, plugin: create(config[key]) }] : []
+      )
     ]
   };
 }

@@ -1,9 +1,12 @@
 import type { Fiber } from '@keeco/cordis';
 import type { IdentityAuthorizationService } from '@keeco/identity';
 import type { PgRunLedgerPort } from '@keeco/plugin-platform';
-import type { SessionResources } from '@keeco/plugins/sessions';
+import type { SessionResources } from '@keeco/session';
 import { postgresEngine } from '@keeco/storage';
-import { type OfficeHost } from '../app.js';
+import type {
+  DocumentVersionPropagation,
+  WebDocumentService
+} from '@keeco/plugins/composition/bindings/web.documents';
 import {
   assembleGatewayKeys,
   assembleModelCatalogCore,
@@ -17,7 +20,7 @@ import {
   registerPrincipalResolution
 } from '../composition/web/request-identity.js';
 import { requestPrincipal, type Host } from '../host.js';
-import { type OfficeExecutorBinding } from '../office-invoker.js';
+import type { OfficeAssembly } from '../composition/web/office-assembly.js';
 import { accountPersonalWorkspace } from '../session-recommendations.js';
 import { productDomains } from '../shared-domains.js';
 import type { FoundationScope } from './foundation.js';
@@ -91,23 +94,13 @@ export async function composeIdentity(d: FoundationScope) {
     config,
     secretsBox: modelCatalogCore.secretsBox
   });
-  let officeRuntime: OfficeExecutorBinding | null = null;
+  let officeRuntime: OfficeAssembly['officeRuntime'] = null;
   let officeFiber: Fiber | null = null;
-  let officeHost: OfficeHost | null = null;
+  let officeHost: WebDocumentService | null = null;
   // Session-integration targets assigned once the unified session surface
   // composes; until then, or without a database, both are no-ops.
   let sessionSurfaceResourcesRef: SessionResources | null = null;
-  let officeVersionPropagation:
-    | ((commit: {
-        documentId: string;
-        previousVersion: number;
-        version: number;
-        digest: string;
-        actor: import('@keeco/document').DocumentActor;
-        receiptRef: string;
-        partial: boolean;
-      }) => Promise<void>)
-    | null = null;
+  let officeVersionPropagation: DocumentVersionPropagation | null = null;
   const { pluginPlatformStore, pluginPlatform, installationLifecycle, installedToolDefinition } =
     await assemblePluginPlatform({
       pool,
@@ -139,10 +132,10 @@ export async function composeIdentity(d: FoundationScope) {
     set officeFiber(value) {
       officeFiber = value;
     },
-    get officeHost(): OfficeHost | null {
+    get officeHost(): WebDocumentService | null {
       return officeHost;
     },
-    set officeHost(value: OfficeHost | null) {
+    set officeHost(value: WebDocumentService | null) {
       officeHost = value;
     },
     get sessionSurfaceResourcesRef() {

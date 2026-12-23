@@ -7,8 +7,7 @@ import type { SystemPrompt } from '@keeco/harness/runtime/context';
 import {
   canonicalPluginContract,
   parsePluginPackageMetadata,
-  projectFilePathSchema,
-  type SessionPluginSelection
+  projectFilePathSchema
 } from '@keeco/contracts';
 import { queryInputSchema } from './contracts.js';
 import { dataExplorationSchemas } from './exploration.js';
@@ -118,10 +117,7 @@ if (
   )
 )
   throw Error('Missing Data session capability implementation');
-export const isDataSelection = (s: SessionPluginSelection) =>
-  'cordis' in s &&
-  s.cordis.sourceNamespace === 'keeco-data' &&
-  s.cordis.packageKey === 'keeco-data';
+export { isDataSelection } from '../../libraries/analysis/binding.js';
 export function dataChatEntry(
   context: StandardResourceContext,
   operations: string[],

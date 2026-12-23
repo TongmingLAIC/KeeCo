@@ -2,6 +2,8 @@ import { Context } from '@keeco/cordis';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { InMemoryDocumentStore, documentDigest } from '@keeco/document';
+import { summarizeOfficeHumanEdits } from '@keeco/office';
+import { docxEngine } from '@keeco/office/portable';
 import { workingRunIdentity, type AgentReferenceRequest } from '@keeco/agent-runtime';
 import {
   officeWorkingResourceContributor,
@@ -64,6 +66,27 @@ async function fixture() {
 }
 
 describe('Office current resource context', () => {
+  it('keeps the changed part of long Word paragraphs within the serialized excerpt budget', () => {
+    const prefix = '段落'.repeat(400);
+    const initial = docxEngine.apply(docxEngine.create('报告', 'blank').document, [
+      { type: 'insertParagraph', text: prefix + '待定' }
+    ]);
+    const blocks = initial.metadata['blocks'] as { blockId: string; text: string }[];
+    const blockId = blocks.find((block) => block.text.endsWith('待定'))!.blockId;
+    const saved = docxEngine.apply(initial.document, [
+      { type: 'setTextBody', blockId, text: prefix + '通过' },
+      ...Array.from({ length: 10 }, () => ({ type: 'insertParagraph', text: '📚'.repeat(400) }))
+    ]);
+    const edits = summarizeOfficeHumanEdits('docx', initial.document, saved.document);
+    expect(edits.changes[0]).toMatchObject({
+      blockId,
+      before: expect.stringContaining('待定'),
+      after: expect.stringContaining('通过')
+    });
+    expect(edits.inspect).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(edits))).toBeLessThanOrEqual(4096);
+  });
+
   it('distinguishes exact successful observation from a newer committed head, without reading bodies', async () => {
     const f = await fixture();
     const read = vi.spyOn(f.documents, 'readDocument');

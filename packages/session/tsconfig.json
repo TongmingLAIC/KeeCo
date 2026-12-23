@@ -8,7 +8,7 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../dsh-conversation-core"
+      "path": "../interaction-view"
     },
     {
       "path": "../storage"

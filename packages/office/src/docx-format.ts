@@ -1,3 +1,4 @@
+import { createEditSummary, OFFICE_EDIT_SUMMARY_DOCUMENT_LIMIT } from './collaboration-summary.js';
 import { assertDocumentResources } from '@keeco/document/portable';
 import { sha256BytesHex, sha256Hex } from '@keeco/contracts/sha256';
 import { packagePath as posix } from './package-path.js';
@@ -9,6 +10,7 @@ import {
   directChildren,
   escapeXmlText,
   parseXml,
+  parseZip,
   walkElements,
   zipFromParts,
   isOfficeThemeId,
@@ -20,7 +22,8 @@ import {
   DRAWING_KINDS,
   type XmlElement
 } from '@keeco/office-kernel';
-import { officePlatform } from './platform.js';
+import { officePlatform, equalOfficeBytes } from './platform.js';
+import { rebaseWordEdits } from './word-merge.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import {
   editorialColumns,
@@ -334,6 +337,39 @@ function paragraphsUnder(element: XmlElement): XmlElement[] {
   return found;
 }
 
+function paragraphIdWatermark(root: XmlElement, part: Uint8Array) {
+  for (const node of root.children) {
+    if (node.kind !== 'other' || node.end - node.start > 48) continue;
+    const match = /^<!--keeco:paraId=([0-9A-F]{8})-->$/.exec(
+      new TextDecoder().decode(part.subarray(node.start, node.end))
+    );
+    if (match) return { start: node.start, end: node.end, value: Number.parseInt(match[1]!, 16) };
+  }
+}
+
+// A pending edit can still reference the largest ID after its paragraph disappears.
+// Keep the allocation floor in a non-rendering XML comment that travels with this file.
+function reserveParagraphIds(part: Uint8Array) {
+  const root = parseXml(part);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const prior = paragraphIdWatermark(root, part);
+  let floor = prior?.value ?? 0;
+  for (const paragraph of paragraphsUnder(body)) {
+    const raw = attr(paragraph, 'paraId', WORD14);
+    if (raw && /^[a-f0-9]{8}$/i.test(raw)) floor = Math.max(floor, Number.parseInt(raw, 16));
+  }
+  if (floor === prior?.value) return part;
+  const id = floor.toString(16).padStart(8, '0').toUpperCase();
+  return applyBytePatches(part, [
+    {
+      start: prior?.start ?? root.openEnd,
+      end: prior?.end ?? root.openEnd,
+      bytes: new TextEncoder().encode(`<!--keeco:paraId=${id}-->`)
+    }
+  ]);
+}
+
 function paragraphIDs(
   root: XmlElement,
   body: XmlElement,
@@ -363,7 +399,34 @@ function paragraphIDs(
     seen.add(id);
     ids.set(paragraph, `p${Number.parseInt(id, 16)}`);
   }
-  return ids;
+  return Object.assign(ids, {
+    allocatedThrough: paragraphIdWatermark(root, documentPart)?.value ?? 0
+  });
+}
+
+// Fallback IDs synthesized from a paragraph's position cannot identify it across revisions.
+export function stableWordParagraphs(content: Uint8Array) {
+  const part = new OoxmlPackage(content).part('word/document.xml');
+  const body = child(parseXml(part), 'body');
+  const paragraphs = new Map<string, { text: string; editable: boolean; xml: Uint8Array }>();
+  if (!body) return paragraphs;
+  const seen = new Set<string>();
+  for (const paragraph of paragraphsUnder(body)) {
+    const raw = attr(paragraph, 'paraId', WORD14);
+    if (!raw || !/^[a-f0-9]{8}$/i.test(raw) || raw === '00000000') continue;
+    const id = 'p' + Number.parseInt(raw, 16);
+    if (seen.has(id)) {
+      paragraphs.delete(id);
+      continue;
+    }
+    seen.add(id);
+    paragraphs.set(id, {
+      text: wordText(paragraph),
+      editable: editableParagraph(paragraph),
+      xml: part.subarray(paragraph.start, paragraph.end)
+    });
+  }
+  return paragraphs;
 }
 
 function runFormat(run: XmlElement): Record<string, unknown> {
@@ -1698,12 +1761,12 @@ interface DeleteParagraphCommand {
   blockId: string;
 }
 
-interface InsertTableCommand {
+type InsertTableCommand = {
   type: 'insertTable';
   afterBlockId?: string;
-  rows: number;
-  columns: number;
-}
+} & ({ rows: string[][] } | { rows: number; columns: number });
+
+type WordInsertion = InsertParagraphCommand | InsertTableCommand;
 
 /** Delete the whole Word table that contains `blockId` (a paragraph inside a
  *  table cell), including every row and cell. The body always keeps a
@@ -3037,17 +3100,33 @@ function textCommands(raw: unknown): WordCommand[] {
         ) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
-          !validParagraphId(command['afterBlockId'])) ||
-        !Number.isSafeInteger(command['rows']) ||
-        !Number.isSafeInteger(command['columns']) ||
-        (command['rows'] as number) < 1 ||
-        (command['columns'] as number) < 1
+          !validParagraphId(command['afterBlockId']))
       )
         throw new OfficeError('operationInvalid', 'Word table size or anchor is invalid.');
-      assertDocumentResources(
-        (command['rows'] as number) * (command['columns'] as number) * 256,
-        'Word 表格创建'
-      );
+      const rows = command['rows'];
+      const columns = command['columns'];
+      if (Array.isArray(rows)) {
+        if ('columns' in command)
+          throw new OfficeError(
+            'operationInvalid',
+            'Omit columns when supplying Word table cells.'
+          );
+        validateWordTableRows(rows);
+      } else {
+        if (
+          typeof rows !== 'number' ||
+          !Number.isSafeInteger(rows) ||
+          rows < 1 ||
+          typeof columns !== 'number' ||
+          !Number.isSafeInteger(columns) ||
+          columns < 1
+        )
+          throw new OfficeError(
+            'operationInvalid',
+            'Word table needs string rows or positive integer rows and columns.'
+          );
+        assertDocumentResources(rows * columns * 256, 'Word 表格创建');
+      }
       parsed.push(command as unknown as InsertTableCommand);
       continue;
     }
@@ -3707,6 +3786,62 @@ function textCommands(raw: unknown): WordCommand[] {
   return parsed;
 }
 
+export function rebaseWordCommands(base: Uint8Array, head: Uint8Array, raw: unknown[]) {
+  const original = stableWordParagraphs(base);
+  const current = stableWordParagraphs(head);
+  const rebased: WordCommand[] = [];
+  const rewritten = new Set<string>();
+  for (const command of textCommands(raw)) {
+    if (command.type === 'insertParagraph' || command.type === 'insertTable') {
+      const anchor = command.afterBlockId;
+      if (anchor && (!original.has(anchor) || !current.has(anchor))) return;
+      rebased.push(command);
+      continue;
+    }
+    if (
+      command.type !== 'setTextBody' &&
+      command.type !== 'replaceTextRange' &&
+      command.type !== 'setRunStyle' &&
+      command.type !== 'setParagraphStyle' &&
+      command.type !== 'deleteParagraph'
+    )
+      return;
+    const { blockId } = command;
+    const before = original.get(blockId);
+    const now = current.get(blockId);
+    if (!before || !now) return;
+    if (equalOfficeBytes(before.xml, now.xml)) {
+      rebased.push(command);
+      continue;
+    }
+    // Subsequent commands on an already rebased paragraph use the model's intermediate coordinates.
+    if (
+      !before.editable ||
+      !now.editable ||
+      rewritten.has(blockId) ||
+      (command.type !== 'setTextBody' && command.type !== 'replaceTextRange')
+    )
+      return;
+    rewritten.add(blockId);
+    if (
+      command.type === 'replaceTextRange' &&
+      command.start! + command.count! > Array.from(before.text).length
+    )
+      return;
+    const changes = rebaseWordEdits(
+      before.text,
+      command.type === 'setTextBody'
+        ? command.text
+        : { start: command.start!, count: command.count!, text: command.text },
+      now.text
+    );
+    if (!changes || changes.length > 64) return;
+    for (const change of changes.reverse())
+      rebased.push({ type: 'replaceTextRange', blockId, ...change });
+  }
+  return rebased;
+}
+
 function bulkReplace(documentPart: Uint8Array, command: BulkCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
@@ -3825,16 +3960,19 @@ function ensureParagraphIDs(documentPart: Uint8Array): Uint8Array {
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
-function paragraphIdAllocator(ids: Map<XmlElement, string>): () => number {
+function paragraphIdAllocator(
+  ids: Map<XmlElement, string> & { allocatedThrough?: number }
+): () => number {
   const used = new Set<number>();
-  let maximum = 0;
+  let maximum = ids.allocatedThrough ?? 0;
   for (const id of ids.values()) {
     const number = Number(id.slice(1));
     used.add(number);
     maximum = Math.max(maximum, number);
   }
-  let candidate = maximum < 0xffffffff ? maximum + 1 : 1;
+  let candidate = maximum + 1;
   return () => {
+    if (candidate > 0xffffffff) candidate = 1;
     while (used.has(candidate)) candidate += 1;
     if (candidate > 0xffffffff)
       throw new OfficeError('operationInvalid', 'Word paragraph IDs are exhausted.');
@@ -4717,89 +4855,111 @@ function authoredTableWidths(
   return widths;
 }
 
-function applyStructure(
+function applyDeleteParagraph(documentPart: Uint8Array, blockId: string): Uint8Array {
+  const { body, paragraph } = paragraphById(documentPart, blockId);
+  const parent = parentOf(body, paragraph);
+  if (
+    parent?.ns === WORD &&
+    parent.localName === 'tc' &&
+    directChildren(parent, WORD, 'p').length <= 1
+  )
+    throw new OfficeError('operationInvalid', 'Word table cell must retain a paragraph.');
+  return applyBytePatches(documentPart, [
+    { start: paragraph.start, end: paragraph.end, bytes: new Uint8Array() }
+  ]);
+}
+
+type InsertedBlock = { blockId: string; table: boolean };
+
+function applyInsertions(
   documentPart: Uint8Array,
-  command: InsertParagraphCommand | DeleteParagraphCommand | InsertTableCommand,
-  design: WordDraftDesign,
-  inserted?: (blockId: string) => void
+  archive: OoxmlPackage,
+  commands: WordInsertion[],
+  lastAfter: Map<string, InsertedBlock>
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
   const ids = paragraphIDs(root, body, documentPart);
-  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
-  if (command.type === 'deleteParagraph') {
-    const target = named.get(command.blockId);
-    if (!target)
-      throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
-    const parent = parentOf(body, target);
-    if (
-      parent?.ns === WORD &&
-      parent.localName === 'tc' &&
-      directChildren(parent, WORD, 'p').length <= 1
-    )
-      throw new OfficeError('operationInvalid', 'Word table cell must retain a paragraph.');
-    return applyBytePatches(documentPart, [
-      { start: target.start, end: target.end, bytes: new Uint8Array() }
-    ]);
-  }
-  const afterBlockId = command.afterBlockId ?? '';
-  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
-  if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
-  if (command.type === 'insertTable' && anchor && parentOf(body, anchor) !== body)
-    throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
-  const allocate = paragraphIdAllocator(ids);
-  const prefix = body.prefix;
-  if (command.type === 'insertParagraph') {
-    const parent = anchor ? parentOf(body, anchor)! : body;
-    const following = parent.children.some(
+  const afterBlockId = commands[0]!.afterBlockId ?? '';
+  const previous = lastAfter.get(afterBlockId);
+  const targetId = previous?.blockId ?? afterBlockId;
+  const target = targetId ? [...ids].find(([, id]) => id === targetId)?.[0] : undefined;
+  // Tables have no persistent ID. Resume after the table containing its last inserted cell.
+  const anchor =
+    previous?.table && target
+      ? directChildren(body, WORD, 'tbl').find(
+          (table) => table.start < target.start && table.end > target.end
+        )
+      : target;
+  if (targetId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${targetId} is missing.`);
+  const parent = anchor ? parentOf(body, anchor)! : body;
+  const following =
+    anchor &&
+    parent.children.some(
       (node) =>
         node.kind === 'element' &&
-        node !== anchor &&
-        (!anchor || node.start >= anchor.end) &&
+        node.start >= anchor.end &&
         node.ns === WORD &&
         ['p', 'tbl'].includes(node.localName)
     );
-    let last = allocate();
-    const paragraphMarkup = insertedParagraph(
-      command.text,
-      command.style ?? '',
-      last,
-      prefix,
-      command.border,
-      command.link,
-      command.leftChars
+  const allocate = paragraphIdAllocator(ids);
+  let last = 0;
+  const nextId = () => (last = allocate());
+  const prefix = body.prefix;
+  let design: WordDraftDesign | undefined;
+  const markup: string[] = [];
+  for (const command of commands) {
+    if (command.type === 'insertParagraph') {
+      if (command.style) command.style = paragraphStyleId(archive, command.style);
+      markup.push(
+        insertedParagraph(
+          command.text,
+          command.style ?? '',
+          nextId(),
+          prefix,
+          command.border,
+          command.link,
+          command.leftChars
+        )
+      );
+      if (command.border === 'horizontal' && !following)
+        markup.push(insertedParagraph('', '', nextId(), prefix));
+      continue;
+    }
+    if (parent !== body)
+      throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
+    design ??= wordDraftDesign(archive);
+    const geometry = pageLayout(body);
+    const available =
+      ((geometry['widthPt'] as number) -
+        (geometry['marginLeftPt'] as number) -
+        (geometry['marginRightPt'] as number)) *
+      20;
+    const empty = 'columns' in command;
+    const rows = empty
+      ? Array.from({ length: command.rows }, () =>
+          Array.from({ length: command.columns }, () => '')
+        )
+      : command.rows;
+    markup.push(
+      composedTable(
+        rows,
+        nextId,
+        prefix,
+        authoredTableWidths(body, rows[0]!.length, available, design),
+        design,
+        !empty || Boolean(design.tableStyle)
+      )
     );
-    const trailing =
-      command.border === 'horizontal' && (anchor ? !following : true)
-        ? insertedParagraph('', '', (last = allocate()), prefix)
-        : '';
-    inserted?.(`p${last}`);
-    return insertAt(documentPart, body, anchor, paragraphMarkup + trailing);
   }
-  const geometry = pageLayout(body);
-  const available =
-    ((geometry['widthPt'] as number) -
-      (geometry['marginLeftPt'] as number) -
-      (geometry['marginRightPt'] as number)) *
-    20;
-  const rows = Array.from({ length: command.rows }, () =>
-    Array.from({ length: command.columns }, () => '')
-  );
-  return insertAt(
-    documentPart,
-    body,
-    anchor,
-    composedTable(
-      rows,
-      allocate,
-      prefix,
-      authoredTableWidths(body, command.columns, available, design),
-      design,
-      Boolean(design.tableStyle)
-    )
-  );
+  if (afterBlockId)
+    lastAfter.set(afterBlockId, {
+      blockId: `p${last}`,
+      table: commands.at(-1)!.type === 'insertTable'
+    });
+  return insertAt(documentPart, body, anchor, markup.join(''));
 }
 
 /** Count existing captions that share a label and insert the next one as a
@@ -7951,6 +8111,24 @@ interface WordComposeTable {
   rows: string[][];
 }
 
+function validateWordTableRows(rows: unknown[]): asserts rows is string[][] {
+  const columns = Array.isArray(rows[0]) ? rows[0].length : 0;
+  if (
+    !columns ||
+    rows.some(
+      (row) =>
+        !Array.isArray(row) ||
+        row.length !== columns ||
+        row.some((value) => typeof value !== 'string' || !validWordText(value))
+    )
+  )
+    throw new OfficeError(
+      'operationInvalid',
+      'Word table rows must be a nonempty rectangular array of string cells.'
+    );
+  assertDocumentResources(rows.length * columns * 256, 'Word 表格创建');
+}
+
 interface WordComposePlan {
   kind: 'docx';
   title: string;
@@ -8030,27 +8208,14 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
     } else if (block['type'] === 'table') {
       if (
         Object.keys(block).some((key) => !['type', 'rows'].includes(key)) ||
-        !Array.isArray(block['rows']) ||
-        block['rows'].length < 1 ||
-        !Array.isArray(block['rows'][0]) ||
-        block['rows'][0].length < 1
+        !Array.isArray(block['rows'])
       )
         throw new OfficeError(
           'operationInvalid',
           'Word compose table accepts only type and rows: {type:"table",rows:[["Header A","Header B"],["Value A","Value B"]]}. Use nonempty rows with the same number of string cells; do not pass integer rows or a columns field.'
         );
-      const columns = block['rows'][0].length;
-      const rows: string[][] = [];
-      for (const row of block['rows']) {
-        if (
-          !Array.isArray(row) ||
-          row.length !== columns ||
-          row.some((value) => typeof value !== 'string' || !validWordText(value))
-        )
-          throw new OfficeError('operationInvalid', 'Word compose table values are invalid.');
-        rows.push(row as string[]);
-      }
-      blocks.push({ type: 'table', rows });
+      validateWordTableRows(block['rows']);
+      blocks.push({ type: 'table', rows: block['rows'] });
     } else throw new OfficeError('operationInvalid', 'Word compose block type is unsupported.');
   }
   return {
@@ -8798,6 +8963,48 @@ function docxTemplateProfile(
     tableStyles,
     sections
   };
+}
+
+export function summarizeWordHumanEdits(before?: Uint8Array, after?: Uint8Array) {
+  return createEditSummary(before, after, (before, after, add) => {
+    for (const bytes of [before, after]) {
+      const main = parseZip(bytes).entries.find((entry) => entry.name === 'word/document.xml');
+      if (!main || main.uncompressedSize > OFFICE_EDIT_SUMMARY_DOCUMENT_LIMIT) return true;
+    }
+    const old = stableWordParagraphs(before);
+    const current = stableWordParagraphs(after);
+    if (!old.size || !current.size) return true;
+    let partial = false;
+    for (const blockId of new Set([...current.keys(), ...old.keys()])) {
+      const prior = old.get(blockId)?.text;
+      const next = current.get(blockId)?.text;
+      if (prior === next) continue;
+      const left = Array.from(prior ?? '');
+      const right = Array.from(next ?? '');
+      let offset = 0;
+      while (offset < left.length && left[offset] === right[offset]) offset++;
+      const excerpt = (text: string[]) => {
+        if (text.length <= 240) return text.join('');
+        partial = true;
+        const start = Math.max(0, Math.min(offset - 60, text.length - 240));
+        return (
+          (start ? '…' : '') +
+          text.slice(start, start + 240).join('') +
+          (start + 240 < text.length ? '…' : '')
+        );
+      };
+      if (
+        !add({
+          blockId,
+          kind: prior === undefined ? 'inserted' : next === undefined ? 'deleted' : 'edited',
+          ...(prior !== undefined ? { before: excerpt(left) } : {}),
+          ...(next !== undefined ? { after: excerpt(right) } : {})
+        })
+      )
+        return true;
+    }
+    return partial;
+  });
 }
 
 export class DocxFormatEngine {
@@ -9718,14 +9925,26 @@ export class DocxFormatEngine {
         },
         insertTable: {
           type: 'object',
-          required: ['type', 'rows', 'columns'],
+          required: ['type', 'rows'],
           additionalProperties: false,
           properties: {
             type: { const: 'insertTable' },
             afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
-            rows: { type: 'integer', minimum: 1 },
+            rows: {
+              anyOf: [
+                {
+                  type: 'array',
+                  minItems: 1,
+                  items: { type: 'array', minItems: 1, items: { type: 'string' } }
+                },
+                { type: 'integer', minimum: 1 }
+              ]
+            },
             columns: { type: 'integer', minimum: 1 }
-          }
+          },
+          if: { required: ['columns'] },
+          then: { properties: { rows: { type: 'integer' } } },
+          else: { properties: { rows: { type: 'array' } } }
         },
         deleteTable: {
           type: 'object',
@@ -9765,7 +9984,7 @@ export class DocxFormatEngine {
       paragraphWorkflow:
         'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. To fill the section under an existing heading, give every insertParagraph of the batch that heading as afterBlockId in reading order: paragraphs one batch inserts after the same anchor keep their command order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId. insertParagraph accepts optional link ("#bookmark") to wrap its text in an internal hyperlink and leftChars for a left indent. insertTableOfContents bookmarks every heading and appends one hyperlinked entry paragraph per heading, indented by heading level; it requires at least one heading and is meant to run once near the top of the document.',
       tableWorkflow:
-        'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.',
+        'Write a populated table alongside insertParagraph in the same batch with {type:"insertTable",rows:[["Header","Value"],["Item","1"]]}. Supply a rectangular array of strings and omit columns. For an intentionally blank table use integer rows and columns.',
       pictureTextWorkflow:
         'A paragraph with an editable picture exposes textSegments in native order, including empty text before/after pictures. Use setTextSegment {blockId,segmentIndex,text} for each entry you want to change; indexes are zero-based and stable while pictures remain unchanged. Text-only replaceTextRange may edit inside one segment; insertion at an image boundary is after the picture. Replacing across a picture requires separate segment commands. All picture XML and original image bytes remain unchanged. Inspect again after saving. Basic native hyperlinks remain editable. Use setHyperlink {blockId,start,count,expectedText,url} to add or change a link, or url:null to remove it without replacing text. Fields, text boxes and unsupported compound objects remain protected.'
     };
@@ -9946,13 +10165,36 @@ export class DocxFormatEngine {
       commands.every((command): command is TextCommand => command.type === 'setTextBody')
     )
       documentPart = sizeNewTables(documentPart, wordDraftDesign(archive), commands);
-    // Paragraphs a batch inserts after one anchor keep their command order.
-    const lastAfter = new Map<string, string>();
-    for (const command of commands) {
+    const lastAfter = new Map<string, InsertedBlock>();
+    for (let index = 0; index < commands.length; index++) {
+      const command = commands[index]!;
       if (
-        (command.type === 'insertParagraph' || command.type === 'setParagraphStyle') &&
-        command.style
+        [
+          'deleteParagraph',
+          'deleteParagraphRange',
+          'replaceParagraphRange',
+          'deleteTable',
+          'deleteTableRow',
+          'deleteTableColumn'
+        ].includes(command.type)
       )
+        documentPart = reserveParagraphIds(documentPart);
+      if (command.type === 'insertParagraph' || command.type === 'insertTable') {
+        const inserts: WordInsertion[] = [command];
+        while (index + 1 < commands.length) {
+          const next = commands[index + 1]!;
+          if (
+            (next.type !== 'insertParagraph' && next.type !== 'insertTable') ||
+            (next.afterBlockId ?? '') !== (command.afterBlockId ?? '')
+          )
+            break;
+          inserts.push(next);
+          index++;
+        }
+        documentPart = applyInsertions(documentPart, archive, inserts, lastAfter);
+        continue;
+      }
+      if (command.type === 'setParagraphStyle' && command.style)
         command.style = paragraphStyleId(archive, command.style);
       if (command.type === 'splitParagraph' && command.nextStyle)
         command.nextStyle = paragraphStyleId(archive, command.nextStyle);
@@ -10213,25 +10455,10 @@ export class DocxFormatEngine {
         }
         continue;
       }
-      if (
-        command.type === 'insertParagraph' ||
-        command.type === 'deleteParagraph' ||
-        command.type === 'insertTable'
-      ) {
-        const design = wordDraftDesign(archive);
-        if (command.type === 'deleteParagraph') {
-          for (const [key, id] of lastAfter) if (id === command.blockId) lastAfter.delete(key);
-          documentPart = applyStructure(documentPart, command, design);
-          continue;
-        }
-        const anchor = command.afterBlockId;
-        const previous = anchor ? lastAfter.get(anchor) : undefined;
-        documentPart = applyStructure(
-          documentPart,
-          previous ? { ...command, afterBlockId: previous } : command,
-          design,
-          (id) => anchor && lastAfter.set(anchor, id)
-        );
+      if (command.type === 'deleteParagraph') {
+        for (const [key, previous] of lastAfter)
+          if (previous.blockId === command.blockId) lastAfter.delete(key);
+        documentPart = applyDeleteParagraph(documentPart, command.blockId);
         continue;
       }
       if (command.type === 'deleteTable') {

@@ -17,6 +17,7 @@ import {
   type SubscriptionPlan
 } from '@keeco/contracts';
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
+import { defineTable } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type {
   LocalActor,
@@ -55,6 +56,19 @@ function readSource(row: Record<string, SqliteValue>) {
     listing: String(row.listing)
   };
 }
+
+export const knowledgeLinkeeDeliveryTable = defineTable({
+  name: 'knowledge_linkee_delivery',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_id: { type: 'text' },
+    origin: { type: 'text' },
+    installation_id: { type: 'text' },
+    session_id: { type: 'text', nullable: true },
+    last_edition: { type: 'text', nullable: true }
+  },
+  unique: [['tenant_id', 'owner_id', 'origin']]
+});
 
 export async function initializeLinkeeDelivery(db: Pick<SqliteDatabase, 'migrate'>) {
   await db.migrate('knowledge-linkee-delivery', 1, [
@@ -669,7 +683,7 @@ export class KnowledgeSubscriptionPlans {
     });
   }
 
-  async sessionConfig(actor: LocalActor, config: unknown) {
+  async sessionConfig(actor: LocalActor, config: unknown): Promise<{ plan?: SubscriptionPlan }> {
     const choice = subscriptionPlanChoice.safeParse(config);
     if (!choice.success) throw Error('请选择有效的订阅方案。');
     if (!choice.data.planId) return {};

@@ -1,7 +1,10 @@
+import type {
+  ConversionInstallations,
+  ConversionDrafts,
+  ConversionSkills
+} from './catalog-ports.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { MatterHistoryReader } from '@keeco/legacy-history';
-import type { AgentLifecycleService, AgentPlatformStore } from '@keeco/agent-platform';
-import type { SkillService } from '@keeco/skills';
 import type { ConversionServiceDeps } from '../service.js';
 import type { ConversionJob } from '../types.js';
 import { createAgentPlatformConstructionResolver } from './agent-platform-construction.js';
@@ -33,14 +36,14 @@ export interface ConversionPortAuthorities {
   /** Matter domain for experience snapshots. */
   matter?: Pick<MatterHistoryReader, 'get' | 'memory' | 'events'> | null;
   /** Agent lifecycle (verified installation chain) for construction resolution. */
-  agentLifecycle?: AgentLifecycleService | null;
+  agentLifecycle?: ConversionInstallations | null;
   /** Installed agent id pinned as the construction agent; required for the
    * construction resolver to bind. */
   constructionAgentId?: string;
   /** Agent-platform store (agent + workflow draft lookup for `products`). */
-  agentPlatform?: AgentPlatformStore | null;
+  agentPlatform?: ConversionDrafts | null;
   /** Skill catalog (skill drafts for `products` and the `native` builder). */
-  skills?: SkillService | null;
+  skills?: ConversionSkills | null;
   /** Drafting capability for the native skill builder; null keeps the native
    * path refusing (no echo). */
   nativeSkillGenerator?: SkillDraftGenerator | null;

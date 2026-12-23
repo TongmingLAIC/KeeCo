@@ -131,6 +131,9 @@ function runRecord(overrides: {
 
 // ---- whitelist projection ----
 
+const liveSessions = (host: { provider: unknown }) =>
+  (host.provider as { sessionCount(): number }).sessionCount();
+
 describe('computerNativeToolSpecs / computerCapabilityIds', () => {
   it('projects the whole whitelist with the side-effect vocabulary mapping', () => {
     const specs = computerNativeToolSpecs();
@@ -726,7 +729,7 @@ lines.on('line', line => {
         } else await stop();
         expect(revoked).toHaveBeenCalledWith(id);
         remove();
-        expect(host!.provider.sessionCount()).toBe(0);
+        expect(liveSessions(host!)).toBe(0);
         expect((await store.getResource(id))?.status).toBe('closed');
         expect(host!.activeResources.resourceIdFor(sessionId)).toBeUndefined();
         expect(await store.listActiveLeases()).toHaveLength(0);
@@ -840,7 +843,7 @@ lines.on('line', line => {
         parts: [{ nodes: [{ valuePreview: 'written' }] }]
       });
       await host!.setting.set(ownerId, false, 1);
-      expect(host!.provider.sessionCount()).toBe(0);
+      expect(liveSessions(host!)).toBe(0);
       await expect(call('observe')).rejects.toThrow(/启用/);
       await host!.setting.set(ownerId, true, 2);
       const connected = await connect();
@@ -969,7 +972,7 @@ lines.on('line', line => {
       runs.set(run.id, run);
       expect(await call('observe')).toMatchObject({ desktopMode: 'background' });
       await call('close');
-      expect(host!.provider.sessionCount()).toBe(0);
+      expect(liveSessions(host!)).toBe(0);
       expect(operations).toEqual(new Set(computerCapabilityIds));
       const standalone = await call('open', { appRef: 'test.fixture' });
       await verifyStop(String(standalone.resourceId));

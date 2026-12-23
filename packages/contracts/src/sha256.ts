@@ -39,12 +39,35 @@ const HEX_DIGITS: readonly string[] = [
   'f'
 ];
 
+type NativeHash = (data: string | Uint8Array) => string;
+
+/** Node's own digest where the host has one; browsers and mobile bundles have none. */
+const nativeHash: NativeHash | undefined = (() => {
+  const host = (
+    globalThis as {
+      process?: {
+        getBuiltinModule?(id: string):
+          | {
+              createHash(name: 'sha256'): {
+                update(data: string | Uint8Array): { digest(encoding: 'hex'): string };
+              };
+            }
+          | undefined;
+      };
+    }
+  ).process;
+  const crypto = host?.getBuiltinModule?.('node:crypto');
+  return crypto && ((data) => crypto.createHash('sha256').update(data).digest('hex'));
+})();
+
 export function sha256Hex(text: string): string {
+  if (nativeHash) return nativeHash(text);
   return sha256BytesHex(new TextEncoder().encode(text));
 }
 
 /** Hex SHA-256 of raw bytes — the byte form of {@link sha256Hex} (phase 5d). */
 export function sha256BytesHex(bytes: Uint8Array): string {
+  if (nativeHash) return nativeHash(bytes);
   const digest = sha256(bytes);
   let hex = '';
   for (const byte of digest) {

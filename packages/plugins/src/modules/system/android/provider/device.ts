@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/provider.js';
+export { default } from '../../../../libraries/devices/provider/actions.js';

@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/speech.js';
+export { default } from '../../../../libraries/devices/speech/actions.js';

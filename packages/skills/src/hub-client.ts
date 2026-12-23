@@ -53,6 +53,12 @@ export interface HubResolvedAddress {
   family: number;
 }
 export type HubLookup = (hostname: string) => Promise<HubResolvedAddress[]>;
+/** A desktop-owned proxy may resolve only its fixed community origin. DIRECT uses pinned DNS. */
+interface CommunityProxy {
+  origin: string;
+  request(request: Request, maxResponseBytes: number): Promise<Response | null>;
+}
+
 /** Injected transports must connect only to these validated addresses (never resolve again). */
 export type HubFetch = (
   input: string,
@@ -277,9 +283,11 @@ export class SkillHubClient {
   private readonly limits: Required<HubClientLimits>;
 
   private readonly publicSource: PublicSkillSource | undefined;
+  private readonly communityProxy: CommunityProxy | undefined;
 
   constructor(options: {
     publicSkills?: PublicSkillSource | undefined;
+    communityProxy?: CommunityProxy | undefined;
     sources: HubSourceConfig[];
     credentials: HubCredentialPort;
     fetch?: HubFetch;
@@ -289,6 +297,7 @@ export class SkillHubClient {
     now?: () => Date;
   }) {
     this.publicSource = options.publicSkills;
+    this.communityProxy = options.communityProxy;
     this.sources = new Map(options.sources.map((source) => [source.key, source]));
     this.credentials = options.credentials;
     this.fetchLike = options.fetch ?? pinnedHttpsFetch;
@@ -405,11 +414,15 @@ export class SkillHubClient {
       fetch: async (url, init) => {
         if (String(url) !== endpoint.toString())
           throw new SkillHubError('hub_redirect_refused', 'MCP endpoint changed.');
-        const response = await this.rawFetch(endpoint.toString(), {
-          ...init,
-          redirect: 'error',
-          signal: AbortSignal.any([this.timeoutSignal(source), ...(signal ? [signal] : [])])
-        });
+        const response = await this.rawFetch(
+          endpoint.toString(),
+          {
+            ...init,
+            redirect: 'error',
+            signal: AbortSignal.any([this.timeoutSignal(source), ...(signal ? [signal] : [])])
+          },
+          source
+        );
         if (response.ok && response.headers.get('content-type')?.includes('json')) {
           const bytes = await this.readBody(
             response,
@@ -762,12 +775,17 @@ export class SkillHubClient {
         await this.redirectGuard.assertAllowedHop(target, hops);
       // Cross-origin hops never receive the source API key.
       const sameOrigin = target.origin === new URL(source.origin).origin;
-      current = await this.rawFetch(target.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        headers: sameOrigin ? await this.authHeaders(source) : {},
-        signal: this.timeoutSignal(source)
-      });
+      current = await this.rawFetch(
+        target.toString(),
+        {
+          method: 'GET',
+          redirect: 'manual',
+          headers: sameOrigin ? await this.authHeaders(source) : {},
+          signal: this.timeoutSignal(source)
+        },
+        source,
+        true
+      );
       finalUrl = target.toString();
     }
     if (!current.ok)
@@ -842,19 +860,42 @@ export class SkillHubClient {
     return AbortSignal.timeout(source.timeoutMs ?? 15_000);
   }
 
-  private async rawFetch(url: string, init: RequestInit): Promise<Response> {
+  private async rawFetch(
+    url: string,
+    init: RequestInit,
+    source?: HubSourceConfig,
+    download = false
+  ): Promise<Response> {
     const target = new URL(url);
     if (target.protocol !== 'https:' || target.username || target.password)
       throw new SkillHubError(
         'hub_redirect_refused',
         'Hub target must be https without embedded credentials.'
       );
-    const addresses = await assertPublicHost(target.hostname, this.resolveHost);
     try {
+      if (
+        source?.key === 'community' &&
+        this.communityProxy?.origin === target.origin &&
+        new URL(source.origin).origin === target.origin
+      ) {
+        const response = await this.communityProxy.request(
+          new Request(url, init),
+          download ? this.limits.maxPackageBytes : this.limits.jsonMaxBytes
+        );
+        if (response) return response;
+      }
+      const addresses = await assertPublicHost(target.hostname, this.resolveHost);
       return await this.fetchLike(url, init, addresses);
     } catch (cause) {
+      if (cause instanceof SkillHubError) throw cause;
+      if (cause instanceof Error && cause.message === 'https_response_too_large')
+        throw new SkillHubError(
+          download ? 'hub_package_too_large' : 'hub_payload_too_large',
+          'Hub response exceeded its byte limit.'
+        );
       const aborted =
-        cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
+        init.signal?.aborted ||
+        (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError'));
       throw aborted
         ? new SkillHubError('hub_timeout', 'Hub request timed out.')
         : new SkillHubError('hub_unreachable', 'Hub request failed.');
@@ -868,17 +909,22 @@ export class SkillHubClient {
     options: { download?: boolean; body?: unknown } = {}
   ): Promise<Response> {
     const url = new URL(path, source.origin).toString();
-    return this.rawFetch(url, {
-      method,
-      redirect: 'manual',
-      headers: {
-        ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
-        ...(options.download !== true ? { accept: 'application/json' } : {}),
-        ...(await this.authHeaders(source))
+    return this.rawFetch(
+      url,
+      {
+        method,
+        redirect: 'manual',
+        headers: {
+          ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
+          ...(options.download !== true ? { accept: 'application/json' } : {}),
+          ...(await this.authHeaders(source))
+        },
+        ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+        signal: this.timeoutSignal(source)
       },
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-      signal: this.timeoutSignal(source)
-    });
+      source,
+      options.download
+    );
   }
 
   private async requestJson(
@@ -906,12 +952,16 @@ export class SkillHubClient {
               'hub_redirect_refused',
               'Read endpoints may not redirect cross-origin.'
             );
-          response = await this.rawFetch(target.toString(), {
-            method: 'GET',
-            redirect: 'manual',
-            headers: await this.authHeaders(source),
-            signal: this.timeoutSignal(source)
-          });
+          response = await this.rawFetch(
+            target.toString(),
+            {
+              method: 'GET',
+              redirect: 'manual',
+              headers: await this.authHeaders(source),
+              signal: this.timeoutSignal(source)
+            },
+            source
+          );
         }
         if (response.status === 401)
           throw new SkillHubError('hub_unauthorized', 'Hub rejected the configured API key.', {

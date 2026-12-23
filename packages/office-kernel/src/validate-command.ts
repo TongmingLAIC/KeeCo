@@ -303,6 +303,10 @@ const integer = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Math.abs(value as number) <= 2147483647;
 const finite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
+export function commandArgumentNames(type: DocumentCommand['type']) {
+  return fields[type].filter((field) => field !== 'allowOverflow');
+}
+
 function rejectArguments(path: string, reason = 'fields are missing or unsupported'): never {
   throw new OfficeError(
     'operationInvalid',

@@ -3,10 +3,9 @@ import { createNativeCodeSandbox } from './native-code-sandbox.js';
 export { createNativeCodeSandbox } from './native-code-sandbox.js';
 import { spawn } from 'node:child_process';
 import {
-  LocalCodeExecution,
   type CodeSandboxPort,
   type CodeCommandResult
-} from '@keeco/plugins/project-files';
+} from '@keeco/plugins/composition/libraries/workspace/sandbox';
 import { cleanupProjectSandboxes, DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
 import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';
@@ -141,13 +140,6 @@ export function createLocalCodeSandbox(
   };
 }
 
-declare module '@keeco/cordis' {
-  interface Context {
-    workspaceExecution: LocalCodeExecution;
-    codingSandbox: ReturnType<typeof createLocalCodeSandbox>;
-  }
-}
-
 export function usesNativeWorkspaceSandbox(
   image?: string,
   mode: 'auto' | 'native' | 'docker' = 'auto'
@@ -184,35 +176,6 @@ export function createLocalCodeSandboxPlugin(
         lifetime.abort();
         provider.readiness.close();
       });
-    }
-  };
-}
-
-/** A profile can run file snapshots with or without its dependency preparation provider. */
-export function createWorkspaceExecutionPlugin(
-  directory: string,
-  withEnvironments: boolean
-): Plugin.Object {
-  return {
-    name: 'keeco-local-workspace-execution',
-    inject: [
-      'sqliteDatabase',
-      'workspaceFiles',
-      'codingSandbox',
-      ...(withEnvironments ? ['workspaceEnvironments'] : [])
-    ],
-    provide: ['workspaceExecution'],
-    async apply(ctx) {
-      const execution = new LocalCodeExecution(
-        ctx.sqliteDatabase,
-        ctx.workspaceFiles,
-        directory,
-        ctx.codingSandbox,
-        withEnvironments ? ctx.workspaceEnvironments : undefined
-      );
-      ctx.effect(() => () => execution.dispose());
-      await execution.initialize();
-      ctx.provide('workspaceExecution', execution);
     }
   };
 }

@@ -20,7 +20,6 @@
     "skills"
   ],
   "dependencies": {
-    "@keeco/browser-use": "0.1.0",
     "@keeco/creator-runtime": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "zod": "4.6.6",

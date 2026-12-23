@@ -43,6 +43,9 @@
         "title": "整理笔记",
         "prompt": "把我选中的白板整理成图文笔记，保留图示和关键内容。"
       }
-    ]
+    ],
+    "shelf": "keeco",
+    "order": 90,
+    "collaborationOrder": 10
   }
 }

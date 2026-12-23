@@ -32,7 +32,7 @@ import type {
   ProviderAppOwner,
   ProviderAppRecord
 } from '../connection-core-store.js';
-import { providerAppOwnerOf, sameProviderAppOwner } from '../app-ownership.js';
+import { providerAppOwnerOf, sameProviderAppOwner, trustedProductApp } from '../app-ownership.js';
 import { AuthMethodError } from './common.js';
 
 /**
@@ -677,20 +677,15 @@ export class ConnectionAuthService {
     // provider.productApp 配置吻合的全局行才算产品应用；这里不替产品
     // 应用幂等落行——那是授权使用面（resolveApp）的事，GET 保持只读。
     for (const provider of this.options.registry.providersAll()) {
-      const trusted = provider.productApp;
-      if (!trusted) continue;
+      if (!provider.productApp) continue;
       const rows = await this.options.store.listApps({
         providerId: provider.id,
         tenantId: null
       });
-      for (const app of rows)
-        if (
-          app.appType === 'product' &&
-          app.status === 'active' &&
-          app.clientId === trusted.clientId &&
-          app.clientType === trusted.clientType
-        )
-          byId.set(app.appId, app);
+      for (const app of rows) {
+        const trusted = trustedProductApp(provider, app);
+        if (trusted) byId.set(trusted.appId, trusted);
+      }
     }
     return [...byId.values()];
   }
@@ -1012,15 +1007,9 @@ export class ConnectionAuthService {
         return { view: appViewOf(record), appId: record.appId };
       }
       if (record.appType === 'product') {
-        const trusted = provider.productApp;
-        if (
-          !trusted ||
-          trusted.clientId !== record.clientId ||
-          trusted.clientType !== record.clientType ||
-          record.tenantId !== null
-        )
-          throw new ConnectionAuthError('app_missing', '应用不存在或不属于该提供方');
-        return { view: appViewOf(record), appId: record.appId };
+        const trusted = trustedProductApp(provider, record);
+        if (!trusted) throw new ConnectionAuthError('app_missing', '应用不存在或不属于该提供方');
+        return { view: appViewOf(trusted), appId: trusted.appId };
       }
       if (record.tenantId !== input.scope.tenantId)
         throw new ConnectionAuthError('app_missing', '应用不存在或不属于当前归属');
@@ -1053,9 +1042,11 @@ export class ConnectionAuthService {
         clientType: provider.productApp.clientType,
         clientId: provider.productApp.clientId,
         tenantId: null,
-        redirectUris: []
+        redirectUris: [...(provider.productApp.redirectUris ?? [])]
       });
-      return { view: appViewOf(record), appId: record.appId };
+      const trusted = trustedProductApp(provider, record);
+      if (!trusted) throw new ConnectionAuthError('app_missing', '应用记录已失效');
+      return { view: appViewOf(trusted), appId: trusted.appId };
     }
     // 只回退到锚定在本归属的企业应用；别人的个人应用不经回退隐式选用。
     // 同优先级多个活跃企业应用与多个个人应用一样要求显式选择，不随机挑。
@@ -1178,7 +1169,8 @@ export class ConnectionAuthService {
   ): Promise<ProviderAppView | null> {
     let view: ProviderAppView | null = null;
     if (record.providerAppId) {
-      const app = await this.options.store.appOf(record.providerAppId);
+      const row = await this.options.store.appOf(record.providerAppId);
+      const app = row?.appType === 'product' ? trustedProductApp(provider, row) : row;
       if (!app || app.providerId !== provider.id || app.status !== 'active')
         throw new ConnectionAuthError('app_missing', '应用记录已失效');
       view = appViewOf(app);
@@ -1418,6 +1410,23 @@ export class ConnectionAuthService {
     let payload = normalizeCredential(result.credential);
     const tentativeId = record.connectionId ?? newEntityId();
     await this.requirePending(record.attemptId, record);
+    if (
+      record.connectionId &&
+      record.authMethod === 'secret-input' &&
+      provider.hooks.sameSecretAccount
+    ) {
+      const stored = await this.options.credentials.readRecord(
+        record.tenantId,
+        credentialKey('connection', record.connectionId)
+      );
+      if (!stored || !provider.hooks.sameSecretAccount(stored, payload)) {
+        await this.fail(record, 'connection_conflict');
+        throw new ConnectionAuthError(
+          'connection_conflict',
+          '更新凭据时请使用原账号和服务器。要更换账号或服务器，请新建连接。'
+        );
+      }
+    }
     let info: { subject: string; label: string; tenantKey?: string };
     let displayLabel: string;
     try {

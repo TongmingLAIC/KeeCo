@@ -10,7 +10,7 @@ import {
   SqlServiceAccountStore,
   ServiceAccountService
 } from '@keeco/identity';
-import { SqlSkillStore, SkillService } from '@keeco/plugins/skills';
+import { openWebSkills } from '../composition/web/skills-hub-assembly.js';
 import { postgresEngine } from '@keeco/storage';
 import { assembleArtifactStorage } from '../composition/web/artifact-assembly.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
@@ -30,11 +30,7 @@ export async function composeStorage(d: RunLedgerScope) {
       externalArtifactRetainer: () => externalArtifactRetainer
     });
   const skills = pool
-    ? new SkillService(
-        new SqlSkillStore(postgresEngine(pool, { detached: true })),
-        undefined,
-        artifacts ? artifactsSkillAccess(artifacts) : undefined
-      )
+    ? openWebSkills(pool, artifacts ? artifactsSkillAccess(artifacts) : undefined)
     : null;
   // Identity resource-authorization plane (P01b/P01c, round-22 wiring): the
   // directory-backed services that judge user AND service subjects. Two
@@ -89,7 +85,7 @@ export async function composeStorage(d: RunLedgerScope) {
         runtime.context.get('personalTodos')
       )
     : null;
-  if (pool && webTodos) {
+  if (pool) {
     await composition.mount(
       pluginResourceRegistration({
         pool,

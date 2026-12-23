@@ -23,7 +23,7 @@ import {
   openConsoleReleases,
   verifyConsolePackage
 } from '../apps/api/src/console-releases.ts';
-import { consoleMenu } from './console-menu.mjs';
+import { consoleMenu, hasConsoleMenu } from './console-menu.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const plugins = join(repo, 'packages/plugins');
@@ -259,6 +259,10 @@ async function main() {
         publicKey.export({ type: 'spki', format: 'pem' })
       );
       for (const key of consoleReleaseKey.options) {
+        if (!hasConsoleMenu(key)) {
+          console.log('Skipping unavailable console plugin: ' + key);
+          continue;
+        }
         const release = await publishConsoleRelease({
           key,
           privateKey,

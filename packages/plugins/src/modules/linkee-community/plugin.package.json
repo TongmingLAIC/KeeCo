@@ -26,7 +26,8 @@
   "peerDependencies": {
     "@keeco/credentials": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
-    "@keeco/websearch": "0.1.0"
+    "@keeco/websearch": "0.1.0",
+    "@keeco/contracts": "0.1.0"
   },
   "dependencies": {
     "zod": "4.6.6"

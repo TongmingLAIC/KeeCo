@@ -4,9 +4,9 @@ import { documentDigest } from '@keeco/document';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   OFFICE_DEPLOYMENT_INSTALLATION,
-  OfficeServiceError,
   type OfficeInvocationPort
-} from '@keeco/plugins/documents';
+} from '@keeco/plugins/composition/libraries/documents/authorization';
+import { OfficeServiceError } from '@keeco/office';
 
 /**
  * Template catalog HTTP. The Office plugin owns the catalog; these routes only

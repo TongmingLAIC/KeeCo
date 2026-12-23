@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
-import { MAX_PART_BYTES, type KernelHost } from './host.js';
+import { nodeZipHost } from '@keeco/zip/node';
+import type { KernelHost } from './host.js';
 import { OfficeError } from './protocol.js';
-
-const METHOD_DEFLATE = 8;
 
 export interface NodeHostOptions {
   /**
@@ -25,12 +23,7 @@ export function createNodeHost(options: NodeHostOptions = {}): KernelHost {
     sha256(data) {
       return createHash('sha256').update(data).digest('hex');
     },
-    inflate(data, method) {
-      if (method !== METHOD_DEFLATE) {
-        throw new Error(`Unsupported zip compression method ${method}.`);
-      }
-      return new Uint8Array(inflateRawSync(data, { maxOutputLength: MAX_PART_BYTES }));
-    },
+    ...nodeZipHost,
     asset(id) {
       const bytes = options.approvedAssets?.get(id);
       if (!bytes) {

@@ -8,14 +8,13 @@ import {
 } from '@keeco/agent-runtime/portable';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { evidencePage, recordedEvidenceParameters } from '@keeco/plugins/composition/evidence-page';
 import {
-  evidencePage,
   sessionEvidenceMatchesReceipt as matchesLedger,
-  memoryHistoryValue,
-  recordedEvidenceParameters,
-  toolFailureReadbackSupported,
-  validateAgentResultIndex
-} from '@keeco/plugins/sessions';
+  memoryHistoryValue
+} from '@keeco/plugins/composition/libraries/evidence/receipt';
+import { toolFailureReadbackSupported } from '@keeco/plugins/composition/libraries/evidence/failure-readback';
+import { validateAgentResultIndex } from '@keeco/plugins/composition/libraries/evidence/result-index';
 import type { SessionEvidenceReader } from './session-evidence.js';
 import {
   assertSessionMaintenanceEvidenceScope,
@@ -26,8 +25,8 @@ import { sessionEvidencePresentationMatches } from './session-summary-sources.js
 export {
   memoryHistoryValue,
   sessionEvidenceMatchesReceipt,
-  sessionEvidenceReceiptValue
-} from '@keeco/plugins/sessions';
+  memoryHistoryValue as sessionEvidenceReceiptValue
+} from '@keeco/plugins/composition/libraries/evidence/receipt';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

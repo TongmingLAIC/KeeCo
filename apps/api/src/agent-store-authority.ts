@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
-import type { AgentPublicationAuthority } from '@keeco/plugins/composition';
-import type { AgentAuthoringAuthorization } from '@keeco/plugins/agents';
+import type { AgentPublicationAuthority } from '@keeco/plugins/composition/libraries/publication/agent';
+import type { AgentAuthoringAuthorization } from '@keeco/agent-platform';
 
 /** Original resource scope determines ownership; present actor rights are checked separately. */
 export function pgAgentStoreAuthority(

@@ -1,0 +1,10 @@
+{
+  "permission-control": {
+    "shelf": "keeco",
+    "order": 30,
+    "displayName": "KeeCo 权限许可",
+    "packageRedirects": {
+      "keeco-command-permission": "@keeco/plugins/permission-control"
+    }
+  }
+}

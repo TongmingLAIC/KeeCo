@@ -2,7 +2,7 @@ import { hostedSkillKey } from '@keeco/contracts';
 import { readFileSync } from 'node:fs';
 import { manifestMemberKey, parseManifest } from '@keeco/imports/manifest';
 import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
-import { loadAuthoringSkill } from '@keeco/authoring-guidance';
+import { loadPackagedSkill } from '@keeco/imports/packaged-skill';
 
 /** Native skill providers publish their declared members using their existing stable keys. */
 export function hostedSkills(manifestUrl: URL, entry: string) {
@@ -12,7 +12,7 @@ export function hostedSkills(manifestUrl: URL, entry: string) {
     const key = manifestMemberKey('skills', alias, ref, parent.metadata.namespace);
     const { metadata, spec } = resources.get(key)!;
     if (spec.hostEntry !== entry) return [];
-    const skill = loadAuthoringSkill(
+    const skill = loadPackagedSkill(
       new URL(spec.path!, manifestUrl),
       spec.sourceName ?? metadata.name
     );

@@ -1,24 +1,9 @@
+import type { SkillFramework } from '../../libraries/external-protocol.js';
+export type { FrameworkSkill, SkillFramework } from '../../libraries/external-protocol.js';
 import { basename, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { AgentRpc } from './rpc.js';
 import { discoverCodexExecutable } from './codex.js';
-
-export interface FrameworkSkill {
-  name: string;
-  description: string;
-  path: string;
-  scope: string;
-  enabled: boolean;
-  pluginId?: string | null | undefined;
-}
-
-/** The host chooses the user profile and working directory. No client-supplied command or path. */
-export interface SkillFramework {
-  key: string;
-  label: string;
-  destination(project?: string): { base: string; directories: string[] };
-  discover(project?: string): Promise<FrameworkSkill[]>;
-}
 
 const inventory = z.object({
   data: z.array(

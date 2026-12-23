@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/contacts.js';
+export { default } from '../../../../libraries/devices/contacts/actions.js';

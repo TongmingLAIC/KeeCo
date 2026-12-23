@@ -1,3 +1,4 @@
+import type {} from '@keeco/plugins/git/local';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 // Actual Git operations in disposable repositories, through the original local
 // host. Directory selection is a host protocol fixture, not a native dialog.

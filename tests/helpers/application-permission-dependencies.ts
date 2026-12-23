@@ -358,7 +358,7 @@ export async function fixture(
     const prepare = () =>
       permissions.declareApplicationCall(reference, run, capability, args, offer);
     const dispatch = async (callId = reference.callId) => {
-      const attemptId = newEntityId(),
+      const attemptId = `tool:${run.id}:${callId.slice('tool:'.length)}`,
         definition = define(capability);
       expect(
         await ledger.beginDispatch({
@@ -597,6 +597,8 @@ export async function historicalFixture(
           ...args,
           invocation: {
             runId: f.run.id,
+            callId: origin.callId,
+            attemptId: origin.attemptId,
             bindingDigest: f.run.binding!.closureDigest,
             generation: f.run.leaseGeneration
           }

@@ -72,7 +72,23 @@ export interface ModelGenerateRequest {
   beforeDispatch?: (request: ModelGenerateRequest, signal?: AbortSignal) => Promise<void>;
   /** Resource admission immediately before each inference HTTP request.
    * Authorization/counting validations must not spend inference reservations. */
-  beforeInferenceDispatch?: (request: ModelGenerateRequest, signal?: AbortSignal) => Promise<void>;
+  beforeInferenceDispatch?: (
+    request: ModelGenerateRequest,
+    signal?: AbortSignal,
+    attempt?: {
+      requestId: string;
+      protocol: string;
+      providerKey: string;
+      pricing: Record<string, unknown> | null;
+      contextLength: number | null;
+      onSettlement(
+        settle: (
+          usage: NonNullable<ModelResponse['usage']> | null,
+          dispatched?: boolean
+        ) => Promise<void>
+      ): void;
+    }
+  ) => Promise<void>;
   /** Internal provider recovery ordinal; never supplied by the end user. Keeps
    * additional HTTP generations separately metered under one durable attempt. */
   recoveryAttempt?: number;

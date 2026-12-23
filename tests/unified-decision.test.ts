@@ -37,11 +37,16 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture(database?: SqliteDatabase, decision = true) {
+async function fixture(
+  database?: SqliteDatabase,
+  decision = true,
+  decisionGuard?: (scope?: object) => Promise<boolean>
+) {
   const host = new HarnessHost();
   cleanup.push(() => host.close());
   const generation = await host.prepare({
     decision,
+    ...(decisionGuard && { decisionGuard }),
     publicationId: newEntityId(),
     entries: [],
     moduleResolver: new ModuleResolver({ mode: 'release' }),
@@ -333,6 +338,44 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     removeFailure();
   });
 
+  it('checks the live scope before and after reading a pending human response', async () => {
+    const scope = {};
+    let active = true;
+    const h = await fixture(undefined, true, async (candidate) => active && candidate === scope);
+    let reads = 0;
+    const reviewer: DecisionProvider = {
+      id: 'test.human',
+      version: '1',
+      kind: 'human',
+      async evaluate() {
+        if (++reads === 1)
+          return {
+            status: 'pending',
+            reason: 'human_review',
+            expiresAt: new Date(Date.now() + 60_000).toISOString()
+          };
+        if (reads === 2) active = false;
+        return { status: 'resolved', choice: 'allow' };
+      }
+    };
+    const service = h.ctx.decision;
+    service.registerProvider(reviewer);
+    service.configure(TOOL_EXECUTION_DECISION, policy(reviewer));
+    const { session } = (await h.create()).agent;
+    const signal = new AbortController().signal;
+    const { id } = await service.evaluate(session, request(), signal, scope);
+    await expect(service.refreshHuman(session, id, signal)).rejects.toThrow('decision_unavailable');
+    expect(reads).toBe(1);
+    await expect(service.refreshHuman(session, id, signal, scope)).rejects.toThrow(
+      'decision_unavailable'
+    );
+    expect(service.records(session)[0]?.outcome?.status).toBe('pending');
+    active = true;
+    await expect(service.refreshHuman(session, id, signal, scope)).resolves.toMatchObject({
+      outcome: { status: 'resolved', choice: 'allow' }
+    });
+  });
+
   it('expires pending decisions without invoking the provider again', async () => {
     const h = await fixture();
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
@@ -401,6 +444,38 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     }
   );
 
+  it('bounds the authority recheck after a provider answers and never applies a late allow', async () => {
+    const h = await fixture();
+    const recheck = Promise.withResolvers<boolean>();
+    const p = provider(async () => {
+      vi.spyOn(h.ctx.decision, 'enabled').mockImplementationOnce(() => recheck.promise);
+      return { status: 'resolved', choice: 'allow' };
+    });
+    h.ctx.decision.registerProvider(p);
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p, { timeoutMs: 20 }));
+    const a = await h.create();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = h.ctx.decision.evaluate(
+      a.agent.session,
+      request(),
+      new AbortController().signal
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(21);
+      expect(h.ctx.decision.records(a.agent.session)[0]?.outcome).toEqual({
+        status: 'failed',
+        reason: 'decision_timed_out'
+      });
+    } finally {
+      vi.useRealTimers();
+      recheck.resolve(true);
+    }
+    const result = await pending;
+    await expect(
+      h.ctx.decision.markApplied(a.agent.session, result.id, 'allow', a.agent.session.seq - 1)
+    ).rejects.toThrow('decision_not_applicable');
+  });
+
   it('records caller cancellation and ignores a provider response arriving after timeout', async () => {
     const h = await fixture();
     let reply!: (value: { status: 'resolved'; choice: string }) => void;
@@ -464,7 +539,7 @@ describe('AgentLoop execution limits', () => {
     expect(records).toEqual([]);
   });
 
-  it('blocks the default loop after three identical failed steps without declaring completion', async () => {
+  it('blocks the default loop after six identical failed steps without declaring completion', async () => {
     const h = await fixture();
     const execute = vi.fn(async () => {
       throw new Error('same missing resource');
@@ -487,8 +562,8 @@ describe('AgentLoop execution limits', () => {
       })
     );
     await a.agent.whenIdle();
-    expect(execute).toHaveBeenCalledTimes(3);
-    expect(model.calls).toBe(3);
+    expect(execute).toHaveBeenCalledTimes(6);
+    expect(model.calls).toBe(6);
     expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
       type: 'turn/end',
       data: { reason: { kind: 'blocked' } }

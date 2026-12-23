@@ -1,9 +1,8 @@
 import { isGraphAgentSpec } from '@keeco/agent-platform';
-import { sessionOfficeScenarioSchema, sessionSubmissionRequestSchema } from '@keeco/contracts';
+import { sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { StandardPluginError } from '@keeco/plugin-platform';
-import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
-import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
+import { sessionCommandDefinitions } from '@keeco/plugins/composition/session-commands';
 import {
   contentVisible,
   readingPositionOf,
@@ -19,7 +18,7 @@ import {
   type SessionRecord,
   type SessionStore,
   type SessionTitles
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import {
   SessionControlRefusal,
   sessionInputRoutes,
@@ -29,7 +28,6 @@ import {
   sessionAccess,
   type SessionDetailContext
 } from '@keeco/session';
-import type { SkillService } from '@keeco/plugins/skills';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RouteError } from '@keeco/contracts/host-route';
@@ -74,7 +72,7 @@ export interface SessionAuthorityCeilingProvider {
 }
 
 export interface SessionRouteOptions {
-  senderDevice?: import('@keeco/plugins/sessions').SessionSenderDeviceLookup;
+  senderDevice?: import('@keeco/session').SessionSenderDeviceLookup;
   /** Trusted transport evidence; never sourced from an HTTP header or body. */
   requestEvidence?: (request: FastifyRequest) => {
     peerAccess?: import('@keeco/session').SessionPeerBinding;
@@ -86,11 +84,10 @@ export interface SessionRouteOptions {
   };
   automationSessions?: import('@keeco/automation').AutomationSessionLookup;
   nativeSources?: Pick<
-    import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
+    import('@keeco/plugins/composition/libraries/external-protocol').NativeAgentCatalogLinks,
     'sources' | 'history'
   >;
-  projects?: import('@keeco/plugins/sessions').ProjectRepository;
-  scenarioSkills?: SkillService;
+  projects?: import('@keeco/session').ProjectRepository;
   context?: SessionContextService;
   commandPlugins?: import('./session-command-plugins.js').SessionCommandPlugins;
   compactAutomatically?: ReturnType<
@@ -483,39 +480,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       }
     });
 
-  // Resolve the shortcut before editing or sending.
-  app.post('/api/v1/session-scenarios/prepare', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return;
-    const parsed = sessionOfficeScenarioSchema.safeParse(request.body);
-    if (!parsed.success)
-      return sendError(request, reply, {
-        status: 422,
-        code: 'invalid_request',
-        message: '场景配置无效。'
-      });
-    if (!options.scenarioSkills)
-      return sendError(request, reply, {
-        status: 503,
-        code: 'scenario_unavailable',
-        message: '配置暂时不可用。'
-      });
-    try {
-      const skills = await ensureRecommendedSkills(
-        options.scenarioSkills,
-        tenantOf(actor),
-        parsed.data
-      );
-      return reply.send({ skills });
-    } catch {
-      return sendError(request, reply, {
-        status: 503,
-        code: 'scenario_preparation_failed',
-        message: '配置加载失败，请重试。'
-      });
-    }
-  });
-
   mountHostRoutes(app, sessionInputRoutes, {
     context(request) {
       const actor = actorOf(request);
@@ -745,7 +709,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       if ('status' in actor) throw new RouteError(actor.status, actor.code, actor.message);
       const tenantId = tenantOf(actor);
       const peer = (
-        actor.authorityCeiling as { peerAccess?: import('@keeco/session').SessionPeerBinding }
+        actor.authorityCeiling as {
+          peerAccess?: import('@keeco/session').SessionPeerBinding;
+        }
       ).peerAccess;
       return {
         store,

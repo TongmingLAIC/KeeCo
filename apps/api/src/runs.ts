@@ -4,7 +4,7 @@ import {
   GenuiInteractions,
   type GenuiService,
   type GenuiConnectionInteractionsPort
-} from '@keeco/plugins/interactions';
+} from '@keeco/genui';
 import {
   permissionDigest,
   runApprovalRoutes,

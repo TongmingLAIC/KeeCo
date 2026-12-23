@@ -15,9 +15,6 @@
     },
     {
       "path": "../interaction-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/computer/cua"
     }
   ]
 }

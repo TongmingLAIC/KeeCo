@@ -15,7 +15,7 @@
     "skills"
   ],
   "dependencies": {
-    "zod": "4.6.6",
-    "yaml": "2.9.1"
+    "@keeco/imports": "0.1.0",
+    "zod": "4.6.6"
   }
 }

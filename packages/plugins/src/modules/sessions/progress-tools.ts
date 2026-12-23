@@ -1,12 +1,26 @@
+import {
+  finishConditionSchema,
+  mayFinishOnCondition,
+  goalDescription,
+  handoffDescription,
+  conditionDescription
+} from '../../composition/finish-policy.js';
+export {
+  finishConditionSchema,
+  mayFinishOnCondition,
+  finishWithoutCondition,
+  sessionFinishView
+} from '../../composition/finish-policy.js';
 import { z } from 'zod';
 import {
   projectFilePathSchema,
   sessionGoalCompletionReportSchema,
   sessionTaskHandoffSchema
 } from '@keeco/contracts';
-import type { DriverState, RunSessionContext } from '@keeco/agent-runtime';
+import type { DriverState } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
-import { goalCompletionEvidence } from './goal-completion-evidence.js';
+import { GoalCompletionError, goalCompletionEvidence } from './goal-completion-evidence.js';
+import { authorizePlanEvidence } from './execute-plan.js';
 import type { agentRuntimeTools } from './tools.js';
 
 const planSteps = z
@@ -34,38 +48,11 @@ const planSteps = z
   });
 
 const finishDescription =
-  'Finish this request after observing and verifying all work results. Write the final answer once in summary, preserving the requested format; send no duplicate assistant reply. Ordinary replies without a plan may end directly. Never batch with work; only one final agent.plan update with all steps verified completed may precede finish in the same round. Alternatively, completedStepIndexes closes already verified steps (including delivery of the final reply) in this call; unfinished work still blocks completed status. Use blocked for concrete unresolved work, session.question for missing user input. Do not present earlier actions or memory saves as work done this turn.';
-const goalDescription =
-  ' In automatic goal continuations, this ends only the current turn: goalCompletion requires the ENTIRE exact original objective, every requirement audited in criteria, and actual original work call IDs from this run (discover with agent.result part=index). Whole-file reviews need wholeAttachment and covering read receipts. Verification requires successful current evidence; observation establishes historical facts/failures only and cannot prove a fix. Local code changes need a passing full-snapshot project.process.run verification. Never cite plan/discovery/readback calls as proof or count exhaustion as completion. Omit goalCompletion while work remains.';
-const handoffDescription = ' Use handoff to propose a different mode for unfinished work.';
-
-/** Project the sealed turn's optional fields without changing the executable or its approval digest. */
-export function sessionFinishView(
-  schema: { name: string; description: string; parameters: Record<string, unknown> },
-  context:
-    Pick<RunSessionContext, 'goalContinuation' | 'handoffEligible' | 'parentRunId'> | undefined,
-  continuityVersion?: 1
-) {
-  if (continuityVersion !== 1 || !context) return schema;
-  const fields = schema.parameters['properties'];
-  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return schema;
-  const properties = { ...(fields as Record<string, unknown>) };
-  let description = schema.description;
-  if (!context.goalContinuation || context.parentRunId) {
-    delete properties['goalCompletion'];
-    description = description.replace(goalDescription, '');
-  }
-  if (!context.handoffEligible || context.goalContinuation || context.parentRunId) {
-    delete properties['handoff'];
-    description = description.replace(handoffDescription, '');
-  }
-  return { ...schema, description, parameters: { ...schema.parameters, properties } };
-}
-
+  'Write the final answer once in summary, preserving the requested format. Send no duplicate reply. Ordinary replies without a plan may end directly. By default finish after observing verified results, alone or after one final agent.plan update with all steps verified completed. Alternatively, completedStepIndexes closes already verified steps (including delivery of the final reply) in this call. Unfinished work blocks completed status. Use blocked for concrete unresolved work, session.question for missing user input. Do not present earlier actions or memory saves as work done this turn.';
 export function sessionProgressTools(
   options: Pick<
     Parameters<typeof agentRuntimeTools>[0],
-    'store' | 'beforeFinish' | 'goalCompletionPreflight'
+    'store' | 'beforeFinish' | 'goalCompletionPreflight' | 'planAccess'
   >
 ): BuiltinToolContribution[] {
   const { store } = options;
@@ -145,7 +132,7 @@ export function sessionProgressTools(
     },
     {
       id: 'agent.finish',
-      description: finishDescription + goalDescription + handoffDescription,
+      description: finishDescription + conditionDescription + goalDescription + handoffDescription,
       schema: z
         .strictObject({
           status: z.enum(['completed', 'blocked']),
@@ -158,6 +145,11 @@ export function sessionProgressTools(
             .optional(),
           reuseCheckpointReply: z.literal(true).optional(),
           completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
+          ifVerified: finishConditionSchema
+            .describe(
+              'Only for a write offering this option. KeeCo shows the summary if every item is verified, otherwise you continue with the result. State only the requested changes. Wait for results instead if an explanation, comparison or other output is needed.'
+            )
+            .optional(),
           handoff: sessionTaskHandoffSchema
             .describe(
               'Propose a mode for unfinished work: plan when an approach needs approval before changes (coupled, unclear or risky work); goal for sustained work across turns or waiting over time (user confirmation required); execute for an already agreed approach. Never use to skip verification or for finished/simple work. Omit in plan mode and automatic goal rounds; a goal needing another approach ends blocked. task must stand alone with objective, scope and constraints; reason is one user-facing sentence. Grants no permission or resource; status describes this turn.'
@@ -185,8 +177,23 @@ export function sessionProgressTools(
               path: ['summary'],
               message: 'summary must not be blank.'
             });
+          if (
+            value.ifVerified &&
+            (value.status !== 'completed' ||
+              value.reuseCheckpointReply ||
+              value.completedStepIndexes?.length ||
+              value.handoff ||
+              value.goalCompletion)
+          )
+            ctx.addIssue({
+              code: 'custom',
+              path: ['ifVerified'],
+              message: 'ifVerified goes only with status completed and a summary.'
+            });
         }),
       async run(input, run, signal) {
+        if (input['ifVerified'] && !mayFinishOnCondition(run.input.sessionContext))
+          throw new Error('Observe the result of this work first, then finish without ifVerified.');
         const state = run.driverState as {
           plan?: DriverState['plan'];
           pendingTools?: { name: string; arguments?: string }[];
@@ -263,18 +270,25 @@ export function sessionProgressTools(
             ? undefined
             : sessionGoalCompletionReportSchema.parse(input['goalCompletion']);
         if (report && (input['status'] !== 'completed' || !store.readToolEvidence))
-          throw new Error('goal_completion_evidence_required');
+          throw new GoalCompletionError('goal_completion_evidence_required');
+        let scope;
         if (report) {
           if (!options.goalCompletionPreflight)
-            throw new Error('goal_completion_context_unavailable');
-          await options.goalCompletionPreflight(run, report, signal);
+            throw new GoalCompletionError('goal_completion_context_unavailable');
+          scope = await options.goalCompletionPreflight(run, report, signal);
         }
         const evidence = report
           ? await goalCompletionEvidence(
               report,
-              (id) => store.readToolEvidence!(run.id, id),
+              async (id) => {
+                const receipt = await store.readToolEvidence!(run.id, id);
+                if (receipt?.tool === 'agent.executePlan')
+                  await authorizePlanEvidence(options.planAccess?.(), run, receipt, signal);
+                return receipt;
+              },
               undefined,
-              (id) => run.binding?.tools.find((tool) => tool.capability === id)?.sessionRole
+              (id) => run.binding?.tools.find((tool) => tool.capability === id)?.sessionRole,
+              scope
             )
           : undefined;
         const handoff =
@@ -296,7 +310,15 @@ export function sessionProgressTools(
         return {
           status: input['status'],
           summary,
-          ...(report ? { goalCompletion: { report, evidence } } : {}),
+          ...(report
+            ? {
+                goalCompletion: {
+                  report,
+                  evidence,
+                  ...(scope?.semanticReview ? { reviewRequired: true } : {})
+                }
+              }
+            : {}),
           ...(indexes?.length ? { steps } : {}),
           ...(handoff ? { handoff } : {})
         };

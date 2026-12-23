@@ -323,6 +323,7 @@ export function isDiscoveryTool(tool: string | undefined): boolean {
   return (
     tool === 'tools.load' ||
     tool === 'capabilities.search' ||
+    tool === 'catalog.search' ||
     (tool !== undefined && catalogDiscoveryTools.includes(tool))
   );
 }

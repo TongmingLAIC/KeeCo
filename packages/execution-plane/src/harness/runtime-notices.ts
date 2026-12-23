@@ -1,6 +1,7 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ContextSnapshotSection, Message } from '@keeco/harness/runtime/types';
+import { toolLoopReminder } from '@keeco/harness';
 import { lookupReminder } from './lookup.js';
 import { nativePlanProgress } from './plan-progress.js';
 import { nativeProgressReminder } from './progress-reminder.js';
@@ -10,7 +11,10 @@ interface ReminderInput {
   calls: readonly CallCorrelationRecord[];
   humanInputTools: ReadonlySet<string>;
   lookupEvents: readonly SessionEvent[] | undefined;
+  briefLookups?: boolean;
   reportProgress: boolean;
+  /** The live session log, newest last. */
+  sessionEvents: readonly SessionEvent[];
 }
 
 type History =
@@ -41,9 +45,11 @@ export function runtimeReminders(input: ReminderInput, history: History, now = D
       add(`${plan.name}:review`, plan.reminder);
     } else add(plan.name, [plan.reminder, plan.current].filter(Boolean).join('\n'));
   } else if (input.lookupEvents) {
-    const hint = lookupReminder(runId, input.lookupEvents, calls);
+    const hint = lookupReminder(runId, input.lookupEvents, calls, input.briefLookups);
     if (hint) add(`keeco-lookup:${runId}`, hint);
   }
+  const looping = toolLoopReminder(input.sessionEvents);
+  if (looping) add(`keeco-tool-loop:${runId}`, looping);
   if (!input.reportProgress) return sections;
   const name = `keeco-progress-reminder:${runId}`;
   const index = previous(name);

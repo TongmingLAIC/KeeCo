@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sessionPreviewFrameSchema, type SessionPreviewFrame } from '@keeco/contracts';
 import type { RedisConnection } from '@keeco/redis';
-import { SessionPreviewHub } from '@keeco/plugins/sessions';
+import { SessionPreviewHub } from '@keeco/session';
 
 /** Share only transient previews. Durable events and access checks remain in PostgreSQL. */
 export class SharedSessionPreviewHub extends SessionPreviewHub {

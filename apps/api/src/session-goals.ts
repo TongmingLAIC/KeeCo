@@ -9,7 +9,7 @@ import {
   type SessionGoalRouteContext,
   type SessionGoalContinuation,
   type SessionAdmissionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 
 export function registerSessionGoalRoutes(
   app: FastifyInstance,

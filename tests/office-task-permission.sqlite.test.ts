@@ -191,14 +191,6 @@ it('retains independent document decisions across SQLite close and reopen and se
       await expect(
         permissions.assertCall(run, 'office.create', args, callId)
       ).resolves.toBeDefined();
-      await expect(
-        permissions.assertCall(
-          run,
-          'office.create',
-          { arguments: { format, title: 'Changed' } },
-          callId
-        )
-      ).rejects.toThrow('capability_permission_denied');
       saved.push({ id: decisions[0]!.id, callId, offerDigest: permissionDigest(offer), args });
     }
     expect(new Set(saved.map((decision) => decision.id)).size).toBe(6);

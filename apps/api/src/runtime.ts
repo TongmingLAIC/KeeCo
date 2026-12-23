@@ -1,14 +1,14 @@
-import {
-  permissionControlPlugin,
-  permissionControlProjection
-} from '@keeco/plugins/permission-control';
+import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
+import platformServices, {
+  type PlatformService
+} from '@keeco/plugins/composition/bindings/platform.service';
+import { profileEntries } from '@keeco/plugins/composition';
 import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
 import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
 import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { type: 'json' };
 import type { AgentContextService } from '@keeco/agent-context';
 import type { MonitorService } from '@keeco/monitor';
-import monitorPanel, { monitorPackage, monitorProjection } from '@keeco/plugins/monitor';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import {
   agentContextRegistration,
@@ -128,30 +128,22 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       }
     };
     foundation.session = { plugin: { ...foundation } };
-    // Permission control is the one platform module a deployment may leave disabled.
-    // Nothing asks for confirmation without it; a call that would need any is refused.
-    // The platform mounts it itself, so only a deployment patch turns it off: a profile's
-    // own row does not.
-    const permissionControlEnabled =
-      start.patches.findLast((patch) => patch.id === 'keeco-permission-control')?.disabled !== true;
+    const enabled = (platformServices as readonly PlatformService[]).filter(
+      (service) =>
+        !service.patch ||
+        start.patches.findLast((patch) => patch.id === service.patch)?.disabled !== true
+    );
+    const permissionControlEnabled = !!approvalProvider(enabled);
+    const registrations = (stage: PlatformService['stage']) =>
+      enabled
+        .filter((service) => service.stage === stage)
+        .map((service) => service.registration(!!start.local));
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
-      ...(permissionControlEnabled
-        ? [
-            {
-              name: '@keeco/plugins/permission-control',
-              plugin: permissionControlPlugin,
-              ...(start.local ? { projection: permissionControlProjection } : {})
-            }
-          ]
-        : []),
+      ...registrations('foundation'),
       agentContextRegistration(start.contextConfig),
       monitorRegistration(start.monitorCapacity),
-      {
-        name: monitorPackage,
-        plugin: monitorPanel,
-        ...(start.local ? { projection: monitorProjection } : {})
-      },
+      ...registrations('ready'),
       ...start.extraModules
     ]);
     foundationFiber = fibers.get('keeco-foundation');
@@ -322,9 +314,7 @@ export async function createLocalPlatformRuntime(
                 ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
                 : [{ ...entry }]
           ),
-          ...(options.admissionRuns === true
-            ? [{ id: 'keeco-office', name: '@keeco/plugins/documents' }]
-            : [])
+          ...(options.admissionRuns === true ? profileEntries('local.admission') : [])
         ]
       }
     ],

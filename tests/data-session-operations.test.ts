@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import {
   dataApprovalCallId,
   dataSessionOperations
-} from '../apps/api/src/data-application-policy.js';
+} from '../packages/plugins/dist/modules/data/host/data-application-policy.js';
 import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/modules/data/application.js';
 import { dataChatSchemas } from '@keeco/plugins/data';
 

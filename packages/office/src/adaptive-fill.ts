@@ -112,7 +112,13 @@ function listCommands(
       const right = Math.round(
         ((element.xEmu + element.cxEmu - item.frame.xEmu) * width) / item.frame.cxEmu
       );
-      const frame = { ...frameOf(element), xEmu: start + left, cxEmu: right - left };
+      // A square mark, such as a node on a milestone line, keeps its shape and its centre.
+      const square = elementId !== item.body && element.cxEmu === element.cyEmu;
+      const frame = {
+        ...frameOf(element),
+        xEmu: start + (square ? Math.round((left + right - element.cxEmu) / 2) : left),
+        cxEmu: square ? element.cxEmu : right - left
+      };
       let id = elementId;
       const badge = /^序号\s+\d+$/.test(element.name);
       const number = String(i + 1).padStart(element.text.length, '0');
@@ -146,7 +152,7 @@ function tableCommands(
   const geometry = e.tableGeometry;
   if (!geometry || !e.cells?.every((cell) => cell.editable))
     return invalid('此表格结构仅可保留，不能调整行数。');
-  const { headerRows, columnWidths, rowHeights } = geometry;
+  const { headerRows, totalRows, columnWidths, rowHeights } = geometry;
   if (
     !Array.isArray(data) ||
     !data.length ||
@@ -160,13 +166,17 @@ function tableCommands(
     return invalid('表格槽需要与原表列数一致的数据行，不含表头。');
   const rows = data.length + headerRows,
     elementId = e.elementId;
-  // Extend the template's body-row pattern (including explicit alternating fills).
+  // A total row stays last; the rows above it extend the template's body-row pattern
+  // (including explicit alternating fills).
+  const bodyEnd = rowHeights.length - totalRows;
   const styleRow = (i: number) =>
-    i < rowHeights.length
-      ? i
-      : headerRows < rowHeights.length
-        ? headerRows + ((i - headerRows) % (rowHeights.length - headerRows))
-        : rowHeights.length - 1;
+    totalRows && i === rows - 1
+      ? rowHeights.length - 1
+      : i < bodyEnd
+        ? i
+        : headerRows < bodyEnd
+          ? headerRows + ((i - headerRows) % (bodyEnd - headerRows))
+          : rowHeights.length - 1;
   const heights = Array.from({ length: rows }, (_, i) => rowHeights[styleRow(i)]!);
   const natural = heights.reduce((total, h) => total + h, 0);
   const below = page.elements.filter(
@@ -197,9 +207,9 @@ function tableCommands(
         return invalid('数据行放不下，请将表格拆到另一页。');
     }
   const commands: DocumentCommand[] = [];
-  for (let n = rowHeights.length; n < rows; n++)
+  for (let n = bodyEnd; n < rows - totalRows; n++)
     commands.push({ type: 'insertTableRow', elementId, row: n - 1, sourceRow: styleRow(n) });
-  for (let n = rowHeights.length; n > rows; n--)
+  for (let n = bodyEnd; n > rows - totalRows; n--)
     commands.push({ type: 'deleteTableRow', elementId, row: n - 1 });
   if (cyEmu !== natural) commands.push({ type: 'setTransform', elementId, ...frameOf(e), cyEmu });
   for (const [i, row] of data.entries())

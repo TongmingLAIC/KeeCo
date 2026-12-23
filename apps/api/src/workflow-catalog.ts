@@ -5,7 +5,7 @@ import type {
   WorkflowDraftRecord,
   WorkflowLifecycleService,
   WorkflowRecord
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };

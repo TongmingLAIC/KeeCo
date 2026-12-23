@@ -1,5 +1,5 @@
 import { createIntentRouterPlugin } from '@keeco/intent-router';
-import { createGenuiPlugin } from '@keeco/plugins/interactions';
+import { createGenuiPlugin } from '@keeco/genui';
 import { BundleSession } from '../bundle-session.js';
 import { mountSystemOne, openRuntimePluginControls } from '../runtime-plugin-management.js';
 import { ApiStartupCleanup } from '../startup-cleanup.js';

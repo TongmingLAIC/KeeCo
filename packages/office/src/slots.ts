@@ -9,6 +9,8 @@ type TableSlot = {
   key: string;
   elementId: string;
   headerRows: number;
+  /** 1 when the last row of the data is the table's total. */
+  totalRows: number;
   bodyRows: number;
   columns: number;
 };
@@ -114,6 +116,7 @@ export function slotsOf(slide: TemplateSlide): TemplateSlot[] {
         key,
         elementId: e.elementId,
         headerRows,
+        totalRows: e.tableGeometry?.totalRows ?? 0,
         bodyRows: (e.rowCount ?? 0) - headerRows,
         columns: e.columnCount ?? 0
       });

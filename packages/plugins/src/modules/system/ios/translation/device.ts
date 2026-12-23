@@ -1,4 +1,4 @@
-import { type DevicePlugin, confirmed, untrusted } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, confirmed, untrusted } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'text.translate': {

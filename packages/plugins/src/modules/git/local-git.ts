@@ -11,9 +11,9 @@ import {
   ProjectGitBranches,
   ProjectGitOperation,
   type ProjectActor
-} from '../sessions/index.js';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
-import type { LocalCodeFiles } from '../project-files/local-files.js';
+} from '@keeco/session';
+import type { LocalProjectFolders } from '../../libraries/workspace/folders.js';
+import type { LocalCodeFiles } from '../../libraries/workspace/local-files.js';
 
 /** Git operations retain owner, filesystem and plugin-lifetime checks. */
 export class LocalWorkspaceGit {

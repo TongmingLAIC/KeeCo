@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/recording.js';
+export { default } from '../../../../libraries/devices/recording/actions.js';

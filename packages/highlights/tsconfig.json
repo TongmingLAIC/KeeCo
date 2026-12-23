@@ -14,9 +14,6 @@
       "path": "../ids"
     },
     {
-      "path": "../session"
-    },
-    {
       "path": "../storage"
     }
   ]

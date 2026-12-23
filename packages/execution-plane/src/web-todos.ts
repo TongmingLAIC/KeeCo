@@ -9,7 +9,12 @@ import { readResourceIdentity } from '@keeco/identity';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { webPluginComponents } from './web-plugin-components.js';
-import { PersonalTodos, personalTodoTools, type ApplicationInvocation } from '@keeco/plugins/todos';
+import taskProviders, {
+  type TaskProvider
+} from '@keeco/plugins/composition/bindings/personal.tasks';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import type { PersonalTasks as PersonalTodos } from '@keeco/plugins/composition/libraries/tasks';
+import type { ApplicationInvocation } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -24,6 +29,8 @@ export async function webTodoRuntime(
   catalog: SystemCapabilitySource | undefined,
   current: () => PersonalTodos | undefined
 ) {
+  const provider = optionalProvider<TaskProvider>(taskProviders, 'personal.tasks');
+  if (!provider) return null;
   const runs = new PgRunStore(pool);
   const owner = async (principal: ExecutionPrincipal, lock: boolean) => {
     const proof = principal.accountAuthentication;
@@ -60,22 +67,19 @@ export async function webTodoRuntime(
     ]
   });
   const issued = new WeakSet<AgentUse>();
-  const service = PersonalTodos.postgres(
-    pool,
-    async (invocation, accountId, capability, action) => {
-      if (
-        current() !== service ||
-        invocation.kind !== 'agent' ||
-        !issued.has(invocation) ||
-        invocation.principal.initiator.kind !== 'account' ||
-        invocation.principal.initiator.accountId !== accountId ||
-        invocation.context.capabilityId !== capability
-      )
-        throw new Error('application_run_authority_required');
-      return invocation.withCommitGuard(action);
-    }
-  );
-  const tools = personalTodoTools(
+  const service = provider.web(pool, async (invocation, accountId, capability, action) => {
+    if (
+      current() !== service ||
+      invocation.kind !== 'agent' ||
+      !issued.has(invocation) ||
+      invocation.principal.initiator.kind !== 'account' ||
+      invocation.principal.initiator.accountId !== accountId ||
+      invocation.context.capabilityId !== capability
+    )
+      throw new Error('application_run_authority_required');
+    return invocation.withCommitGuard(action);
+  });
+  const tools = provider.tools(
     current,
     async (run, capability, args, native) => {
       const principal = await principalOf(run.id);
@@ -83,7 +87,7 @@ export async function webTodoRuntime(
       const tool = binding?.tools.find((entry) => entry.capability === capability);
       const account = run.input.principal?.accountAuthentication;
       if (
-        !native ||
+        native?.kind !== 'native-tool' ||
         native.runId !== run.id ||
         !binding ||
         !tool ||
@@ -177,5 +181,5 @@ export async function webTodoRuntime(
     },
     '账号个人待办'
   );
-  return { service, tools, components };
+  return { service, tools, components, provider };
 }

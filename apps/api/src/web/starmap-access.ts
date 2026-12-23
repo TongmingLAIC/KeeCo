@@ -9,8 +9,8 @@ import {
   StarmapGroupError,
   starmapCandidateMembers,
   starmapTenantScope,
-  type StarmapAgentGroups
-} from '@keeco/plugins/starmap/store';
+  type AgentGroupStore
+} from '@keeco/plugins/composition/libraries/agent-groups';
 import {
   enterpriseGroupMembers,
   isSharedAgentTenant,
@@ -20,7 +20,7 @@ import {
 import { httpExecutionPrincipal } from '../execution-binding.js';
 import { managementRequestContext } from '../management-credentials.js';
 import type { Host } from '../host.js';
-import type { SessionAgentProviders } from '@keeco/plugins/agents';
+import type { SessionAgentProviders } from '@keeco/plugins/composition/libraries/catalog/agent-providers';
 
 export function currentEnterpriseGroupDirectory(
   observed: StarmapAgentGroup[],
@@ -41,7 +41,7 @@ export function webStarmapAccess(deps: {
   pool: Pool;
   host: Host;
   presets: SessionAgentProviders['list'];
-  groups: StarmapAgentGroups;
+  groups: AgentGroupStore;
   plugins: WebPluginAdmission | null;
   agents?: Omit<Parameters<typeof listEnterpriseMemberAgents>[0], 'pool'>;
 }) {

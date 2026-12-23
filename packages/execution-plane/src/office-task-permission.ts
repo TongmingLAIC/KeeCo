@@ -7,7 +7,7 @@ import {
   OFFICE_USE_CAPABILITY,
   officeToolOperation,
   type OfficeFormat
-} from '@keeco/office/task-policy';
+} from '@keeco/document/task-policy';
 import { z } from 'zod';
 import type { TaskDraftProof } from '@keeco/contracts';
 import { readSessionTaskLineage, type TaskEvidenceQuery } from './session-task-lineage.js';
@@ -193,41 +193,6 @@ export class OfficeTaskPermissionEvidence {
   }
   lineage(destination: RunRecord) {
     return readSessionTaskLineage(destination, this.runs, this.query, this.sqlite);
-  }
-  async importedDocument(grant: OfficeTaskGrant, run: RunRecord, attachmentId: unknown) {
-    const scope = grant.scope.officeTask;
-    if (
-      typeof attachmentId !== 'string' ||
-      scope?.version !== 2 ||
-      scope.entry !== 'open' ||
-      scope.attachment?.id !== attachmentId ||
-      (await this.attachment(run, attachmentId))?.digest !== scope.attachment.digest
-    )
-      return null;
-    const rows = (
-      await this.query(
-        `SELECT intent,receipt FROM agent_call_correlations
-      WHERE run_id=$1 AND call_id IN ($2,$3) AND kind='tool' AND dispatch_state='completed'`,
-        [grant.runId, grant.callId, `tool:${grant.callId}`]
-      )
-    ).rows;
-    if (rows.length !== 1) return null;
-    const intent = object(rows[0]!.intent),
-      pin = object(intent.executionPin),
-      receipt = object(rows[0]!.receipt);
-    const arguments_ = {
-      ...object(intent.arguments),
-      ...(typeof pin.operation === 'string' ? { operation: pin.operation } : {})
-    };
-    const wrapped = object(receipt.result),
-      result = object(wrapped.value ?? wrapped);
-    return officeTaskOperation(String(pin.capability ?? ''), arguments_) === 'open' &&
-      officeArguments(arguments_).attachmentId === attachmentId &&
-      receipt.outcome === 'succeeded' &&
-      result.format === scope.format &&
-      typeof result.documentId === 'string'
-      ? result.documentId
-      : null;
   }
 
   /** Facts for the global permission policy, limited to private direct edits.

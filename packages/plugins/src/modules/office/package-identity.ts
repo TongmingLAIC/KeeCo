@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { OPERATIONS } from '@keeco/plugins/documents';
+import { OPERATIONS } from '@keeco/office';
 
 export const OFFICE_PACKAGE_NAMESPACE = 'first-party';
 export const OFFICE_PACKAGE_KEY = 'keeco-office';

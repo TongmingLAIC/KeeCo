@@ -362,7 +362,7 @@
     "packages/plugins/src/modules/project-files/local-execution.ts": ["local_code_executions"],
     "packages/plugins/src/modules/project-files/local-files.ts": ["local_code_files"],
     "packages/plugins/src/modules/project-files/local-repository-clones.ts": ["repository_clones"],
-    "packages/plugins/src/modules/projects/session-folders.ts": [
+    "packages/plugins/src/libraries/workspace/coding-roots.ts": [
       "local_coding_roots",
       "session_coding_folders",
       "session_granted_folders"
@@ -419,8 +419,6 @@
     "apps/api/src/storage/tenant-store.ts",
     "apps/api/src/storage/usage-store-sqlite.ts",
     "apps/mobile/host/bundle-artifacts.ts",
-    "apps/mobile/host/trusted-personal-entries.ts",
-    "apps/mobile/host/trusted-todo-entries.ts",
     "packages/agent-runtime/src/store/sqlite.ts",
     "packages/artifacts/src/material-resumable.ts",
     "packages/artifacts/src/references-store.ts",
@@ -474,7 +472,7 @@
     "packages/plugins/src/modules/project-files/local-files.ts",
     "packages/plugins/src/modules/project-files/local-repository-clones.ts",
     "packages/plugins/src/modules/project-files/local-repository-pushes.ts",
-    "packages/plugins/src/modules/projects/session-folders.ts",
+    "packages/plugins/src/libraries/workspace/coding-roots.ts",
     "packages/session/src/authority-handoff.ts",
     "packages/session/src/delegation-commands.ts",
     "packages/session/src/delegation-inbox-store.ts",

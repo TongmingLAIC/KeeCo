@@ -1,6 +1,7 @@
 import {
   catalogAssetKind,
   catalogDetailTools,
+  catalogDirectUse,
   catalogDiscoveryTools,
   catalogReadTool,
   catalogSearchTool,
@@ -65,10 +66,7 @@ export function catalogFollowupNames(
     ? catalogReadTool(item.kind) === source &&
       key === item.id &&
       (args.revision === undefined || args.revision === item.revision)
-    : source === 'catalog.search'
-      ? (!args.kind || item.kind === args.kind) &&
-        (!args.kinds || (Array.isArray(args.kinds) && args.kinds.includes(item.kind)))
-      : catalogSearchTool(item.kind) === source;
+    : catalogSearchTool(item.kind) === source;
   if (!matches) return [];
   const { kind, id, read, revision } = item;
   const use = result.items.length === 1 ? item.use : undefined;
@@ -80,12 +78,8 @@ export function catalogFollowupNames(
           )
         ]
       : [];
-  if (
-    (use?.tool === 'skill.read' && kind === 'skill' && use.name === id) ||
-    (use?.tool === 'workspace.files.read' && kind === 'skill') ||
-    (use?.tool === 'catalog.consult' && (kind === 'agent' || kind === 'skill'))
-  )
-    names.push(use.tool);
+  const direct = catalogDirectUse({ kind, id, use });
+  if (direct) names.push(direct);
   if (
     !detail &&
     read?.tool === catalogReadTool(kind) &&
@@ -98,6 +92,12 @@ export function catalogFollowupNames(
     names.splice(1, 0, read.tool);
   }
   return names;
+}
+
+/** Definitions a load's receipt says it removed to make room. */
+export function releasedToolNames(result: unknown): string[] {
+  const names = (result as { releasedTools?: unknown } | null | undefined)?.releasedTools;
+  return Array.isArray(names) ? names.filter(toolName) : [];
 }
 
 /** The ledger stores native receipts, not grants. Restore names only from the

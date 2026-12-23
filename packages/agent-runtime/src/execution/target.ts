@@ -22,6 +22,8 @@ export interface ToolCapability {
     readonly provider: import('@keeco/contracts').AssetText;
     readonly operation: import('@keeco/contracts').AssetText;
   };
+  /** Short name for a person, where the owner declares no display facts. */
+  readonly title?: string;
   /** The activity its owner declares for this tool; recorded on each call. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
   /** Activity by operation when one capability dispatches multiple operations. */
@@ -36,11 +38,24 @@ export interface ToolCapability {
   /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
   readonly parallelRead?: true;
+  /** A parallel read that may also start while the model is still responding. */
+  readonly streamingRead?: true;
+  readonly isIsolatedRead?: (args: unknown) => boolean;
   /** Trusted, deterministic classification of one parsed call's actual operation. */
   readonly sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect;
   /** Optional metadata offered to the model so it can call the tool correctly. */
   readonly description?: string;
   readonly inputSchema?: Record<string, unknown>;
+  /** Canonical arguments after preparation. Only the host checks these against read-back. */
+  readonly preparedSchema?: Record<string, unknown>;
+  /** Structure every result must have, enforced after the call and never sent to the model. */
+  readonly outputSchema?: Record<string, unknown>;
+  /** Argument path to result path: what must match once the result reports a read-back. */
+  readonly verify?: Readonly<Record<string, string>>;
+  /** Whether that comparison proves all of this exact call. */
+  readonly settles?: (args: unknown, value: unknown) => boolean;
+  /** The target resolves the exact arguments of each call through `prepareTool` before approval. */
+  readonly prepares?: true;
   /** Trusted host execution budget; never accepted from model arguments. */
   readonly executionTimeoutMs?: number;
   run(input: Record<string, unknown>): Promise<Record<string, unknown>>;

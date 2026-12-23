@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Context } from '@keeco/cordis';
-import { createGenuiPlugin, SqlGenuiStore } from '@keeco/genui';
+
 // Disposable browser check for standard GenUI, forms, questions and approvals; no model calls.
 // Uses only the dedicated test DB, temporary schema/attachments/cookie. Ctrl+C cleans up.
 import { randomBytes } from 'node:crypto';
@@ -12,6 +12,8 @@ import { newEntityId } from '@keeco/ids';
 import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { pgSessionStore, SessionItemProjection } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { createGenuiPlugin, SqlGenuiStore } = await pluginTool('interactions.genui');
 const port = 4324;
 const schema = `genui_browser_${randomBytes(8).toString('hex')}`;
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-genui-browser-'));

@@ -30,6 +30,10 @@
     "./manifest-assembly": {
       "types": "./dist/local-preview/manifest-assembly.d.ts",
       "import": "./dist/local-preview/manifest-assembly.js"
+    },
+    "./packaged-skill": {
+      "types": "./dist/packaged-skill.d.ts",
+      "import": "./dist/packaged-skill.js"
     }
   },
   "files": [

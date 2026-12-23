@@ -1,4 +1,4 @@
-import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -141,6 +141,11 @@ export async function verifyOfficeTaskWorkflow(input: {
       if (format === 'xlsx') {
         assert.match(text, /<f[^>]*>[^<]*B1\s*-\s*B2[^<]*<\/f>/);
         assert.match(text, /<f[^>]*>[^<]*B3\s*\*\s*0\.9[^<]*<\/f>/);
+        const { XlsxFormatEngine } = await pluginTool<{
+          XlsxFormatEngine: new () => {
+            inspect(bytes: Uint8Array): { metadata: Record<string, unknown> };
+          };
+        }>('office.spreadsheet');
         const metadata = new XlsxFormatEngine().inspect(bytes).metadata;
         const sheet = object((metadata.sheets as unknown[])[0]);
         const cells = (sheet.cells as unknown[]).map(object);

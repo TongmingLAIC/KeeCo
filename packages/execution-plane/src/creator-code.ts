@@ -2,8 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { ArtifactService } from '@keeco/artifacts';
 import { PackageStore } from '@keeco/harness';
-import { agentCreatorContribution } from '@keeco/agent-creator';
-import { skillCreatorContribution } from '@keeco/skill-creator';
+import entries from '@keeco/plugins/composition/bindings/authoring.creator';
+import type {
+  CreatorDomainHost,
+  CreatorModule
+} from '@keeco/plugins/composition/libraries/authoring/domains';
+import { authoringProviders } from './authoring-providers.js';
 import { firstPartyClosure, PublishedCodeRecovery } from '@keeco/plugins';
 import {
   CreatorError,
@@ -12,10 +16,31 @@ import {
   type CreatorPin
 } from '@keeco/creator-runtime';
 
-const exportsByPlugin: Readonly<Record<string, string>> = {
-  '@keeco/agent-creator': 'agentCreatorContribution',
-  '@keeco/skill-creator': 'skillCreatorContribution'
-};
+const providers = authoringProviders<CreatorContribution, CreatorModule>(
+  entries,
+  (entry, contribution) =>
+    contribution.capabilities.some((capability) => capability.id === entry.kind + '.create')
+);
+
+export const creatorPluginRegistrations = providers.registrations;
+
+export function creatorExample(
+  kind: import('@keeco/creator-runtime').CreatorKind,
+  model: { id: string; catalogId: string; revisionDigest: string }
+) {
+  return providers.entries.find((entry) => entry.kind === kind)?.example?.(model);
+}
+
+export function boundCreatorDomain(
+  host: CreatorDomainHost,
+  kind: import('@keeco/creator-runtime').CreatorKind,
+  pin: CreatorPin,
+  module?: Record<string, unknown>
+) {
+  const entry = providers.find(pin.plugin);
+  if (!entry || entry.kind !== kind) throw new CreatorError('creator_domain_binding_missing');
+  return entry.domain(host, module);
+}
 
 function closureDigest(pin: CreatorPin): string {
   return creatorDigest({
@@ -42,11 +67,7 @@ export async function retainBuiltinCreatorCode(
   const code = new CreatorCodeArchive(options);
   return options.artifacts.withPublicationLock(
     `creator-code:${options.tenantId}`,
-    async (artifacts) => {
-      const skill = await code.retain(skillCreatorContribution(), artifacts);
-      const agent = await code.retain(agentCreatorContribution(), artifacts);
-      return { code, skill, agent };
-    }
+    async (artifacts) => ({ code, contributions: await code.retainAll(artifacts) })
   );
 }
 
@@ -61,11 +82,15 @@ export class CreatorCodeArchive {
   >();
   constructor(private readonly options: CreatorCodeOptions) {}
 
+  retainAll(artifactsPort = this.options.artifacts) {
+    return providers.retain((source) => this.retain(source, artifactsPort));
+  }
+
   async retain(
     contribution: CreatorContribution,
     artifactsPort = this.options.artifacts
   ): Promise<CreatorContribution> {
-    if (!exportsByPlugin[contribution.pin.plugin])
+    if (!providers.find(contribution.pin.plugin))
       throw new CreatorError('creator_code_plugin_untrusted');
     const codes = await firstPartyClosure(
       this.options.root ?? fileURLToPath(new URL('../../../', import.meta.url)),
@@ -131,7 +156,7 @@ export class CreatorCodeArchive {
     pin: CreatorPin,
     artifactsPort = this.options.artifacts
   ): Promise<{ contribution: CreatorContribution; module: Record<string, unknown> }> {
-    const factoryName = exportsByPlugin[pin.plugin];
+    const factoryName = providers.find(pin.plugin)?.factory;
     if (!factoryName || pin.code?.schema !== 'keeco.creator-code/v1')
       throw new CreatorError('creator_code_binding_required');
     if (

@@ -1,5 +1,5 @@
-import { type DevicePlugin, paged, confirmed } from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/alarms.js';
+import { type DevicePlugin, paged, confirmed } from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/alarms/actions.js';
 export default {
   ...shared,
   actions: {

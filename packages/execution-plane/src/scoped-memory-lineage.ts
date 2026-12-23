@@ -6,7 +6,7 @@ import {
   memoryMaterialDigest,
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider
-} from '@keeco/plugins/memory';
+} from '@keeco/memory';
 
 /** Conversation history is a record of what happened, not a pinned memory.
  * Recheck resource access; changing current content does not invalidate a conversation.
@@ -16,7 +16,7 @@ import {
 export function scopedMemoryLineageGuard(
   pool: Pool,
   runs: RunStore,
-  memory: ResourceMemoryProvider
+  memory: ResourceMemoryProvider | null
 ): AgentInputGuard {
   return {
     id: 'keeco.memory-lineage',
@@ -55,6 +55,7 @@ export function scopedMemoryLineageGuard(
         [run.id, run.tenantId, run.workspaceId, run.input.sessionContext?.sessionId ?? null]
       );
       if (!prior.rows.length) return;
+      if (!memory) throw new Error('memory_lineage_source_denied');
       const current = await memory.readMaterials({
         tenantId: run.tenantId,
         userId: request.principal.subject.id,

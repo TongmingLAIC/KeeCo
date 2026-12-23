@@ -1,5 +1,5 @@
 import type { SpeechModelResources } from './speech-models.js';
-import { AsrError, type AsrService } from '@keeco/asr';
+import { AsrError, type AsrRouteService } from '@keeco/asr';
 import type { LocalOwnerSession } from '@keeco/identity';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ASR_STREAM_PATH, ASR_STREAM_PROTOCOL } from './asr.js';
@@ -11,7 +11,7 @@ export async function mountLocalAsr(
   app: FastifyInstance,
   options: {
     product: Pick<ProductDomains, 'asr' | 'asrStream'>;
-    service: () => AsrService | undefined;
+    service: () => AsrRouteService | undefined;
     cookieName: string;
     models?: SpeechModelResources;
     validateLegacyStream?: import('./asr.js').AsrStreamRouteOptions['validateLegacyStream'];

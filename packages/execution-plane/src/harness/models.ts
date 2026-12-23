@@ -760,6 +760,113 @@ export function mapNativeModelRequest(
   return { transcript: [...(history?.entries ?? []), ...transcript], tools, instructions };
 }
 
+/** Sections that rarely change within a Run. */
+const standingSections = new Set([
+  'session_capabilities',
+  'available_skills',
+  'available_mcp_servers',
+  'available_plugins',
+  'available_agents'
+]);
+
+/** Split off what every snapshot so far has repeated, so it can keep its first position. */
+function standingContext(snapshots: GenerateOptions['messages']): {
+  standing?: GenerateOptions['messages'][number];
+  current?: GenerateOptions['messages'][number];
+} {
+  const current = snapshots.at(-1);
+  const sectionsOf = ({ source, content }: GenerateOptions['messages'][number]) =>
+    source?.kind === 'runtime-context' &&
+    source.form === 'snapshot' &&
+    content.length === 1 &&
+    content[0]?.type === 'text' &&
+    content[0].text === joinContextSections(source.sections)
+      ? source.sections
+      : [];
+  if (current?.role !== 'user') return {};
+  const sections = sectionsOf(current);
+  const standing = sections.filter(
+    ({ name, text }) =>
+      standingSections.has(name) &&
+      snapshots.every((snapshot) =>
+        sectionsOf(snapshot).some((section) => section.name === name && section.text === text)
+      )
+  );
+  if (!standing.length) return { current };
+  const rest = sections.filter((section) => !standing.includes(section));
+  return {
+    standing: {
+      ...current,
+      source: { kind: 'runtime-context' as const },
+      content: [
+        {
+          type: 'text' as const,
+          text: [
+            'Standing runtime context. It stays valid alongside every later runtime-context snapshot.',
+            ...standing.map((section) => section.text)
+          ].join('\n\n')
+        }
+      ]
+    },
+    ...(rest.length
+      ? {
+          current: {
+            ...current,
+            source: { kind: 'runtime-context' as const, form: 'snapshot' as const, sections: rest },
+            content: [{ type: 'text' as const, text: joinContextSections(rest) }]
+          }
+        }
+      : {})
+  };
+}
+
+/** Keep completed exchanges in the stable prefix. A host snapshot must never
+ * cross another user input, an unfinished tool batch or an output continuation. */
+function messagesWithCurrentContext(
+  messages: GenerateOptions['messages'],
+  interrupted: ReadonlySet<string>
+) {
+  const runtime = (message: GenerateOptions['messages'][number]) =>
+    message.role === 'user' && message.source?.kind === 'runtime-context';
+  const last = messages.findLastIndex(runtime);
+  if (last < 0) return messages;
+  const current = messages[last]!;
+  const prefix = messages.slice(0, last).filter((message) => !runtime(message));
+  let end = last + 1;
+  if (
+    current.source?.kind === 'runtime-context' &&
+    current.source.form === 'snapshot' &&
+    prefix.some((message) => message.role === 'user')
+  ) {
+    while (end < messages.length) {
+      const reply = messages[end]!;
+      if (reply.role !== 'assistant' || interrupted.has(reply.id)) break;
+      const pending = new Set(
+        reply.content.flatMap((block) => (block.type === 'tool-call' ? [block.id] : []))
+      );
+      let after = end + 1;
+      if (!pending.size && messages[after]?.role !== 'user') break;
+      while (pending.size) {
+        const result = messages[after];
+        if (result?.role !== 'tool' || !pending.delete(result.toolCallId)) break;
+        after++;
+      }
+      if (pending.size || messages[after]?.role === 'tool') break;
+      end = after;
+    }
+  }
+  const first = messages.findIndex(runtime);
+  const context = standingContext(messages.slice(first, last + 1).filter(runtime));
+  return [
+    ...prefix.slice(0, first),
+    ...(context.standing ? [context.standing] : []),
+    ...prefix.slice(first),
+    ...messages.slice(last + 1, end),
+    ...(context.current ? [context.current] : []),
+    ...messages.slice(end)
+  ];
+}
+
 function mapNativeModelParts(
   options: Pick<GenerateOptions, 'provider' | 'model' | 'messages' | 'tools' | 'system'>
 ) {
@@ -778,20 +885,7 @@ function mapNativeModelParts(
       previousOutputTokens = recovery.previousOutputTokens;
     }
   }
-  // The native journal keeps superseded dynamic snapshots. Only the latest
-  // host-owned snapshot enters the model view, including after policy rollback;
-  // ordinary user messages, tools and the durable journal remain complete.
-  const latestRuntimeContext = options.messages.findLastIndex(
-    (message) => message.role === 'user' && message.source?.kind === 'runtime-context'
-  );
-  for (const [index, message] of options.messages.entries()) {
-    if (
-      latestRuntimeContext >= 0 &&
-      index < latestRuntimeContext &&
-      message.role === 'user' &&
-      message.source?.kind === 'runtime-context'
-    )
-      continue;
+  for (const message of messagesWithCurrentContext(options.messages, interrupted)) {
     const role = (message as { role?: unknown }).role;
     const blocks = contentBlocks(message);
     switch (role) {
@@ -924,10 +1018,7 @@ function mapContent(
       if (block.type === 'image' && block.offloaded) {
         parts.push({
           type: 'text',
-          text:
-            'Historical image unloaded; read attachment ' +
-            block.attachment.attachmentId +
-            ' to inspect it again.'
+          text: `Historical image unloaded. To show it, use ![caption](/api/v1/agent-attachments/download?attachmentId=${encodeURIComponent(block.attachment.attachmentId)}). Read the attachment only to inspect its contents.`
         });
         continue;
       }

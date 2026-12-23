@@ -11,20 +11,6 @@ import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@ke
 import { newEntityId } from '@keeco/ids';
 import { pgSessionStore } from '@keeco/session';
 import {
-  CreatorRegistry,
-  CreatorService,
-  SqlCreatorStore,
-  creatorDigest
-} from '@keeco/creator-runtime';
-import { skillCreatorContribution } from '@keeco/skill-creator';
-import {
-  OptimizationRegistry,
-  OptimizationService,
-  SqlOptimizationStore,
-  budgetSchema
-} from '@keeco/optimization-runtime';
-import { skillOptimizerContribution } from '@keeco/skill-optimizer';
-import {
   BenchmarkRegistry,
   EvaluationService,
   SqlEvaluationStore,
@@ -32,6 +18,21 @@ import {
   evaluationDigest as digest
 } from '@keeco/evaluation';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const {
+  CreatorRegistry,
+  CreatorService,
+  SqlCreatorStore,
+  creatorDigest,
+  skillCreatorContribution
+} = await pluginTool('authoring.creators');
+const {
+  OptimizationRegistry,
+  OptimizationService,
+  SqlOptimizationStore,
+  budgetSchema,
+  skillOptimizerContribution
+} = await pluginTool('authoring.optimizers');
 
 const loaded = await loadConfig('.local/test-database.yaml');
 assert.ok(loaded.database, 'Independent TEST database required');

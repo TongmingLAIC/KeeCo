@@ -171,7 +171,7 @@ async function main() {
   const frontend = await discoverFrontend(root);
   const node = await discoverNodeRoutes(root);
   const evidenceIndex = await discoverTestEvidence(root);
-  const fresh = buildLedger({ frontend, node, evidenceIndex });
+  const fresh = buildLedger({ frontend, node, evidenceIndex, previous });
 
   if (digestIndex >= 0) {
     const key = args[digestIndex + 1];

@@ -1,8 +1,8 @@
-import { genuiRequestSchema, type GenuiService } from '@keeco/plugins/interactions';
+import { genuiRequestSchema, type GenuiService } from '@keeco/genui';
 /** GenUI HTTP adapter. Historical surface URLs delegate to this sole owner. */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { surfaceActionRequestSchema } from '@keeco/contracts';
-import type { SessionActorRef } from '@keeco/plugins/sessions';
+import type { SessionActorRef } from '@keeco/session';
 
 export interface GenuiRouteOptions {
   genui: GenuiService;

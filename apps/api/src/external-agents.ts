@@ -1,13 +1,13 @@
 import { externalAgentProviderSchema, type ExternalAgentProvider } from '@keeco/contracts';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
-import { externalAgentPlugins, supportsNativeSessionResume } from '@keeco/plugins/external-agents';
+import { externalIntegration } from '@keeco/plugins/composition/libraries/external-integration';
 import type {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentLibrary,
   DesktopExternalAgentSetup,
   NativeAgentCatalogLinks
-} from '@keeco/plugins/external-agents';
-import { externalAgentConnectionAvailability } from '@keeco/plugins/external-agents/availability';
+} from '@keeco/plugins/composition/libraries/external-protocol';
+
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
@@ -38,6 +38,12 @@ export function registerExternalAgentRoutes(
   library?: Pick<DesktopExternalAgentLibrary, 'read'>,
   links?: Pick<NativeAgentCatalogLinks, 'linkObservedSession'>
 ) {
+  if (!externalIntegration) return;
+  const {
+    releases: externalAgentPlugins,
+    supportsNativeSessionResume,
+    externalAgentConnectionAvailability
+  } = externalIntegration;
   const enabledPath = '/api/v1/external-agents/:provider/enabled';
   app.route({
     method: ['GET', 'POST'],

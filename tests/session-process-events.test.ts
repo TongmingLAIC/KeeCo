@@ -19,7 +19,7 @@ import {
   pgSessionStore,
   type SqlSessionStore
 } from '@keeco/session';
-import { ConversationAssembler } from '@keeco/session/conversation';
+import { ConversationAssembler } from '@keeco/interaction-view/conversation';
 import { withSessionProcess } from '@keeco/session/process-projection';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 

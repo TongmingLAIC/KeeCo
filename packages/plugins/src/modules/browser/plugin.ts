@@ -13,64 +13,20 @@
  * registrar — never a second registry or parallel runtime.
  */
 
-import type {
-  BrowserDriverProvider,
-  InteractionStore,
-  OwnedAttachmentPort
-} from '@keeco/interaction-runtime';
+import type { BrowserDriverProvider } from '@keeco/interaction-runtime';
 import { InteractionAuthority } from '@keeco/interaction-runtime';
 import {
   BrowserUseService,
   ProviderRouter,
-  type EnterpriseAttachResolver,
   type ProviderRegistry,
-  type RemoteNodeEntitlementResolver,
   type ScreencastCapableProvider
 } from '@keeco/browser-use';
 import { BROWSER_TOOL_WHITELIST, createBrowserUseToolAccess } from './tools.js';
 
 export const BROWSER_USE_PLUGIN_ID = 'browser-use';
 
-export interface BrowserUsePluginDeps {
-  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
-  readonly store: InteractionStore;
-  readonly authoritySource: ConstructorParameters<typeof InteractionAuthority>[0]['source'];
-  readonly launchRoot: string;
-  readonly attachments: OwnedAttachmentPort;
-  readonly devServices?: ReadonlyArray<{ host: string; port: number; label: string }>;
-  readonly node: { nodeId: string; authorityDomain: string };
-  /** Operator launch overrides beyond the root (headless/viewport/close grace). */
-  readonly launch?: {
-    readonly headless?: boolean;
-    readonly viewport?: { width: number; height: number };
-    readonly closeTimeoutMs?: number;
-  };
-  /**
-   * Host-registered CDP attach endpoints. Empty/omitted = the
-   * attach path stays off (every attachRef refuses as unregistered).
-   */
-  readonly attachEndpoints?: ReadonlyArray<{ ref: string; url: string }>;
-  /**
-   * WP12 step 1 enterprise overlay: DB-backed attach endpoints resolved
-   * through the caller's LIVE memberships. Omitted = config registry only
-   * (the pre-overlay behavior, e.g. worker-less small setups).
-   */
-  readonly enterpriseAttach?: EnterpriseAttachResolver;
-  /**
-   * WP12 step 2 remote-node entitlement: the live node-id set an account may
-   * dispatch to (own paired nodes ∪ enterprise-dispatched devices). Omitted =
-   * remote resources fail closed at every use boundary, mirroring the
-   * enterpriseAttach rule.
-   */
-  readonly remoteNodeEntitlement?: RemoteNodeEntitlementResolver;
-  /** Alias → owning node id for REGISTERED remotes (null = local/unknown). */
-  readonly remoteNodeOf?: (alias: string) => string | null;
-  /** Agent lease TTL; the service default applies when omitted. */
-  readonly leaseTtlMs?: number;
-  /** WP12 step 5 capacity limit; omitted = unlimited. */
-  readonly capacity?: { maxLive: number };
-}
-
+import type { BrowserUsePluginDeps } from '../../composition/slots/browser.integration.js';
+export type { BrowserUsePluginDeps };
 export interface BrowserUsePlugin {
   readonly id: string;
   readonly providerId: 'playwright';

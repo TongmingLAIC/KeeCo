@@ -9,26 +9,17 @@ import {
   type StandardRevision
 } from '@keeco/plugin-platform';
 import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
-import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
-import { monitorPackage } from '@keeco/plugins/monitor';
-import { starmapPackage } from '@keeco/plugins/starmap';
-import { isHostBundleInstallation, type HostBundle } from './builtin-bundles.js';
+import { matchesNativeBinding } from '@keeco/plugins/composition';
+import { standardCatalog } from './standard-catalog.js';
+import type { HostBundle } from './builtin-bundles.js';
 import { bundledProductKey } from './bundled-plugin-metadata.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { LocalResourceView } from './local-resource-directory.js';
 import type { SessionCatalogActor } from './session-catalog.js';
-import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
+import { catalogHidden, standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 
-export function personalOnlyBundle(bundle: HostBundle, native: readonly HostBundle[]) {
-  return (
-    native.some((row) => row.supply.packageKey === bundle.supply.packageKey) &&
-    ![
-      starmapPackage,
-      monitorPackage,
-      '@keeco/plugins/permission-control',
-      '@keeco/plugins/model-routing'
-    ].includes(bundle.supply.packageKey)
-  );
+export function personalOnlyBundle(bundle: HostBundle) {
+  return (bundle.webInstallation ?? 'personal') === 'personal';
 }
 
 export interface SessionStandardProduct {
@@ -37,6 +28,9 @@ export interface SessionStandardProduct {
   entry: ReturnType<typeof standardPluginCatalogEntry>;
   installation?: PluginInstallationRecord;
   bundledKeys?: string[];
+  replacedBundledKeys?: string[];
+  /** Modules the host has loaded but this account has not installed. */
+  uninstalledBundledKeys?: string[];
 }
 
 /** Search only. A visible package never supplies execution pins or a default selection. */
@@ -49,7 +43,7 @@ export async function readSessionStandardProducts(
   options: {
     workspaceId: string;
     hostBundles?: readonly HostBundle[] | undefined;
-    nativeBundles?: readonly HostBundle[] | undefined;
+    web?: boolean;
     localFiles?: LocalResourceView | undefined;
   }
 ): Promise<SessionStandardProduct[]> {
@@ -62,23 +56,20 @@ export async function readSessionStandardProducts(
   const files = await options.localFiles?.(actor, true);
   const accountId = actor.authentication?.accountId;
   const personal =
-    options.nativeBundles &&
+    options.web &&
     accountId &&
     (await service.isCatalogOwner(principal, { kind: 'account', id: accountId }));
   const bundles = options.hostBundles ?? [];
   const offers = [
-    linkeeMemOffer.agentPlugin,
+    ...standardCatalog({}).offers.map((offer) => offer.agentPlugin),
     ...shippedSkillOffers.map((offer) => offer.agentPlugin),
     ...bundles
-      .filter(
-        (bundle) =>
-          !options.nativeBundles || personal || !personalOnlyBundle(bundle, options.nativeBundles)
-      )
+      .filter((bundle) => !options.web || personal || !personalOnlyBundle(bundle))
       .map((bundle) => bundle.supply)
   ];
   const visible = revisions.filter(
     (row) =>
-      storedBuiltinPackageName(row.packageKey) !== '@keeco/plugins/files' &&
+      !catalogHidden(row.packageKey) &&
       (!files?.has(row.packageId) || files.get(row.packageId)?.state === 'available')
   );
   const byId = new Map(visible.map((row) => [row.packageId, row]));
@@ -96,24 +87,22 @@ export async function readSessionStandardProducts(
     const shipped = offers.find(
       (offer) => offer.packageKey === packageKey && offer.digest === revision.digest
     );
-    const host = bundles.find(
-      (bundle) =>
-        bundle.supply.packageKey === packageKey &&
-        (bundle.supply.digest === revision.digest ||
-          (installation &&
-            installation.scopeKind !== 'workspace' &&
-            isHostBundleInstallation(
-              installation.idempotencyKey,
-              packageKey,
-              installation.scopeKind
-            )))
-    );
+    const host = bundles.find((bundle) => bundle.supply.packageKey === packageKey);
+    const keys = host?.entries.map((entry) => bundledProductKey(entry.id));
+    const scoped = installation && installation.scopeKind !== 'workspace';
+    const native =
+      host &&
+      (host.supply.digest === revision.digest ||
+        (scoped && 'assets' in revision && matchesNativeBinding(host, revision)));
     result.push({
       packageKey,
       revision,
       entry: standardPluginCatalogEntry(revision, bundles, shipped),
       ...(installation ? { installation } : {}),
-      ...(host ? { bundledKeys: host.entries.map((entry) => bundledProductKey(entry.id)) } : {})
+      ...(keys && native && { bundledKeys: keys }),
+      ...(keys && scoped && !native && { replacedBundledKeys: keys }),
+      // The Web installs a bundle on its first use, so only a personal host needs this.
+      ...(keys && !installation && !options.web && { uninstalledBundledKeys: keys })
     });
   }
   for (const { installation } of installations) {
@@ -141,7 +130,33 @@ export function withSessionProductCatalog(
   documents: readonly CordisPluginDocument[],
   products: readonly SessionStandardProduct[]
 ): CordisPluginDocument[] {
-  const result = [...documents];
+  const replaced = new Set(products.flatMap((product) => product.replacedBundledKeys ?? []));
+  for (const product of products) for (const key of product.bundledKeys ?? []) replaced.delete(key);
+  const uninstalled = new Set(products.flatMap((product) => product.uninstalledBundledKeys ?? []));
+  const result = documents.flatMap((doc) => {
+    if (
+      doc.product.sourceNamespace !== 'bundled' ||
+      doc.context.admission === 'platform_service' ||
+      doc.sessionInstallation ||
+      doc.native
+    )
+      return [doc];
+    if (replaced.has(doc.product.packageKey)) return [];
+    // A loaded module is not an installation: a Run is offered none of its tools until there is one.
+    if (!uninstalled.has(doc.product.packageKey) || doc.context.admissionReason) return [doc];
+    return [
+      {
+        ...doc,
+        sessionExecution: undefined,
+        context: {
+          ...doc.context,
+          installation: 'not-installed' as const,
+          admission: 'session_unavailable' as const,
+          health: 'unavailable' as const
+        }
+      }
+    ];
+  });
   for (const { packageKey, revision, entry, installation, bundledKeys } of products) {
     const mcp = revision.components.some((component) => component.kind === 'mcp-server');
     const sessionInstallation = installation && {
@@ -163,7 +178,22 @@ export function withSessionProductCatalog(
             bundledKeys?.includes(doc.product.packageKey)) ||
           doc.lifecycle?.packageKey === packageKey)
     );
+    const builtin = entry.origin === 'builtin';
+    const enterprise = 'owner' in revision && revision.owner.kind === 'enterprise';
+    const product = (): CordisPluginDocument['product'] => ({
+      sourceNamespace: builtin ? 'bundled' : (revision.format ?? 'agent-plugins'),
+      packageKey,
+      ...assetLocalization({ name: entry.name, summary: entry.summary }),
+      publisher: entry.publisher ?? '',
+      publisherOrigin: builtin ? 'first-party' : 'third-party',
+      distributionSource: builtin ? 'bundled' : enterprise ? 'enterprise' : 'community',
+      delivery: 'builtin-static',
+      sceneTags: [...(entry.tags ?? []), ...entry.components.map((part) => part.name)],
+      contracts: []
+    });
     if (index >= 0) {
+      if (!builtin && bundledKeys && result[index]!.product.sourceNamespace === 'bundled')
+        result[index] = { ...result[index]!, product: product() };
       const doc = result[index]!;
       if (
         sessionInstallation &&
@@ -188,25 +218,13 @@ export function withSessionProductCatalog(
       }
       continue;
     }
-    const builtin = !!bundledKeys;
-    const enterprise = 'owner' in revision && revision.owner.kind === 'enterprise';
     result.push({
       actions: [],
       schemaVersion: 'keeco.plugin.display/v4',
       release: null,
       ...(mcp ? { catalogKind: 'mcp' as const } : {}),
       ...(sessionInstallation ? { sessionInstallation } : {}),
-      product: {
-        sourceNamespace: builtin ? 'bundled' : (revision.format ?? 'agent-plugins'),
-        packageKey,
-        ...assetLocalization({ name: entry.name, summary: entry.summary }),
-        publisher: entry.publisher ?? '',
-        publisherOrigin: builtin ? 'first-party' : 'third-party',
-        distributionSource: builtin ? 'bundled' : enterprise ? 'enterprise' : 'community',
-        delivery: 'builtin-static',
-        sceneTags: [...(entry.tags ?? []), ...entry.components.map((part) => part.name)],
-        contracts: []
-      },
+      product: product(),
       context: {
         kind: enterprise ? 'enterprise' : 'public',
         installation: installation ? 'installed' : 'not-installed',

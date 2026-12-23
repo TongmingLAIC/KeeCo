@@ -10,12 +10,12 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/index.js';
 
-it('loads a published meeting skill and reads the full transcript through authorized native calls', async () => {
+it('refuses direct meeting skill pins and lets the model read the skill and full transcript', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-skill-run-'));
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let failure: unknown;
   let step = 0;
-  const seen: Array<Record<string, unknown>> = [];
+  let skillRead: unknown;
   const pages: Array<{
     items: Array<{ position: number; text: string }>;
     next: object | null;
@@ -28,24 +28,29 @@ it('loads a published meeting skill and reads the full transcript through author
       const body = JSON.parse(Buffer.concat(parts).toString());
       let call: { name: string; arguments: string } | undefined;
       if (body.tools?.length) {
-        seen.push(body);
         const names = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
         if (step === 0)
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['meeting.transcript.read'] })
+            arguments: JSON.stringify({ names: ['skill.read', 'meeting.transcript.read'] })
           };
-        else if (step === 1) call = { name: 'meeting_transcript_read', arguments: '{}' };
+        else if (step === 1)
+          call = { name: 'skill_read', arguments: JSON.stringify({ name: 'meeting-actions' }) };
         else {
           const last = body.messages
             .filter((message: { role: string }) => message.role === 'tool')
             .at(-1);
           const page = JSON.parse(meetingToolResultJson(last.content));
-          expect(page.section).toBe('transcript');
-          expect(page.through).toBe(85);
-          pages.push(page);
-          if (page.next)
-            call = { name: 'meeting_transcript_read', arguments: JSON.stringify(page.next) };
+          if (step === 2) {
+            skillRead = page;
+            call = { name: 'meeting_transcript_read', arguments: '{}' };
+          } else {
+            expect(page.section).toBe('transcript');
+            expect(page.through).toBe(85);
+            pages.push(page);
+            if (page.next)
+              call = { name: 'meeting_transcript_read', arguments: JSON.stringify(page.next) };
+          }
         }
         if (call) expect(names).toContain(call.name);
         step++;
@@ -185,19 +190,28 @@ it('loads a published meeting skill and reads the full transcript through author
       });
     await call('POST', endpoint, { action: 'state', status: 'ended', durationMs: 85000 });
     const requestDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-    const accepted = await call(
+    const request = {
+      submissionToken: requestDraft.submissionToken,
+      sessionId: session.sessionId,
+      kind: 'advance',
+      text: '核对全部会议原文，整理真实承诺；不要创建任务。',
+      executionOptions: { taskMode: 'ask' }
+    };
+    const rejected = await call(
       'POST',
       '/api/v1/session-inputs',
       {
-        submissionToken: requestDraft.submissionToken,
-        sessionId: session.sessionId,
-        kind: 'advance',
-        text: '核对全部会议原文，整理真实承诺；不要创建任务。',
-        executionOptions: { taskMode: 'ask' },
+        ...request,
         skills: [{ skillId: skill.id, revisionId: skill.latestRevisionId }]
       },
-      202
+      422
     );
+    expect(rejected.error).toMatchObject({
+      code: 'model_admission_refused',
+      message: 'skill_selection_unauthorized'
+    });
+    expect(step).toBe(0);
+    const accepted = await call('POST', '/api/v1/session-inputs', request, 202);
     await expect
       .poll(
         async () => {
@@ -215,7 +229,10 @@ it('loads a published meeting skill and reads the full transcript through author
     );
     expect(pages[0]!.items[0]!.text).toContain('小林承诺');
     const instruction = meetingSkillDefinitions.find((item) => item.key === skill.key)!.instruction;
-    expect(JSON.stringify(seen[0])).toContain(instruction.replaceAll('\n', '\\n'));
+    expect(skillRead).toMatchObject({
+      name: 'meeting-actions',
+      instructions: [{ revisionId: skill.latestRevisionId, text: instruction }]
+    });
     expect((await call('GET', endpoint)).meeting.sources).toHaveLength(85);
   } finally {
     await host?.close();

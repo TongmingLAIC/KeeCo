@@ -1,7 +1,12 @@
 import { chartPointColor, parseChart } from './render-chart.js';
 import { parseXml } from './xml.js';
 import { cssFontFamily, renderText } from './text-svg.js';
-import { chartAxisScale, chartLayout, formatChartAxisValue } from './chart-layout.js';
+import {
+  chartAxisScale,
+  chartLayout,
+  formatChartAxisValue,
+  legendLineWidth
+} from './chart-layout.js';
 import { formatChartPercent } from './chart-percent.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
@@ -680,8 +685,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const topRightLegend = chart.legendPosition === 'topRight' && !sideLegend;
   // c:legend/c:spPr paints a box behind the legend text.
   if (geometry.legends.length && (chart.legendFill || chart.legendBorder)) {
-    const widest = geometry.legends.reduce((max, line) => Math.max(max, line.length), 0);
-    const boxWidth = Math.min(item.width - 8, widest * geometry.legendPx * 0.56 + 16);
+    const widest = geometry.legends.reduce(
+      (max, line) => Math.max(max, legendLineWidth(line, geometry.legendPx)),
+      0
+    );
+    const boxWidth = Math.min(item.width - 8, widest + 16);
     const boxHeight = geometry.legends.length * geometry.legendLineHeight + 4;
     const legendTop = sideLegend ? geometry.sideLegendTop : geometry.legendTop;
     const boxX = sideLegend
@@ -695,15 +703,34 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       : '';
     body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.legendFill ?? 'none'}"${boxStroke}/>`;
   }
+  const legendKeyColor = (index: number): string =>
+    chart.kind === 'pie' || chart.kind === 'doughnut'
+      ? (chart.pointColors?.[index] ??
+        chartPointColor(chart, index) ??
+        chart.series[0]?.color ??
+        '#4F81BD')
+      : (chart.series[index]?.color ?? '#4F81BD');
   geometry.legends.forEach((line, index) => {
-    const legendX = sideLegend
+    const lineWidth = legendLineWidth(line, geometry.legendPx);
+    const start = sideLegend
       ? item.x + geometry.sideLegendX
       : topRightLegend
-        ? item.x + item.width - 8
-        : item.x + item.width / 2;
+        ? item.x + item.width - 8 - lineWidth
+        : item.x + (item.width - lineWidth) / 2;
     const legendTop = sideLegend ? geometry.sideLegendTop : geometry.legendTop;
-    const anchor = sideLegend ? 'start' : topRightLegend ? 'end' : 'middle';
-    body += `<text x="${legendX.toFixed(2)}" y="${(item.y + legendTop + index * geometry.legendLineHeight).toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
+    const baseline = item.y + legendTop + index * geometry.legendLineHeight;
+    const key = geometry.legendPx * 0.75;
+    for (const entry of line) {
+      const textX = start + entry.x;
+      if (entry.index !== undefined) {
+        const keyX = textX - geometry.legendPx * 1.15;
+        body +=
+          chart.kind === 'line'
+            ? `<rect x="${keyX.toFixed(2)}" y="${(baseline - key * 0.65).toFixed(2)}" width="${(key * 1.2).toFixed(2)}" height="2.5" fill="${legendKeyColor(entry.index)}"/>`
+            : `<rect x="${keyX.toFixed(2)}" y="${(baseline - key).toFixed(2)}" width="${key.toFixed(2)}" height="${key.toFixed(2)}" fill="${legendKeyColor(entry.index)}"/>`;
+      }
+      body += `<text x="${textX.toFixed(2)}" y="${baseline.toFixed(2)}" text-anchor="start" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(entry.text)}</text>`;
+    }
   });
   // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
   // value-axis title runs vertically at the far left and the category-axis
@@ -790,20 +817,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         // lifting it) takes its labels with it: above the axis at the top, or
         // just below it when it crosses mid-plot. crosses=min pins it back to the
         // bottom, so it is no longer "at top".
+        const atLow = chart.categoryLabelsAtLow === true;
         const atTop =
-          !horizontal && categoryAxisLineY <= y + 0.5 && chart.categoryAxisAtMin !== true;
+          !horizontal && !atLow && categoryAxisLineY <= y + 0.5 && chart.categoryAxisAtMin !== true;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
           ? y +
-            (slotIndex * h) / chart.categories.length +
-            (farEnd ? -geometry.categoryPx * 0.2 : geometry.categoryPx * 0.8) +
-            lineIndex * geometry.categoryLineHeight
+            ((slotIndex + 0.5) * h) / chart.categories.length +
+            geometry.categoryPx * 0.35 +
+            (lineIndex - (lines.length - 1) / 2) * geometry.categoryLineHeight
           : farEnd || atTop
             ? categoryAxisLineY -
               geometry.categoryPx * 0.4 +
               lineIndex * geometry.categoryLineHeight
-            : categoryAxisRaised
+            : categoryAxisRaised && !atLow
               ? categoryAxisLineY +
                 geometry.categoryPx * 0.9 +
                 lineIndex * geometry.categoryLineHeight

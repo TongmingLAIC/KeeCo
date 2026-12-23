@@ -174,6 +174,7 @@ export declare function discoverFrontend(root: string): Promise<FrontendDiscover
 export declare function discoverNodeRoutes(root: string): Promise<NodeDiscovery>;
 export declare function discoverTestEvidence(root: string): Promise<EvidenceIndex>;
 export declare function buildLedger(input: {
+  previous?: Ledger | null;
   frontend: FrontendDiscovery;
   node: NodeDiscovery;
   evidenceIndex: EvidenceIndex;

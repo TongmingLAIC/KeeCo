@@ -1,4 +1,4 @@
-import { AgentPlatformError, type AgentPlatformStore } from '@keeco/plugins/agents';
+import { AgentPlatformError, type AgentPlatformStore } from '@keeco/agent-platform';
 import type { AgentRunService, AgentPinAuthority } from '@keeco/agent-runtime';
 import type { GraphPlan } from '@keeco/agent-runtime/graph';
 import type { SqliteDatabase } from '@keeco/storage';

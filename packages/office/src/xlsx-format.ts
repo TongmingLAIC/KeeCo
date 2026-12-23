@@ -23,7 +23,12 @@ import {
 import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import { tableStyleResolver, type TableStyleRule } from './xlsx-table-style.js';
-import { calculateSheetCells, displaySheetValue, type CalculatedCell } from './xlsx-calculation.js';
+import {
+  calculateSheetCells,
+  displaySheetValue,
+  typedSheetValue,
+  type CalculatedCell
+} from './xlsx-calculation.js';
 import { draftLayout, draftStyles, draftTheme, draftWorksheet } from './xlsx-draft.js';
 import {
   namedCellStyleIndex,
@@ -2220,14 +2225,21 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
     const border = borders[componentId('borderId', 'applyBorder')];
     if (border) {
       const known = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'];
-      const styleOf = (edge: string) => {
+      const edges: Record<string, string> = {};
+      let present: string | undefined;
+      for (const edge of ['left', 'right', 'top', 'bottom']) {
         const side = child(border, edge);
-        return side ? attr(side, 'style') : undefined;
-      };
-      const present = ['left', 'right', 'top', 'bottom']
-        .map(styleOf)
-        .find((value) => value && known.includes(value));
-      if (present) view['border'] = present;
+        const style = side && attr(side, 'style');
+        if (!style || !known.includes(style)) continue;
+        present ??= style;
+        const ink = color(child(side, 'color'));
+        edges[edge] = ink ? `${style} ${ink}` : style;
+      }
+      if (present) {
+        view['border'] = present;
+        const drawn = Object.values(edges);
+        if (drawn.length < 4 || drawn.some((edge) => edge !== present)) view['borderEdges'] = edges;
+      }
       const diagonal = child(border, 'diagonal');
       const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
       if (drawn) {
@@ -9166,6 +9178,53 @@ function refuseOutsideInput(
   }
 }
 
+/** The command with dates and percentages stored the way their cells' formats show them. */
+function typedCommand<T extends CellEdit>(
+  archive: OoxmlPackage,
+  parsed: ParsedSheet,
+  command: T
+): T {
+  if (command.type !== 'setRangeValues' && command.type !== 'setTableCell') return command;
+  if (
+    command.type === 'setTableCell'
+      ? typeof command.value !== 'string'
+      : !command.values.some((row) => row.some((value) => typeof value === 'string'))
+  )
+    return command;
+  const styles = styleViews(archive);
+  const properties = child(parseXml(archive.part('xl/workbook.xml')), 'workbookPr');
+  const date1904 = ['1', 'true'].includes((properties && attr(properties, 'date1904')) ?? '');
+  const formats = new Map(
+    parsed.cells.map((cell) => [
+      cell.cell.toUpperCase(),
+      styles[cell.style]?.numberFormat ?? styles[cell.style]?.numberFormatId
+    ])
+  );
+  const typed = (cell: string, value: string) =>
+    typedSheetValue(
+      formats.get(cell.toUpperCase()) as string | number | undefined,
+      value,
+      date1904
+    );
+  if (command.type === 'setTableCell') {
+    const value = typed(command.cell, command.value!);
+    if (typeof value === 'string') return command;
+    const { value: _text, ...rest } = command;
+    return { ...rest, number: value } as T;
+  }
+  const bounds = rangeBounds(command.range)!;
+  return {
+    ...command,
+    values: command.values.map((row, down) =>
+      row.map((value, across) =>
+        typeof value === 'string'
+          ? typed(cellName(bounds.top + down, bounds.left + across), value)
+          : value
+      )
+    )
+  };
+}
+
 function cellMarkup(command: CellValueEdit, style: string, prefix: string): string {
   const name = (local: string): string => (prefix ? `${prefix}:${local}` : local);
   const cell = command.cell.toUpperCase();
@@ -14576,7 +14635,11 @@ export class XlsxFormatEngine {
           for (let column = bounds.left; column <= bounds.right; column += 1)
             cells.push({ row, column });
         refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, cells);
-        replacement = patchRangeValues(archive.part(entry.part), command, parsed);
+        replacement = patchRangeValues(
+          archive.part(entry.part),
+          typedCommand(archive, parsed, command),
+          parsed
+        );
       } else if (command.type === 'mergeCells' || command.type === 'unmergeCells') {
         replacement = patchMergeCells(
           archive.part(entry.part),
@@ -14774,7 +14837,10 @@ export class XlsxFormatEngine {
           refuseOutsideInput(archive.part('xl/workbook.xml'), entry.name, [position]);
           refuseFormulaValue(parsed, command.cell);
         }
-        replacement = patchSheetCell(archive.part(entry.part), command);
+        replacement = patchSheetCell(
+          archive.part(entry.part),
+          typedCommand(archive, parsed, command)
+        );
       } else if (command.type === 'insertRows') {
         const at = command.atRow;
         const count = command.count;
@@ -14976,3 +15042,13 @@ export class XlsxFormatEngine {
     throw new OfficeError('operationUnsupported', 'Spreadsheet composition is not mounted yet.');
   }
 }
+
+export {
+  cellName,
+  commandCellBounds,
+  parseCellEdits,
+  sharedStrings,
+  sheetData,
+  workbookSheets,
+  workbookSafety
+};

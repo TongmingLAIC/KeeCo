@@ -1152,6 +1152,7 @@ describe('native finalization contract', () => {
             id: 'fixture.disposable',
             description: 'Disposable tool',
             sideEffect: 'none',
+            parallelRead: false,
             schema: z.strictObject({ value: z.string() }),
             lifecycle: {
               active: true,

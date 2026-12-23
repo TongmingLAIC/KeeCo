@@ -11,7 +11,7 @@ import {
 } from '@keeco/agent-platform';
 import { compileGraphSource } from '@keeco/agent-runtime/graph';
 import type { BuiltinToolContribution } from '../types.js';
-import type { AuthoringActor, AuthoringActorGate } from '../authoring/gate.js';
+import type { AuthoringActor, AuthoringActorGate } from '../../libraries/authoring/gate.js';
 
 /**
  * `workflow-authoring.*`: draft operations the agent may call.
@@ -72,6 +72,7 @@ export function workflowAuthoringTools(host: WorkflowAuthoringHost): BuiltinTool
     description,
     schema,
     sideEffect: mutates ? 'idempotent' : 'none',
+    parallelRead: !mutates,
     async run(input, run, signal, dispatch) {
       signal?.throwIfAborted();
       const who = await host.actor(run);

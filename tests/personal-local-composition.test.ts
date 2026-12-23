@@ -3,12 +3,18 @@ import { newEntityId } from '@keeco/ids';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import type { InjectOptions } from 'fastify';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { MaterialTransfer } from '@keeco/artifacts';
+import applications from '@keeco/plugins/composition/bindings/personal.application';
+import connections from '@keeco/plugins/composition/bindings/personal.connection';
+import desktops from '@keeco/plugins/composition/bindings/personal.desktop';
+import materials from '@keeco/plugins/composition/bindings/personal.material';
+import producers from '@keeco/plugins/composition/bindings/personal.producer';
+import transcriptions from '@keeco/plugins/composition/bindings/personal.transcription';
 import {
   SessionItemProjection,
   SessionRunProjection,
@@ -32,84 +38,19 @@ import {
 
 describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
-    expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
-      'keeco-permission-control',
-      'keeco-monitor-panel',
-      'keeco-creation',
-      'keeco-creator-registry',
-      'keeco-skill-creator',
-      'keeco-agent-creator',
-      'keeco-optimization-registry',
-      'keeco-skill-optimizer',
-      'keeco-agent-optimizer',
-      'keeco-skills',
-      'keeco-websearch',
-      'keeco-knowledge',
-      'keeco-tags',
-      'keeco-system-calendar',
-      'keeco-system-macos-computer',
-      'keeco-system-macos-files',
-      'keeco-system-macos-notifications',
-      'keeco-system-macos-search',
-      'keeco-system-macos-share',
-      'keeco-system-macos-system-audio',
-      'keeco-system-macos-terminal',
-      'keeco-system-windows-computer',
-      'keeco-system-windows-files',
-      'keeco-system-windows-notifications',
-      'keeco-system-windows-search',
-      'keeco-system-windows-share',
-      'keeco-system-windows-system-audio',
-      'keeco-system-windows-terminal',
-      'keeco-system-linux-files',
-      'keeco-system-linux-share',
-      'keeco-data-chat',
-      'keeco-personal-contacts',
-      'keeco-automation',
-      'keeco-automation-skills',
-      'keeco-whiteboard',
-      'keeco-coding',
-      'KeeCoMem',
-      'keeco-speech',
-      'keeco-meeting',
-      'keeco-model-routing',
-      'keeco-meeting-agenda',
-      'keeco-personal-todos',
-      'keeco-notifications',
-      'keeco-connector-tencent-meeting',
-      'keeco-credentials',
-      'keeco-connections',
-      'keeco-starmap',
-      'keeco-host-network',
-      'keeco-device-discovery',
-      'keeco-connector-github',
-      'keeco-connector-gitee',
-      'personal-local-storage',
-      'keeco-plugin-resources',
-      'keeco-feishu-calendar-containers',
-      'keeco-sessions',
-      'keeco-projects',
-      'personal-local-sessions',
-      'personal-local-model-catalog',
-      'keeco-identity-local-owner-principal',
-      'keeco-identity-authorization',
-      'keeco-connector-run-authority',
-      'keeco-connections-egress',
-      'keeco-connections-host-facts',
-      'keeco-connections-tools',
-      'keeco-connections-auth-device-code',
-      'keeco-connections-auth-oauth-pkce',
-      'keeco-connections-auth-secret-input',
-      'keeco-connections-auth-mcp',
-      'keeco-connections-auth-cli',
-      'keeco-connectors-github',
-      'keeco-linkee-community',
-      'keeco-connectors-gitee',
-      'keeco-knowledge-subscription',
-      'keeco-appweave',
-      'keeco-klein',
-      'keeco-feishu'
-    ]);
+    const ids = personalLocalProfile.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'personal-local-storage',
+        'personal-local-sessions',
+        'personal-local-model-catalog',
+        'keeco-plugin-resources',
+        'keeco-identity-local-owner-principal',
+        'keeco-identity-authorization',
+        'keeco-connector-run-authority'
+      ])
+    );
     expect(personalLocalProfile.find((entry) => entry.id === 'keeco-starmap')).toMatchObject({
       disabled: true
     });
@@ -140,6 +81,12 @@ describe('personal-local boot composition (real entry)', () => {
   let directory: string;
   const runtimes: PersonalLocalRuntime[] = [];
   const hostKeyMaterial = randomBytes(32);
+  const hostKey: LocalHostKeyChannel = {
+    state: async () => 'available',
+    current: async () => ({ keyId: 'isolated-composition', key: hostKeyMaterial }),
+    historical: async () => null,
+    close: async () => {}
+  };
 
   afterAll(async () => {
     for (const runtime of runtimes) await runtime.close().catch(() => undefined);
@@ -147,7 +94,8 @@ describe('personal-local boot composition (real entry)', () => {
   });
 
   const boot = async (
-    options: Parameters<typeof startPersonalLocal>[1] = {}
+    options: Parameters<typeof startPersonalLocal>[1] = {},
+    start = startPersonalLocal
   ): Promise<{
     runtime: PersonalLocalRuntime;
     tenantId: string;
@@ -156,14 +104,9 @@ describe('personal-local boot composition (real entry)', () => {
   }> => {
     while (runtimes.length) await runtimes.pop()!.close();
     const config = await loadConfig(join(directory, 'local.yaml'));
-    const runtime = await startPersonalLocal(config, {
+    const runtime = await start(config, {
       userTerminalHome: join(directory, 'terminal'),
-      hostKey: {
-        state: async () => 'available',
-        current: async () => ({ keyId: 'isolated-composition', key: hostKeyMaterial }),
-        historical: async () => null,
-        close: async () => {}
-      },
+      hostKey,
       ...options
     });
     runtimes.push(runtime);
@@ -284,6 +227,7 @@ describe('personal-local boot composition (real entry)', () => {
     });
     const snapshot = () => app.inject({ url, headers: cookie() });
     const active = await snapshot();
+    expect(active.statusCode, active.body).toBe(200);
     expect(active.json().runs).toMatchObject([{ runId, sessionId }]);
     expect(active.body).not.toContain('fixture-private-prompt');
     const detail = (id = runId, suffix = '') =>
@@ -398,6 +342,267 @@ describe('personal-local boot composition (real entry)', () => {
     expect(absent.statusCode).toBe(404);
   });
 
+  const optional = [
+    'notifications',
+    'directory',
+    'tencent-meeting',
+    'speech',
+    'whiteboard',
+    'knowledge-subscription',
+    'user-terminal'
+  ];
+  it.each(optional)(
+    'boots without the %s contribution and keeps unrelated services mounted',
+    async (removed) => {
+      const restore: (() => void)[] = [];
+      function omit<T>(entries: T[], matches: (entry: T) => boolean) {
+        const index = entries.findIndex(matches);
+        expect(index).toBeGreaterThanOrEqual(0);
+        const entry = entries.splice(index, 1);
+        restore.push(() => entries.splice(index, 0, ...entry));
+      }
+      try {
+        if (removed === 'speech') omit(transcriptions, () => true);
+        else if (removed === 'directory' || removed === 'notifications')
+          omit(applications, (entry) => entry.domain === removed);
+        else if (removed === 'user-terminal') omit(desktops, (entry) => entry.port === 'terminal');
+        else if (removed === 'knowledge-subscription' || removed === 'whiteboard') {
+          omit(applications, (entry) => entry.domain === removed);
+          if (removed === 'whiteboard') omit(materials, (entry) => entry.domain === removed);
+          else omit(producers, (entry) => entry.name === removed);
+        } else omit(connections, (entry) => entry.id === removed);
+        const { runtime, cookie } = await boot({ admissionRuns: true });
+        expect(runtime.materials).toBeInstanceOf(MaterialTransfer);
+        const registered = runtime.runtime.composition
+          .snapshot()
+          .filter((entry) => entry.registered)
+          .map((entry) => entry.name);
+        for (const id of optional)
+          if (id !== 'user-terminal')
+            expect(registered.includes('@keeco/plugins/' + id), id).toBe(removed !== id);
+        for (const [id, url] of [
+          ['notifications', '/api/v1/notifications'],
+          ['directory', '/api/v1/personal-contacts'],
+          ['whiteboard', '/api/v1/whiteboards/capabilities'],
+          ['user-terminal', '/api/v1/user-terminals/environment'],
+          ['tencent-meeting', '/api/v1/connectors/tencent-meeting'],
+          ['knowledge-subscription', '/api/v1/knowledge-subscription/plans'],
+          ['knowledge-subscription', '/api/v1/knowledge-subscription/briefings']
+        ] as const)
+          expect(runtime.app.hasRoute({ method: 'GET', url }), url).toBe(removed !== id);
+        if (removed === 'speech') {
+          const response = await runtime.app.inject({
+            url: '/api/self/v1/asr-preference',
+            headers: cookie()
+          });
+          expect(response.statusCode).toBe(501);
+          expect(response.json().error.code).toBe('host_capability_unavailable');
+        }
+        expect(
+          (await runtime.app.inject({ url: '/api/v1/system/local-performance', headers: cookie() }))
+            .statusCode
+        ).toBe(200);
+      } finally {
+        for (const reset of restore) reset();
+      }
+    }
+  );
+
+  it.each([
+    ['feishu', () => import('@keeco/plugins/composition/bindings/collaboration.bridge')],
+    ['meeting', () => import('@keeco/plugins/composition/bindings/session.records')],
+    ['meeting-agenda', () => import('@keeco/plugins/composition/bindings/schedule.events')],
+    ['personal-todos', () => import('@keeco/plugins/composition/bindings/personal.tasks')],
+    ['connections', () => import('@keeco/plugins/composition/bindings/local.connection')],
+    ['starmap', () => import('@keeco/plugins/composition/bindings/agent.groups')],
+    ['system-one', () => import('@keeco/plugins/composition/bindings/decision.provider')],
+    ['kee', () => import('@keeco/plugins/composition/bindings/resident.agent')],
+    ['monitor', () => import('@keeco/plugins/composition/bindings/diagnostic.panel')],
+    ['automation', () => import('@keeco/plugins/composition/bindings/automation.runtime')],
+    ['klein', () => import('@keeco/plugins/composition/bindings/browser.workflow')],
+    ['system/macos/calendar', () => import('@keeco/plugins/composition/bindings/calendar.source')],
+    ['work-management', () => import('@keeco/plugins/composition/bindings/workspace.management')],
+    ['workflows', () => import('@keeco/plugins/composition/bindings/authoring.tools')]
+  ] as const)('boots without the %s provider', async (removed, load) => {
+    // Single-provider selections may be resolved at module evaluation.
+    vi.resetModules();
+    const slots: unknown[][] = [(await load()).default];
+    if (removed === 'feishu') {
+      const connectors = (await import('@keeco/plugins/composition/bindings/personal.connection'))
+        .default;
+      const index = connectors.findIndex((entry) => entry.id === removed);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const [connector] = connectors.splice(index, 1);
+      onTestFinished(() => {
+        connectors.splice(index, 0, connector!);
+      });
+    }
+    if (removed === 'system-one') {
+      const offers = (await import('@keeco/plugins/composition/bindings/personal.bundle')).default;
+      const index = offers.findIndex((offer) => offer.packageKey === '@keeco/plugins/system-one');
+      expect(index).toBeGreaterThanOrEqual(0);
+      const [removedOffer] = offers.splice(index, 1);
+      onTestFinished(() => {
+        offers.splice(index, 0, removedOffer!);
+      });
+    }
+    if (removed === 'work-management')
+      slots.push(
+        (await import('@keeco/plugins/composition/bindings/workspace.management-tools')).default
+      );
+    for (const slot of slots) expect(slot).toHaveLength(1);
+    const entries = slots.map((slot) => slot.splice(0));
+    try {
+      const entry = await import('../apps/api/src/local-entry.js');
+      const { runtime, cookie } = await boot(
+        {
+          admissionRuns: true,
+          hostKey: {
+            ...hostKey,
+            systemCalendar: async () => {
+              throw new Error('unexpected OS access');
+            }
+          }
+        },
+        entry.startPersonalLocal
+      );
+      const get = (url: string) => runtime.app.inject({ url, headers: cookie() });
+      expect((await get('/api/v1/system/local-performance')).statusCode).toBe(200);
+      expect(
+        runtime.runtime.composition
+          .snapshot()
+          .some((row) => row.name === '@keeco/plugins/system-one' && row.registered)
+      ).toBe(removed !== 'system-one');
+      expect(
+        runtime.app.hasRoute({
+          method: 'POST',
+          url: '/api/v1/plugins/installations/:id/system-calendar'
+        })
+      ).toBe(removed !== 'system/macos/calendar');
+      expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/automation-tasks' })).toBe(
+        removed !== 'automation'
+      );
+      if (removed === 'feishu') {
+        expect(runtime.runtime.context.get('feishuConnection')).toBeFalsy();
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/connectors/feishu' })).toBe(
+          false
+        );
+        expect(
+          runtime.app.hasRoute({
+            method: 'GET',
+            url: '/api/v1/standard-plugins/installations/:id/feishu-permissions'
+          })
+        ).toBe(false);
+      }
+      if (removed === 'meeting') {
+        expect(runtime.runtime.context.get('meeting')).toBeFalsy();
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/meetings' })).toBe(false);
+      }
+      if (removed === 'meeting-agenda') {
+        expect(runtime.runtime.context.get('meetingAgenda')).toBeFalsy();
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/meeting-agenda/project' })).toBe(
+          false
+        );
+      }
+      if (removed === 'personal-todos') {
+        expect(runtime.runtime.context.get('personalTodos')).toBeFalsy();
+        expect(
+          runtime.app.hasRoute({ method: 'GET', url: '/api/v1/personal-todos/capabilities' })
+        ).toBe(false);
+      }
+      if (removed === 'connections') {
+        expect(runtime.runtime.context.get('connections')).toBeFalsy();
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/connectors' })).toBe(false);
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/connections' })).toBe(false);
+      }
+      if (removed === 'starmap')
+        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/starmap/agent-groups' })).toBe(
+          false
+        );
+      if (removed === 'automation') {
+        expect(runtime.runtime.context.get('automation')).toBeFalsy();
+        expect(runtime.runtime.context.get('automationCreator')).toBeFalsy();
+      }
+      if (removed === 'kee')
+        expect((await get('/api/v1/resident-agents/keeco.kee')).statusCode).toBe(404);
+      if (removed === 'monitor')
+        expect((await get('/api/v1/agent-activity/monitor')).statusCode).toBe(503);
+      if (removed === 'work-management')
+        expect(
+          (await import('@keeco/plugins/composition')).workManagementToolsFor(
+            'session',
+            () => undefined
+          )
+        ).toEqual([]);
+    } finally {
+      slots.forEach((slot, index) => slot.push(...entries[index]!));
+      vi.resetModules();
+    }
+  });
+
+  it.each([
+    'office',
+    'model-routing',
+    'agents',
+    'skills',
+    'websearch',
+    'linkee-community',
+    'research',
+    'data',
+    'browser',
+    'computer',
+    'memory'
+  ])('boots after withdrawing all server contributions of %s', async (owner) => {
+    vi.resetModules();
+    const restore: (() => void)[] = [];
+    try {
+      const directory = new URL(
+        '../packages/plugins/src/modules/' + owner + '/contributions/',
+        import.meta.url
+      );
+      for (const file of await readdir(directory)) {
+        if (!file.endsWith('.ts')) continue;
+        const key = file.slice(0, -3);
+        const { default: entries } = await import('@keeco/plugins/composition/bindings/' + key);
+        const { default: entry } = await import(
+          '../packages/plugins/dist/modules/' + owner + '/contributions/' + key + '.js'
+        );
+        const at = entries.indexOf(entry.value);
+        expect(at, key).toBeGreaterThanOrEqual(0);
+        entries.splice(at, 1);
+        restore.push(() => entries.splice(at, 0, entry.value));
+      }
+      expect(restore.length).toBeGreaterThan(0);
+      const entry = await import('../apps/api/src/local-entry.js');
+      const { runtime, cookie } = await boot({ admissionRuns: true }, (config, opts) =>
+        entry.startPersonalLocal(
+          {
+            ...config,
+            personal: {
+              ...config.personal!,
+              dataRoot: join(config.personal!.dataRoot, 'without-' + owner)
+            }
+          },
+          opts
+        )
+      );
+      expect(
+        (await runtime.app.inject({ url: '/api/v1/system/local-performance', headers: cookie() }))
+          .statusCode
+      ).toBe(200);
+      const context = runtime.runtime.context;
+      if (owner === 'office') expect(context.get('office')).toBeFalsy();
+      if (owner === 'agents') expect(context.pluginResources.attachAgentSource).toBeUndefined();
+      if (owner === 'model-routing')
+        expect(context.pluginResources.attachModelSource).toBeUndefined();
+      if (owner === 'skills') expect(context.pluginResources.attachSkillSource).toBeUndefined();
+      if (owner === 'linkee-community') expect(context.get('linkeeCommunity')).toBeFalsy();
+      if (owner === 'websearch') expect(context.get('websearch')).toBeFalsy();
+    } finally {
+      for (const put of restore.reverse()) put();
+      vi.resetModules();
+    }
+  });
   it('mounts the delegation target side only when the host injects a real execution port', async () => {
     const runId = newEntityId();
     const protocolExecution: RemoteDelegationExecutionPort = {

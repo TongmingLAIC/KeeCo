@@ -7,6 +7,7 @@ import {
   storedBuiltinPackageName
 } from '@keeco/contracts';
 import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
+import { parseManifest } from '@keeco/imports/manifest';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
@@ -66,6 +67,13 @@ it('follows the current shipped icon when an older release stays installed', asy
     [bundle]
   );
   expect(installed.icon).toBe(current.icon);
+  const replacement = standardPluginCatalogEntry(
+    { ...bundle.supply, digest: 'different', acquisition: { channel: 'local' } },
+    [bundle],
+    bundle.supply
+  );
+  expect(replacement.origin).toBe('user');
+  expect(replacement.icon).not.toBe(current.icon);
 });
 
 it('uses the shipped plan artwork for its iconless revision', async () => {
@@ -86,17 +94,16 @@ it('uses the shipped plan artwork for its iconless revision', async () => {
 
 it('attributes usage and documentation to the shipped release, not an imported namesake', async () => {
   const bundle = await readHostBundle('feishu');
+  const source = bundle.supply.files.find((file) => file.path === 'keeco.yaml')!;
+  const manifest = parseManifest(new TextDecoder().decode(source.content));
+  const { metadata } = manifest.resources.get(manifest.root)!;
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   expect(entry).toMatchObject({
     hostKey: 'feishu',
     publisher: 'KeeCo',
     // The manifest's translation reaches clients that pick one language from the entry.
     name: { 'zh-CN': '飞书', en: 'Feishu' },
-    summary: {
-      'zh-CN':
-        '连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。',
-      en: 'After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.'
-    },
+    summary: { 'zh-CN': metadata.description, en: metadata.i18n?.en?.description },
     section: 'apps',
     localizedTags: {
       'zh-CN': ['文档', '日历', '知识库', '电子表格'],
@@ -219,7 +226,7 @@ it('projects the LinkeeOS tags of all five shipped products', async () => {
   }
 });
 
-it('projects the tools, Skills and library of the shipped KeeCo-Office revision', async () => {
+it('projects the tools and Skills of the shipped KeeCo-Office revision', async () => {
   const { OFFICE_TOOLS, officeSkillDefinitions, officeManagement } =
     await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
@@ -235,11 +242,26 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   expect(entry.contents?.skills).toContainEqual(
     expect.objectContaining({ key: 'builtin.office.report-pptx', slug: 'report-pptx' })
   );
-  expect(entry.contents?.templateLibrary).toBe(officeManagement.href);
+  expect(entry.contents?.templateLibrary).toBeUndefined();
+  expect(officeManagement.href).toBe(
+    '/market/plugins?plugin=' + encodeURIComponent(bundle.supply.packageKey)
+  );
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'sha256:' + 'b'.repeat(64) }, [bundle])
       .contents
   ).toBeUndefined();
+});
+
+it('offers the Files library only for the shipped templates plugin', async () => {
+  const bundle = await readHostBundle('templates');
+  const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  expect(entry).toMatchObject({
+    hostKey: 'templates',
+    name: { 'zh-CN': '模板库', en: 'Template Library' },
+    contents: { templateLibrary: '/files?section=templates' }
+  });
+  const other = { ...bundle.supply, digest: 'sha256:' + 'c'.repeat(64) };
+  expect(standardPluginCatalogEntry(other, [bundle]).contents?.templateLibrary).toBeUndefined();
 });
 
 it('keeps the Klein usage guide separate from its upstream skill instructions', async () => {

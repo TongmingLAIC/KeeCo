@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/dial.js';
+export { default } from '../../../../libraries/devices/dial/actions.js';

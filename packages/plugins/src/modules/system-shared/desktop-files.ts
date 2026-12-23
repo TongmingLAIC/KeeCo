@@ -1,22 +1,24 @@
-import { z } from 'zod';
-import {
-  projectFilePathSchema,
-  type DesktopFileDelivery,
-  type PluginDeclaration
-} from '@keeco/contracts';
-import type { RunRecord } from '@keeco/agent-runtime';
+import { type DesktopFileDelivery, type PluginDeclaration } from '@keeco/contracts';
 import { sessionToolContext } from '../tool-context.js';
 import {
+  desktopFileDeclaration,
+  localWorkspaceSession,
   desktopFileOperations,
   desktopFileToolIds,
   isDesktopFileTool,
-  localPathSearchId,
-  type DesktopFileToolId,
-  type DesktopToolDisplay
-} from './desktop-file-copy.js';
+  type DesktopFileToolId
+} from '../../libraries/desktop/files.js';
+import { localPathSearchId, type DesktopToolDisplay } from './desktop-file-copy.js';
 import type { BuiltinToolContribution } from '../types.js';
 
-export { desktopFileToolIds, isDesktopFileTool, type DesktopFileToolId, type DesktopToolDisplay };
+export {
+  desktopFileDeclaration,
+  localWorkspaceSession,
+  desktopFileToolIds,
+  isDesktopFileTool,
+  type DesktopFileToolId,
+  type DesktopToolDisplay
+};
 export { localPathSearchTool } from './local-path-search.js';
 
 type Action = DesktopFileDelivery['action'];
@@ -137,36 +139,6 @@ export function desktopFileProfile(
   };
 }
 
-export function localWorkspaceSession(run: RunRecord) {
-  const principal = run.input.principal;
-  const session = run.input.sessionContext;
-  return Boolean(
-    run.executionKind === 'harness' &&
-    run.binding &&
-    session &&
-    principal?.subject.kind === 'user' &&
-    principal.source === 'trusted-local' &&
-    principal.localOwnerAuthentication &&
-    !principal.peerAccess &&
-    !principal.delegatedBy &&
-    !run.parentRunId &&
-    !session.parentRunId &&
-    !run.binding.agent &&
-    !run.binding.agentDebug &&
-    !run.binding.catalogConsultation
-  );
-}
-
-export const desktopFileDeclaration = {
-  resourcePermission: 'projects.files.read',
-  schema: z.strictObject({
-    path: projectFilePathSchema.refine((path) => !/^[A-Za-z]:/u.test(path), {
-      message: 'Use a path relative to the selected folder.'
-    }),
-    expectedVersion: z.number().int().positive().optional()
-  })
-} as const;
-
 export function desktopFileTools(
   invoke: (
     id: DesktopFileToolId,
@@ -183,6 +155,7 @@ export function desktopFileTools(
     ...(id === 'os.files.inspect'
       ? {
           sideEffect: 'none' as const,
+          parallelRead: true as const,
           activity: 'tool' as const,
           taskReadScope: 'session-folder' as const
         }

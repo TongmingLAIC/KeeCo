@@ -27,7 +27,7 @@ export function githubProviderDefinition(
     title: 'GitHub',
     appTypes: ['product', 'enterprise', 'personal'],
     clientTypes: ['public', 'confidential'],
-    authMethods: ['device-code', 'oauth-pkce', 'secret-input'],
+    authMethods: ['oauth-pkce', 'device-code'],
     redirectPolicy: 'manual',
     transport: createPublicHttpsTransport(options),
     scopes: {
@@ -171,7 +171,9 @@ export function createGithubProviderPlugin(
       ctx.connections.register(adapter);
       // 新模型清单面：provider 声明 + 过渡桥连接器。
       ctx.connections.provider(githubProviderDefinition(options));
-      ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'github' }));
+      ctx.connections.connector(
+        adaptLegacyConnector(adapter, { provider: 'github', sessionAccounts: !!options.oauth })
+      );
       // Managed authorization stays on the adapter that checks the installation
       // on each repository request, including legacy agent operation bindings.
       if (!repositoryOAuthMode('github', options.oauth))

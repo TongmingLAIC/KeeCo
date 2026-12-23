@@ -1,0 +1,25 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  annotations:
+    keeco.dev/web-installation: shared
+  name: templates
+  version: 1.0.0
+  icon: icon.svg
+  title: 模板库
+  description: 在文件中按场景和格式查找模板，预览内容或上传个人模板。选用模板后，在会话中让智能体通过 KeeCo Office 起草演示文稿、文档或表格。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      title: Template Library
+      description: Browse templates in Files by task or format. Preview a template or upload your own, then ask your agent to draft a presentation, document or spreadsheet in a conversation using KeeCo Office.
+  tags:
+    zh-CN: [模板, 办公文档]
+    en: [Templates, Office documents]
+spec:
+  patches:
+    insert:
+      - id: keeco-templates
+        name: '@keeco/plugins/templates'
+  platforms: [windows, macos, linux, web]

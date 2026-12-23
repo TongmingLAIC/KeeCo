@@ -384,6 +384,7 @@ export interface HubSkillUseFacts {
 export type HubErrorCode =
   | 'hub_source_not_configured'
   | 'hub_invalid_request'
+  | 'hub_incompatible_platform'
   | 'hub_credential_unavailable'
   | 'hub_artifact_unavailable'
   | 'hub_unreachable'
@@ -417,18 +418,25 @@ export class SkillHubError extends Error {
   readonly code: HubErrorCode;
   readonly status?: number;
   readonly businessCode?: string;
+  readonly platform?: { target: HubTarget; compatibility: HubCompatibility };
   readonly retriable: boolean;
 
   constructor(
     code: HubErrorCode,
     message: string,
-    options: { status?: number; businessCode?: string; cause?: unknown } = {}
+    options: {
+      status?: number;
+      businessCode?: string;
+      platform?: SkillHubError['platform'];
+      cause?: unknown;
+    } = {}
   ) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'SkillHubError';
     this.code = code;
     if (options.status !== undefined) this.status = options.status;
     if (options.businessCode !== undefined) this.businessCode = options.businessCode;
+    if (options.platform) this.platform = options.platform;
     this.retriable = RETRIABLE_HUB_ERRORS.has(code);
   }
 }

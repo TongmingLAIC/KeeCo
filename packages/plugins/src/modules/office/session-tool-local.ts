@@ -2,17 +2,12 @@ import { LocalRunLedger } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
 import type { StorageEngine } from '@keeco/storage/driver';
 import type { BuiltinToolContribution } from '../types.js';
-import { authorizeOfficeUse, createOfficeUseTarget } from './session-tool.js';
+import { createOfficeUseTarget } from './session-tool.js';
 import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
 import { officeOperationActivities } from './session-activity.js';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
-export function officeUseAuthorizer(
-  engine: StorageEngine
-): (input: Parameters<typeof authorizeOfficeUse>[1]) => ReturnType<typeof authorizeOfficeUse> {
-  return (invocation) => authorizeOfficeUse(engine, invocation);
-}
-
+import { officeUseAuthorizer } from '../../libraries/documents/session-authority.js';
 /** The personal host's Office tool: committed edits come from its local run ledger. */
 export function createLocalOfficeUseTool(
   engine: StorageEngine,

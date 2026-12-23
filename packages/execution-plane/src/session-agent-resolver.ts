@@ -1,4 +1,4 @@
-import type { AgentLifecycleService } from '@keeco/plugins/agents';
+import type { AgentLifecycleService } from '@keeco/agent-platform';
 import type {
   AgentSubmissionReference,
   AgentPinAuthority,

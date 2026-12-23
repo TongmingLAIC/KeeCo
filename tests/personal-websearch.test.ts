@@ -2,13 +2,19 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
-import { SafeWebTransport, WebSearchService, websearchTools } from '@keeco/plugins/websearch';
+import {
+  SafeWebTransport,
+  WebSearchService,
+  resolveWebProxyForUrl,
+  websearchTools
+} from '@keeco/plugins/websearch';
 import { sqliteEngine } from '@keeco/storage/driver';
+import { HostKeyProvider } from '../apps/api/src/host-key-provider.js';
 import { personalWebSearchOptions } from '../apps/api/src/personal/websearch.js';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
-it('uses the configured provider, meters public reads and stops after local access is revoked', async () => {
+it('uses the configured provider and desktop proxy, meters reads and stops after revocation', async () => {
   const db = MobileSqliteDriver.open(
     new NodeSqliteBinding(':memory:', new DatabaseSync(':memory:'))
   );
@@ -17,10 +23,18 @@ it('uses the configured provider, meters public reads and stops after local acce
   const host = { engine, workspaceId: 'workspace', permits };
   const rate = { checkRequest: vi.fn(async () => ({ allowed: true })) };
   const config = configSchema.parse({ websearch: { defaultProvider: 'bing' } }).websearch;
-  const options = await personalWebSearchOptions(db, host, config, rate);
+  const proxyUrl = 'http://proxy.example:8080';
+  const hostKey = new HostKeyProvider({
+    transport: {
+      request: async (op) => (op === 'host.info' ? { systemProxy: true } : { proxyUrl }),
+      close: async () => {}
+    }
+  });
+  const options = await personalWebSearchOptions(db, host, config, rate, hostKey);
   const transport = new SafeWebTransport();
   const request = vi.spyOn(transport, 'request').mockImplementation(async (input) => {
     await input.policy();
+    expect(await resolveWebProxyForUrl(new URL(input.url), options, input.signal)).toBe(proxyUrl);
     const search = input.purpose === 'provider';
     const body = Buffer.from(search ? '<rss><channel/></rss>' : '<article>Source text</article>');
     Object.assign(input.observation!, { bytes: body.length, requestCount: 1 });
@@ -74,6 +88,7 @@ it('uses the configured provider, meters public reads and stops after local acce
     expect(request).toHaveBeenCalledTimes(2);
   } finally {
     await service.close();
+    await hostKey.close();
     await db.close();
   }
 });

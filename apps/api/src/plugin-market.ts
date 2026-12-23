@@ -1,3 +1,4 @@
+import providers, { type MarketSource } from '@keeco/plugins/composition/bindings/market.source';
 import {
   registerCommunityPluginCatalog,
   type ResolveCommunity
@@ -19,11 +20,8 @@ import {
   type RuntimeHostPeer
 } from '@keeco/harness';
 import {
-  parseDshMarketIndex,
   matchManifestDependency,
   importManifestPackage,
-  dshInstallSource,
-  verifyDshBundleSource,
   toBundlePackageSupply
 } from '@keeco/imports';
 import { parseManifest } from '@keeco/imports/manifest';
@@ -40,6 +38,19 @@ import {
   type StandardRevision,
   type StandardPluginService
 } from '@keeco/plugin-platform';
+
+const sources: readonly MarketSource[] = providers;
+if (
+  sources.filter((source) => source.default).length > 1 ||
+  new Set(sources.map((source) => source.id)).size !== sources.length ||
+  sources.some((source) => !/^[a-z][a-z0-9-]*$/.test(source.id))
+)
+  throw new Error('Invalid plugin market registration');
+function defaultSource() {
+  const source = sources.find((source) => source.default);
+  if (!source) throw new StandardPluginError('not_found', 'Default plugin market unavailable');
+  return source;
+}
 
 const sourceUrl = z
   .string()
@@ -291,13 +302,17 @@ export class PluginMarketAcquisition {
     };
   }
 
-  async index(actor: StandardActor, indexUrl: string) {
+  async index(actor: StandardActor, indexUrl: string, source = defaultSource()) {
+    return (await this.readIndex(actor, indexUrl, source)).index;
+  }
+
+  private async readIndex(actor: StandardActor, indexUrl: string, source: MarketSource) {
     await this.options.service.assertAction(actor, 'import');
     sourceUrl.parse(indexUrl);
     const root = await mkdtemp(join(tmpdir(), 'keeco-market-index-'));
     try {
       const options = this.optionsFor(actor, root, new Set([new URL(indexUrl).origin]));
-      return parseDshMarketIndex(
+      return source.parse(
         JSON.parse(
           (await fetchPackageBytes(new URL(indexUrl), options, 4 * 1024 * 1024)).toString('utf8')
         ),
@@ -308,12 +323,15 @@ export class PluginMarketAcquisition {
     }
   }
 
-  async import(actor: StandardActor, value: z.input<typeof installInput>) {
+  async import(
+    actor: StandardActor,
+    value: z.input<typeof installInput>,
+    provider = defaultSource()
+  ) {
     const input = installInput.parse(value);
-    const index = await this.index(actor, input.indexUrl);
-    const plugin = index.plugins.find((row) => row.name === input.name);
-    if (!plugin) throw new StandardPluginError('not_found', 'Market plugin was not found');
-    const source = dshInstallSource(plugin, input.version);
+    const index = await this.readIndex(actor, input.indexUrl, provider);
+    const source = index.select(input.name, input.version);
+    if (!source) throw new StandardPluginError('not_found', 'Market plugin was not found');
     const root = await mkdtemp(join(tmpdir(), 'keeco-market-acquisition-'));
     try {
       const origins = new Set([
@@ -328,27 +346,11 @@ export class PluginMarketAcquisition {
           origins.add('https://codeload.github.com');
       }
       const options = this.optionsFor(actor, root, origins);
-      // Raw DSH sources may declare their kernel as a dependency. It is never downloaded or loaded.
+      // Acquire source only. The market adapter validates its identity before dependency resolution.
       const raw = await acquirePluginPackage(source, { ...options, sourceOnly: true });
       const rawFiles = await readInstalledPackage(raw.root);
-      const manifest = JSON.parse(
-        Buffer.from(rawFiles.find((file) => file.path === 'package.json')!.content).toString('utf8')
-      );
-      const native = verifyDshBundleSource(source, manifest).format === 'keeco';
-      const name = native
-        ? source.name
-        : `@keeco-adapted/dsh-${createHash('sha256').update(source.name).digest('hex').slice(0, 24)}`;
-      const { buildPluginTarget, pluginTargetDigest } =
-        await import('@keeco/plugins/compatibility/dsh');
-      const digest = native ? pluginTargetDigest(rawFiles) : null;
-      const target = digest
-        ? { files: rawFiles, sourceDigest: digest, targetDigest: digest, findings: [] }
-        : buildPluginTarget({
-            files: rawFiles,
-            target: 'keeco',
-            name,
-            version: source.version
-          });
+      const target = await provider.adapt(source, rawFiles);
+      const { name } = target;
       if (!target.targetDigest)
         return {
           status: 'unsupported' as const,
@@ -427,32 +429,35 @@ export function registerPluginMarketRoutes(
       }
     }
   );
-  for (const action of ['index', 'imports'] as const)
-    app.post(`/api/v1/plugins/markets/dsh/${action}`, async (request, reply) => {
-      const actor = await options.resolveActor(request);
-      if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
-      try {
-        if (action === 'index')
-          return await market.index(actor, indexInput.parse(request.body).indexUrl);
-        return await market.import(actor, installInput.parse(request.body));
-      } catch (cause) {
-        if (
-          cause instanceof UnsupportedManifestPluginDeclaration ||
-          (cause instanceof StandardPluginError &&
-            (cause.reason === 'manifest_plugin_declaration_unsupported' ||
-              cause.reason === 'bundle_contract_required'))
-        )
-          return reply.code(400).send({ error: { code: 'invalid_package', reason: cause.reason } });
-        if (cause instanceof StandardPluginError)
-          return reply
-            .code(cause.code === 'unauthorized' ? 403 : 409)
-            .send({ error: { code: cause.code } });
-        return reply.code(400).send({
-          error: {
-            code: cause instanceof z.ZodError ? 'invalid_request' : 'market_acquisition_failed'
-          }
-        });
-      }
-    });
+  for (const source of sources)
+    for (const action of ['index', 'imports'] as const)
+      app.post(`/api/v1/plugins/markets/${source.id}/${action}`, async (request, reply) => {
+        const actor = await options.resolveActor(request);
+        if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+        try {
+          if (action === 'index')
+            return await market.index(actor, indexInput.parse(request.body).indexUrl, source);
+          return await market.import(actor, installInput.parse(request.body), source);
+        } catch (cause) {
+          if (
+            cause instanceof UnsupportedManifestPluginDeclaration ||
+            (cause instanceof StandardPluginError &&
+              (cause.reason === 'manifest_plugin_declaration_unsupported' ||
+                cause.reason === 'bundle_contract_required'))
+          )
+            return reply
+              .code(400)
+              .send({ error: { code: 'invalid_package', reason: cause.reason } });
+          if (cause instanceof StandardPluginError)
+            return reply
+              .code(cause.code === 'unauthorized' ? 403 : 409)
+              .send({ error: { code: cause.code } });
+          return reply.code(400).send({
+            error: {
+              code: cause instanceof z.ZodError ? 'invalid_request' : 'market_acquisition_failed'
+            }
+          });
+        }
+      });
   return market;
 }

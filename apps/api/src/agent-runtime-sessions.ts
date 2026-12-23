@@ -1,6 +1,6 @@
 import type { BoundSessionEntry } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { AgentPlatformError, type AgentLifecycleService } from '@keeco/plugins/agents';
+import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
 import { runSubmitSchema } from '@keeco/contracts';
 import {
   AgentRunService,

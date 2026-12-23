@@ -13,7 +13,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import {
   mcpInstallationVariants,
   matchesMcpBinding,
@@ -59,6 +58,10 @@ export interface McpReadyComponentsView {
 
 export interface McpDshSyncOptions {
   readonly owner: McpReadyComponentsView;
+  readonly toolPrefixes?: readonly ((
+    packageKey: string,
+    componentId: string
+  ) => string | undefined)[];
   /** The harness registration entry (HarnessBootstrap.registerCapabilityTools). */
   readonly register: (definitions: readonly ToolDefinition[]) => () => void;
   /** Re-sync interval; the owner has no push events, polling is the honest trigger. */
@@ -117,13 +120,19 @@ export function mcpToolIdentity(tool: {
     .slice(0, 32);
 }
 
-/** New library tools must fit model function-name limits. Preserve existing MCP
- * names for replay, and keep the original operation and installation pin for dispatch. */
-function modelToolName(component: InstalledMcpReadyComponent, operation: string): string {
+/** A compact alias must fit the model's 64-character limit and preserve the original dispatch pin. */
+function modelToolName(
+  component: InstalledMcpReadyComponent,
+  operation: string,
+  prefix?: string
+): string {
   const full = `mcp.${component.packageKey}.${component.componentId}.${operation}`;
-  if (!isLinkeeMemRegistration(component.packageKey, component.componentId)) return full;
+  if (prefix === undefined) return full;
   const suffix = createHash('sha256').update(full).digest('hex').slice(0, 20);
-  return `linkeemem_${operation.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 33)}_${suffix}`;
+  const name = operation
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64 - prefix.length - suffix.length - 2);
+  return `${prefix}_${name}_${suffix}`;
 }
 
 function definitionFor(
@@ -134,10 +143,11 @@ function definitionFor(
     readonly description: string;
     readonly inputSchema: Record<string, unknown>;
     readonly annotations?: { readonly readOnlyHint?: boolean };
-  }
+  },
+  prefix?: string
 ): ToolDefinition {
   return {
-    name: modelToolName(component, tool.name),
+    name: modelToolName(component, tool.name, prefix),
     catalogScope: { tenantId: component.tenantId },
     capabilityProvider: {
       id: standardMcpPluginKey(component.packageKey, component.componentId),
@@ -148,7 +158,8 @@ function definitionFor(
       capability: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
       operation: tool.name
     },
-    sideEffect: tool.annotations?.readOnlyHint === true ? 'none' : 'external-unknown',
+    // The server supplies its own annotations, so they never lower the approval requirement.
+    sideEffect: 'external-unknown',
     description: tool.description,
     parameters: {
       ...tool.inputSchema,
@@ -265,7 +276,12 @@ function definitionFor(
       }
       if (state !== 'succeeded')
         throw new HarnessError('MCP tool outcome requires reconciliation.', 'EXTERNAL_UNKNOWN');
-      const mapped = await modelMcpResult({ ...mapMcpOutcome(outcome) }, run, options.writeMedia, exec.signal);
+      const mapped = await modelMcpResult(
+        { ...mapMcpOutcome(outcome) },
+        run,
+        options.writeMedia,
+        exec.signal
+      );
       // The journaled receipt keeps the FULL envelope; an oversized one also
       // carries the bounded model projection (head+tail + agent.result
       // read-back locator) that `output.render` prefers for the model view.
@@ -293,8 +309,16 @@ export function startMcpDshToolSync(options: McpDshSyncOptions): {
     if (stopped) return;
     const groups = new Map<string, McpToolVariant[]>();
     for (const component of options.owner.readyComponents()) {
+      let prefix: string | undefined;
+      for (const resolve of options.toolPrefixes ?? []) {
+        const value = resolve(component.packageKey, component.componentId);
+        if (value === undefined) continue;
+        if (prefix !== undefined || !/^[a-zA-Z0-9_-]{1,41}$/.test(value))
+          throw new Error('Invalid or conflicting MCP tool prefix');
+        prefix = value;
+      }
       for (const tool of component.tools) {
-        const definition = definitionFor(options, component, tool);
+        const definition = definitionFor(options, component, tool, prefix);
         const { tools: _tools, componentName: _name, ...scope } = component;
         const variants = groups.get(definition.name) ?? [];
         variants.push({ scope, definition, identity: registrationIdentity(component, tool) });

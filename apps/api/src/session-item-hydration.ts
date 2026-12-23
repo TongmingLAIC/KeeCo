@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { localizedText, type AssetText, type SessionItemView } from '@keeco/contracts';
-import type { SessionTenantScope } from '@keeco/plugins/sessions';
-import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
+import type { SessionTenantScope } from '@keeco/session';
+import type { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
 export { hydrateSessionItems } from '@keeco/execution-plane';
@@ -104,7 +104,10 @@ export async function hydratePgSessionItems(
         ) AS intent
        FROM agent_call_correlations c WHERE (c.run_id, c.call_id) IN (
          SELECT r.id, unnest(ARRAY[m.call_id, CASE WHEN m.kind='model' THEN
-           m.receipt#>>'{result,continuedFromCallId}' END])
+           m.receipt#>>'{result,continuedFromCallId}' END] || ARRAY(
+             SELECT jsonb_array_elements_text(CASE
+               WHEN jsonb_typeof(m.receipt#>'{result,continuedFromCallIds}')='array'
+               THEN m.receipt#>'{result,continuedFromCallIds}' ELSE '[]'::jsonb END)))
          FROM ${page} JOIN agent_runs r ON ${sameSession}
          JOIN agent_call_correlations m ON m.run_id=r.id AND m.call_id=q."callId"
          WHERE r.tenant_id=$1)

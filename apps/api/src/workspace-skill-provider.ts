@@ -1,10 +1,14 @@
-import { effectiveApprovalMode, type RunRecord } from '@keeco/agent-runtime';
+import {
+  effectiveApprovalMode,
+  inheritsSessionCapabilities,
+  type RunRecord
+} from '@keeco/agent-runtime';
 import {
   parseAgentSkill,
   skillInvocationMetadata,
   STANDARD_SKILL_NAME_PATTERN
 } from '@keeco/imports';
-import type { ProjectFileToolsPort } from '@keeco/plugins/workspace-files';
+import type { ProjectFileToolsPort } from '@keeco/plugins/composition/libraries/workspace/files';
 
 const prefix = '.agents/skills';
 const sizeLimit = 64 * 1024;
@@ -32,7 +36,7 @@ export function workspaceSkillProvider(
       principal.source === 'automation' ||
       session.parentRunId ||
       run.parentRunId ||
-      run.binding.agent ||
+      !inheritsSessionCapabilities(run.binding) ||
       run.binding.agentDebug ||
       effectiveApprovalMode(run) === 'always_ask'
     )

@@ -1,5 +1,5 @@
 import { PEER_RESOURCE_CHUNK_BYTES, PEER_RESOURCE_MAX_BYTES } from '@keeco/contracts';
-import type { SessionResources } from '@keeco/plugins/sessions';
+import type { SessionResources } from '@keeco/session';
 
 export class PeerSessionResourceContent {
   private cached?: { key: string; digest: string; bytes: Uint8Array };

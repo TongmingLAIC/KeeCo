@@ -122,6 +122,7 @@ export const hostRosters = {
     'starmap',
     'system-one',
     'telegram',
+    'templates',
     'wechat',
     'wecom'
   ],
@@ -164,6 +165,7 @@ export const hostRosters = {
     'windows-share',
     'windows-system-audio',
     'windows-terminal',
+    'templates',
     'tencent-meeting',
     'whiteboard'
   ]

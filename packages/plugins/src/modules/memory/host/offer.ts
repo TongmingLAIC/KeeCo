@@ -55,6 +55,7 @@ export const previousLinkeeMemDigest =
 
 const previousDigests = new Set([
   previousLinkeeMemDigest,
+  'sha256:c52e519326313583e9c95f1c426d3079c175fffad818b2b4a787946e3a80d08c',
   // Last release before the root manifest declared the package version.
   'sha256:1f8b0e7ba4a7158304b57e8df3298167831fc90db4684abc517d84e92993ce4b',
   'sha256:7cceb95810cc423e9581819d09fa6a6b1c4a31f9244b8b4d3bd84f0403ee8efa',
@@ -89,16 +90,19 @@ export function isShippedLinkeeMemDigest(digest: string) {
 export async function installedPreviousLinkeeMem(
   service: StandardPluginService,
   actor: StandardActor,
-  revisions: readonly StandardRevision[]
+  revisions: readonly StandardRevision[],
+  installations?: Awaited<ReturnType<StandardPluginService['listInstallations']>>
 ) {
   if (!revisions.some((revision) => previousDigests.has(revision.digest))) return;
+  const rows = installations ?? (await service.listInstallations(actor, 'mcp-server'));
   const owned = new Set(
-    (await service.listInstallations(actor, 'mcp-server'))
+    rows
       .filter(
-        ({ installation }) =>
+        ({ installation, revision }) =>
           installation.scopeKind === 'user' &&
           installation.scopeId === actor.subjectId &&
-          installation.observedState !== 'tombstoned'
+          installation.observedState !== 'tombstoned' &&
+          revision.components.some(({ kind }) => kind === 'mcp-server')
       )
       .map(({ revision }) => revision.digest)
   );

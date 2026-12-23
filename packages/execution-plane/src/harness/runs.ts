@@ -1,8 +1,14 @@
-import { currentCapabilityId } from '@keeco/contracts';
+import { recoveryScope } from './recovery-scope.js';
+import { skillReader, workspaceReader, pageOpener } from '../session-tool-roles.js';
+import { canCommitResource, sessionPolicyFor } from '@keeco/plugins/composition/session-policy';
 import { boundedCatalogText } from './catalog-text.js';
 import { RetryModelSelection } from './retry-model-selection.js';
-import { sessionFinishView } from '@keeco/plugins/sessions';
-import { enableSessionContinuity } from './native-tool-bridge.js';
+import {
+  finishWithoutCondition,
+  mayFinishOnCondition,
+  sessionFinishView
+} from '@keeco/plugins/composition/finish-policy';
+import { enableSessionContinuity, enableGuidedResultPreviews } from './native-tool-bridge.js';
 import {
   isBindingIntact,
   isOnDemandSessionTool,
@@ -36,7 +42,12 @@ import {
  */
 
 import { confirmCommit } from './commit-confirmation.js';
-import { BridgeApprovalService, type BridgeApprovals } from './bridge-approvals.js';
+import {
+  BridgeApprovalService,
+  type BridgeApprovals,
+  hasLaterSteer,
+  toolProposalSeq
+} from './bridge-approvals.js';
 import { FinalAnswerPreview } from './final-answer-preview.js';
 import { withNativeToolDispatch, type NativeChildWait } from './tool-dispatch-reference.js';
 import { resumeHostInterruptedModel } from './native-host-recovery.js';
@@ -57,11 +68,11 @@ import {
 } from './session-plugin-lifecycle.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
-import { nativeFinalizationRefusal } from './plan-progress.js';
+import { conditionalFinishHint, finishRefusal } from './conditional-finish.js';
 import { visibleFileReads } from './project-operations.js';
 import { PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
 import { runtimeReminders } from './runtime-notices.js';
-import { suggestedReadTools } from './lookup.js';
+import { latestUserText, suggestedReadTools } from './lookup.js';
 import {
   contextOverflowRecovery,
   confirmedContextOverflow,
@@ -76,11 +87,17 @@ import {
   hasDiscoveryFilter,
   discoverContinuedTools,
   toolAvailabilityRefusal,
+  registerToolVisibility,
   NativeToolVisibility
 } from './tool-visibility.js';
 import { applySessionStrategies } from './session-strategies.js';
-import { boundProductSummaries, capabilityContexts } from './capability-context.js';
 import {
+  boundProductSummaries,
+  capabilityContexts,
+  searchableProducts
+} from './capability-context.js';
+import {
+  outputContinuationSeqs,
   receiptUsageToRuntime,
   runtimeUsageToReceipt,
   replayBlocks,
@@ -126,6 +143,7 @@ import {
   type SessionPersistence,
   type SessionStore
 } from '@keeco/harness/runtime/session';
+import { toolInputChanged } from '@keeco/harness/runtime/tools';
 import type {
   ToolDefinition,
   ToolExecutionResult,
@@ -170,6 +188,7 @@ import type {
 import {
   cancelledStreamedReadReceipt,
   AcceptRunInputRefusalError,
+  LateWriteError,
   isRunInputProcessed,
   foldInputProcessing
 } from '@keeco/harness';
@@ -294,7 +313,10 @@ export interface AgentRunStartInput {
     runId: string,
     open: (resourceId: string, url: string) => Promise<boolean>
   ) => Promise<void>;
-  readonly plainReplyContinuation?: (runId: string) => Promise<string | undefined>;
+  readonly plainReplyContinuation?: (
+    runId: string,
+    reply: { agent: Agent; callId: string; summary: string; signal: AbortSignal }
+  ) => Promise<string | undefined>;
   /** Trusted resource owner captured for this hold, never a browser or model field. */
   readonly toolPreparation?: BridgeToolPreparation;
   /** Generation captured with the binding at routing; never re-read for an old holder. */
@@ -477,12 +499,16 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  readonly decisionPrincipal?: import('@keeco/agent-runtime').ExecutionPrincipal;
   readonly retrySelection?: RetryModelSelection;
   readonly confirmedInputs: Set<string>;
+  steerPending?: boolean;
+  steerChanged: AbortController;
   /** Ephemeral display attribution, separate from sealed execution/adoption evidence. */
   contextAttribution?: NativeContextAttribution;
   readonly waitForChild?: NativeChildWait;
   readParent?: { modelCallId: string; requestDigest: string } | undefined;
+  readBoundarySeq?: number | undefined;
   replayedReads?: Set<string> | undefined;
   readonly singleApprovalCapability?: string;
   readonly toolPreparation?: BridgeToolPreparation;
@@ -490,6 +516,8 @@ interface LiveHold {
   stopRenewal?: () => void;
   cancellationReadError?: string;
   readonly ownership: SessionOwnershipRecord;
+  /** Set once the loop exists. */
+  agent?: Agent;
   readonly leaseMs: number;
   readonly compact?: import('./run-compaction.js').NativeRunCompaction;
   /** Read optimization only; durable proof and CAS remain the authority. */
@@ -497,6 +525,8 @@ interface LiveHold {
   toolRecovery?:
     | {
         readonly call?: CallCorrelationRecord;
+        /** The one call without a receipt that recovery may dispatch: a finish waiting for its condition. */
+        readonly finish?: string;
         readonly reviewedResourceInputIds?: readonly string[];
         consumed?: boolean;
       }
@@ -594,6 +624,16 @@ function quarantineUnconfirmedCommit(hold: LiveHold, agent: Agent, cause: unknow
   agent.cancel({ kind: 'disposed' }, { keepInbox: true });
 }
 
+/** An unwritten receipt leaves its call in flight, which blocks settlement for
+ * good, so the hold is given up and recovery takes the run over. A lost fence
+ * means another holder already has it. */
+function recordLateWrite(hold: LiveHold, callId: string, cause: unknown): void {
+  hold.lateWrites.push({ callId, cause: String(cause), at: new Date() });
+  if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+  if (hold.agent && !(cause instanceof LateWriteError))
+    quarantineUnconfirmedCommit(hold, hold.agent, cause);
+}
+
 /** Bounded `session-seq-stale` retries for one input acceptance (P06). */
 const MAX_ACCEPT_ATTEMPTS = 3;
 
@@ -680,13 +720,21 @@ export class AgentRunBridge {
         const decision = await next();
         if (decision.kind === 'deny' || decision.kind === 'cancel' || !exec.agent) return decision;
         const hold = this.holds.get(String(exec.agent.id));
+        const tools = generation.internalContext().get('tools') as ToolRuntime;
+        const callId = `tool:${exec.callId}`;
+        if (hold && !hold.lost && tools.dispatchFacts(exec)?.prepares) {
+          // A replay repeats the recorded call. Preparing "one hour later" again would move it twice.
+          const recorded = (await ledger.loadCorrelations(hold.ownership.runId, [callId])).find(
+            (call) => call.callId === callId
+          )?.intent;
+          if (recorded) tools.bindArguments(exec, recorded.arguments);
+        }
         const ownerPreparation = hold?.toolPreparation ?? preparation;
         if (!ownerPreparation) return decision;
         if (!hold || hold.lost || !hold.executionSeal)
           return { kind: 'deny', reason: 'native_tool_preparation_context_required' };
         const signal = AbortSignal.any([exec.signal, hold.abort.signal]);
         if (signal.aborted) return { kind: 'cancel' };
-        const callId = `tool:${exec.callId}`;
         // Receipts and uncertain/in-flight dispatches retain their ledger replay
         // semantics. Never ask for a fresh connection to consume an existing fact.
         if (
@@ -695,9 +743,7 @@ export class AgentRunBridge {
         )
           return decision;
         if (signal.aborted || hold.lost) return { kind: 'cancel' };
-        const facts = (generation.internalContext().get('tools') as ToolRuntime).dispatchFacts(
-          exec
-        );
+        const facts = tools.dispatchFacts(exec);
         if (
           !facts?.executionPin ||
           !exec.arguments ||
@@ -732,7 +778,7 @@ export class AgentRunBridge {
       const context = generation.internalContext();
       this.detachApproval = context.provide(
         'approval',
-        new BridgeApprovalService(this.holds, approvals)
+        new BridgeApprovalService(this.holds, approvals, this.ledger)
       );
     } else this.detachApproval = null;
   }
@@ -820,14 +866,23 @@ export class AgentRunBridge {
       createdAt: input.ownership.createdAt
     };
     let compactionPolicy = this.generation.internalContext().get('contextPolicy');
+    const binding =
+      input.executionBinding && isBindingIntact(input.executionBinding)
+        ? input.executionBinding
+        : undefined;
     const hold: LiveHold = {
+      ...(binding &&
+      binding.principal.tenantId === ownership.tenantId &&
+      claim.executionSeal?.bindingDigest === binding.closureDigest
+        ? { decisionPrincipal: binding.principal }
+        : {}),
       confirmedInputs: new Set(),
-      ...(input.executionBinding?.model &&
-      !input.executionBinding.agent &&
-      !input.executionBinding.principal.delegatedBy &&
-      input.executionBinding.principal.subject.kind === 'user' &&
-      isBindingIntact(input.executionBinding)
-        ? { retrySelection: new RetryModelSelection(input.executionBinding) }
+      steerChanged: new AbortController(),
+      ...(binding?.model &&
+      !binding.agent &&
+      !binding.principal.delegatedBy &&
+      binding.principal.subject.kind === 'user'
+        ? { retrySelection: new RetryModelSelection(binding) }
         : {}),
       ...(input.executionBinding?.goalOperation
         ? { singleApprovalCapability: input.executionBinding.goalOperation.capability }
@@ -916,6 +971,8 @@ export class AgentRunBridge {
       const setup = async (agentCtx: Context, agent: Agent): Promise<void> => {
         if (input.sessionContext && input.executionBinding?.sessionContinuityVersion === 1)
           enableSessionContinuity(agent);
+        if (input.sessionContext && input.executionBinding?.sessionGuidanceVersion === 3)
+          enableGuidedResultPreviews(agent);
         if (this.approvals) {
           agentCtx.tools.guard(() =>
             typeof agentCtx.get('approval')?.check === 'function'
@@ -959,31 +1016,68 @@ export class AgentRunBridge {
             }
           });
         }
+        const offersConditionalFinish =
+          mayFinishOnCondition(input.sessionContext) &&
+          !!input.executionBinding?.tools.some((tool) => tool.capability === 'agent.finish');
+        const settlesTurn = (schema: ToolSchema) =>
+          !!agentCtx.tools.get(schema.name, agent)?.output.settles;
+        const modelSchema = (schema: ToolSchema): ToolSchema => {
+          const pin = (agentCtx.get('tools') as ToolRuntime | undefined)?.get(
+            schema.name,
+            agent
+          )?.executionPin;
+          const selected = input.executionBinding?.goalOperation;
+          if (selected?.arguments && pin?.capability === selected.capability)
+            return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
+          // Fixed-operation tools have no operation argument to constrain.
+          if (!pin || pin.operation !== undefined) return schema;
+          const sealed = input.executionBinding!.tools.find(
+            (tool) => tool.capability === pin.capability
+          );
+          if (!sealed) return schema;
+          const view =
+            pin.capability === 'agent.finish'
+              ? sessionFinishView(
+                  schema,
+                  input.sessionContext,
+                  input.executionBinding?.sessionContinuityVersion
+                )
+              : schema;
+          return {
+            ...view,
+            ...(offersConditionalFinish && settlesTurn(schema)
+              ? { description: view.description + conditionalFinishHint }
+              : {}),
+            parameters: modelFacingToolSchema(view.parameters, sealed)
+          };
+        };
         const visibility =
           input.sessionContext &&
           input.executionBinding?.tools.some((tool) => tool.capability === 'tools.load')
             ? new NativeToolVisibility(
-                [
-                  ...(input.sessionContext.executionOptions?.initialTools ?? []),
-                  ...agentCtx.tools
-                    .definitions(agent)
-                    .filter(
-                      (tool) =>
-                        tool.initiallyVisible === true &&
-                        !input.executionBinding?.tools.some(
-                          (pin) =>
-                            isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
-                            pin.capability === tool.executionPin?.capability
-                        )
-                    )
-                    .map((tool) => tool.name)
-                ],
-                (name) => agentCtx.tools.get(name, agent)
+                input.sessionContext.visibleToolNames ??
+                  input.sessionContext.executionOptions?.initialTools,
+                (name) => agentCtx.tools.get(name, agent),
+                modelSchema,
+                agentCtx.tools
+                  .definitions(agent)
+                  .filter(
+                    (tool) =>
+                      tool.initiallyVisible === true &&
+                      !input.executionBinding?.tools.some(
+                        (pin) =>
+                          isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
+                          pin.capability === tool.executionPin?.capability
+                      )
+                  )
+                  .map((tool) => tool.name)
               )
             : undefined;
+        let restoreSources: (() => void) | undefined;
         if (visibility) {
+          registerToolVisibility(agent, visibility);
           if (resume)
-            visibility.restore(
+            restoreSources = visibility.restore(
               await this.ledger.loadCorrelations(ownership.runId),
               ownership.runtimeSessionId
             );
@@ -991,6 +1085,7 @@ export class AgentRunBridge {
             if (result.isError || !dispatched || exec.parent) return;
             const facts = agentCtx.tools.dispatchFacts(exec);
             if (!facts?.executionPin) return;
+            visibility.touch(facts.name);
             visibility.observeDiscovery(
               facts.name,
               {
@@ -998,7 +1093,8 @@ export class AgentRunBridge {
                 sideEffect: facts.sideEffect,
                 arguments: exec.arguments as Record<string, unknown>
               },
-              result.value
+              result.value,
+              exec.callId
             );
           });
         }
@@ -1042,6 +1138,13 @@ export class AgentRunBridge {
             );
           }
         }
+        restoreSources?.();
+        const recovery = () =>
+          recoveryScope(
+            input.sessionContext,
+            agent.session.workingEvents(),
+            (name) => agentCtx.tools.get(name, agent) ?? deferred?.definitions.get(name)
+          );
         const canProject = (definition: ToolDefinition | undefined) => {
           if (
             definition?.executionPin &&
@@ -1085,7 +1188,7 @@ export class AgentRunBridge {
             ...controlledPlugins,
             ...initialTools,
             'catalog.consult',
-            'skill.read'
+            ...(skillReader ? [skillReader] : [])
           ]);
           const fileTools = binding.onDemandPluginContext
             ? []
@@ -1109,9 +1212,21 @@ export class AgentRunBridge {
               canProject(tool)
             );
           };
-          const suggested = allowSuggestions ? suggestedReadTools(events).filter(safeRead) : [];
+          const suggested = allowSuggestions
+            ? suggestedReadTools(events, binding.sessionGuidanceVersion === 3).filter(safeRead)
+            : [];
+          const next = allowSuggestions
+            ? (
+                visibility?.candidates(events, suggested, input.sessionContext?.visibleToolNames) ??
+                []
+              ).filter((name) => canProject(agentCtx.tools.get(name, agent)))
+            : [];
           const selection =
-            allowSuggestions && input.sessionContext && !suggested.length && assembly.signal
+            !next.length &&
+            allowSuggestions &&
+            input.sessionContext &&
+            !suggested.length &&
+            assembly.signal
               ? agentCtx.get('readSourceSelection')
               : undefined;
           if (selection && assembly.signal) {
@@ -1128,7 +1243,7 @@ export class AgentRunBridge {
               ...(await selection.select(agent, binding.principal, events, assembly.signal, check))
             );
           }
-          const continued = [...new Set([...(continuedNames ?? []), ...suggested])];
+          const primary = [...new Set([...(continuedNames ?? []), ...suggested])];
           const requested = [
             ...fileTools,
             ...pluginNames,
@@ -1136,15 +1251,19 @@ export class AgentRunBridge {
             ...((binding.onDemandPluginContext
               ? visibility?.loadedTools()
               : visibility?.automaticTools()) ?? []),
-            ...continued
+            ...primary
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
             requested.push('catalog.consult');
-          if (catalog.some((c) => c.file)) requested.push('workspace.files.read');
-          if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
-            requested.push('skill.read');
+          if (workspaceReader && catalog.some((c) => c.file)) requested.push(workspaceReader);
+          if (
+            skillReader &&
+            (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
+          )
+            requested.push(skillReader);
+          const optional = new Set(next.filter((name) => !requested.includes(name)));
           const visible = await discoverContinuedTools(
-            [...new Set(requested)],
+            [...new Set([...requested, ...optional])],
             binding,
             ownership.runId,
             (name) => agentCtx.tools.get(name, agent),
@@ -1155,7 +1274,8 @@ export class AgentRunBridge {
             allowSuggestions,
             controlled,
             visible,
-            continued: continued.filter((name) => visible.has(name)),
+            optional,
+            continued: [...primary, ...optional].filter((name) => visible.has(name)),
             events,
             catalog,
             productSummaries: products ? boundProductSummaries(products, binding, registered) : [],
@@ -1179,38 +1299,37 @@ export class AgentRunBridge {
         ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
+          const scope = recovery();
           const eligible = schemas.filter((schema) => {
+            if (scope && !scope(scopedTools?.get(schema.name, agent))) return false;
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
             return canProject(scopedTools?.get(schema.name, agent));
           });
-          const visible = visibility
-            ? visibility.project(eligible, surface?.visible, record)
-            : eligible;
-          return visible.map((schema) => {
-            const pin = scopedTools?.get(schema.name, agent)?.executionPin;
-            const selected = input.executionBinding?.goalOperation;
-            if (selected?.arguments && pin?.capability === selected.capability)
-              return { ...schema, parameters: selectedToolArgumentsSchema(selected.arguments) };
-            // Fixed-operation tools have no operation argument to constrain.
-            if (!pin || pin.operation !== undefined) return schema;
-            const sealed = input.executionBinding!.tools.find(
-              (tool) => tool.capability === pin.capability
-            );
-            if (!sealed) return schema;
-            const view =
-              pin.capability === 'agent.finish'
-                ? sessionFinishView(
-                    schema,
-                    input.sessionContext,
-                    input.executionBinding?.sessionContinuityVersion
-                  )
-                : schema;
-            return { ...view, parameters: modelFacingToolSchema(view.parameters, sealed) };
-          });
+          const projected = visibility
+            ? visibility.project(eligible, surface?.visible, record, surface?.optional)
+            : eligible.map(modelSchema);
+          return offersConditionalFinish && projected.some(settlesTurn)
+            ? projected
+            : projected.map((schema) =>
+                schema.name === 'agent.finish' ? finishWithoutCondition(schema) : schema
+              );
         };
         const mode = input.sessionContext?.executionOptions?.taskMode;
         const binding = input.executionBinding;
+        if (input.sessionContext)
+          agentCtx.tools.guardAvailability(async (_exec, facts) => {
+            const scope =
+              (!hold.toolRecovery || isNativeAvailabilityRefusal(hold.toolRecovery.call)) &&
+              recovery();
+            if (scope && !scope(facts))
+              return {
+                kind: 'deny',
+                reason:
+                  '当前操作受阻。请在已有资源范围内修正调用，或说明阻塞原因。未获新指示前不能换用其他来源或执行渠道。',
+                info: { name: 'RecoveryScopeError', code: 'RECOVERY_SCOPE_RESTRICTED' }
+              };
+          });
         if (binding?.sessionGuidanceVersion !== undefined) {
           agentCtx.tools.guardAvailability(async (exec, facts) => {
             const modeAllowed = taskModeAllowsTool(mode, facts);
@@ -1257,6 +1376,17 @@ export class AgentRunBridge {
             if (recheckRefusal) throw new Error('native_tool_refusal_receipt_mismatch');
           });
         }
+        const adoptToolSteers = async (agent: Agent, signal: AbortSignal, provisional = false) => {
+          if (!provisional) hold.steerPending = false;
+          const pending = await this.ledger.loadRunInputs(ownership.runId);
+          for (const entry of pending) {
+            if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
+            if (provisional) return;
+            signal.throwIfAborted();
+            await this.handPersistedInputToLoop(hold, agent, entry, 'steer');
+          }
+          return pending;
+        };
         agentCtx.on('tools/pre-execute', async (exec, next) => {
           const facts = agentCtx.tools.dispatchFacts(exec);
           if (binding?.sessionGuidanceVersion === undefined && !taskModeAllowsTool(mode, facts)) {
@@ -1267,15 +1397,40 @@ export class AgentRunBridge {
             );
           }
           if (!exec.agent || hold.toolRecovery) return next();
-          const pending = await this.ledger.loadRunInputs(ownership.runId);
-          for (const entry of pending) {
-            if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
-            // Adopt a pending human correction only at a committed tool boundary.
-            if (facts?.confirmStreamingRead) return { kind: 'cancel' };
-            exec.signal.throwIfAborted();
-            await this.handPersistedInputToLoop(hold, exec.agent, entry, 'steer');
-          }
+          if (
+            facts?.confirmStreamingRead &&
+            (!this.ledger.recordStreamedReadReceipt || hold.readBoundarySeq === undefined)
+          )
+            return { kind: 'cancel' };
+          const inputs = await adoptToolSteers(
+            exec.agent,
+            exec.signal,
+            !!facts?.confirmStreamingRead
+          );
+          if (!inputs) return { kind: 'cancel' };
+          const proposal = toolProposalSeq(exec.agent, exec.rootCallId);
+          if (
+            exec.name !== 'agent.finish' &&
+            proposal !== undefined &&
+            hasLaterSteer(inputs, proposal)
+          )
+            return toolInputChanged();
           return next();
+        });
+        agentCtx.on('tools/commit', async (exec, result) => {
+          // An input may end an approval before a body starts.
+          if (
+            (hold.steerPending ||
+              result.error?.info?.code === 'TOOL_INPUT_CHANGED' ||
+              (result.error?.info?.code === 'ABORTED' &&
+                agentCtx.tools.dispatchFacts(exec)?.confirmStreamingRead)) &&
+            exec.agent &&
+            !exec.parent &&
+            !hold.toolRecovery &&
+            !exec.signal.aborted &&
+            !result.concludesTurn
+          )
+            await adoptToolSteers(exec.agent, exec.signal);
         });
         // A sealed non-session run (including device delegation) has the same
         // capability ceiling. An empty tool binding must not inherit global tools.
@@ -1315,7 +1470,14 @@ export class AgentRunBridge {
                 last.data.message.content.some((block) => block.type === 'tool-call')
               )
                 return;
-              const message = await check(ownership.runId);
+              const message = await check(ownership.runId, {
+                agent,
+                callId: last.data.message.id,
+                summary: last.data.message.content
+                  .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+                  .join(''),
+                signal
+              });
               signal.throwIfAborted();
               if (message)
                 agent.steer(
@@ -1375,6 +1537,7 @@ export class AgentRunBridge {
             ) {
               const surface = await surfaceFor(context);
               result.tools = projectTools(result.tools, surface);
+              const tools = new Set(result.tools.map((tool) => tool.name));
               const preferred =
                 surface?.allowSuggestions &&
                 context.signal &&
@@ -1400,21 +1563,27 @@ export class AgentRunBridge {
                 !input.sessionContext?.parentRunId &&
                 nativeReferenceInstructions(result.contexts, ownership.runId);
               if (instruction) result.sections.push({ ...instruction, interpolate: false });
+              if (visibility?.omitted.length && tools.has('tools.load'))
+                result.contexts.push({
+                  name: 'session_unloaded_tools',
+                  interpolate: false,
+                  text:
+                    'These operations are available, but their definitions did not fit this request. Load the one you need by exact name with tools.load: ' +
+                    visibility.omitted.join(', ')
+                });
               if (surface && input.executionBinding?.onDemandPluginContext) {
-                const tools = new Set(result.tools.map((tool) => tool.name));
-                const skills = tools.has('skill.read')
-                  ? surface.catalog.flatMap((entry) =>
-                      entry.kind === 'skill' ? [{ ...entry, kind: entry.kind }] : []
-                    )
-                  : [];
+                const skills =
+                  skillReader && tools.has(skillReader)
+                    ? surface.catalog.flatMap((entry) =>
+                        entry.kind === 'skill' ? [{ ...entry, kind: entry.kind }] : []
+                      )
+                    : [];
                 result.contexts.push(
                   ...capabilityContexts(
-                    tools.has('catalog.search') && tools.has('tools.load')
-                      ? [...skills, ...surface.productSummaries]
-                      : skills,
-                    surface.query,
+                    [...skills, ...searchableProducts(surface.productSummaries, tools)],
+                    [latestUserText(surface.events), surface.query].filter(Boolean).join('\n'),
                     preferred,
-                    tools.has('catalog.search')
+                    tools
                   )
                 );
               } else if (surface) {
@@ -1426,10 +1595,10 @@ export class AgentRunBridge {
                     .filter((c) => c.kind === kind)
                     .flatMap((c) => {
                       const tool = c.file
-                        ? 'workspace.files.read'
+                        ? workspaceReader
                         : kind === 'agent'
                           ? 'catalog.consult'
-                          : 'skill.read';
+                          : skillReader;
                       if (!result.tools.some((t) => t.name === tool)) return [];
                       return [
                         {
@@ -1474,9 +1643,11 @@ export class AgentRunBridge {
               );
               const reminders = {
                 runId: ownership.runId,
+                briefLookups: binding?.sessionGuidanceVersion === 3 && !!surface?.allowSuggestions,
                 calls,
                 humanInputTools,
                 reportProgress: !input.sessionContext?.parentRunId,
+                sessionEvents: agent?.session.workingEvents() ?? [],
                 lookupEvents:
                   surface &&
                   !input.sessionContext?.parentRunId &&
@@ -1521,7 +1692,13 @@ export class AgentRunBridge {
               await hold.compact!({
                 runId: ownership.runId,
                 session: agent.session,
-                signal
+                signal,
+                ...(visibility
+                  ? {
+                      toolDefinitionGrowth: visibility.growth(),
+                      onInputCapacity: (bytes: number) => visibility.fitWithin(bytes)
+                    }
+                  : {})
               });
             return next();
           });
@@ -1716,6 +1893,7 @@ export class AgentRunBridge {
                   this.ledger,
                   async (call, execute) => {
                     if (
+                      typeof call !== 'string' &&
                       isNativeAvailabilityRefusal(call) &&
                       (!input.executionBinding ||
                         hold.executionSeal?.bindingDigest !==
@@ -1723,10 +1901,15 @@ export class AgentRunBridge {
                         !isBindingIntact(input.executionBinding))
                     )
                       throw new Error('native_tool_receipt_consumption_blocked');
-                    const recovery: NonNullable<LiveHold['toolRecovery']> = {
-                      call,
-                      ...(!call.receipt ? { reviewedResourceInputIds: [...plan.restored] } : {})
-                    };
+                    const recovery: NonNullable<LiveHold['toolRecovery']> =
+                      typeof call === 'string'
+                        ? { finish: call }
+                        : {
+                            call,
+                            ...(!call.receipt
+                              ? { reviewedResourceInputIds: [...plan.restored] }
+                              : {})
+                          };
                     hold.toolRecovery = recovery;
                     try {
                       const result = await execute();
@@ -1750,6 +1933,7 @@ export class AgentRunBridge {
             setup
           });
       const ownedHandle = handle;
+      hold.agent = ownedHandle.agent;
       this.handles.add(ownedHandle);
       if (this.closing) throw new Error('run_bridge_closed');
       if (hold.cancelled) {
@@ -1825,11 +2009,12 @@ export class AgentRunBridge {
       }
       if (resume && recoverable.size && input.restoreBrowserPage) {
         await input.restoreBrowserPage(ownership.runId, async (resourceId, url) => {
+          if (!pageOpener) throw new Error('browser_open_refused');
           const tools = ownedHandle.agent.ctx.get('tools') as ToolRuntime;
           const result = await tools.execute({
             agent: ownedHandle.agent,
             signal: hold.abort.signal,
-            name: 'browser.open',
+            name: pageOpener,
             callId: ToolCallId(`restore-browser-${resourceId}`),
             arguments: { url }
           });
@@ -1840,7 +2025,12 @@ export class AgentRunBridge {
       for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
         if (proof.completed.has(pending.inputId)) {
           await confirmProcessedInput(this.ledger, hold, pending.inputId);
-        } else if (pending.deliveryBoundary !== 'tool' || pending.sessionEventSeq !== undefined)
+        } else if (
+          pending.deliveryBoundary !== 'tool' ||
+          pending.sessionEventSeq !== undefined ||
+          // A recovered batch has just reached the boundary this input was waiting for.
+          toolRecovery
+        )
           await this.handPersistedInputToLoop(
             hold,
             ownedHandle.agent,
@@ -2315,9 +2505,17 @@ export class AgentRunBridge {
       throw new Error(
         `input_reconciliation_required: ${inputId} has legacy processing without durable turn proof`
       );
-    // Arrival neither appends runtime context nor wakes the driver. The next
-    // tool-start hook consumes this durable record, including after restart.
-    if (recorded.deliveryBoundary === 'tool') return 'delivered';
+    if (recorded.deliveryBoundary === 'tool') {
+      if (recorded.sessionEventSeq === undefined) {
+        hold.steerPending = true;
+        if (recorded.created) {
+          const previous = hold.steerChanged;
+          hold.steerChanged = new AbortController();
+          previous.abort();
+        }
+      }
+      return 'delivered';
+    }
     await this.handPersistedInputToLoop(
       hold,
       run.agent,
@@ -2497,6 +2695,7 @@ function attachDurableToolDispatch(
         throw new Error('native_tool_log_unconfirmed', { cause });
       });
   };
+  const superseded = new WeakSet<object>();
   const detachDispatch = ctx.on('tools/execute', async (exec, next) => {
     const sessionId = exec.agent?.id;
     if (!sessionId) return next(); // Non-agent callers retain their own authority.
@@ -2510,14 +2709,11 @@ function attachDurableToolDispatch(
     const attemptId = `tool:${ownership.runId}:${exec.callId}`;
     const recovery = hold.toolRecovery;
     const original = recovery?.call;
-    if (recovery && original?.callId !== callId)
+    if (recovery && original?.callId !== callId && recovery.finish !== callId)
       throw new Error('native_tool_recovery_dispatch_forbidden');
     const capability = facts.executionPin?.capability;
     const atomicResource =
-      !!ledger.commitResourceResult &&
-      !!hold.executionSeal &&
-      (currentCapabilityId(capability ?? '') === 'workspace.files.write' ||
-        capability === 'memory.write');
+      !!ledger.commitResourceResult && !!hold.executionSeal && canCommitResource(capability);
     // A completed call can predate the marker and carries its original
     // declaration even though receipt replay does not request permission again.
     const declaration = original?.receipt
@@ -2535,7 +2731,21 @@ function attachDurableToolDispatch(
       (!original || original.intent?.childWait === 'session-plan-v1');
     if (childWait && tools.executionMode(exec).kind !== 'exclusive')
       throw new Error('session_plan_exclusive_boundary_required');
+    const finalizing = (capability ?? exec.name) === 'agent.finish';
+    const proposal = facts.confirmStreamingRead
+      ? hold.readBoundarySeq
+      : exec.agent && !streamedRead
+        ? toolProposalSeq(exec.agent, exec.rootCallId)
+        : undefined;
+    const finishProposalSeq = original?.receipt
+      ? original.intent?.finishProposalSeq
+      : finalizing
+        ? proposal
+        : undefined;
+    if (finalizing && !original?.receipt && finishProposalSeq === undefined)
+      throw new Error('native_finish_proposal_required');
     const intent = {
+      ...(finishProposalSeq !== undefined ? { finishProposalSeq } : {}),
       ...(childWait ? { childWait: 'session-plan-v1' as const } : {}),
       ...(streamedRead ? { streamedRead } : {}),
       ...(atomicResource &&
@@ -2545,6 +2755,10 @@ function attachDurableToolDispatch(
         : {}),
       ...(declaration ? { applicationDeclaration: declaration } : {}),
       arguments: exec.arguments as Record<string, unknown>,
+      ...(facts.requestedArguments ? { requestedArguments: facts.requestedArguments } : {}),
+      ...(original?.receipt && original.intent?.notDispatched
+        ? { notDispatched: true as const }
+        : {}),
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts.display ? { display: facts.display } : {}),
       ...(facts.activity ? { activity: facts.activity } : {}),
@@ -2552,9 +2766,12 @@ function attachDurableToolDispatch(
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
     if (exec.agent) await flushCall(hold, exec.agent);
+    if (facts.confirmStreamingRead && (proposal === undefined || !ledger.recordStreamedReadReceipt))
+      throw new Error('native_streamed_read_fence_required');
     const begin = await ledger
       .beginDispatch({
         ...(original?.receipt ? { replayOnly: true } : {}),
+        ...(!finalizing && proposal !== undefined ? { toolProposalSeq: proposal } : {}),
         ...(recovery?.reviewedResourceInputIds
           ? { reviewedResourceInputIds: recovery.reviewedResourceInputIds }
           : {}),
@@ -2583,6 +2800,16 @@ function attachDurableToolDispatch(
       if (!result.isError && result.concludesTurn) (exec as ToolRunContext).concludeTurn();
       return result;
     }
+    if (begin.state === 'refused' && begin.reason === 'tool-input-changed') {
+      // The run lock saw a steer after the policy check. Commit a refusal, never a body intent.
+      superseded.add(exec);
+      const { reason, info } = toolInputChanged();
+      return {
+        isError: true,
+        error: { message: reason, info },
+        content: [{ type: 'text', text: `Error: ${reason}` }]
+      };
+    }
     if (begin.state !== 'new')
       throw Object.assign(
         new Error(begin.state === 'refused' ? begin.reason : `native_tool_${begin.state}`),
@@ -2602,30 +2829,29 @@ function attachDurableToolDispatch(
     exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
     let receiptAttempted = false;
     try {
-      const finalizing = (capability ?? exec.name) === 'agent.finish';
       const finalizationRefusal = finalizing
-        ? nativeFinalizationRefusal(
-            ownership.runId,
-            await progressCorrelations(ledger, ownership.runId),
-            exec.callId
-          )
-        : null;
+        ? finishRefusal({
+            runId: ownership.runId,
+            calls: await progressCorrelations(ledger, ownership.runId),
+            callId: exec.callId,
+            args: exec.arguments,
+            settles: (tool, args, value) =>
+              tools.get(tool, exec.agent)?.output.settles?.(args, value) === true,
+            interrupted:
+              !!exec.agent?.inbox.nextStep.length ||
+              hasLaterSteer(await ledger.loadRunInputs(ownership.runId), proposal ?? Infinity)
+          })
+        : undefined;
       if (finalizationRefusal) {
-        const result: ToolExecutionResult = {
-          isError: true,
-          error: {
-            message: finalizationRefusal,
-            info: { name: 'FinalizationBatchInvalid', code: 'finalization_batch_invalid' }
-          },
-          content: [{ type: 'text', text: finalizationRefusal }]
-        };
+        const { outcome, result } = finalizationRefusal;
         receiptAttempted = true;
         await commitDispatchReceipt(ledger, record, {
-          outcome: 'failed',
+          outcome,
           toolResultVersion: 'native-tool-result-v1',
           result,
-          reason: finalizationRefusal
+          reason: result.error.message
         });
+        if (recovery) recovery.consumed = true;
         return result;
       }
       const execute = async (): Promise<DispatchReceipt> => {
@@ -2655,14 +2881,13 @@ function attachDurableToolDispatch(
               )
             : await next()
         );
-        const phase = capability?.startsWith('browser.')
-          ? 'browser'
-          : capability?.startsWith('memory.')
-            ? 'memory'
-            : capability === 'agent.plan'
-              ? 'planning'
-              : capability === 'agent.finish'
-                ? 'output'
+        const phase =
+          capability === 'agent.plan'
+            ? 'planning'
+            : capability === 'agent.finish'
+              ? 'output'
+              : capability
+                ? sessionPolicyFor(capability)?.phase
                 : undefined;
         if (phase)
           timing?.({
@@ -2724,7 +2949,15 @@ function attachDurableToolDispatch(
           }
         }
         receiptAttempted = true;
-        await commitDispatchReceipt(ledger, record, receipt);
+        if (facts.confirmStreamingRead) {
+          const proposed = receipt;
+          receipt = await confirmCommit(() =>
+            ledger.recordStreamedReadReceipt!(record, proposed, proposal!)
+          );
+        } else if (finalizing && receipt.outcome === 'succeeded') {
+          const proposed = receipt;
+          receipt = await confirmCommit(() => ledger.recordFinishReceipt(record, proposed));
+        } else await commitDispatchReceipt(ledger, record, receipt);
       }
       if (recovery) recovery.consumed = true;
       const result = receipt.result as ToolExecutionResult;
@@ -2765,7 +2998,7 @@ function attachDurableToolDispatch(
     }
   });
   const detachRefusal = ctx.on('tools/commit', async (exec, result, state) => {
-    if (state.dispatched || !exec.agent) return;
+    if ((state.dispatched && !superseded.has(exec)) || !exec.agent) return;
     const hold = holds.get(exec.agent.id);
     if (!hold || hold.lost) throw new Error('native_tool_writer_required');
     // Only failures may bypass execution. Persist their exact model-facing
@@ -2780,6 +3013,7 @@ function attachDurableToolDispatch(
     const original = recovery?.call;
     if (
       recovery &&
+      recovery.finish !== callId &&
       (original?.callId !== callId ||
         original?.providerOrTool !== exec.name ||
         !isDeepStrictEqual(original?.intent?.arguments, exec.arguments))
@@ -2804,6 +3038,7 @@ function attachDurableToolDispatch(
         : {
             ...(declaration ? { applicationDeclaration: declaration } : {}),
             arguments: exec.arguments as Record<string, unknown>,
+            ...(facts?.requestedArguments ? { requestedArguments: facts.requestedArguments } : {}),
             notDispatched: true as const,
             // An unknown-tool refusal has no executable definition. Record that
             // absence explicitly; this receipt can never authorize a dispatch.
@@ -2817,7 +3052,7 @@ function attachDurableToolDispatch(
           };
     // A refusal can also outlive its writer. Persist the matching call before the receipt.
     const agent = exec.agent;
-    if (!recovery) await flushCall(hold, agent);
+    if (!original) await flushCall(hold, agent);
     const unconfirmed = (cause: unknown): never => {
       quarantineUnconfirmedCommit(hold, agent, cause);
       throw cause;
@@ -3104,6 +3339,7 @@ function attachDurableDispatch(
         }
       }
       if (isAgentLoopRequest(options)) {
+        hold.readBoundarySeq = deferModelEntry ? options.requestBoundary?.seq : undefined;
         hold.readParent =
           deferModelEntry && modelInput
             ? { modelCallId: callId, requestDigest: modelInput.requestDigest }
@@ -3455,27 +3691,19 @@ function attachDurableDispatch(
             if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
             settled.finish = chunk.reason;
             if (
-              chunk.reason.kind === 'stop' &&
+              ['stop', 'max-tokens'].includes(chunk.reason.kind) &&
               settled.text &&
               !settled.toolCalls.length &&
               !internalReview &&
               options.requestBoundary &&
               preparedInputEntryProtocol(options)
             ) {
-              const anchor = options.requestBoundary.messageId;
-              const notice = options.messages.findLast(
-                (message) =>
-                  message.source?.kind === 'runtime-notice' &&
-                  message.source.outputRecovery?.afterMessageId === anchor
-              )?.source;
-              if (
-                notice?.kind === 'runtime-notice' &&
-                notice.outputRecovery?.fromBoundarySeq !== undefined
-              )
-                settled.continuedFromCallId = boundaryCallId(
-                  ownership.runtimeSessionId,
-                  notice.outputRecovery.fromBoundarySeq
-                );
+              const from = outputContinuationSeqs(
+                options.messages,
+                options.requestBoundary.messageId
+              ).map((seq) => boundaryCallId(ownership.runtimeSessionId, seq));
+              if (from[0]) settled.continuedFromCallId = from[0];
+              if (from.length > 1) settled.continuedFromCallIds = from;
             }
             receiptAttempted = true;
             await commitDispatchReceipt(
@@ -3564,6 +3792,21 @@ function attachDurableDispatch(
             if (draft.id === '') draft.id = chunk.id;
             if (!draft.name && chunk.name) draft.name = chunk.name;
             draft.pendingSummary += draft.summary.push(chunk.argumentsDelta);
+            // An answer sent along with work is not shown before the work has been judged.
+            if (
+              [...drafts.values()].some(
+                ({ name }) => name && name !== 'agent.finish' && name !== 'agent.plan'
+              )
+            )
+              for (const held of drafts.values()) {
+                held.pendingSummary = '';
+                if (!held.summaryChunkIndex) continue;
+                retractPreview(
+                  sessionModelMessageItemId(ownership.runId, `tool:${held.id}`),
+                  `native-call:${ownership.runId}:tool:${held.id}`
+                );
+                held.summaryChunkIndex = 0;
+              }
             if (draft.id && draft.name === 'agent.finish' && draft.pendingSummary) {
               for (const delta of splitSessionPreviewText(draft.pendingSummary)) {
                 try {
@@ -3640,8 +3883,15 @@ function attachDurableDispatch(
           !modelEntered &&
           !observedChunk &&
           !receiptRecorded
-        )
+        ) {
+          // The provider was never reached, so the prepared call can be closed as failed.
+          await commitDispatchReceipt(
+            ledger,
+            record,
+            receiptOf('failed', assembler.result(), String(error))
+          ).catch((writeError: unknown) => recordLateWrite(hold, callId, writeError));
           throw error;
+        }
         if (
           error instanceof ReferenceMaterialChangedError &&
           deferModelEntry &&
@@ -3694,8 +3944,7 @@ function attachDurableDispatch(
         // receipt already stands, a later adapter error must not overwrite
         // or re-bill it — the settled result is final.
         if (receiptAttempted && !receiptRecorded) {
-          hold.lateWrites.push({ callId, cause: String(error), at: new Date() });
-          if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+          recordLateWrite(hold, callId, error);
           throw new LlmDispatchBlockedError('native_model_receipt_unconfirmed', { cause: error });
         }
         if (!receiptRecorded) {
@@ -3721,8 +3970,7 @@ function attachDurableDispatch(
             // recovery settles the run — but it is never silently dropped:
             // it lands in the hold's bounded late-write record, visible
             // through holdState() diagnostics.
-            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
-            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+            recordLateWrite(hold, callId, writeError);
           });
         }
         throw error;
@@ -3748,8 +3996,7 @@ function attachDurableDispatch(
               assembler.receiptBlocks()
             )
           ).catch((writeError: unknown) => {
-            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
-            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+            recordLateWrite(hold, callId, writeError);
           });
         }
         sealedModelInputs.delete(options);

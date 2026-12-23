@@ -1,3 +1,4 @@
+import { skillReader } from '../session-tool-roles.js';
 import type { ContextCategory, ModelContextStatistics } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { measureModelInputSize, type ModelGenerateRequest } from '@keeco/agent-protocol';
@@ -42,7 +43,7 @@ export function nativeContextAttribution(
         : definition?.capabilityProvider?.kind === 'builtin'
           ? 'systemTools'
           : 'other';
-    if (pin?.capability === 'skill.read') skillReaders.push(schema.name);
+    if (skillReader && pin?.capability === skillReader) skillReaders.push(schema.name);
   }
   return {
     system: {
@@ -76,8 +77,7 @@ export function estimateModelContextStatistics(
   request: Pick<ModelGenerateRequest, 'transcript' | 'instructions' | 'tools' | 'contextBudget'>,
   attribution?: NativeContextAttribution
 ): ModelContextStatistics {
-  const contextWindowTokens =
-    request.contextBudget?.capacity.contextWindowTokens ?? null;
+  const contextWindowTokens = request.contextBudget?.capacity.contextWindowTokens ?? null;
   let unmeasuredMedia = false;
   const transcript = request.transcript.map((entry) => {
     const { contentParts, ...text } = entry;

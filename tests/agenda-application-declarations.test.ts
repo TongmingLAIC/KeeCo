@@ -323,12 +323,30 @@ it('persists a builtin application declaration only for the original live prepar
     for (const row of egress.rows)
       expect(JSON.parse(String(row.payload))).toMatchObject({ runId, callId: native.callId });
     const observedEvent = remote.events.find((event) => event.title === 'Native source event')!;
-    const updateArgs = {
-      sourceId: observedEvent.sourceId,
-      eventId: observedEvent.id,
-      expectedRevisionAt: observedEvent.revisionAt,
-      changes: { title: 'Updated native source event' }
-    };
+    // The host prepares with its owner's own access; the task's call then carries the result.
+    const agendaHost = host.runtime.context.meetingAgenda.forInvocation({
+      kind: 'background',
+      principal: {
+        ...proof.facts.localOwnerAuthentication,
+        scope: { tenantId: owner.tenantId, userId: owner.userId }
+      }
+    });
+    const { change: updateArgs, observed } = await agendaHost.prepareEvent(
+      owner.ownerId,
+      {
+        sourceId: observedEvent.sourceId,
+        eventId: observedEvent.id,
+        expectedRevisionAt: observedEvent.revisionAt,
+        changes: { title: 'Updated native source event' }
+      },
+      true
+    );
+    expect(updateArgs.prepared).toMatchObject({
+      external: true,
+      title: 'Native source event',
+      participants: ['Ada']
+    });
+    expect(writes()).toHaveLength(0);
     const prepareWrite = async (
       capability: string,
       args: Record<string, unknown>,
@@ -371,10 +389,13 @@ it('persists a builtin application declaration only for the original live prepar
     await expect(
       host.runtime.context.meetingAgenda
         .forInvocation(update.invocation)
-        .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, {
-          ...updateBody,
-          changes: { title: 'not the approved input' }
-        })
+        .mutateEvent(
+          owner.ownerId,
+          observedEvent.sourceId,
+          observedEvent.id,
+          { ...updateBody, changes: { title: 'not the approved input' } },
+          { prepared: updateArgs.prepared }
+        )
     ).rejects.toThrow();
     expect(feishu.send.mock.calls.some(([request]) => request.method === 'GET')).toBe(true);
     expect(writes()).toHaveLength(0);
@@ -383,17 +404,21 @@ it('persists a builtin application declaration only for the original live prepar
       expect(request.method).toBe('PATCH');
       expect(request.url).toContain('/calendars/native-calendar/events/native-external-event');
       expect(await request.json()).toMatchObject({
-        summary: updateArgs.changes.title,
+        summary: 'Updated native source event',
         need_notification: false
       });
       return Response.json({
         code: 0,
-        data: { event: { event_id: 'native-external-event', summary: updateArgs.changes.title } }
+        data: {
+          event: { event_id: 'native-external-event', summary: 'Updated native source event' }
+        }
       });
     });
     const updated = await host.runtime.context.meetingAgenda
       .forInvocation(update.invocation)
-      .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, updateBody);
+      .mutateEvent(owner.ownerId, observedEvent.sourceId, observedEvent.id, updateBody, {
+        prepared: updateArgs.prepared
+      });
     expect(updated).toMatchObject({
       receipt: { runId, callId: 'tool:update-external', outcome: 'updated' },
       synchronization: 'required'
@@ -407,6 +432,8 @@ it('persists a builtin application declaration only for the original live prepar
           .snapshot(owner.ownerId)
       ).events.find((event) => event.id === observedEvent.id)?.title
     ).toBe('Native source event');
+    const stale = await agendaHost.readBackEvent(owner.ownerId, observed, updateArgs.changes);
+    expect(stale.observed.event.title).toBe('Native source event');
     const deletionObservation = (
       await host.runtime.context.meetingAgenda
         .forInvocation(access.invocation)

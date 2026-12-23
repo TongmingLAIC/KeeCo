@@ -1,18 +1,5 @@
 import { systemFactories } from './system-factories.generated.js';
-import { sessionAttachmentReader } from '@keeco/plugins/sessions';
-import { feishuReads } from './feishu-chat-tools.js';
-import { createMobilePlugin as feishu } from '@keeco/plugins/feishu/mobile';
-import { createMobilePlugin as agenda } from '@keeco/plugins/agenda/mobile';
-import { createMobilePlugin as computer } from '@keeco/plugins/computer/mobile';
-import { createMobilePlugin as directory } from '@keeco/plugins/directory/mobile';
-import { createMobilePlugin as documents } from '@keeco/plugins/documents/mobile';
-import { createMobilePlugin as meeting } from '@keeco/plugins/meeting/mobile';
-import { createMobilePlugin as notifications } from '@keeco/plugins/notifications/mobile';
-import { createMobilePlugin as projects } from '@keeco/plugins/projects/mobile';
-import { createMobilePlugin as sessions } from '@keeco/plugins/sessions/mobile';
-import { createStarmapPlugin, starmapProjection } from '@keeco/plugins/starmap';
-import { createMobilePlugin as systemOne } from '@keeco/plugins/system-one/mobile';
-import { createMobilePlugin as todos } from '@keeco/plugins/todos/mobile';
+import declarations, { type MobileHost } from '@keeco/plugins/composition/bindings/mobile.host';
 import {
   componentAssetLocalization,
   documentAssetLocalization,
@@ -40,6 +27,7 @@ import {
   listPluginPackagesRoute,
   pluginCodeApprovalRoute,
   pluginCordisInventoryRoute,
+  pluginRuntimeCapabilitiesRoute,
   standardPluginRefusal,
   type standardPluginControlRoutes,
   type StandardActor,
@@ -53,12 +41,13 @@ import {
   inheritedMobileStops,
   mobileReviewDomains,
   isHostBundleInstallation,
-  hostBundleRestoreFilter,
+  matchesNativeBinding,
   hostRosters,
   readHostBundle,
   shippedDeclaration,
   supportsHostPlatform,
-  type Composition
+  type Composition,
+  type HostBundle
 } from '@keeco/plugins/composition/portable';
 import {
   SqliteApplicationPermissionDeclarations,
@@ -81,56 +70,66 @@ import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { openBundleArtifacts } from './bundle-artifacts.js';
 import { mobileDeviceCatalogCopy } from './mobile-device-catalog.js';
 
-function starmap(host: Host): ReturnType<typeof createStarmapPlugin> {
-  const plugin = createStarmapPlugin();
-  return {
-    ...plugin,
-    async apply(ctx, config) {
-      if (!host.active()) throw new Error('plugin_host_unavailable');
-      await host.probe();
-      const activate = host.activate;
-      if (activate) await ctx.effect(() => activate(ctx));
-      await plugin.apply(ctx, config);
-    }
-  };
-}
-
-/** One entry for each shipped plugin whose manifest admits a mobile system. */
-const mobileEntries = {
-  feishu,
-  todos,
-  directory,
-  agenda,
-  notifications,
-  computer,
-  ...systemFactories,
-  meeting,
-  documents,
-  sessions,
-  projects,
-  'system-one': systemOne,
-  starmap
-} satisfies Record<(typeof hostRosters.mobile)[number], unknown>;
+const mobileEntries = systemFactories satisfies Record<
+  (typeof hostRosters.mobile)[number],
+  unknown
+>;
 const sharedMobilePackages = new Set(
   Object.values(mobileDevicePluginOrigins).map((name) => '@keeco/plugins/' + name)
 );
 
-const policyDomains = [
-  'sessions',
-  'projects',
-  'documents',
-  'todos',
-  'directory',
-  'agenda',
-  'notifications',
-  'computer'
-] as const;
-type PolicyDomain = (typeof policyDomains)[number] | 'files';
 type Domain = keyof typeof mobileEntries;
+type PolicyDomain = keyof typeof applicationDomains;
+export function assembleMobileProfiles<Domain extends string>(
+  factories: Record<Domain, unknown>,
+  declarations: readonly MobileHost[]
+) {
+  const profiles = new Map<Domain, MobileHost>();
+  const reserved = new Map<string, Domain>();
+  const fileReads = new Set<string>();
+  for (const profile of declarations) {
+    const domain = profile.domain as Domain;
+    if (!Object.hasOwn(factories, domain) || profiles.has(domain))
+      throw new Error('Invalid mobile host domain ' + domain);
+    profiles.set(domain, profile);
+    for (const id of profile.fileReads ?? []) fileReads.add(id);
+    for (const id of [...(profile.fileReads ?? []), ...(profile.connection?.capabilities ?? [])]) {
+      if (reserved.has(id)) throw new Error('Duplicate mobile capability ' + id);
+      reserved.set(id, domain);
+    }
+  }
+  function mobileFeature<K extends keyof MobileHost>(name: K) {
+    let match: { domain: Domain; feature: NonNullable<MobileHost[K]> } | undefined;
+    for (const [domain, profile] of profiles) {
+      const feature = profile[name];
+      if (feature == null) continue;
+      if (match) throw new Error('Duplicate mobile provider for ' + name);
+      match = { domain, feature };
+    }
+    return match;
+  }
+  const sessionStorageDomains = [
+    mobileFeature('sessionStorage'),
+    mobileFeature('projectStorage')
+  ].flatMap((provider) => (provider ? [provider.domain] : []));
+  function mobileEntryOwner(name: string, kind: 'entry' | 'transfer') {
+    const owners = [...profiles].filter(([, p]) => p[kind]?.(name));
+    if (owners.length > 1) throw new Error('Ambiguous mobile entry ' + name);
+    return owners[0]?.[0];
+  }
+
+  return { profiles, reserved, fileReads, mobileFeature, sessionStorageDomains, mobileEntryOwner };
+}
+const { profiles, reserved, fileReads, mobileFeature, sessionStorageDomains, mobileEntryOwner } =
+  assembleMobileProfiles(mobileEntries, declarations);
+export const mobileProfiles: ReadonlyMap<Domain, MobileHost> = profiles;
+export { mobileFeature, sessionStorageDomains, mobileEntryOwner };
+
 type Host = {
   /** An original Cordis owner already mounted by the host. */
   mounted?: boolean;
-  view?: { key: string; version: string };
+  view?: { key: string; version: string; uiService?: string };
+  requiresInstallation?: boolean;
   capabilities?: readonly string[];
   connection?(): Promise<{ id: string; capabilities: readonly string[] } | null>;
   deviceOperations?: readonly string[];
@@ -152,7 +151,7 @@ export async function openTrustedPluginRegistry(input: {
         task: () => Promise<T>
       ): Promise<T>;
     }>;
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
+  runs: Pick<RunStore, 'getRun' | 'listCalls' | 'revalidateSessionRun'>;
   permissions: Pick<CapabilityPermissions, 'attachApplications'>;
   filesOwnerId?: string;
   resolve(): Promise<TrustedLocalOwnerView | null>;
@@ -161,11 +160,6 @@ export async function openTrustedPluginRegistry(input: {
   artifacts?: import('@keeco/plugin-platform/portable').StandardArtifactPort;
 }) {
   const domains = Object.keys(mobileEntries) as Domain[];
-  const uiDomains = new Map<string, Domain>([
-    ['keeco.meeting', 'meeting'],
-    ['keeco.office', 'documents'],
-    [starmapProjection.key, 'starmap']
-  ]);
   const platform = input.platform ?? 'mobile';
   const available = new Map(
     await Promise.all(
@@ -177,9 +171,9 @@ export async function openTrustedPluginRegistry(input: {
   );
   for (const [domain, bundle] of available)
     if (!supportsHostPlatform(bundle, platform)) available.delete(domain);
-  // The complete Feishu package exceeds the small SQLite-only staging limit.
-  if (!input.artifacts) available.delete('feishu');
-  const bundles = [...available.values()];
+  if (!input.artifacts)
+    for (const [domain, profile] of profiles)
+      if (profile.requiresArtifacts) available.delete(domain);
   const hosts = new Map<Domain, Host>();
   const deviceDomains = new Set(
     [...available.keys()].filter((domain) =>
@@ -217,25 +211,20 @@ export async function openTrustedPluginRegistry(input: {
     if (actor.tenantId !== tenantId) throw new Error('plugin_owner_changed');
     return { kind: 'local-owner', id: live.ownerId };
   });
+  const byPackage = new Map(
+    [...available].map(([domain, bundle]) => [bundle.supply.packageKey, domain])
+  );
+  const registered: HostBundle[] = [];
   const host = new HostBundleOwner({
-    bundles: bundles.filter(
-      (bundle) =>
-        !['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
-    ),
+    bundles: registered,
     composition: input.composition,
     platform,
+    ownership: ({ supply }) => {
+      const domain = byPackage.get(supply.packageKey);
+      return domain && hosts.get(domain)?.mounted ? 'shared' : 'exclusive';
+    },
     service: () => service
   });
-  const shared = new HostBundleOwner({
-    bundles: bundles.filter((bundle) =>
-      ['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
-    ),
-    composition: input.composition,
-    platform,
-    ownership: 'shared',
-    service: () => service
-  });
-  const ownerOf = (digest: string) => (shared.ownsDigest(digest) ? shared : host);
   const service: StandardPluginService = new StandardPluginService(store, {
     artifacts: input.artifacts ?? (await openBundleArtifacts(input.driver)),
     authority: {
@@ -255,14 +244,9 @@ export async function openTrustedPluginRegistry(input: {
         return scope?.scopeKind === 'user' && scope.scopeId === actor.subjectId;
       }
     },
-    owners: {
-      'bundle-host': {
-        acquire: (context) => ownerOf(context.revisionDigest).acquire(context),
-        release: (context) => ownerOf(context.revisionDigest).release(context)
-      }
-    }
+    owners: { 'bundle-host': host }
   });
-  const eligibleForRestore = hostBundleRestoreFilter(bundles);
+
   const restorations = new Map<Domain, Promise<void>>();
   let recovery: Promise<void> | undefined;
   async function recoverInterruptedBundles() {
@@ -271,17 +255,24 @@ export async function openTrustedPluginRegistry(input: {
     // when that release has since been replaced by the shipped bundle.
     if (failed.length) await service.reconcileTransitions();
   }
-  async function restore(domain: Domain) {
+  async function recover() {
     // Provisioning caches the installation id. Settle durable transitions first.
     await (recovery ??= recoverInterruptedBundles().catch((error: unknown) => {
       recovery = undefined;
       throw error;
     }));
+  }
+  async function restore(domain: Domain) {
+    await recover();
     let pending = restorations.get(domain);
     if (!pending) {
       const packageKey = available.get(domain)!.supply.packageKey;
       pending = service
-        .restoreProcessResources(['bundle-host'], eligibleForRestore, packageKey)
+        .restoreProcessResources(
+          ['bundle-host'],
+          (_row, revision) => !!host.binding(revision),
+          packageKey
+        )
         .then(() => {})
         .catch((error: unknown) => {
           restorations.delete(domain);
@@ -321,33 +312,50 @@ export async function openTrustedPluginRegistry(input: {
     }
     return pending;
   };
-  // Refresh only an existing shipped installation, never an offer.
-  const readInstallations = async (actor: StandardActor, contextOnly: boolean) => {
-    const read = () =>
-      contextOnly
-        ? service.installationContext(actor, 'bundle-host')
-        : service.listInstallations(actor);
-    const rows = await read();
-    let updated = false;
-    for (const domain of mobileReviewDomains) {
-      const supply = available.get(domain)?.supply;
-      if (!supply || !hosts.get(domain)?.active()) continue;
-      const previous = rows.some(
-        ({ installation, revision }) =>
-          installation.scopeKind === 'user' &&
-          installation.scopeId === actor.subjectId &&
-          installation.observedState !== 'tombstoned' &&
-          revision.packageKey === supply.packageKey &&
-          revision.digest !== supply.digest &&
-          isHostBundleInstallation(installation.idempotencyKey, supply.packageKey, 'user')
-      );
-      if (!previous) continue;
-      await restore(domain);
-      await ensureInstallation(actor, domain);
-      updated = true;
+  async function resumeInstalled() {
+    const live = await input.resolve();
+    if (!live) return;
+    const { actor } = identityOf(live);
+    await recover();
+    const rows = await service.listInstallations(actor, 'bundle-host');
+    for (const { installation, revision } of rows) {
+      const key = storedBuiltinPackageName(revision.packageKey);
+      const domain = byPackage.get(key);
+      if (
+        !domain ||
+        !hosts.get(domain)?.active() ||
+        installation.scopeKind !== 'user' ||
+        installation.scopeId !== actor.subjectId ||
+        installation.observedState === 'tombstoned'
+      )
+        continue;
+      // One installation that cannot be restored must not keep the owner from signing in.
+      // Its next use restores it again and reports the failure there.
+      try {
+        await restore(domain);
+        if (installation.desiredState === 'enabled' && host.binding(revision)) {
+          installations.set(installationKey(actor, domain), installation.id);
+        } else {
+          await ensureInstallation(actor, domain);
+        }
+      } catch {
+        continue;
+      }
     }
-    const current = updated ? await read() : rows;
-    if (contextOnly) return current;
+  }
+  async function bootstrap() {
+    await resumeInstalled();
+    const { actor } = await identities();
+    for (const [domain, implementation] of hosts) {
+      if (!implementation.requiresInstallation || !implementation.active()) continue;
+      // An unavailable optional installation must not prevent the owner from signing in.
+      await restore(domain)
+        .then(() => ensureInstallation(actor, domain))
+        .catch(() => {});
+    }
+  }
+  const readInstallations = async (actor: StandardActor) => {
+    const current = await service.listInstallations(actor);
     // Retain the old installation ledger for recorded calls and inherited
     // stops, without offering a second set of controls for an absent host.
     return current.filter(({ installation, revision }) => {
@@ -362,7 +370,7 @@ export async function openTrustedPluginRegistry(input: {
   // A visible command is not admission. Only current() may acquire an installation for use.
   const uiAvailability = async (generations?: Map<Domain, string>) => {
     const { actor } = await identities();
-    const rows = await readInstallations(actor, true);
+    const rows = await service.installationContext(actor, 'bundle-host');
     const installed = new Set(
       rows
         .filter(
@@ -387,7 +395,7 @@ export async function openTrustedPluginRegistry(input: {
       if (!matches.length)
         return (
           !installedOnly &&
-          domain !== 'starmap' &&
+          !hosts.get(domain)?.requiresInstallation &&
           !stopped.has(bundle.supply.packageKey) &&
           !installations.has(installationKey(actor, domain))
         );
@@ -395,23 +403,23 @@ export async function openTrustedPluginRegistry(input: {
         ({ installation }) => installation.observedState !== 'tombstoned'
       );
       if (live.length !== 1) return false;
-      const { installation, control, codeApproved, revision } = live[0]!;
-      const requireShipped =
-        mobileReviewDomains.some((key) => key === domain) ||
-        (generations && hosts.get(domain)?.view);
+      const { installation, control, codeApproved } = live[0]!;
       const enabled =
-        (!requireShipped ||
-          (revision.digest === bundle.supply.digest &&
-            isHostBundleInstallation(
-              installation.idempotencyKey,
-              bundle.supply.packageKey,
-              'user'
-            ))) &&
         codeApproved &&
         !installation.revokedAt &&
         control.phase === 'idle' &&
         installation.desiredState === 'enabled' &&
-        ['active', 'partially_active'].includes(installation.observedState);
+        ['active', 'partially_active'].includes(installation.observedState) &&
+        control.acquisitions.some(
+          (receipt) =>
+            receipt.componentId === 'host' &&
+            !receipt.released &&
+            !receipt.failure &&
+            receipt.packageId === installation.packageId &&
+            receipt.controlVersion === installation.controlVersion &&
+            !!receipt.resourceId &&
+            host.ready(installation.id, receipt.resourceId)
+        );
       if (enabled) generations?.set(domain, installation.id + ':' + installation.controlVersion);
       return enabled;
     };
@@ -438,34 +446,39 @@ export async function openTrustedPluginRegistry(input: {
     const installed = installations.get(installationKey(identity.actor, domain));
     // Provisioning can span a revocation. Re-resolve the owner after waiting for it.
     if (!installed) {
-      // A stale task must not implicitly install a replacement over a stop
-      // or restore a manual installation as a native host resource.
+      await restore(domain);
+      // A stale task must not implicitly install a replacement over a stop.
       if (mobileReviewDomains.some((key) => key === domain) && !(await uiAvailability())(domain))
         throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
-      await restore(domain);
     }
-    const installationId =
-      typeof installed === 'string'
-        ? installed
-        : await (installed ?? ensureInstallation(identity.actor, domain));
+    if (typeof installed !== 'string')
+      await (installed ?? ensureInstallation(identity.actor, domain));
     const admitted = await store.resolveUserComponent(
       identity.actor.tenantId,
       identity.actor.subjectId,
       bundle.supply.packageKey,
       'host',
-      installationId,
+      undefined,
       typeof installed === 'string' ? { kind: 'local-owner', id: identity.live.ownerId } : undefined
     );
     if (!admitted) throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
     const { binding } = admitted;
-    const owner = ownerOf(bundle.supply.digest);
-    if (!owner.ready(installationId, binding.resourceId))
-      throw new Error('plugin_host_unavailable');
+    const { installationId } = binding;
+    if (host.requiresCapabilities(installationId, binding.resourceId))
+      await service.authorizeComponent(
+        identity.actor,
+        installationId,
+        binding.componentId,
+        binding.controlVersion,
+        binding.packageDigest
+      );
+    if (!host.ready(installationId, binding.resourceId)) throw new Error('plugin_host_unavailable');
     await implementation.probe();
-    if (!implementation.active() || !owner.ready(installationId, binding.resourceId))
+    if (!implementation.active() || !host.ready(installationId, binding.resourceId))
       throw new Error('plugin_host_unavailable');
     if (
-      policyDomains.some((entry) => entry === domain) &&
+      profiles.get(domain)?.application &&
+      Object.hasOwn(applicationDomains, domain) &&
       !policies.some((row) => row.itemId === installationId)
     )
       policies.push({
@@ -508,7 +521,7 @@ export async function openTrustedPluginRegistry(input: {
     input.driver,
     input.runs,
     async (run, capability, retained) => {
-      if (capability === sessionAttachmentReader.id) {
+      if (fileReads.has(capability)) {
         const { live, actor } = await identities();
         const principal = run.input.principal;
         const proof = principal?.localOwnerAuthentication;
@@ -535,24 +548,21 @@ export async function openTrustedPluginRegistry(input: {
     policies
   );
   declarations.bindInstallationPredicates(async (capability, expected) => {
-    if (capability === sessionAttachmentReader.id) return files.predicates(capability, expected);
+    if (fileReads.has(capability)) return files.predicates(capability, expected);
     const use = await currentApplication(capability);
     if (!use || !sameScope(scopeOf(use), expected)) throw new Error('plugin_component_changed');
     return [await store.componentUseGuard(use.actor.tenantId, use.binding)];
   });
   input.permissions.attachApplications(declarations);
   const domainFor = (tool: BoundTool) =>
-    tool.capability === sessionAttachmentReader.id
-      ? ('sessions' as const)
-      : feishuReads.includes(tool.capability)
-        ? ('feishu' as const)
-        : [...hosts].find(([domain, implementation]) =>
-            (
-              implementation.capabilities ??
-              (applicationDomains[domain as PolicyDomain] as readonly string[] | undefined) ??
-              []
-            ).includes(tool.capability)
-          )?.[0];
+    reserved.get(tool.capability) ??
+    [...hosts].find(([domain, implementation]) =>
+      (
+        implementation.capabilities ??
+        (applicationDomains[domain as PolicyDomain] as readonly string[] | undefined) ??
+        []
+      ).includes(tool.capability)
+    )?.[0];
   const componentUses = async (
     principal: ExecutionPrincipal,
     tools: readonly BoundTool[],
@@ -578,7 +588,7 @@ export async function openTrustedPluginRegistry(input: {
       if (!domain || (mode === 'revalidate' && !tool.component))
         throw new Error('plugin_component_unavailable');
       const connection = hosts.get(domain)?.connection;
-      if (!grants.has(domain) && (connection || domain === 'feishu'))
+      if (!grants.has(domain) && (connection || profiles.get(domain)?.connection))
         grants.set(domain, connection ? await connection() : null);
       const grant = grants.get(domain);
       if (grants.has(domain) && !grant?.capabilities.includes(tool.capability)) {
@@ -651,7 +661,7 @@ export async function openTrustedPluginRegistry(input: {
   const mobileSnapshot = (value: unknown) => {
     if (!value || typeof value !== 'object' || !('revision' in value)) return value;
     const revision = value.revision as Awaited<ReturnType<typeof service.inspect>>['revision'];
-    if (revision?.packageKey !== '@keeco/plugins/feishu') return value;
+    if (!revision || !profiles.get(byPackage.get(revision.packageKey)!)?.connection) return value;
     const { packageId, packageKey, originalVersion, digest, components } = revision;
     return {
       ...value,
@@ -680,10 +690,8 @@ export async function openTrustedPluginRegistry(input: {
       const domain = domains.find((name) => available.get(name)?.supply.packageKey === key);
       if (
         !domain ||
-        (!deviceDomains.has(domain) && domain !== 'computer') ||
         installation.scopeKind !== 'user' ||
         installation.scopeId !== actor.subjectId ||
-        !isHostBundleInstallation(installation.idempotencyKey, key, 'user') ||
         installation.observedState !== 'tombstoned' ||
         control.phase !== 'idle'
       )
@@ -695,7 +703,7 @@ export async function openTrustedPluginRegistry(input: {
   const listPackages = async () => {
     const { actor } = await identities();
     const catalog = catalogBundles();
-    const rows = await readInstallations(actor, true);
+    const rows = await service.listInstallations(actor, 'bundle-host');
     const revisions = await service.listRevisions(actor);
     const history = installationHistory(actor, rows);
     const unregistered = catalog
@@ -714,20 +722,14 @@ export async function openTrustedPluginRegistry(input: {
         )
         .map((revision) => {
           // A previous release may still declare an operation moved to another plugin.
-          // Intersect its display with the live actions, but only trust an exact shipped digest.
-          const match = [...available].find(([, b]) => b.supply.packageKey === revision.packageKey);
-          const manual =
-            match &&
-            mobileReviewDomains.some((domain) => domain === match[0]) &&
-            rows.some(
-              ({ installation, revision: installed }) =>
-                installed.packageKey === revision.packageKey &&
-                installation.observedState !== 'tombstoned' &&
-                !isHostBundleInstallation(installation.idempotencyKey, revision.packageKey, 'user')
-            );
-          const shipped =
-            !manual && match?.[1].supply.digest === revision.digest ? match : undefined;
+          // Show only operations also supported by this device.
+          const key = byPackage.get(revision.packageKey);
+          const match = key && ([key, available.get(key)!] as const);
+          const shipped = match?.[1].supply.digest === revision.digest ? match : undefined;
           const bundled = shipped?.[1];
+          const native =
+            match &&
+            (!!shipped || ('assets' in revision && matchesNativeBinding(match[1], revision)));
           const reinstallAfter = history.get(revision.packageKey);
           const deviceHost = match && hosts.get(match[0]);
           const deviceOperations = deviceHost?.deviceOperations;
@@ -743,7 +745,7 @@ export async function openTrustedPluginRegistry(input: {
               deviceOperations.includes(operation.id)
             );
             const actions = display.declaredCapabilities.map(({ id }) => id);
-            const singleAttachment = !!shipped && deviceHost?.multipleAttachments === false;
+            const singleAttachment = !!native && deviceHost?.multipleAttachments === false;
             if (actions.length)
               copy = mobileDeviceCatalogCopy(match[0], actions, input.platform, singleAttachment);
             // Projection only. The authorized release and its digest stay intact.
@@ -766,9 +768,9 @@ export async function openTrustedPluginRegistry(input: {
               }
             }
           }
-          const phone = match?.[0] === 'feishu';
-          if (display && phone) {
-            const actions = new Set(feishuReads);
+          const restricted = match && profiles.get(match[0])?.connection;
+          if (display && restricted) {
+            const actions = new Set(restricted.capabilities);
             display.declaredCapabilities = display.declaredCapabilities.filter((item) =>
               actions.has(item.id)
             );
@@ -776,11 +778,9 @@ export async function openTrustedPluginRegistry(input: {
             display.declaredConnections = [];
             display.declaredSkills = [];
             display.capabilityGroups = [];
-            display.summary = '在本机连接飞书，按授权查询日程、任务、文档、消息等内容。';
+            display.summary = restricted.summary['zh-CN'];
             for (const [locale, fields] of Object.entries(display.i18n?.translations ?? {})) {
-              fields.summary = locale.startsWith('en')
-                ? 'Connect Feishu to read your authorized calendars, tasks, documents and messages.'
-                : display.summary;
+              fields.summary = restricted.summary[locale.startsWith('en') ? 'en' : 'zh-CN'];
             }
           }
           const icons = bundled
@@ -820,7 +820,7 @@ export async function openTrustedPluginRegistry(input: {
             originalVersion: revision.originalVersion,
             digest: revision.digest,
             ...pluginCatalogTags(fields),
-            ...(!phone && skills?.length ? { contents: { skills, tools: [] } } : {}),
+            ...(!restricted && skills?.length ? { contents: { skills, tools: [] } } : {}),
             ...(icons.root ? { icon: icons.root } : {}),
             ...(references.root ? { references: references.root } : {}),
             ...(bundled
@@ -828,7 +828,6 @@ export async function openTrustedPluginRegistry(input: {
                   ...(shipped && reinstallAfter !== null && hosts.get(shipped[0])?.active()
                     ? { builtin: shipped[0], ...(reinstallAfter && { reinstallAfter }) }
                     : {}),
-                  hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
                   publisher: 'KeeCo',
                   name: description || revision.packageKey
                 }
@@ -842,10 +841,11 @@ export async function openTrustedPluginRegistry(input: {
                     en: localizedAssetField(fields, 'description', 'en')
                   }
                 }),
+            ...(native && { hostKey: match[0] }),
             ...display,
             ...copy,
             components: revision.components
-              .filter((item) => !phone || item.kind === 'bundle-host')
+              .filter((item) => !restricted || item.kind === 'bundle-host')
               .map(({ id, name, kind, descriptor }) => ({
                 id,
                 name,
@@ -892,7 +892,7 @@ export async function openTrustedPluginRegistry(input: {
           actor,
           service,
           packages: listPackages,
-          installations: async () => (await readInstallations(actor, false)).map(mobileSnapshot),
+          installations: async () => (await readInstallations(actor)).map(mobileSnapshot),
           cordis: cordisInventory
         };
       }
@@ -903,31 +903,50 @@ export async function openTrustedPluginRegistry(input: {
   });
   const packages = routeEntry(listPluginPackagesRoute);
   const cordis = routeEntry(pluginCordisInventoryRoute);
+  const capabilities = routeEntry(pluginRuntimeCapabilitiesRoute);
   const control = routeEntry(controlPluginInstallationRoute);
   const entries = new Map<string, TrustedEntryHandler>([
     [
       'plugin.packages.list',
-      (raw) => ((raw as { inventory?: unknown } | null)?.inventory ? cordis(raw) : packages(raw))
+      (raw) => {
+        const inventory = (raw as { inventory?: unknown } | null)?.inventory;
+        if (inventory === 'runtime-capabilities') return capabilities(raw);
+        return inventory === 'cordis' ? cordis(raw) : packages(raw);
+      }
     ],
     [
       'plugin.installations.control',
       async (raw) => {
         const request = mobilePluginPayloads['plugin.installations.control'].safeParse(raw);
-        if (!request.success || request.data.action !== 'install') return control(raw);
+        if (
+          !request.success ||
+          (request.data.action !== 'install' && request.data.action !== 'upgrade')
+        )
+          return control(raw);
         if (!(await input.resolve()))
           return refused(new StandardPluginRefusal(401, 'unauthenticated'));
         try {
+          const { actor } = await identities();
+          if (request.data.action === 'upgrade') {
+            const { id, targetPackageId } = request.data;
+            const { revision } = await service.inspect(actor, id);
+            const target = (await service.listRevisions(actor, revision.packageKey)).find(
+              (item) => item.packageId === targetPackageId
+            );
+            if (!target || !host.binding(target))
+              throw new StandardPluginError('conflict', 'No compatible native plugin');
+            return control(raw);
+          }
           const { builtin, digest, reinstallAfter } = request.data;
           const domain = domains.find((key) => key === builtin);
           const bundle = domain && available.get(domain);
           if (!domain || !bundle || bundle.supply.digest !== digest || !hosts.get(domain)?.active())
             throw new StandardPluginError('conflict', 'Plugin offer unavailable');
-          const { actor } = await identities();
           await service.assertAction(actor, 'install', {
             scopeKind: 'user',
             scopeId: actor.subjectId
           });
-          const existing = await service.installationContext(actor, 'bundle-host');
+          const existing = await service.listInstallations(actor, 'bundle-host');
           if (installationHistory(actor, existing).get(bundle.supply.packageKey) !== reinstallAfter)
             throw new StandardPluginError('conflict', 'Plugin installation changed');
           await restore(domain);
@@ -972,16 +991,25 @@ export async function openTrustedPluginRegistry(input: {
       }
     };
   }
-  return {
+  const registry = {
     service,
     store,
     declarations,
+    bootstrap,
+    resumeInstalled,
     entries,
     components,
     uiAvailability,
     async filterUI(bindings: { pluginKey: string; active: boolean; generation: string | null }[]) {
       const generations = new Map<Domain, string>();
       const enabled = await uiAvailability(generations).catch(() => undefined);
+      const uiDomains = new Map(
+        input.composition
+          .snapshot()
+          .flatMap(({ name, runtime }) =>
+            runtime?.ui ? [[runtime.key, byPackage.get(name)] as const] : []
+          )
+      );
       for (const binding of bindings) {
         const domain = uiDomains.get(binding.pluginKey);
         if (!binding.active || !domain) continue;
@@ -1005,12 +1033,6 @@ export async function openTrustedPluginRegistry(input: {
         if (!sameIdentity(live, current.live)) throw new Error('plugin_owner_changed');
       };
     },
-    async initialize(domain: Domain) {
-      if (!hosts.get(domain)?.active()) return;
-      const { actor } = await identities();
-      await restore(domain);
-      await ensureInstallation(actor, domain);
-    },
     retain: (domain: Domain) => retain(domain),
     guardEntry(domain: Domain, handler: TrustedEntryHandler): TrustedEntryHandler {
       return async (raw) => {
@@ -1018,7 +1040,7 @@ export async function openTrustedPluginRegistry(input: {
         const live = await input.resolve();
         if (!live) return handler(raw);
         const use = await retain(domain, identityOf(live)).catch((error: unknown) => {
-          if (domain !== 'starmap') throw error;
+          if (!hosts.get(domain)?.requiresInstallation) throw error;
           return null;
         });
         if (!use)
@@ -1035,17 +1057,15 @@ export async function openTrustedPluginRegistry(input: {
       if (hosts.has(domain)) throw new Error('plugin_host_already_registered');
       const bundle = available.get(domain)!;
       const entry = bundle?.entries[0];
-      if (bundle) hosts.set(domain, implementation);
       if (entry && !implementation.mounted) {
         const view = implementation.view;
         if (view && view.version !== bundle.supply.originalVersion)
           throw new Error('plugin_view_version_mismatch');
-        const projection =
-          domain === 'starmap'
-            ? starmapProjection
-            : view?.version
-              ? { key: view.key, version: view.version, uiLifecycle: 'activation' as const }
-              : undefined;
+        const projection = view?.uiService
+          ? view
+          : view?.version
+            ? { key: view.key, version: view.version, uiLifecycle: 'activation' as const }
+            : undefined;
         await input.composition.mountAll([
           {
             name: entry.name!,
@@ -1053,7 +1073,10 @@ export async function openTrustedPluginRegistry(input: {
             ...(projection && { projection })
           }
         ]);
-        if (projection) uiDomains.set(projection.key, domain);
+      }
+      if (bundle) {
+        registered.push(bundle);
+        hosts.set(domain, implementation);
       }
       return {
         current: (capability?: string) => current(domain, capability),
@@ -1063,5 +1086,6 @@ export async function openTrustedPluginRegistry(input: {
       };
     }
   };
+  return registry;
 }
 export type TrustedPluginRegistry = Awaited<ReturnType<typeof openTrustedPluginRegistry>>;

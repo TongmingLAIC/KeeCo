@@ -27,6 +27,7 @@ metadata:
     - label: DataMind · 记忆存储引擎
       url: https://github.com/OpenDCAI/DataMind
 spec:
+  at: true
   contains:
     skills:
       - linkeemem

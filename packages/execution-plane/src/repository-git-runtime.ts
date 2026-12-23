@@ -4,8 +4,12 @@ import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { newEntityId } from '@keeco/ids';
-import type { RepositoryGitCommand, RepositoryGitRuntime } from '@keeco/plugins/project-files';
-import { ProjectError, type ProjectGitCommandResult } from '@keeco/plugins/sessions';
+import type {
+  RepositoryGitCommand,
+  RepositoryGitRuntime
+} from '@keeco/plugins/composition/libraries/repository/index';
+import { ProjectError } from '@keeco/session/portable';
+import { type ProjectGitCommandResult } from '@keeco/session';
 import { DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 
 const execute = promisify(execFile);

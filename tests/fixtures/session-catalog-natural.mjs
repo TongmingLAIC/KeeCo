@@ -70,9 +70,9 @@ const questions = {
       'audience and conclusions for report slides'
     ],
     [
-      'work-method-matching',
-      '有没有办法让当前会话根据每次提问自动选一种合适的做事方法，必要时还能跳过？',
-      '按请求匹配方法'
+      'work-report',
+      '周五要交这一周的进展，上次那份的格式留着，数字按这几天的材料重新核一遍。',
+      '本期事实 延续上期结构'
     ],
     [
       'word-report',

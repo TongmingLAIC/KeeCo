@@ -12,6 +12,11 @@ import { lineOf, parseSource, readWorkspaceMap, relPath, walkFiles } from './ast
 
 export const ROUTE_ROOTS = ['apps/api/src', 'packages'];
 
+export const API_HOSTS = {
+  web: { file: 'apps/api/src/app.ts', name: 'buildApp' },
+  local: { file: 'apps/api/src/local-entry.ts', name: 'startPersonalLocal' }
+};
+
 const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
 const TEST_PATH =
   /(\.test\.|\.spec\.|\.d\.ts$|\/tests?\/|\/__tests__\/|\/fixtures?\/|\/testdata\/)/;
@@ -93,6 +98,7 @@ function declarationIn(scope, text) {
     } else if (ts.isFunctionDeclaration(statement) && statement.name?.text === text) {
       return statement.name;
     } else if (ts.isImportDeclaration(statement)) {
+      if (statement.importClause?.name?.text === text) return statement.importClause.name;
       const bindings = statement.importClause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings)) {
         const found = declaredName(
@@ -423,6 +429,12 @@ class Evaluator {
             : [element]
         )
       );
+    if (ts.isPropertyAccessExpression(node)) {
+      const sources = this.property(node.expression, node.name.text, depth + 1);
+      return sources && !sources.includes(MISSING)
+        ? concat(sources.map((source) => this.elements(source, depth + 1)))
+        : null;
+    }
     if (ts.isIdentifier(node)) {
       const sources = this.resolved(node, depth);
       return sources && concat(sources.map((source) => this.elements(source, depth + 1)));
@@ -430,10 +442,80 @@ class Evaluator {
     return null;
   }
 
+  // Only follow the generated single-provider slot when the host actually
+  // reads its value. An empty or conflicting slot contributes no route.
+  providerValue(call, depth) {
+    if (!ts.isIdentifier(call.expression)) return null;
+    const ref = findDeclaration(call.expression);
+    const owner = ref?.parent;
+    if (!owner) return null;
+    if (ts.isVariableDeclaration(owner) && isConst(owner) && !call.arguments.length) {
+      const fn = unwrap(owner.initializer);
+      if (!fn || !ts.isArrowFunction(fn) || fn.parameters.length) return null;
+      call = unwrap(fn.body);
+      if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return null;
+    }
+    const helper = findDeclaration(call.expression)?.parent;
+    if (
+      !helper ||
+      !ts.isImportSpecifier(helper) ||
+      helper.isTypeOnly ||
+      helper.parent.parent.isTypeOnly ||
+      (helper.propertyName ?? helper.name).text !== 'optionalProvider'
+    )
+      return null;
+    const fromFile = call.getSourceFile().fileName;
+    const provider = this.host.resolveImport(
+      helper.parent.parent.parent.moduleSpecifier.text,
+      fromFile
+    );
+    if (
+      !provider ||
+      relPath(this.host.rootDir, provider.fileName) !== 'packages/plugins/src/libraries/provider.ts'
+    )
+      return null;
+    const input = call.arguments[0];
+    if (!input || !ts.isIdentifier(input)) return null;
+    const binding = findDeclaration(input)?.parent;
+    if (!binding || !ts.isImportClause(binding) || binding.isTypeOnly) return null;
+    const registry = this.host.resolveImport(binding.parent.moduleSpecifier.text, fromFile);
+    if (
+      !registry ||
+      !relPath(this.host.rootDir, registry.fileName).startsWith(
+        'packages/plugins/src/composition/bindings/'
+      )
+    )
+      return null;
+    const exports = unwrap(registry.statements.find(ts.isExportAssignment)?.expression);
+    const method = (node, name) =>
+      node &&
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === name
+        ? node.expression.expression
+        : null;
+    const entries = method(method(exports, 'map'), 'sort');
+    if (!entries || !ts.isArrayLiteralExpression(entries) || entries.elements.length !== 1)
+      return null;
+    const entry = entries.elements[0];
+    if (!ts.isIdentifier(entry)) return null;
+    const registration = findDeclaration(entry)?.parent;
+    if (!registration || !ts.isImportClause(registration) || registration.isTypeOnly) return null;
+    const target = this.host.resolveImport(
+      registration.parent.moduleSpecifier.text,
+      registry.fileName
+    );
+    const contribution = unwrap(target?.statements.find(ts.isExportAssignment)?.expression);
+    if (!contribution || !ts.isObjectLiteralExpression(contribution)) return null;
+    const value = unwrap(propertyInitializer(contribution, 'value'));
+    return this.objects(value, depth + 1);
+  }
+
   /** Object literals an expression can be, or null. */
   objects(expression, depth) {
     const node = unwrap(expression);
     if (depth > MAX_DEPTH || !node) return null;
+    if (ts.isCallExpression(node)) return this.providerValue(node, depth);
     if (ts.isObjectLiteralExpression(node)) return [node];
     if (ts.isIdentifier(node)) {
       const sources = this.resolved(node, depth);
@@ -557,6 +639,8 @@ function prefixesFor(nodes, evaluator) {
 
 /** Names a top-level statement declares, mapped to the node that defines each. */
 function topLevelDeclarations(statement) {
+  if (ts.isExportAssignment(statement) && !statement.isExportEquals)
+    return [['default', statement]];
   if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name)
     return [[statement.name.text, statement]];
   if (ts.isVariableStatement(statement))
@@ -896,7 +980,9 @@ export function reachableDeclarations(sources, entries) {
       if (ts.isIdentifier(node) && isReference(node)) {
         const declaration = findDeclaration(node);
         const holder = declaration?.parent;
-        if (holder && ts.isImportSpecifier(holder))
+        if (holder && ts.isImportClause(holder))
+          follow(sf, holder.parent.moduleSpecifier.text, 'default');
+        else if (holder && ts.isImportSpecifier(holder))
           follow(
             sf,
             holder.parent.parent.parent.moduleSpecifier.text,

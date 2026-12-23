@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,10 +14,14 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
   const root = await mkdtemp(join(tmpdir(), 'keeco-plan-session-'));
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let planning = false;
+  let workspace: string | undefined;
+  let setProjects: (enabled: boolean) => Promise<void>;
+  let revoke = false;
   let collaborating = false;
   let memberDelegation: string | undefined;
   let memberRun: string | undefined;
   let file: string;
+  let applications: object | undefined;
   const fileText = 'approved evidence 873';
   const rev = 'sha256:' + createHash('sha256').update(fileText).digest('hex');
   const steps: {
@@ -48,7 +52,13 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     const done = body.messages.some(
       (m: { tool_call_id?: string }) => m.tool_call_id === 'submit-plan'
     );
-    const loaded = tools.includes('agent_executePlan');
+    const required = [
+      'agent.executePlan',
+      ...(workspace
+        ? ['workspace.files.glob', 'workspace.files.read', 'agent.result', 'session.delegations']
+        : [])
+    ];
+    const loaded = required.every((name) => tools.includes(name.replaceAll('.', '_')));
     let fn;
     let callId: string | undefined;
     const helper =
@@ -70,9 +80,8 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
           }
         : { name: 'tools_load', arguments: JSON.stringify({ names: ['session.delegate'] }) };
     }
-    if (planTurn && !done && steps.length < 20) {
-      if (!loaded)
-        fn = { name: 'tools_load', arguments: JSON.stringify({ names: ['agent.executePlan'] }) };
+    if (planTurn && !done && steps.length < 40) {
+      if (!loaded) fn = { name: 'tools_load', arguments: JSON.stringify({ names: required }) };
       else {
         const read = (id: string) => ({
           id,
@@ -81,46 +90,67 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
         });
         fn = {
           name: 'agent_executePlan',
-          arguments: JSON.stringify({
-            version: 'session-plan/v1',
-            title: '并行核对资料与版本',
-            inputs: { file, rev },
-            steps: [
-              {
-                parallel: {
-                  content: [
-                    read('A'),
-                    {
-                      ...read('C'),
-                      args: {
-                        resourceId: { from: 'A.resourceId' },
-                        versionRef: { from: 'A.versionRef' }
+          arguments: JSON.stringify(
+            applications ?? {
+              version: 'session-plan/v1',
+              title: '并行核对资料与版本',
+              inputs: { file, rev },
+              steps: [
+                {
+                  parallel: {
+                    content: [
+                      read('A'),
+                      {
+                        ...read('C'),
+                        args: {
+                          resourceId: { from: 'A.resourceId' },
+                          versionRef: { from: 'A.versionRef' }
+                        }
                       }
+                    ],
+                    version: [read('B')],
+                    review: [
+                      {
+                        id: 'D',
+                        op: 'session.member.result',
+                        args: { delegationId: { literal: memberDelegation } }
+                      }
+                    ]
+                  },
+                  join: {
+                    mode: 'all',
+                    export: {
+                      message: 'content.C.text',
+                      version: 'version.B.digest',
+                      review: 'review.D.result'
                     }
-                  ],
-                  version: [read('B')],
-                  review: [
-                    {
-                      id: 'D',
-                      op: 'session.member.result',
-                      args: { delegationId: { literal: memberDelegation } }
-                    }
-                  ]
-                },
-                join: {
-                  mode: 'all',
-                  export: {
-                    message: 'content.C.text',
-                    version: 'version.B.digest',
-                    review: 'review.D.result'
                   }
-                }
-              },
-              read('E')
-            ],
-            return: ['message', 'version', 'review', 'E.text']
-          })
+                },
+                read('E')
+              ],
+              return: ['message', 'version', 'review', 'E.text']
+            }
+          )
         };
+      }
+    }
+    if (workspace && done) {
+      const received = (id: string) =>
+        body.messages.some((m: { tool_call_id?: string }) => m.tool_call_id === id);
+      if (revoke && !received('read-revoked-plan')) {
+        await setProjects(false);
+        callId = 'read-revoked-plan';
+      } else if (!revoke && !received('read-plan-again')) {
+        callId = 'read-plan-again';
+      } else if (!revoke && !received('read-stale-plan')) {
+        await writeFile(join(root, 'project', 'index.ts'), 'export const answer = 74;');
+        callId = 'read-stale-plan';
+      }
+      if (callId)
+        fn = { name: 'agent_result', arguments: JSON.stringify({ callId: 'submit-plan' }) };
+      else if (!revoke && !received('list-delegations')) {
+        callId = 'list-delegations';
+        fn = { name: 'session_delegations', arguments: '{}' };
       }
     }
     const delta = fn
@@ -158,7 +188,7 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     const key = randomBytes(32),
       origin = 'http://127.0.0.1';
     const config = configSchema.parse({
-      personal: { dataRoot: root },
+      personal: { dataRoot: join(root, 'data') },
       runtime: { maxConcurrentAttempts: 1 },
       artifacts: { directory: join(root, 'files') },
       logging: { level: 'silent' },
@@ -171,6 +201,7 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
         state: async () => 'available',
         current: async () => ({ keyId: 'test', key }),
         historical: async () => null,
+        chooseProjectDirectory: async () => join(root, 'project'),
         close: async () => {}
       }
     });
@@ -212,17 +243,24 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     });
     await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
     const db = host.runtime.context.sqliteDatabase;
-    const turn = async (attachmentId?: string, existing?: string) => {
+    const turn = async (attachmentId?: string, existing?: string, approvalMode = 'full_access') => {
       const draft = await api('/api/v1/session-drafts', {});
       const { sessionId } = await api('/api/v1/session-inputs', {
         submissionToken: draft.submissionToken,
         kind: 'advance',
         ...(existing ? { sessionId: existing } : {}),
-        text: attachmentId ? '核对两个分支' : collaborating ? '委派一项复核工作' : '6 × 7',
+        ...(workspace ? { projectId: workspace } : {}),
+        text: workspace
+          ? '读取项目里的 TypeScript 文件'
+          : attachmentId
+            ? '核对两个分支'
+            : collaborating
+              ? '委派一项复核工作'
+              : '6 × 7',
         ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
         executionOptions: {
-          approvalMode: 'full_access',
-          taskMode: attachmentId || collaborating ? 'execute' : 'ask'
+          approvalMode,
+          taskMode: attachmentId || collaborating || workspace ? 'execute' : 'ask'
         }
       });
       const deadline = Date.now() + 30000;
@@ -358,6 +396,130 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     const failed = steps.at(-1)?.messages.find((m) => m.tool_call_id === 'submit-plan');
     expect(failed?.content).toContain('session_member_result_unavailable');
     expect(failed?.content).not.toContain('独立结论 47');
+
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'agenda', [
+      'agenda.events.read'
+    ]);
+    for (let index = 0; index < 51; index++)
+      await api('/api/v1/personal-todos', { title: `待办 ${index}`, commandKey: `plan-${index}` });
+    const applicationPlan = {
+      version: 'session-plan/v1',
+      title: '对照日程与待办',
+      inputs: { from: '2026-01-05T00:00:00+08:00', until: '2026-01-12T00:00:00+08:00' },
+      steps: [
+        {
+          parallel: {
+            calendar: [
+              {
+                id: 'A',
+                op: 'agenda_events_read',
+                args: { from: { input: 'from' }, until: { input: 'until' } }
+              }
+            ],
+            todos: [{ id: 'B', op: 'todos.read', args: {} }]
+          },
+          join: { mode: 'all', export: { events: 'calendar.A.events', todos: 'todos.B.todos' } }
+        }
+      ],
+      return: ['events', 'todos']
+    };
+    applications = applicationPlan;
+    const planReply = () =>
+      JSON.stringify(steps.at(-1)?.messages.find((m) => m.tool_call_id === 'submit-plan'));
+    // Neither level interrupts for a plan of reads, and the second page of todos is followed.
+    for (const mode of ['on_demand', 'full_access']) {
+      const read = await turn(added.json().id, undefined, mode);
+      expect(planReply(), JSON.stringify(read.runs)).toContain('待办 0');
+      const child = read.runs.find((r) => r.run_role === 'child');
+      expect(child?.status).toBe('succeeded');
+      const calls = await host.runs!.store.listCalls(String(child!.id));
+      expect(calls.map((call) => call.capabilityId).sort()).toEqual([
+        'agenda.events.read',
+        'todos.read',
+        'todos.read'
+      ]);
+    }
+    applications = {
+      ...applicationPlan,
+      steps: [
+        {
+          id: 'C',
+          op: 'todos.delete',
+          args: { id: { literal: 'x' }, expectedRevision: { literal: 1 } }
+        }
+      ],
+      return: ['C.id']
+    };
+    const refused = await turn(added.json().id);
+    expect(planReply()).toContain('session_plan_operation_unsupported:todos.delete');
+    expect(refused.runs).toHaveLength(1);
+
+    await mkdir(join(root, 'project'));
+    await writeFile(
+      join(root, 'project', 'index.ts'),
+      '// test\n'.repeat(85) + 'export const answer = 73;'
+    );
+    setProjects = (enabled) =>
+      setLocalPluginAvailability(
+        host!,
+        headers,
+        boot.owner.ownerId,
+        'projects',
+        ['projects.files.read'],
+        enabled
+      );
+    await setProjects(true);
+    const chosen = await api('/api/v1/projects/local-folder/choose', {});
+    const { project } = await api('/api/v1/projects/local-folder/create', {
+      name: '分页读取',
+      commandKey: 'read-plan',
+      selectionToken: chosen.selection.token
+    });
+    workspace = project.id;
+    applications = {
+      version: 'session-plan/v1',
+      title: '读取项目',
+      inputs: {},
+      steps: [
+        { id: 'G', op: 'workspace.files.glob', args: { pattern: { literal: '*.ts' } } },
+        {
+          id: 'R',
+          op: 'workspace.files.read',
+          each: { from: 'G.paths' },
+          args: { path: { item: '$' } }
+        }
+      ],
+      return: ['R.items']
+    };
+    const work = await turn();
+    expect(planReply(), JSON.stringify(work.runs)).toContain('export const answer = 73');
+    const readback = (id: string) =>
+      JSON.stringify(steps.at(-1)?.messages.find((m) => m.tool_call_id === id));
+    expect(readback('read-plan-again')).toContain('export const answer = 73');
+    expect(readback('read-stale-plan')).toContain('session_plan_result_access_revoked');
+    expect(readback('read-stale-plan')).not.toContain('export const answer');
+    expect(readback('list-delegations')).toContain('delegations');
+    expect(readback('list-delegations')).not.toContain('export const answer');
+    const workspaceChild = work.runs.find((r) => r.run_role === 'child');
+    expect(workspaceChild?.status).toBe('succeeded');
+    const reads = await host.runs!.store.listCalls(String(workspaceChild!.id));
+    expect(reads.map((call) => call.capabilityId).sort()).toEqual([
+      'workspace.files.glob',
+      'workspace.files.read',
+      'workspace.files.read'
+    ]);
+    revoke = true;
+    const revoked = await turn();
+    expect(planReply()).toContain('export const answer = 74');
+    const rootId = String(revoked.runs.find((r) => r.run_role === 'root')!.id);
+    const failure = await host.runs!.store.readNativeToolFailure?.(
+      rootId,
+      'tool:read-revoked-plan'
+    );
+    expect(failure?.result.content, JSON.stringify(revoked.runs)).toContain(
+      'session_plan_result_access_revoked'
+    );
+    expect(failure?.result.content).not.toContain('export const answer');
   } finally {
     intervals.mockRestore();
     await host?.close();

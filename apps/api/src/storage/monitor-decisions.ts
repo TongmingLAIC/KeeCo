@@ -1,6 +1,13 @@
-import type { MonitorDecision, MonitorDecisionCount } from '@keeco/contracts';
+import {
+  GOAL_COMPLETION_DECISION,
+  TOOL_EXECUTION_DECISION,
+  goalReviewChoices,
+  toolReviewChoices,
+  type MonitorDecision,
+  type MonitorDecisionCount
+} from '@keeco/contracts';
 import type { MonitorRunRecord } from '@keeco/monitor';
-import { audienceOfRole, contentVisible } from '@keeco/plugins/sessions';
+import { audienceOfRole, contentVisible } from '@keeco/session';
 import type { EngineValue, StorageEngine } from '@keeco/storage';
 
 type Row = Record<string, EngineValue>;
@@ -20,9 +27,12 @@ export const decisionColumns = `
   CASE WHEN e.type='decision.recorded' THEN e.payload->'decisionMetrics'->>'reason' END AS decision_reason,
   CASE WHEN e.type='decision.recorded' THEN e.payload->'decisionMetrics'->>'selected' END AS decision_selected,
   CASE WHEN e.type='decision.recorded' THEN e.payload->'decisionMetrics'->>'suggested' END AS decision_suggested,
-  CASE WHEN e.type='decision.recorded' AND e.payload->'decision'->>'point'='tool.execution.admit'
-         AND e.payload->'decision'->>'choice' IN ('allow','ask','deny')
-       THEN e.payload->'decision'->>'choice' END AS decision_review`;
+  CASE WHEN ${trusted} AND e.payload->'decision'->>'point'='${TOOL_EXECUTION_DECISION}'
+         AND e.payload->'decision'->>'choice' IN ('${toolReviewChoices.join("','")}')
+       THEN e.payload->'decision'->>'choice' END AS decision_review,
+  CASE WHEN ${trusted} AND e.payload->'decision'->>'point'='${GOAL_COMPLETION_DECISION}'
+         AND e.payload->'decision'->>'choice' IN ('${goalReviewChoices.join("','")}')
+       THEN e.payload->'decision'->>'choice' END AS decision_verdict`;
 
 // The original model and the decision share one call when classification falls back.
 export const workflowDecisions = `
@@ -48,7 +58,8 @@ const points = [
   'session.context',
   'session.delegation',
   'workflow.intent',
-  'tool.execution.admit'
+  TOOL_EXECUTION_DECISION,
+  GOAL_COMPLETION_DECISION
 ] as const;
 function pick<const T extends string>(value: EngineValue | undefined, choices: readonly T[]) {
   return choices.find((item) => item === value);
@@ -100,7 +111,9 @@ export function monitorDecision(row: Row): MonitorDecision | undefined {
       'rule'
     ]) ?? 'other';
   const reason = pick(row.decision_reason, ['timeout', 'unavailable', 'invalid', 'cooldown']);
-  const review = pick(row.decision_review, ['allow', 'ask', 'deny']);
+  const review = point === TOOL_EXECUTION_DECISION && pick(row.decision_review, toolReviewChoices);
+  const verdict =
+    point === GOAL_COMPLETION_DECISION && pick(row.decision_verdict, goalReviewChoices);
   const suggested = count(row.decision_suggested);
   const selected = count(row.decision_selected);
   const disposition =
@@ -124,6 +137,7 @@ export function monitorDecision(row: Row): MonitorDecision | undefined {
     status,
     ...(reason && { reason }),
     ...(review && { review }),
+    ...(verdict && { verdict }),
     ...(suggested !== undefined && { suggested }),
     ...(selected !== undefined && { selected })
   };

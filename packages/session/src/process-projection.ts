@@ -51,7 +51,8 @@ const PLUGIN_LIFECYCLE_STATUS = {
   failed: 'failed'
 } as const satisfies Record<SessionPluginLifecycleState, SessionProcess['status']>;
 
-const discoveryTools = new Set(['tools.load', ...catalogDiscoveryTools]);
+// `catalog.search` is retired; recorded turns still carry it.
+const discoveryTools = new Set(['tools.load', 'catalog.search', ...catalogDiscoveryTools]);
 const bookkeepingLookups = new Set([
   'agent.result',
   'office.listthemes',
@@ -261,7 +262,8 @@ function projectProcessFacts(item: SessionItemView, p: Record<string, unknown>):
     p['lastEventType'] === 'graph.sealed' ||
     p['tool'] === 'agent.plan' ||
     p['tool'] === 'session.title' ||
-    (p['tool'] === 'agent.finish' && status === 'succeeded') ||
+    // A voided finish is followed by the reply that replaces it.
+    (p['tool'] === 'agent.finish' && ['succeeded', 'cancelled'].includes(status)) ||
     (kind !== 'plugin' && receipt['adoption'] === 'execution_binding') ||
     isBookkeepingLookup(item, status);
   const background =

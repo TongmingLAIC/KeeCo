@@ -1,5 +1,8 @@
 import { RouteError } from '@keeco/contracts/host-route';
-import { libraryGraphSchema, type LibraryContent } from '@keeco/plugins/memory/library-content';
+import {
+  libraryGraphSchema,
+  type LibraryContent
+} from '@keeco/plugins/composition/libraries/memory-library-content';
 import { DEFAULT_MCP_LIMITS, McpPinnedHttp } from '@keeco/protocol-mcp';
 import { z } from 'zod';
 

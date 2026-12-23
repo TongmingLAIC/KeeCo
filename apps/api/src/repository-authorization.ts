@@ -6,8 +6,9 @@ import { z } from 'zod';
 import { DNSAddressResolver } from '@keeco/websearch';
 import { newEntityId } from '@keeco/ids';
 import {
+  authorizationResultPage,
   ConnectorInvokeError,
-  type ConnectionsService,
+  type ConnectionOperations,
   type ConnectionView
 } from '@keeco/connections';
 import type { RemoteRepositoryPage } from '@keeco/contracts';
@@ -56,7 +57,7 @@ export type RepositoryOAuthOptions = {
 };
 type Attempt = {
   actor: Actor;
-  owner: Awaited<ReturnType<ConnectionsService['authorizationOwner']>>;
+  owner: Awaited<ReturnType<ConnectionOperations['authorizationOwner']>>;
   provider: Provider;
   state: string;
   verifier: string;
@@ -143,7 +144,7 @@ function validConfig(
 /** Callback exchanges only. The original authenticated app must finish before a credential is saved. */
 export function registerRepositoryAuthorization(
   app: FastifyInstance,
-  connections: ConnectionsService,
+  connections: ConnectionOperations,
   resolveActor: (request: FastifyRequest) => Actor | null,
   options: RepositoryOAuthOptions = {}
 ) {
@@ -441,8 +442,22 @@ export function registerRepositoryAuthorization(
       `/integrations/connections/${provider}/callback`,
       { logLevel: 'silent' },
       async (request, reply) => {
+        reply.headers({
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+          'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+          'x-content-type-options': 'nosniff'
+        });
         expire();
-        let success = false;
+        const resultPage = (code: number, ...args: Parameters<typeof authorizationResultPage>) => {
+          const page = authorizationResultPage(...args);
+          return reply
+            .code(code)
+            .header('content-security-policy', page.csp)
+            .type('text/html')
+            .send(page.html);
+        };
+        const name = protocol.title;
         const input = z
           .object({
             state: z.string().min(32).max(128),
@@ -461,44 +476,50 @@ export function registerRepositoryAuthorization(
               ? await options.exchange(provider, config!, input.data.code, attempt.verifier)
               : await exchangeRepositoryOAuth(protocol, config!, input.data.code, attempt.verifier);
             const tokens = typeof result === 'string' ? { accessToken: result } : result;
-            if (
-              attempts.get(key(attempt.actor, provider)) !== attempt ||
-              attempt.expiresAt <= now()
-            )
-              throw failure(400, '授权已失效。');
+            await checkLive(attempt, 'exchanging');
+            const installed =
+              mode === 'github-app'
+                ? await findGithubRepository(tokens.accessToken).catch(() => undefined)
+                : true;
+            if (mode === 'github-app') await checkLive(attempt, 'exchanging');
             attempt.tokens = tokens;
-            attempt.phase = mode === 'gitee-selection' ? 'selection' : 'ready';
-            if (mode === 'github-app') {
-              attempt.phase = 'installation';
-              try {
-                if (await findGithubRepository(tokens.accessToken)) {
-                  await checkLive(attempt, 'installation');
-                  attempt.phase = 'ready';
-                }
-              } catch {
-                await checkLive(attempt, 'installation');
-              }
-            }
-            success = true;
+            attempt.phase =
+              mode === 'gitee-selection' ? 'selection' : installed ? 'ready' : 'installation';
+            // Only a verified empty result should move the OAuth tab to GitHub's installation page.
+            if (installed === false && installationUrl) return reply.redirect(installationUrl, 303);
+            const detail =
+              mode === 'gitee-selection'
+                ? '请返回 KeeCo，选择允许访问的 Gitee 仓库。'
+                : installed === undefined
+                  ? '暂时无法确认仓库权限，KeeCo 会自动重试。'
+                  : 'KeeCo 会自动完成连接，你可以关闭此页。';
+            return resultPage(
+              200,
+              installed === undefined ? 'neutral' : 'success',
+              `${name} 授权已确认`,
+              detail
+            );
           } catch {
             if (attempts.get(key(attempt.actor, provider)) === attempt) {
               attempt.phase = 'failed';
               attempt.error = '平台授权未完成，请重新授权。';
             }
+            if (input.success && input.data.error === 'access_denied')
+              return resultPage(
+                400,
+                'cancelled',
+                `${name} 授权已取消`,
+                '你可以随时在 KeeCo 中重新连接。'
+              );
+            return resultPage(400, 'error', `${name} 授权未完成`, '请返回 KeeCo，重新发起授权。');
           }
         }
-        return reply
-          .code(success ? 200 : 400)
-          .headers({
-            'cache-control': 'no-store',
-            'referrer-policy': 'no-referrer',
-            'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
-            'x-content-type-options': 'nosniff'
-          })
-          .type('text/html')
-          .send(
-            `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>账号授权</title><h1>${success ? '平台授权已确认' : '授权未完成'}</h1><p>${success ? '返回 KeeCo 完成连接。' : '请返回 KeeCo 重新授权。'}</p></html>`
-          );
+        return resultPage(
+          400,
+          'neutral',
+          `${name} 授权链接已失效`,
+          '请返回 KeeCo 查看连接状态或重新授权。'
+        );
       }
     );
 

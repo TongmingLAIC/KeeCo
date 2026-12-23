@@ -1,5 +1,4 @@
 import type { AppConfig } from '@keeco/config';
-import type { HostNetworkResolver } from '@keeco/contracts';
 import { websearchTenantAuthorization } from '@keeco/execution-plane';
 import { applyWebSearchSchema } from '@keeco/local-schema';
 import {
@@ -9,17 +8,18 @@ import {
   webSearchAuditTable,
   type RatePort,
   type WebSearchOptions
-} from '@keeco/plugins/websearch';
+} from '@keeco/websearch';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 import { NonModelUsageMeter, SqlNonModelUsageLedger, usageNonModelEventsTable } from '@keeco/usage';
 import type { StoredHost } from '../host.js';
+import type { LocalHostKeyChannel } from '../local-entry.js';
 
 export async function personalWebSearchOptions(
   db: SqliteDriverPort,
   host: Pick<StoredHost, 'engine' | 'workspaceId' | 'permits'>,
   config: AppConfig['websearch'],
   rate: RatePort,
-  resolveSystemProxy?: HostNetworkResolver
+  hostKey?: Pick<LocalHostKeyChannel, 'resolveSystemProxy'>
 ): Promise<WebSearchOptions> {
   await applyWebSearchSchema(db, usageNonModelEventsTable, webSearchAuditTable);
   const tenant = websearchTenantAuthorization({
@@ -31,6 +31,7 @@ export async function personalWebSearchOptions(
     })
   });
   const { defaultProvider, ...network } = config;
+  const resolveSystemProxy = hostKey?.resolveSystemProxy?.bind(hostKey);
   return {
     ...network,
     ...(resolveSystemProxy

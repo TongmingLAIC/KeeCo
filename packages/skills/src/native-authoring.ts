@@ -1,3 +1,4 @@
+import { NATIVE_SKILL_PRODUCER } from '@keeco/contracts';
 import type { Principal, OwnerScopeRef } from '@keeco/contracts';
 import { isEntityId } from '@keeco/ids';
 import {
@@ -8,7 +9,7 @@ import {
 } from './manifest.js';
 import { SkillError } from './types.js';
 
-export const NATIVE_SKILL_PRODUCER = 'keeco.native-skill-builder';
+export { NATIVE_SKILL_PRODUCER };
 export interface SkillCreationEvidence {
   schemaVersion: 1;
   producer: typeof NATIVE_SKILL_PRODUCER;

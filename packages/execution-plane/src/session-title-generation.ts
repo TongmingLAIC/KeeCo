@@ -6,7 +6,7 @@ import {
   type SessionStore,
   type SessionTitleResult,
   type SessionTitles
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { titlePromptExcerpt } from './session-title-excerpt.js';
 

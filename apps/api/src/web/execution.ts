@@ -16,10 +16,8 @@ import {
   workflowDecisionFor,
   type WorkflowSessionProjection
 } from '@keeco/execution-plane';
-import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
-import { type GenuiSurfacePort } from '@keeco/plugins/interactions';
+import { type GenuiSurfacePort } from '@keeco/genui';
 import { registerCordisAdmission } from '../cordis-admission.js';
 import { ownedNativePlugin } from '../cordis-native-executor.js';
 import { resolveSessionPluginComposition } from '../cordis-session-binding.js';
@@ -34,12 +32,11 @@ import {
 } from '@keeco/channels';
 import { SessionScheduler, sessionModelDeltaToPreviewFrame } from '@keeco/execution-plane';
 import { createAssemblyModelCapacity } from '@keeco/model-gateway';
-import { WEB_HOST_FACTS } from '@keeco/plugins/connections';
 import { postgresEngine } from '@keeco/storage';
 import { SessionChannelConversationStarter } from '../channel-conversations.js';
 import { SessionChannelRunLauncher } from '../channel-launcher.js';
 import { MatterHistoryReader, MatterHistoryStore } from '@keeco/legacy-history';
-import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { cordisPluginAuthority } from '../cordis-native-text.js';
 import {
   accountAuthorityOf,
@@ -55,7 +52,7 @@ import {
   SessionGoalContinuation,
   SessionService,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { assembleAgentContextPlane } from '../composition/web/agent-context-assembly.js';
 import type { ConnectionsAndProjectsScope } from './connections-projects.js';
 
@@ -172,7 +169,10 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
       // §7.4.1：注册表里的连接器操作以未绑定引脚进入自由运行代次。
       connectionTools: () =>
         Promise.resolve(
-          connectionToolPins(runtime.context.connections?.registry ?? null, WEB_HOST_FACTS)
+          connectionToolPins(
+            d.webConnection?.connectors?.registry() ?? null,
+            d.webConnection?.connectors?.facts ?? null
+          )
         ),
       account: accountAuthorityOf(identity, pool),
       agents: agentLifecycle
@@ -338,14 +338,8 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
                 new PgRunStore(pool),
                 sessionOwnershipPolicy({
                   runs: new PgRunStore(pool),
-                  officeUse: (invocation) =>
-                    authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
-                  sessionOwnedTools: () => [
-                    ...creatorSessionOwnedTools(d.creatorRegistry),
-                    ...(d.optimizationServices
-                      ? optimizationSessionOwnedTools(d.optimizationServices)
-                      : [])
-                  ]
+                  engine: postgresEngine(pool, { detached: true }),
+                  sessionOwnedTools: d.sessionOwnedTools
                 }),
                 new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
                 runtime.context.get('permissionControl')
@@ -468,14 +462,8 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
             new PgRunStore(pool!),
             sessionOwnershipPolicy({
               runs: new PgRunStore(pool!),
-              officeUse: (invocation) =>
-                authorizeOfficeUse(postgresEngine(pool!, { detached: true }), invocation),
-              sessionOwnedTools: () => [
-                ...creatorSessionOwnedTools(d.creatorRegistry),
-                ...(d.optimizationServices
-                  ? optimizationSessionOwnedTools(d.optimizationServices)
-                  : [])
-              ]
+              engine: postgresEngine(pool!, { detached: true }),
+              sessionOwnedTools: d.sessionOwnedTools
             }),
             new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list),
             runtime.context.get('permissionControl')
@@ -717,7 +705,15 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     // terminal state / cancel markers back onto the executions.
     if (workflowRuntime && d.workflowRunsHost) {
       try {
-        await workflowRuntime.pump();
+        await workflowRuntime.pump(({ code, executionId }) =>
+          monitor.record({
+            layer: 'L3',
+            level: 'warn',
+            component: 'agent-runtime',
+            name: 'workflow_dispatch.recovery_deferred',
+            message: executionId ? `${code} (${executionId})` : code
+          })
+        );
         await d.workflowRunsHost.runs.recover();
         await d.workflowRunsHost.runs.dispatchReady();
         await workflowRuntime.reconcileTerminal();

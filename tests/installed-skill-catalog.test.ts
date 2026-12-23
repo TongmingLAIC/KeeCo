@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
+import { InMemorySkillStore, SkillService } from '@keeco/skills';
+import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
 import {
   installedSkillCatalog,
@@ -175,6 +177,56 @@ function fixture() {
   };
 }
 describe('installed skill catalog', () => {
+  it('replaces only shipped guide revisions with a live grant and isolates provider failure', async () => {
+    const revision = { ...linkeeMemOffer.agentPlugin, packageId: newEntityId() };
+    const installation = {
+      id: newEntityId(),
+      tenantId: actor.tenantId,
+      scopeKind: 'user',
+      scopeId: actor.userId,
+      desiredState: 'enabled',
+      observedState: 'active',
+      controlVersion: 1
+    };
+    const rows = async () => [
+      { installation, revision, control: { phase: 'idle', acquisitions: [] } }
+    ];
+    const component = {
+      installationId: installation.id,
+      packageKey: revision.packageKey,
+      componentId: 'mcp:linkeemem',
+      packageDigest: revision.digest,
+      controlVersion: 1,
+      tools: [{ name: 'memory_recall' }]
+    };
+    const availableComponents = vi.fn(async () => [component]);
+    const session = vi.fn(() => ({
+      workspaceId: newEntityId(),
+      service: { installationContext: rows },
+      owner: { availableComponents }
+    }));
+    const options = {
+      service: new SkillService(new InMemorySkillStore()),
+      standard: { listInstallations: rows },
+      guideHost: { source: 'http-session', session }
+    } as unknown as InstalledCatalogOptions;
+    const read = (allow = true) => installedSkillCatalog(options, actor, owner, allow);
+    const kinds = async () => (await read()).data.map((entry) => entry.source.kind);
+    expect((await read(false)).data).toEqual([]);
+    expect(session).not.toHaveBeenCalled();
+    expect(await kinds()).toEqual(['builtin']);
+    revision.digest = previousLinkeeMemDigest;
+    expect(await kinds()).toEqual(['standard']);
+    component.packageDigest = revision.digest;
+    expect(await kinds()).toEqual(['builtin']);
+    revision.digest = component.packageDigest = 'sha256:' + 'f'.repeat(64);
+    expect(await kinds()).toEqual(['standard', 'builtin']);
+    availableComponents.mockRejectedValueOnce(new Error('Unavailable'));
+    expect(await read()).toMatchObject({
+      data: [{ source: { kind: 'standard' } }],
+      unavailable: ['builtin']
+    });
+  });
   it('exposes the same scoped versions on the authenticated HTTP route and the model tool', async () => {
     const f = fixture(),
       app = Fastify();

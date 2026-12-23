@@ -23,6 +23,7 @@ it('imports a private Skill + stdio package and displays its isolated session re
   let desktopPage: import('playwright').Page | undefined;
   let inspected: import('playwright').Page | undefined;
   const seen: unknown[] = [];
+  const readPrompt = '读取 portable-echo 技能的说明';
   const pageErrors: string[] = [];
   const report: Record<string, unknown> = {
     passed: false,
@@ -39,13 +40,16 @@ it('imports a private Skill + stdio package and displays its isolated session re
     const tool = body.tools?.find((t: { function: { description?: string } }) =>
       t.function.description?.includes('Echo portable plugin')
     );
-    const result =
-      tool &&
+    const called = (name: string) =>
       body.messages?.some((m: { tool_calls?: { function: { name: string } }[] }) =>
-        m.tool_calls?.some((c) => c.function.name === tool.function.name)
+        m.tool_calls?.some((c) => c.function.name === name)
       );
-    const call =
-      tool && !result
+    const result = tool && called(tool.function.name);
+    const call = JSON.stringify(body.messages).includes(readPrompt)
+      ? body.tools?.length && !called('skill_read')
+        ? { name: 'skill_read', arguments: JSON.stringify({ name: 'portable-echo' }) }
+        : null
+      : tool && !result
         ? { name: tool.function.name, arguments: JSON.stringify({ value: 'portable-skill-echo' }) }
         : !tool && body.tools?.length
           ? {
@@ -319,20 +323,19 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
         registered: true
       })
     );
-    const run = async (plugins = selection, chosenSkill = skill) => {
+    const submit = async (body: object, status = 202) => {
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
-      const accepted = await call(
+      return call(
         'POST',
         '/api/v1/session-inputs',
-        {
-          submissionToken: draft.submissionToken,
-          kind: 'advance',
-          text: '使用所选技能和插件返回 portable-skill-echo',
-          plugins: [plugins],
-          skills: [{ skillId: chosenSkill.skillId, revisionId: chosenSkill.revisionId }]
-        },
-        202
+        { submissionToken: draft.submissionToken, kind: 'advance', ...body },
+        status
       );
+    };
+    const run = async (
+      body: object = { text: '使用所选插件返回 portable-skill-echo', plugins: [selection] }
+    ) => {
+      const accepted = await submit(body);
       await expect
         .poll(
           async () => {
@@ -359,8 +362,17 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
         .toBe('succeeded');
       return accepted.sessionId as string;
     };
-    const sessionId = await run();
+    // The Agent finds a plugin's own skills; a caller cannot pin one.
+    await submit(
+      {
+        text: readPrompt,
+        skills: [{ skillId: skill.skillId, revisionId: skill.revisionId }]
+      },
+      422
+    );
+    await run({ text: readPrompt });
     expect(JSON.stringify(seen)).toContain(instruction);
+    const sessionId = await run();
     const runtimeRoot = join(root, 'data', 'plugin-runtime');
     const installationDirectory = join(runtimeRoot, (await readdir(runtimeRoot))[0]!);
     const callsFile = join(installationDirectory, 'data', 'calls.jsonl');
@@ -422,10 +434,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     const upgraded = (await call('GET', '/api/v1/session-plugins')).items.find(
       (item: { selection?: { installationId: string } }) => item.selection?.installationId === id
     ).selection;
-    const upgradedSkill = (await call('GET', '/api/v1/skill/standard-packages')).data.find(
-      (item: { packageId: string }) => item.packageId === imported.revision.packageId
-    );
-    await run(upgraded, upgradedSkill);
+    await run({ text: '使用所选插件返回 portable-skill-echo', plugins: [upgraded] });
     expect((await readFile(callsFile, 'utf8')).trim().split('\n')).toHaveLength(3);
     const approvalRow = (await call('GET', '/api/v1/mcp/approvals')).data.find(
       (item: { packageDigest: string }) => item.packageDigest === imported.revision.digest

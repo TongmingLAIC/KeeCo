@@ -17,7 +17,7 @@ const host = createNodeHost();
 const themes = dirname(fileURLToPath(import.meta.url));
 const out = join(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../docs/reviews/2026-10-30-office-theme-overviews'
+  '../../../../../../../docs/reviews/2026-10-30-office-theme-overviews'
 );
 
 const labels = {

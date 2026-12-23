@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import type { FileDefinitionQuery } from '../workspace-files/index.js';
+import type { FileDefinitionQuery } from '../../libraries/workspace/files.js';
 
 export interface DefinitionLocation {
   path: string;

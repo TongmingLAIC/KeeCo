@@ -46,7 +46,7 @@ function renderChart(chart: NonNullable<ReturnType<typeof parseChart>>): string 
 }
 
 const legendY = (svg: string) => {
-  const match = /<text x="[\d.]+" y="([\d.]+)"[^>]*>S1 · S2<\/text>/.exec(svg);
+  const match = /<text x="[\d.]+" y="([\d.]+)"[^>]*>S1<\/text>/.exec(svg);
   return match ? Number(match[1]) : undefined;
 };
 

@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/camera.js';
+export { default } from '../../../../libraries/devices/camera/actions.js';

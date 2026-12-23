@@ -1,5 +1,5 @@
 import type { AppStoreSourceInput } from '@keeco/plugin-platform/resources';
-import { feishuCredentialApplication } from '../modules/feishu/credential-application.js';
+import contributions from './bindings/credential.application.js';
 
 export interface CredentialApplication {
   description(): AppStoreSourceInput;
@@ -11,6 +11,15 @@ export interface CredentialApplication {
 }
 
 /** Trusted installation composition, independent of the credential authority implementation. */
-export const credentialApplications: readonly CredentialApplication[] = [
-  feishuCredentialApplication
-];
+export const credentialApplications: readonly CredentialApplication[] = contributions;
+const providers = new Set<string>();
+const sources = new Set<string>();
+for (const application of credentialApplications) {
+  const { providerId } = application;
+  const { sourceIdentity, sourceKey, revision } = application.description();
+  const source = JSON.stringify([sourceIdentity, sourceKey, revision]);
+  if (!providerId || providers.has(providerId) || sources.has(source))
+    throw new Error('Conflicting credential application: ' + providerId);
+  providers.add(providerId);
+  sources.add(source);
+}

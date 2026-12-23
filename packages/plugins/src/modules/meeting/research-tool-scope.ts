@@ -5,7 +5,7 @@ import {
 } from '@keeco/contracts';
 import type { SessionExecutionPort, SessionInputRecord } from '@keeco/session';
 import { meetingTools } from './tool-contract.js';
-import { sessionAttachmentReader } from '../sessions/attachment-tool.js';
+import { sessionAttachmentReader } from '../../libraries/evidence/attachment-tool.js';
 
 export const meetingResearchTools = [
   meetingTools.read,

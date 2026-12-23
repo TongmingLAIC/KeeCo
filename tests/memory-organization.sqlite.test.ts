@@ -127,26 +127,30 @@ it.each(['organization', 'team'])(
         )
       ).toBe(true);
       expect(
-        personalRecall(
-          received.materials,
-          { prompt: '做结算审核', previous: [] },
-          [],
-          true
-        ).priority.map((m) => m.text)
+        personalRecall(received.materials, { prompt: '做结算审核', previous: [] }).priority.map(
+          (m) => m.text
+        )
       ).toEqual([method]);
       expect(
-        personalRecall(
-          received.materials,
-          { prompt: '日常记录', previous: [] },
-          [],
-          true
-        ).items.map((m) => m.text)
+        personalRecall(received.materials, { prompt: '日常记录', previous: [] }).items.map(
+          (m) => m.text
+        )
       ).not.toContain(method);
       expect(await provider.authorizeHistory(request, received)).toBe(true);
       expect(await provider.authorizeInspection(request, received)).toBe(true);
-      await db.query("UPDATE session_memberships SET status='removed' WHERE principal_id=?", [
-        request.userId
-      ]);
+      const currentMany = provider.core.currentMany.bind(provider.core);
+      vi.spyOn(provider.core, 'currentMany').mockImplementationOnce(async (...args) => {
+        const records = await currentMany(...args);
+        await db.query("UPDATE session_memberships SET status='removed' WHERE principal_id=?", [
+          request.userId
+        ]);
+        return records;
+      });
+      const observe = vi.fn();
+      await expect(provider.readMaterials(request, observe)).rejects.toThrow(
+        'memory_destination_denied'
+      );
+      expect(observe).not.toHaveBeenCalled();
       await expect(read()).rejects.toThrow('memory_destination_denied');
       await expect(provider.authorizeInspection(request, received)).rejects.toThrow(
         'memory_destination_denied'

@@ -7,6 +7,7 @@ import { agentSessionLog } from './session-log.js';
 export type { BridgeRunSettlement } from './run-ledger-store.js';
 
 export interface PgRunLedgerOptions {
+  readonly canCommitResource?: (capability: string) => boolean;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
 }
@@ -21,7 +22,7 @@ export class PgRunLedgerPort extends SqlRunLedger {
       sessionLog: agentSessionLog('mapping-lease'),
       authorize: (tx, runId) => runs.revalidateSessionRunIn(tx, runId),
       expiredLeaseRefuses: true,
-      resourceCommits: true,
+      canCommitResource: options.canCommitResource ?? (() => false),
       ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {})
     });
   }

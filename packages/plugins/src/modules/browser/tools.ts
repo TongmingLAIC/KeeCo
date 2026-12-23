@@ -12,8 +12,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { BrowserNetworkPolicy, isPublicHost } from '@keeco/contracts';
-import type { BrowserUseService, RunContext } from '@keeco/browser-use';
-import type { InteractionScope } from '@keeco/interaction-runtime';
+import type { BrowserUseService } from '@keeco/browser-use';
+
 import type { ObservationPart } from '@keeco/interaction-contracts';
 
 /** Model-facing part summary — bounded fields, per-mode, nothing raw. */
@@ -113,16 +113,13 @@ function observeDigest(input: {
     .digest('hex');
 }
 
-/** Side-effect classification the tool bridge consumes. */
-export type ToolSideEffect = 'read' | 'write';
-
-export interface BrowserToolSpec {
-  readonly id: string;
-  readonly description: string;
-  readonly sideEffect: ToolSideEffect;
-  readonly activity?: import('@keeco/contracts').SessionActivityAction;
-  readonly schema: Record<string, unknown>;
-}
+import type { BrowserToolSpec, ToolInvoke } from '../../composition/slots/browser.integration.js';
+export type {
+  BrowserToolSpec,
+  BrowserToolContext,
+  ToolInvoke,
+  ToolSideEffect
+} from '../../composition/slots/browser.integration.js';
 
 /**
  * JSON Schema for an action's `target` — the exact quotation rule the server
@@ -280,9 +277,10 @@ const semanticActionJsonSchema = {
 export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   {
     id: 'browser.open',
+    isIsolatedRead: isTemporaryLookup,
     activity: 'webOpen',
     description:
-      '打开网页，进行网络搜索并核实公开来源的最新信息，例如今天的新闻、实时资讯或官方公告（web search, latest news）。只需核对公开搜索结果、标题或公告摘要时优先用 temporary=true，读取首屏后自动释放，不切换当前标签。需要交互、继续用 browser.read 读取正文和来源链接或向用户展示页面时，正常打开并保留标签。按日期查资讯时核对发布时间，区分当天发布和首页推荐。默认隔离启动，URL 经出口策略检查；attachRef 仅用于宿主登记的浏览器，连接后只操作新建标签页。',
+      '打开网页，进行网络搜索并核实公开来源的最新信息，例如今天的新闻、实时资讯或官方公告（web search, latest news）。默认保留标签。用户要求打开或展示网页、需要等待动态数据、交互或继续用 browser.read 读取正文和来源链接时，省略 temporary。仅核对公开搜索结果、标题或公告摘要时可用 temporary=true，后台读取首屏后自动关闭，不在侧栏展示。按日期查资讯时核对发布时间，区分当天发布和首页推荐。默认隔离启动，URL 经出口策略检查。attachRef 仅用于宿主登记的浏览器，连接后只操作新建标签页。',
     sideEffect: 'write',
     schema: {
       type: 'object',
@@ -291,7 +289,7 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
         temporary: {
           type: 'boolean',
           description:
-            '临时读取公开网址的首个 DOM 摘要，自动关闭，无后续操作引用。须提供 url，不指定 attachRef 或 providerId。'
+            '仅在后台读取公开网址的首个 DOM 摘要，自动关闭，不显示侧栏，也无法继续操作。须提供 url，不指定 attachRef 或 providerId。'
         },
         attachRef: {
           type: 'string',
@@ -482,6 +480,17 @@ function publicUrl(value: string | undefined): string | undefined {
   url.hash = '';
   return url.href;
 }
+
+function isTemporaryLookup(args: unknown): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const input = args as Record<string, unknown>;
+  return (
+    input.temporary === true &&
+    Object.keys(input).every((key) => key === 'temporary' || key === 'url') &&
+    !!publicUrl(urlSchema.safeParse(input.url).data)
+  );
+}
+
 function temporaryPartSummary(part: ObservationPart) {
   if (part.mode !== 'dom' || (part.url && !publicUrl(part.url))) return [];
   const nodes = part.nodes.flatMap(({ role, name, nameTruncated, href, sensitive }) => {
@@ -504,25 +513,6 @@ function temporaryPartSummary(part: ObservationPart) {
 const resourceIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-
-/** The per-call execution context every tool handler receives. */
-export interface BrowserToolContext {
-  readonly scope: InteractionScope;
-  readonly run: RunContext;
-  readonly resourceId?: string;
-  readonly signal?: AbortSignal;
-}
-
-export type ToolInvoke = (
-  id: string,
-  args: Record<string, unknown>,
-  context: BrowserToolContext
-) => Promise<
-  Record<string, unknown> & {
-    dispatchRefused?: true;
-    error?: { code: string; message: string; recovery: string };
-  }
->;
 
 /** Bind the whitelist to a service — the only execution path for these tools. */
 export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvoke {

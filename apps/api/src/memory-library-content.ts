@@ -8,7 +8,11 @@ import {
   registerMemoryConsole,
   type ResolveConsoleAccount
 } from './memory-library-console.js';
-import { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
+import {
+  memoryHost,
+  type MemoryHost,
+  type MemoryLibraryBinding
+} from '@keeco/plugins/composition/libraries/memory-host';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authorizeLibraryTools, withLibraryOperation } from './memory-library-tools.js';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
@@ -16,14 +20,6 @@ import { profileDocumentSource } from './memory-library-document-sources.js';
 import { registerLibraryExperiences } from './memory-library-experiences.js';
 import { readLibraryGraph, readLibraryNeighbors } from './memory-library-graph.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { experienceOperations } from '@keeco/plugins/memory/experience-workflow';
-import {
-  isLinkeeMemRegistration,
-  linkeeMemConnection,
-  memoryManagement,
-  type LibraryAccess,
-  type LibrarySection
-} from '@keeco/plugins/memory/public';
 import {
   libraryMemoryPageSize,
   libraryReadSchema,
@@ -31,107 +27,18 @@ import {
   projectLibraryPassages,
   type LibraryContent,
   type LibraryRead
-} from '@keeco/plugins/memory/library-content';
+} from '@keeco/plugins/composition/libraries/memory-library-content';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
-const commands = {
-  graph: 'graph_schema',
-  entities: 'graph_search_entities',
-  neighbors: 'graph_neighbors',
-  memories: 'memory_recall',
-  documents: 'kb_list_documents',
-  documentIndex: 'kb_count',
-  evolutionStatus: 'dream_status',
-  document: 'raw_file_read',
-  passages: 'kb_search'
-} as const;
-
-export function libraryAccess(tools: ReadonlySet<string>): LibraryAccess {
-  const scoped = (...commands: string[]) =>
-    ['operation_begin', 'operation_close', ...commands].every((name) => tools.has(name));
-  const sections: LibrarySection[] = [];
-  if (scoped(commands.graph, commands.entities, commands.neighbors)) sections.push('graph');
-  if (tools.has(commands.memories)) sections.push('memories');
-  const searchDocuments = scoped(commands.documents, commands.passages);
-  const readDocuments = scoped(commands.documents, commands.document);
-  if (searchDocuments || readDocuments) sections.push('passages');
-  if (scoped(...experienceOperations.list)) sections.push('experiences');
-  if (scoped(...experienceOperations.skills, ...experienceOperations.skill))
-    sections.push('skills');
-  return {
-    sections,
-    ...(tools.has('memory_list') && tools.has(commands.memories)
-      ? { listMemories: true as const }
-      : {}),
-    ...(readDocuments ? { readDocuments: true as const } : {}),
-    ...((readDocuments || searchDocuments) && scoped(commands.documentIndex)
-      ? { documentIndex: true as const }
-      : {}),
-    ...(readDocuments && !searchDocuments ? { searchDocuments: false as const } : {}),
-    ...(sections.includes('experiences') && tools.has(commands.evolutionStatus)
-      ? { evolutionStatus: true as const }
-      : {}),
-    createExperience: scoped(...experienceOperations.create),
-    saveSkill: scoped(...experienceOperations.saveSkill)
-  };
-}
-
-export interface MemoryLibraryBinding {
-  packageDigest: string;
-  controlVersion: number;
-  toolCount: number;
-  access: LibraryAccess;
-}
-
-/** Read owner admission metadata only. Opening the materials catalog never connects to a library. */
-export async function browsableMemoryLibraries(
-  session: StandardMcpSession | null | undefined,
-  actor: StandardActor,
-  source: 'http-session' | 'trusted-local'
-) {
-  const available = new Map<string, MemoryLibraryBinding>();
-  if (!session || actor.subjectKind !== 'user') return available;
-  const ready = await session.owner.availableComponents({
-    ...actor,
-    workspaceId: session.workspaceId,
-    source
-  });
-  for (const component of ready) {
-    if (!isLinkeeMemRegistration(component.packageKey, component.componentId)) continue;
-    const tools = new Set(component.tools.map((tool) => tool.name));
-    available.set(component.installationId, {
-      packageDigest: component.packageDigest,
-      controlVersion: component.controlVersion,
-      toolCount: tools.size,
-      access: libraryAccess(tools)
-    });
-  }
-  return available;
-}
-
-export async function readyMemoryLibraries(
-  session: StandardMcpSession,
-  actor: StandardActor,
-  source: 'http-session' | 'trusted-local'
-) {
-  const installations = await session.service.installationContext(actor, 'mcp-server');
-  const owned = installations.filter(
-    (row) =>
-      ['active', 'partially_active'].includes(row.installation.observedState) &&
-      ownedMemoryLibraryComponent(actor, row)
-  );
-  if (!owned.length) return [];
-  const live = await browsableMemoryLibraries(session, actor, source);
-  return owned.flatMap((row) => {
-    const binding = live.get(row.installation.id);
-    return binding?.toolCount &&
-      binding.packageDigest === row.revision.digest &&
-      binding.controlVersion === row.installation.controlVersion
-      ? [[row.installation.id, binding] as const]
-      : [];
-  });
-}
+export const browsableMemoryLibraries: MemoryHost['browsableMemoryLibraries'] = async (...args) =>
+  memoryHost?.browsableMemoryLibraries(...args) ?? new Map<string, MemoryLibraryBinding>();
+export const readyMemoryLibraries: MemoryHost['readyMemoryLibraries'] = async (...args) =>
+  memoryHost?.readyMemoryLibraries(...args) ?? [];
+export const libraryAccess: MemoryHost['libraryAccess'] = (tools) => {
+  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  return memoryHost.libraryAccess(tools);
+};
 
 export async function memoryLibraryUIBindings(
   host: readonly { pluginKey: string; active: boolean }[],
@@ -140,6 +47,8 @@ export async function memoryLibraryUIBindings(
   source: 'http-session' | 'trusted-local'
 ) {
   // The embedded plugin already supplies the workspace. Client-only mode has its own owner.
+  if (!memoryHost) return [];
+  const { memoryManagement, managedMemory } = memoryHost;
   if (!session || host.some((row) => row.pluginKey === memoryManagement.key && row.active))
     return [];
   const actor = await resolveActor();
@@ -149,7 +58,7 @@ export async function memoryLibraryUIBindings(
   libraries.sort(([left], [right]) => left.localeCompare(right));
   return [
     {
-      pluginKey: linkeeMemConnection.serverName,
+      pluginKey: managedMemory.serverName,
       version: memoryManagement.version,
       generation: createHash('sha256').update(JSON.stringify(libraries)).digest('hex')
     }
@@ -169,6 +78,8 @@ async function readGraph(
   signal?: AbortSignal,
   onPreview?: GraphPreview
 ) {
+  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  const { commands } = memoryHost;
   signal?.throwIfAborted();
   const transport = session.owner.createCallScope();
   try {
@@ -239,6 +150,8 @@ export async function readMemoryLibrary(
   signal?: AbortSignal,
   onPreview?: GraphPreview
 ) {
+  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  const { commands } = memoryHost;
   if (read.view === 'graph')
     return readGraph(
       session,
@@ -359,6 +272,7 @@ export function registerMemoryLibraryContent(
   reserveExperienceId: ReserveExperienceId,
   resolveConsoleAccount?: ResolveConsoleAccount
 ) {
+  if (!memoryHost) return;
   registerMemoryConsole(app, session, resolveActor, source, resolveConsoleAccount);
   registerLibraryExperiences(app, session, resolveActor, source, reserveExperienceId);
   app.post<{ Params: { id: string } }>(

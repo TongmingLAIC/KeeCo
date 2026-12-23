@@ -4,7 +4,7 @@ import {
   confirmed,
   untrusted,
   bounded
-} from '../../../system-shared/device/index.js';
+} from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'calls.read': {

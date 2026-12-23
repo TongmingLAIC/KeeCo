@@ -19,7 +19,7 @@ import {
   type SessionProjectionStore,
   type SessionResources,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { z } from 'zod';
 import type { SessionEventRouteOptions } from './session-events.js';
 

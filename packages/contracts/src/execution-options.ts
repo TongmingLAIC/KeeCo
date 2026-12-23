@@ -17,6 +17,26 @@ export const toolReviewApprovalPrefix = (revision: number, authorityDigest: stri
 export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
 export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;
 
+export const modelSpendSchema = z.strictObject({
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  maxMicros: z.number().int().positive()
+});
+
+/** Human submissions may limit model usage, never change host execution limits. */
+export const sessionModelBudgetSchema = z
+  .strictObject({
+    maxModelCalls: z.number().int().positive().optional(),
+    maxModelTokens: z.number().int().positive().optional(),
+    modelSpend: modelSpendSchema.optional()
+  })
+  .refine(
+    (budget) =>
+      budget.maxModelCalls !== undefined ||
+      budget.maxModelTokens !== undefined ||
+      budget.modelSpend !== undefined
+  );
+export type SessionModelBudget = z.infer<typeof sessionModelBudgetSchema>;
+
 export const modelParameterSelectionsSchema = z
   .record(
     z

@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/calendar.js';
+export { default } from '../../../../libraries/devices/calendar/actions.js';
