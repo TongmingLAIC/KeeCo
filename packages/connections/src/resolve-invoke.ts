@@ -609,6 +609,16 @@ export class ConnectionInvocationService {
       )
     )
       return required('scope', candidates, connection.grantedScopes);
+    // A saved account can outlive the installation that provides its operations.
+    if (input.principal.kind === 'agent-run' && this.options.captureProviderUse) {
+      try {
+        await this.options.captureProviderUse(connector.provider, scope);
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'plugin_unavailable')
+          return required('choose', candidates);
+        throw error;
+      }
+    }
     current();
     return { kind: 'ready', selection };
   }
@@ -1370,7 +1380,7 @@ export class ConnectionInvocationService {
                     secret: async () => {
                       const payload = await readCredential();
                       assertImplementation();
-                      boundary.mark();
+                      if (!connector.marksOwnWrites) boundary.mark();
                       return payload;
                     }
                   }

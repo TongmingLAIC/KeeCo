@@ -5,6 +5,7 @@ import {
   capabilityConnections,
   mcpFrameworks,
   pluginAccessChangeSchema,
+  pluginDigestSchema,
   releasePluginDeclaration,
   storedBuiltinPackageName,
   UnsupportedManifestPluginDeclaration
@@ -633,9 +634,14 @@ export function registerStandardPluginRoutes(
               ? startManagedService(host.managedService, actor, reply, installation)
               : installation;
         }
-        const { idempotencyKey, upgrade } = z
+        const {
+          idempotencyKey,
+          targetDigest: reviewedDigest,
+          upgrade
+        } = z
           .object({
             idempotencyKey: installSchema.shape.idempotencyKey.optional(),
+            targetDigest: pluginDigestSchema.optional(),
             upgrade: z
               .strictObject({
                 installationId: z.string().min(1),
@@ -646,6 +652,13 @@ export function registerStandardPluginRoutes(
               .optional()
           })
           .parse(request.body ?? {});
+        if (
+          reviewedDigest !== undefined &&
+          (scopeKind !== 'user' ||
+            actor.subjectKind !== 'user' ||
+            reviewedDigest !== host.supply.digest)
+        )
+          return error(reply, 'package_changed', 409);
         if (upgrade) {
           const { installationId, expectedControlVersion, targetDigest } = upgrade;
           const { packageKey, digest } = host.supply;
@@ -694,6 +707,7 @@ export function registerStandardPluginRoutes(
         const result = await initializeHostBundle(options.service, actor, host.bundle, {
           scopeKind,
           enabled: false,
+          reviewBeforeEnable: reviewedDigest !== undefined,
           reinstallKey: sha256Hex(idempotencyKey ?? newEntityId())
         });
         const state = await options.service.inspect(actor, result.id);

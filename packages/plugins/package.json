@@ -3692,6 +3692,12 @@
       "import": "./dist/releases/computer/dist/mobile.mjs"
     },
     "./computer/package.json": "./dist/releases/computer/package.json",
+    "./mail": {
+      "keeco-source": "./src/modules/mail/entry.ts",
+      "types": "./dist/modules/mail/entry.d.ts",
+      "import": "./dist/releases/mail/dist/plugin.mjs"
+    },
+    "./mail/package.json": "./dist/releases/mail/package.json",
     "./gitee": {
       "keeco-source": "./src/modules/gitee/entry.ts",
       "types": "./dist/modules/gitee/entry.d.ts",
@@ -5468,6 +5474,9 @@
     "chokidar": "4.0.3",
     "fflate": "0.8.3",
     "ical.js": "2.2.1",
+    "imapflow": "2.15.1",
+    "mailparser": "3.15.7",
+    "nodemailer": "10.6.10",
     "node-pty": "1.1.0",
     "parse5": "7.3.0",
     "perfect-freehand": "1.2.3",

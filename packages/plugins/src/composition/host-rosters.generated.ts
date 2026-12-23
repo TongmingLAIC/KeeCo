@@ -136,6 +136,7 @@ export const hostRosters = {
     'klein',
     'knowledge-subscription',
     'linkee-community',
+    'mail',
     'agenda',
     'meeting',
     'model-routing',

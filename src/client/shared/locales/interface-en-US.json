@@ -1,5 +1,8 @@
 {
   "暂时无法确认仓库权限": "Unable to confirm repository access right now",
+  "仓库服务的域名未解析到可用的公网地址，请检查网络或 DNS 设置。": "The repository service domain did not resolve to a usable public address. Check your network or DNS settings.",
+  "GitHub 授权已失效，请重新授权。": "GitHub authorization has expired. Please authorize again.",
+  "无法连接 GitHub 仓库服务，请稍后重试。": "Unable to reach GitHub. Try again later.",
   "访问令牌没有此操作的权限，或组织尚未授权访问。": "The token lacks the required permission, or the organization has not granted access.",
   "仓库服务的请求额度已用完，请稍后重试。": "The repository service rate limit has been reached. Try again later.",
   "需要安装并启用内置插件 {{release}}。": "Install and enable the built-in {{release}} plugin to continue.",
