@@ -11,7 +11,12 @@ import type { PrincipalView } from '@keeco/contracts';
 import { sqliteEngine, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
-import { checkpointObservedExpiries, effectiveTrustNow, trustFloorBump } from './trust-clock.js';
+import {
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  isExpiredTimestamp,
+  trustFloorBump
+} from './trust-clock.js';
 import {
   assertIdentityCryptoShape,
   requireDefaultIdentityCrypto,
@@ -233,6 +238,7 @@ export class LocalOwnerStore {
         await checkpointObservedExpiries(this.engine, trustTime, [String(expired['expires_at'])]);
       return null;
     }
+    if (isExpiredTimestamp(String(row['expires_at']), trustTime.effective)) return null;
     const owner = await this.current();
     if (owner) await this.verifyDevice(owner);
     return owner && owner.ownerId === row['owner_id']

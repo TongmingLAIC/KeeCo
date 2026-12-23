@@ -24,6 +24,7 @@ import {
 import type { PersonalSpaceDeletion } from './personal-space-purge.js';
 import { canonicalRoleCode, isKnownRoleCode } from './role-directory.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
+import { isExpiredTimestamp } from './trust-clock.js';
 
 /**
  * Role codes rejected at user-creation time: an unknown code is never written,
@@ -149,7 +150,7 @@ export async function readSessionAccount(
 ): Promise<(SessionAccount & { version: EngineValue; deviceId: string | null }) | null> {
   const row = (
     await db.query(
-      `SELECT c.account_id, c.email, c.display_name, c.version, s.device_id
+      `SELECT c.account_id, c.email, c.display_name, c.version, s.device_id, s.expires_at
        FROM identity_account_sessions s
        JOIN identity_account_credentials c ON c.account_id = s.account_id AND c.version = s.credential_version
        JOIN identity_accounts a ON a.id = c.account_id AND a.status = 'active' AND a.authentication_mode = 'account'
@@ -158,7 +159,7 @@ export async function readSessionAccount(
       [source.sessionId, source.accountId, now]
     )
   ).rows[0];
-  return row
+  return row && !isExpiredTimestamp(String(row['expires_at']), now)
     ? {
         accountId: String(row['account_id']),
         email: String(row['email']),
