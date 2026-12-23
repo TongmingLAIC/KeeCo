@@ -516,3 +516,213 @@ describe('data: personal local device-subject authorization face', () => {
     }
   });
 });
+
+describe('data: device authorization expiry parsing and H14 rollback checkpoints', () => {
+  it('fails closed on corrupted or expired non-UTC credential and cache timestamps across both stores', async () => {
+    const ctx = await openAuthority();
+    try {
+      await ctx.accounts.localDefault(metadata('corrupt-cred-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='not-a-timestamp' WHERE key_hash=?",
+          params: [hashSessionToken('corrupt-cred-key')]
+        }
+      ]);
+
+      for (const store of [ctx.authorization, ctx.trust]) {
+        expect(await store.resolveDevicePrincipal({ deviceKey: 'corrupt-cred-key' })).toBeNull();
+        expect(await store.explainDeviceCredential({ deviceKey: 'corrupt-cred-key' })).toBe(
+          'credential_expired'
+        );
+        expect(
+          await store.cacheAuthorization({
+            deviceKey: 'corrupt-cred-key',
+            scopeKey: 'session:s1:write',
+            decision: { allowed: true, reason: 'allow' }
+          })
+        ).toEqual({ stored: false, cause: 'credential_expired' });
+        expect(
+          await store.cachedAuthorization({
+            deviceKey: 'corrupt-cred-key',
+            scopeKey: 'session:s1:write'
+          })
+        ).toEqual({ hit: false, cause: 'credential_expired' });
+      }
+
+      // Expired non-UTC ISO offset (11:30+02:00 === 09:30Z < 10:00Z) must fail closed.
+      await ctx.accounts.localDefault(metadata('offset-cred-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='2026-10-17T11:30:00+02:00' WHERE key_hash=?",
+          params: [hashSessionToken('offset-cred-key')]
+        }
+      ]);
+      for (const store of [ctx.authorization, ctx.trust]) {
+        expect(await store.resolveDevicePrincipal({ deviceKey: 'offset-cred-key' })).toBeNull();
+        expect(await store.explainDeviceCredential({ deviceKey: 'offset-cred-key' })).toBe(
+          'credential_expired'
+        );
+      }
+
+      // Corrupted and expired non-UTC cache entry timestamps must fail closed and delete the stale row.
+      await ctx.accounts.localDefault(metadata('cache-expiry-guard-key'));
+      for (const [scopeKey, badExpiry, store] of [
+        ['session:offset:read', '2026-10-17T11:30:00+02:00', ctx.authorization] as const,
+        ['session:corrupt:read', 'corrupt-expiry', ctx.trust] as const
+      ]) {
+        await ctx.authorization.cacheAuthorization({
+          deviceKey: 'cache-expiry-guard-key',
+          scopeKey,
+          decision: { allowed: true, reason: 'allow' }
+        });
+        await ctx.db.transaction([
+          {
+            sql: 'UPDATE identity_device_authorization_cache SET expires_at=? WHERE scope_key=?',
+            params: [badExpiry, scopeKey]
+          }
+        ]);
+        expect(
+          await store.cachedAuthorization({
+            deviceKey: 'cache-expiry-guard-key',
+            scopeKey
+          })
+        ).toEqual({ hit: false, cause: 'entry_expired' });
+        const remaining = (
+          await ctx.db.query(
+            'SELECT count(*) AS n FROM identity_device_authorization_cache WHERE scope_key=?',
+            [scopeKey]
+          )
+        ).rows[0];
+        expect(Number(remaining?.['n'])).toBe(0);
+      }
+
+      // Future non-UTC offset (14:00+02:00 === 12:00Z > 10:00Z) remains valid.
+      await ctx.accounts.localDefault(metadata('future-offset-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='2026-10-17T14:00:00+02:00' WHERE key_hash=?",
+          params: [hashSessionToken('future-offset-key')]
+        }
+      ]);
+      expect(
+        await ctx.authorization.resolveDevicePrincipal({ deviceKey: 'future-offset-key' })
+      ).not.toBeNull();
+      expect(
+        await ctx.trust.resolveDevicePrincipal({ deviceKey: 'future-offset-key' })
+      ).not.toBeNull();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('checkpoints observed expired credentials so a rolled-back clock cannot resurrect them across restarts (H14)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-device-auth-h14-'));
+    const dbPath = join(directory, 'keeco.sqlite3');
+    try {
+      let clock = new Date('2026-10-17T10:00:00.000Z');
+      const db1 = await SqliteDatabase.open(dbPath);
+      const accounts1 = await openSqliteAccountIdentityStore(db1, {
+        sessionTtlMs: 30 * 60_000,
+        rememberMeTtlMs: 30 * 60_000,
+        now: () => clock
+      });
+      const auth1 = await openSqliteDeviceAuthorizationStore(db1, {
+        now: () => clock,
+        cacheTtlMs: 10 * 60_000
+      });
+      const trust1 = await openSqliteDeviceTrustStore(db1, {
+        now: () => clock,
+        cacheTtlMs: 10 * 60_000
+      });
+
+      await accounts1.localDefault(metadata('h14-auth-key'));
+      await accounts1.localDefault(metadata('h14-trust-key'));
+      await db1.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='2026-10-17T10:05:00.000Z' WHERE key_hash IN (?,?)",
+          params: [hashSessionToken('h14-auth-key'), hashSessionToken('h14-trust-key')]
+        }
+      ]);
+
+      // Advance past expiry and observe via both stores.
+      clock = new Date('2026-10-17T10:06:00.000Z');
+      expect(await auth1.resolveDevicePrincipal({ deviceKey: 'h14-auth-key' })).toBeNull();
+      expect(await trust1.explainDeviceCredential({ deviceKey: 'h14-trust-key' })).toBe(
+        'credential_expired'
+      );
+      await db1.close();
+
+      // Reopen on a fresh handle with the wall clock rolled back before 10:05:00Z.
+      const rolledBack = new Date('2026-10-17T10:02:00.000Z');
+      const db2 = await SqliteDatabase.open(dbPath);
+      try {
+        const auth2 = await openSqliteDeviceAuthorizationStore(db2, {
+          now: () => rolledBack,
+          cacheTtlMs: 10 * 60_000
+        });
+        const trust2 = await openSqliteDeviceTrustStore(db2, {
+          now: () => rolledBack,
+          cacheTtlMs: 10 * 60_000
+        });
+        expect(await auth2.resolveDevicePrincipal({ deviceKey: 'h14-auth-key' })).toBeNull();
+        expect(await auth2.explainDeviceCredential({ deviceKey: 'h14-auth-key' })).toBe(
+          'credential_expired'
+        );
+        expect(await trust2.resolveDevicePrincipal({ deviceKey: 'h14-trust-key' })).toBeNull();
+        expect(await trust2.explainDeviceCredential({ deviceKey: 'h14-trust-key' })).toBe(
+          'credential_expired'
+        );
+      } finally {
+        await db2.close();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed on empty expiries and on rotation and status reads of corrupted credentials', async () => {
+    const ctx = await openAuthority();
+    try {
+      // An empty expiry is a corrupt deadline, never "never expires".
+      await ctx.accounts.localDefault(metadata('empty-expiry-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='' WHERE key_hash=?",
+          params: [hashSessionToken('empty-expiry-key')]
+        }
+      ]);
+      for (const store of [ctx.authorization, ctx.trust]) {
+        expect(await store.resolveDevicePrincipal({ deviceKey: 'empty-expiry-key' })).toBeNull();
+        expect(await store.explainDeviceCredential({ deviceKey: 'empty-expiry-key' })).toBe(
+          'credential_expired'
+        );
+      }
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'empty-expiry-key' })
+      ).toMatchObject({ state: 'expired' });
+
+      // Rotation and status reads judge a corrupted deadline as expired.
+      await ctx.accounts.localDefault(metadata('rotate-corrupt-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='not-a-timestamp' WHERE key_hash=?",
+          params: [hashSessionToken('rotate-corrupt-key')]
+        }
+      ]);
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'rotate-corrupt-key' })
+      ).toMatchObject({ state: 'expired' });
+      await expect(
+        ctx.trust.rotateDeviceCredentialWithKey({
+          currentDeviceKey: 'rotate-corrupt-key',
+          nextDeviceKey: 'must-not-be-issued'
+        })
+      ).rejects.toMatchObject({ code: 'DEVICE_CREDENTIAL_EXPIRED', statusCode: 401 });
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'must-not-be-issued' })
+      ).toBeNull();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
