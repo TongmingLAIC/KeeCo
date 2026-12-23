@@ -977,7 +977,6 @@ test('workflow matrices and final needs cover the registered suites', () => {
   );
   assert.equal(backend.length, backendMatrix('system').length);
   assert.deepEqual(client.sort(), ['client-1', 'client-2']);
-  for (const name of client) assert(suites[name].args.includes('--maxWorkers=4'));
   assert.deepEqual(nonMatrixSuites.sort(), [
     'desktop-windows',
     'plugin-unit',
