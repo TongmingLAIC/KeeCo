@@ -33,6 +33,7 @@ const names: Record<string, string> = {
   'decision.recorded': '决策已记录',
   'memory.used': '使用了记忆',
   'model.routing.applied': '自动选用模型',
+  'skill.notice': '技能反馈',
   'question.asked': '等待回答',
   'question.answered': '已收到回答',
   'question.follow_up_refused': '后续输入被拒绝',

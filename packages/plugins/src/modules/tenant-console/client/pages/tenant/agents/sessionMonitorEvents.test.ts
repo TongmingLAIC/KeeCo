@@ -25,7 +25,9 @@ describe('presentMonitorEvent', () => {
     ['memory.used', '使用了记忆'],
     // The run projection writes this when a task's sealed model route is
     // applied; the monitor timeline must name it, not print the ledger code.
-    ['model.routing.applied', '自动选用模型']
+    ['model.routing.applied', '自动选用模型'],
+    // Skill-admin feedback lands in the session log as this fact.
+    ['skill.notice', '技能反馈']
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });
