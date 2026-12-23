@@ -324,6 +324,576 @@ function auditActionCopy(
       domain: '用量计量',
       tagColor: 'gold',
       tone: 'orange'
+    },
+    'account.register': {
+      title: '注册账号',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.closed': {
+      title: '注销账号',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.password.change': {
+      title: '修改账号密码',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.password.setup': {
+      title: '设置账号密码',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.password.operator_reset': {
+      title: '操作员重置账号密码',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.feishu.bind': {
+      title: '绑定飞书账号',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.feishu.unlink': {
+      title: '解绑飞书账号',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.feishu.login': {
+      title: '飞书账号登录',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.feishu.register': {
+      title: '飞书账号注册',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.claim.proof': {
+      title: '账号归属证明',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.claim.import': {
+      title: '导入账号归属',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.claim.default_repair': {
+      title: '修复默认账号归属',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.merge.propose': {
+      title: '发起账号合并',
+      domain: '账号安全',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'account.merge.complete': {
+      title: '完成账号合并',
+      domain: '账号安全',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'account.connection.begin': {
+      title: '开始账号连接',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.connection.activate': {
+      title: '激活账号连接',
+      domain: '账号安全',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'account.connection.suspend': {
+      title: '暂停账号连接',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.connection.revoke': {
+      title: '撤销账号连接',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.pairing.create': {
+      title: '创建设备配对邀请',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.pairing.consume': {
+      title: '使用设备配对邀请',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.device.endpoint': {
+      title: '更新设备端点',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.device.authorize': {
+      title: '授权设备',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.device.self_revoke': {
+      title: '自行撤销设备',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.device.revoke_legacy': {
+      title: '撤销旧版设备',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.device.cancel_handoff': {
+      title: '取消设备交接',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.device.primary': {
+      title: '设为主设备',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.device.block': {
+      title: '停用设备',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.device.allow': {
+      title: '允许设备',
+      domain: '账号安全',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'account.outbound_credential.record': {
+      title: '记录出站凭据',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.outbound_credential.rotate': {
+      title: '轮换出站凭据',
+      domain: '账号安全',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.outbound_credential.forget': {
+      title: '清除出站凭据',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.outbound_credential.seal': {
+      title: '封存出站凭据',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.outbound_credential.reseal': {
+      title: '重新封存出站凭据',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.personal_space.create': {
+      title: '创建个人空间',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'account.context.leave': {
+      title: '退出企业',
+      domain: '组织访问',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'account.closure.leave': {
+      title: '注销账号并退出企业',
+      domain: '组织访问',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'account.management_session.revoke': {
+      title: '撤销管理会话',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'host.management_session.issue': {
+      title: '签发管理会话',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'host.management_session.revoke': {
+      title: '撤销管理会话',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'host.owner.initialize': {
+      title: '初始化本机所有者',
+      domain: '账号安全',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'personal_space.purged': {
+      title: '个人空间已清理',
+      domain: '账号安全',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'authority.ceiling.resolved': {
+      title: '确定授权范围',
+      domain: '授权治理',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'authority.ceiling.refused': {
+      title: '授权裁定被拒绝',
+      domain: '授权治理',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'peer.device.create': {
+      title: '创建设备',
+      domain: '设备协作',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'peer.invitation.create': {
+      title: '创建对端邀请',
+      domain: '设备协作',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'peer.pair.request': {
+      title: '发起对端配对',
+      domain: '设备协作',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'peer.pair.transition': {
+      title: '更新对端配对状态',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'peer.grant.approve': {
+      title: '批准对端授权',
+      domain: '设备协作',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'peer.grant.revoke': {
+      title: '撤销对端授权',
+      domain: '设备协作',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'peer.session.request': {
+      title: '对端会话请求',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'peer.session.authorize_owner': {
+      title: '授权所有者会话',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'peer.resource.access': {
+      title: '访问对端资源',
+      domain: '设备协作',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'peer.certificate.renew': {
+      title: '续期对端证书',
+      domain: '设备协作',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'peer.connection.observe': {
+      title: '观察对端连接',
+      domain: '设备协作',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'peer.network.configure': {
+      title: '配置对端网络',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'peer.webrtc.configure': {
+      title: '配置对端 WebRTC',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'peer.relay.configure': {
+      title: '配置对端中继',
+      domain: '设备协作',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'enterprise_code.issue': {
+      title: '生成成员邀请',
+      domain: '组织访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'enterprise_code.revoke': {
+      title: '撤销成员邀请',
+      domain: '组织访问',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'enterprise_code.redeem': {
+      title: '使用邀请加入企业',
+      domain: '组织访问',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'team.create': {
+      title: '创建团队',
+      domain: '组织访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'team.update': {
+      title: '修改团队',
+      domain: '组织访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'team.delete': {
+      title: '删除团队',
+      domain: '组织访问',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'team.member.add': {
+      title: '添加团队成员',
+      domain: '组织访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'team.member.remove': {
+      title: '移出团队成员',
+      domain: '组织访问',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'team.member.primary': {
+      title: '设置主团队',
+      domain: '组织访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'team_space.create': {
+      title: '创建团队空间',
+      domain: '组织访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'team_space.invite': {
+      title: '邀请团队成员',
+      domain: '组织访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'team_space.invitation.revoke': {
+      title: '撤销团队邀请',
+      domain: '组织访问',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'team_space.join': {
+      title: '加入团队空间',
+      domain: '组织访问',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'team_space.member.role': {
+      title: '修改团队成员角色',
+      domain: '组织访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'team_space.member.remove': {
+      title: '移出团队空间成员',
+      domain: '组织访问',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'creator_review.submit': {
+      title: '提交创作审核',
+      domain: '创作审核',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'creator_review.approve': {
+      title: '通过创作审核',
+      domain: '创作审核',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'creator_review.return': {
+      title: '退回创作审核',
+      domain: '创作审核',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'creator_review.publish': {
+      title: '发布创作审核',
+      domain: '创作审核',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'creator_review.approve-code': {
+      title: '批准代码创作审核',
+      domain: '创作审核',
+      tagColor: 'green',
+      tone: 'green'
+    },
+    'creator_review.withdraw': {
+      title: '撤回创作审核',
+      domain: '创作审核',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'quota.action': {
+      title: '处理配额超限',
+      domain: '配额预算',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'quota.usage.reset': {
+      title: '重置配额用量',
+      domain: '配额预算',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'monthly_quota.reconciliation.retry': {
+      title: '重试月度用量对账',
+      domain: '配额预算',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'model.routing.update': {
+      title: '修改模型路由',
+      domain: '模型网关',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'model.video.create': {
+      title: '创建视频任务',
+      domain: '模型网关',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'model.video.transition': {
+      title: '更新视频任务进度',
+      domain: '模型网关',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'model.video.cancel': {
+      title: '取消视频任务',
+      domain: '模型网关',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'gateway.tenant_api_key.create': {
+      title: '创建 API Key',
+      domain: 'API 网关',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'gateway.tenant_api_key.revoke': {
+      title: '吊销 API Key',
+      domain: 'API 网关',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'gateway.tenant_api_key.rotate': {
+      title: '轮换 API Key',
+      domain: 'API 网关',
+      tagColor: 'orange',
+      tone: 'orange'
+    },
+    'gateway.tenant_api_key.copy': {
+      title: '复制 API Key',
+      domain: 'API 网关',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'gateway.personal_api_key.copy': {
+      title: '复制个人 API Key',
+      domain: 'API 网关',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'gateway.tenant_api_key.rotation_link_rejected': {
+      title: 'API Key 轮换关联被拒绝',
+      domain: 'API 网关',
+      tagColor: 'red',
+      tone: 'red'
+    },
+    'identity.tenant_role.define': {
+      title: '更新企业角色',
+      domain: '成员访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'identity.tenant_role.assign': {
+      title: '分配企业角色',
+      domain: '成员访问',
+      tagColor: 'purple',
+      tone: 'purple'
+    },
+    'identity.channel_binding.bind': {
+      title: '绑定外部渠道账号',
+      domain: '成员访问',
+      tagColor: 'blue',
+      tone: 'blue'
+    },
+    'identity.channel_binding.fail': {
+      title: '外部渠道绑定失败',
+      domain: '成员访问',
+      tagColor: 'orange',
+      tone: 'orange'
     }
   };
   const matched = exact[action];
@@ -457,7 +1027,15 @@ export function auditResourceTypeLabel(type: string | undefined) {
     'local-owner': '本机所有者',
     pairing_invitation: '配对邀请',
     outbound_credential: '出站凭据',
-    model_video: '视频任务'
+    model_video: '视频任务',
+    authority: '授权范围',
+    peer_device: '对端设备',
+    peer_pairing: '对端配对',
+    peer_invitation: '对端邀请',
+    peer_grant: '对端授权',
+    account_connection: '账号连接',
+    account_merge_plan: '账号合并计划',
+    'memory-console': '记忆库控制台'
   };
   return labels[type] ?? '关联对象';
 }
