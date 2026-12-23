@@ -116,7 +116,7 @@ export function suiteDefinitions(
     suites[`client-${index}`] = {
       group: 'client',
       cwd: 'src/client',
-      args: [`--shard=${index}/2`]
+      args: [`--shard=${index}/2`, '--maxWorkers=4']
     };
   }
   if (scope === 'system') {
