@@ -1,8 +1,8 @@
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

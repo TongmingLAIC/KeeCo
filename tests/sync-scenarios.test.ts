@@ -577,10 +577,7 @@ describe('S21 handoff dependencies that stay at the source', () => {
 });
 
 describe('S25 no direct business-table access and no forged authorization', () => {
-  const directory = join(
-    dirname(fileURLToPath(import.meta.url)),
-    '../packages/plugins/src/modules/sessions/service/src/sync'
-  );
+  const directory = join(dirname(fileURLToPath(import.meta.url)), '../packages/session/src/sync');
   const sources = readdirSync(directory).filter((file) => file.endsWith('.ts'));
 
   it('keeps PG/SQLite connections inside the storage adapters', () => {

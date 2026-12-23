@@ -111,14 +111,8 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/interaction-contracts/src/index.ts'
     ),
-    '@keeco/office/portable': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/office/service/src/portable.ts'
-    ),
-    '@keeco/office-kernel': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/office/kernel/src/index.ts'
-    ),
+    '@keeco/office/portable': resolve(repoRoot, 'packages/office/src/portable.ts'),
+    '@keeco/office-kernel': resolve(repoRoot, 'packages/office-kernel/src/index.ts'),
     '@keeco/contracts/mobile-device': resolve(repoRoot, 'packages/contracts/src/mobile-device.ts'),
     '@keeco/contracts/mobile-transfer': resolve(
       repoRoot,
@@ -136,10 +130,7 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/composition/ui-state.ts'
     ),
-    '@keeco/memory/portable': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/memory/engine/src/portable.ts'
-    ),
+    '@keeco/memory/portable': resolve(repoRoot, 'packages/memory/src/portable.ts'),
     '@keeco/plugins/memory/portable': resolve(
       repoRoot,
       'packages/plugins/src/modules/memory/portable.ts'
@@ -155,10 +146,7 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/modules/memory/materials/index.ts'
     ),
-    '@keeco/memory/materials': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/memory/engine/src/materials.ts'
-    ),
+    '@keeco/memory/materials': resolve(repoRoot, 'packages/memory/src/materials.ts'),
     '@keeco/plugins/meeting/portable': resolve(
       repoRoot,
       'packages/plugins/src/modules/meeting/portable.ts'
@@ -186,10 +174,7 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/agent-protocol/src/context-evidence.ts'
     ),
-    '@keeco/session/portable': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/sessions/service/src/portable.ts'
-    ),
+    '@keeco/session/portable': resolve(repoRoot, 'packages/session/src/portable.ts'),
     '@keeco/model-gateway/portable': resolve(repoRoot, 'packages/model-gateway/src/portable.ts'),
     // Phase 5d execution slice: the lane's BARREL specifiers alias to the
     // portable barrels/subset entries too — the Node barrels install Node
@@ -289,10 +274,7 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/dist/releases/documents/dist/portable.mjs'
     ),
-    '@keeco/plugins/agents': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/agents/platform/src/portable.ts'
-    ),
+    '@keeco/plugins/agents': resolve(repoRoot, 'packages/agent-platform/src/portable.ts'),
     '@keeco/plugins/authoring': resolve(
       repoRoot,
       'packages/plugins/src/modules/authoring/creator-receipt.ts'

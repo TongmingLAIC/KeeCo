@@ -12,7 +12,7 @@ import {
 import {
   readSessionContextStatistics,
   summarizeSessionContext
-} from '../packages/plugins/src/modules/sessions/service/src/context-statistics.js';
+} from '../packages/session/src/context-statistics.js';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { PromptAssembly } from '@keeco/harness/runtime/context';
 import type { SessionProjectionStore } from '@keeco/session';

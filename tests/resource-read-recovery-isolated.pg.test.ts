@@ -11,7 +11,7 @@ import {
   type NativeAgentTools,
   PgCoreMemoryProvider
 } from '@keeco/execution-plane';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 

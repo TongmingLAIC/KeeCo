@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
 
 // 1×1 transparent PNG; any PNG byte stream is accepted by insertImage.
 const PNG = Uint8Array.from(

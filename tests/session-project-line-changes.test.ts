@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { lineChangeStat } from '../packages/plugins/src/modules/sessions/service/src/project-line-changes.js';
+import { lineChangeStat } from '../packages/session/src/project-line-changes.js';
 
 it('counts the lines a change added and removed', () => {
   expect(lineChangeStat('a\nb\nc\n', 'a\nB\nc\nd\n')).toEqual({ added: 2, removed: 1 });

@@ -1,4 +1,4 @@
-import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
+import '../../packages/office/src/node-platform.js';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,10 +24,7 @@ it('protects explicit Word template structure atomically while allowing text edi
     format: 'docx',
     kind: 'template',
     bytes: readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/project-minutes.docx',
-        import.meta.url
-      )
+      new URL('../../packages/office-kernel/templates/project-minutes.docx', import.meta.url)
     ),
     manifestStatus: 'confirmed'
   });

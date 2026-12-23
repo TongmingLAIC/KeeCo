@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new XlsxFormatEngine();
 const tables = (content: Uint8Array) =>

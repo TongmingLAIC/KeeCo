@@ -14,7 +14,7 @@
       "path": "../ids"
     },
     {
-      "path": "../plugins/src/modules/sessions/service"
+      "path": "../session"
     },
     {
       "path": "../storage"

@@ -12,7 +12,7 @@ import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost } from '@keeco/office';
 import { createOfficePlugin } from '@keeco/plugins/documents';
 import { officeAttachmentsFromDocumentHost } from '@keeco/plugins/documents';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];

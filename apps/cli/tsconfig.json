@@ -14,7 +14,7 @@
       "path": "../../packages/plugins/src/modules/computer/cua"
     },
     {
-      "path": "../../packages/plugins/src/modules/computer/service"
+      "path": "../../packages/computer-use"
     },
     {
       "path": "../../packages/plugins/src/modules/knowledge/engine"
@@ -56,7 +56,7 @@
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/plugins/src/modules/interactions/genui"
+      "path": "../../packages/genui"
     },
     {
       "path": "../../packages/ids"
@@ -71,7 +71,7 @@
       "path": "../../packages/interaction-runtime"
     },
     {
-      "path": "../../packages/plugins/src/modules/browser/service"
+      "path": "../../packages/browser-use"
     },
     {
       "path": "../../packages/plugins/src/modules/browser/playwright"

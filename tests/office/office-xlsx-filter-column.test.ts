@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { attr, directChildren, parseXml } from '@keeco/office-kernel';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new XlsxFormatEngine();
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

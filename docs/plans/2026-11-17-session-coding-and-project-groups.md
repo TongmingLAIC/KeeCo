@@ -30,13 +30,13 @@ node --import tsx scripts/acceptance/session-coding-real.ts self
 
 `self` 从本地完整仓库克隆提交 `61841f60`。macOS 普通会话中的真实模型已自行定位知识库 MIME 显示问题，添加回归测试，在修复前后运行同一条命令，并查看 Git diff。验收器另外测试未出现在提示中的输入，再临时还原旧实现，确认新增测试能报错。可在本次运行的输出目录核对 `report.json`、`session.json` 和 `fix.patch`。[独立断言](../../scripts/acceptance/self-coding-verification.ts)
 
-从仓库根目录准备 npm 依赖后，沙箱可以运行前端 workspace 的 Vitest 用例。快照会排除凭据路径，包括 KeeCo 中名为 `credentials` 的源码目录。引用该目录的根 TypeScript 工程和需要 PostgreSQL、Docker 的提交检查应在独立测试检出目录运行。[路径规则](../../packages/plugins/src/modules/sessions/service/src/project-code-path.ts) · [提交检查](../../CONTRIBUTING.md)
+从仓库根目录准备 npm 依赖后，沙箱可以运行前端 workspace 的 Vitest 用例。快照会排除凭据路径，包括 KeeCo 中名为 `credentials` 的源码目录。引用该目录的根 TypeScript 工程和需要 PostgreSQL、Docker 的提交检查应在独立测试检出目录运行。[路径规则](../../packages/session/src/project-code-path.ts) · [提交检查](../../CONTRIBUTING.md)
 
 在 Docker 命令与套接字都不可用的 Mac 环境，前三项普通会话任务已用 DeepSeek-Flash-1017 通过，另从全新沙箱复验了最终版本。Linux 在 Alpine 普通用户环境实际运行了 bubblewrap 的 npm 子进程、摘要不匹配、目录外读取和断网用例。原生沙箱目前没有 Docker 式的 CPU、内存和磁盘硬限额。单次源码快照支持 32,000 个文件、256 MiB，单文件最大 16 MiB。[边界测试](../../tests/native-code-sandbox.test.ts) · [快照限制](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
 
 ## 把 Coding 作为长程任务的第一套验收
 
-一次 Run 代表一次执行。跨 Run 的目标、用户补充的约束和验收条件归 Session Goal，工作文件归用户选中的目录。明确区分三种状态：用户要达成的结果、磁盘上当前有什么、哪些操作曾对哪个版本成功。恢复时只有后两者重新对得上，旧进度才能用于判断下一步。KeeCo 已有 Goal 续跑与预算、工作检查点、工具回执及按需读取长输出，可在这些机制上补齐下列约束。[Goal 续跑](../../packages/plugins/src/modules/sessions/service/src/goal-continuation.ts) · [工作检查点](../../packages/agent-runtime/src/working-checkpoint.ts) · [Coding 输出回读](../../packages/execution-plane/src/coding-current-run-context.ts)
+一次 Run 代表一次执行。跨 Run 的目标、用户补充的约束和验收条件归 Session Goal，工作文件归用户选中的目录。明确区分三种状态：用户要达成的结果、磁盘上当前有什么、哪些操作曾对哪个版本成功。恢复时只有后两者重新对得上，旧进度才能用于判断下一步。KeeCo 已有 Goal 续跑与预算、工作检查点、工具回执及按需读取长输出，可在这些机制上补齐下列约束。[Goal 续跑](../../packages/session/src/goal-continuation.ts) · [工作检查点](../../packages/agent-runtime/src/working-checkpoint.ts) · [Coding 输出回读](../../packages/execution-plane/src/coding-current-run-context.ts)
 
 | 长程任务需要回答的问题           | 下一阶段的实现与验收                                                                                                                                                                                                                                                                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,7 +47,7 @@ node --import tsx scripts/acceptance/session-coding-real.ts self
 
 **跨 Run 真实模型验收已通过。** macOS 上使用同一模型和原生沙箱，只给需求「导入中断后能继续，同一条记录只导入一次，旧数据还能读取」。同一普通 Session 完成规划后启动 Goal。首次实质修改写入后暂停 Goal、取消 Run、关闭个人宿主，在同一个源码文件加上用户注释。重启后通过正式接口压缩历史，恢复同一个 Goal，由新 Run 完成。验收器核对用户注释仍在、最终摘要对应模型实测的 `node --test`、Goal 已完成；再从公开 CLI 杀掉一次写入中的导入进程，重复导入两次，查到原记录和两条新记录各一次。相同断言在原实现上失败。宿主重启与被测 CLI 的进程中断是两次独立的故障注入。[验收入口](../../scripts/acceptance/session-coding-real.ts) · [CLI 与外部断言](../../scripts/acceptance/session-coding-import.ts)
 
-工作恢复使用已授权会话的写入日志和执行记录，携带调用、路径与状态。压缩时将 Coding 回执投影为工具名与回执 ID，避免复述旧文件正文或命令输出。模型通过当前目录重新读取源码。普通任务准备以测试结果结案时核验当前摘要，Goal 引用成功的本地测试回执时也再次核验，测试后的外部修改会使旧回执过期。[写入和测试记录](../../packages/plugins/src/modules/project-files/local-execution.ts) · [压缩来源](../../packages/plugins/src/modules/sessions/service/src/summary-provenance.ts) · [Goal 证据](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts)
+工作恢复使用已授权会话的写入日志和执行记录，携带调用、路径与状态。压缩时将 Coding 回执投影为工具名与回执 ID，避免复述旧文件正文或命令输出。模型通过当前目录重新读取源码。普通任务准备以测试结果结案时核验当前摘要，Goal 引用成功的本地测试回执时也再次核验，测试后的外部修改会使旧回执过期。[写入和测试记录](../../packages/plugins/src/modules/project-files/local-execution.ts) · [压缩来源](../../packages/session/src/summary-provenance.ts) · [Goal 证据](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts)
 
 ## 普通会话的三项编程任务
 
@@ -198,7 +198,7 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 | 没有目录、文件或只有资料引用的项目    | 保留项目与会话分组、资料及成果的原引用。会话可以在以后显式选择工作目录。                                                                                                                                     | 归组、重命名或归档不会移动物理文件；资料固定版本、旧深链和所有者检查继续有效。外部 Agent 导入的路径只作来源信息。                                                         |
 | 历史调用、运行和缓存                  | 已封存 Run 沿用原工具名、权限、绑定和恢复日志。兼容读取旧执行、审批、Git、依赖缓存和文件回执；只有原归属和绑定代次可核实时才关联新资源。切换新 Run 时安装新契约，每个语义操作只发布一份。                    | 旧 Run 先完成、取消或按原规则对账；处理中和副作用未知的写入不得重新派发。历史版本无法还原时显示历史元数据，不能指向当前同名文件。原本失效的授权和撤销记录不得被迁移激活。 |
 
-切换前对照新旧读取的 ID、字节摘要、版本、墓碑、会话归属、授权判定和回执计数，列出冲突与待重新选择条目。写入以每个资源的切换状态选择**单一写入者**，文件版本协调和幂等键共用。新旧工具名通过版本化适配进同一派发链；旧名称仍受旧任务封存的权限限制。复查能力目录、工具别名、外部共享、目标证据与恢复 SQL 中按字符串识别工具的分支。[旧文件树](../../migrations/0291_project_file_tree.sql) · [版本与换绑保护](../../packages/plugins/src/modules/sessions/service/src/projects-sqlite.ts) · [旧写入恢复条件](../../apps/api/src/local-folder-write-recovery.ts)
+切换前对照新旧读取的 ID、字节摘要、版本、墓碑、会话归属、授权判定和回执计数，列出冲突与待重新选择条目。写入以每个资源的切换状态选择**单一写入者**，文件版本协调和幂等键共用。新旧工具名通过版本化适配进同一派发链；旧名称仍受旧任务封存的权限限制。复查能力目录、工具别名、外部共享、目标证据与恢复 SQL 中按字符串识别工具的分支。[旧文件树](../../migrations/0291_project_file_tree.sql) · [版本与换绑保护](../../packages/session/src/projects-sqlite.ts) · [旧写入恢复条件](../../apps/api/src/local-folder-write-recovery.ts)
 
 回退按批次暂停新绑定和下一批切换。在兼容版本上继续读取新旧记录；已经有新写入的资源使用同一新存储和日志，旧版入口通过适配层访问。仅对尚无新写入且对账一致的资源恢复旧写路由。全新普通会话保留绑定、源码及回执，支持前滚恢复；不为回退伪建项目或删除新增数据。清理旧路径是后续独立迁移，前提是恢复演练和历史引用回归均通过。
 

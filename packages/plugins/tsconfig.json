@@ -11,16 +11,16 @@
       "path": "../files"
     },
     {
-      "path": "./src/modules/skills/service"
+      "path": "../skills"
     },
     {
-      "path": "./src/modules/sessions/service"
+      "path": "../session"
     },
     {
       "path": "../agent-context"
     },
     {
-      "path": "./src/modules/agents/platform"
+      "path": "../agent-platform"
     },
     {
       "path": "../agent-runtime"
@@ -44,7 +44,7 @@
       "path": "../document"
     },
     {
-      "path": "./src/modules/interactions/genui"
+      "path": "../genui"
     },
     {
       "path": "./src/modules/knowledge/engine"
@@ -62,10 +62,10 @@
       "path": "../local-schema"
     },
     {
-      "path": "./src/modules/sessions/intent-router"
+      "path": "../intent-router"
     },
     {
-      "path": "./src/modules/memory/engine"
+      "path": "../memory"
     },
     {
       "path": "../model-gateway"
@@ -74,13 +74,13 @@
       "path": "../monitor"
     },
     {
-      "path": "./src/modules/office/service"
+      "path": "../office"
     },
     {
       "path": "../tags"
     },
     {
-      "path": "./src/modules/websearch/service"
+      "path": "../websearch"
     },
     {
       "path": "../cordis"
@@ -95,22 +95,22 @@
       "path": "../plugin-platform"
     },
     {
-      "path": "./src/modules/authoring/authoring-guidance"
+      "path": "../authoring-guidance"
     },
     {
-      "path": "./src/modules/authoring/creator-runtime"
+      "path": "../creator-runtime"
     },
     {
-      "path": "./src/modules/authoring/optimization-runtime"
+      "path": "../optimization-runtime"
     },
     {
-      "path": "./src/modules/browser/service"
+      "path": "../browser-use"
     },
     {
       "path": "./src/modules/browser/playwright"
     },
     {
-      "path": "./src/modules/computer/service"
+      "path": "../computer-use"
     },
     {
       "path": "./src/modules/computer/cua"
@@ -160,26 +160,12 @@
   ],
   "exclude": [
     "src/modules/knowledge/engine/**",
-    "src/modules/websearch/service/**",
-    "src/modules/memory/engine/**",
-    "src/modules/office/service/**",
-    "src/modules/office/kernel/**",
-    "src/modules/browser/service/**",
     "src/modules/browser/playwright/**",
     "src/modules/browser/mcp/**",
-    "src/modules/computer/service/**",
     "src/modules/computer/cua/**",
-    "src/modules/skills/service/**",
-    "src/modules/agents/platform/**",
-    "src/modules/interactions/genui/**",
-    "src/modules/sessions/service/**",
-    "src/modules/sessions/intent-router/**",
-    "src/modules/authoring/optimization-runtime/**",
-    "src/modules/authoring/authoring-guidance/**",
     "src/modules/authoring/agent-optimizer/**",
     "src/modules/authoring/skill-optimizer/**",
     "src/modules/authoring/agent-creator/**",
-    "src/modules/authoring/creator-runtime/**",
     "src/modules/authoring/skill-creator/**",
     "src/modules/**/client",
     "src/modules/*/tests/**"

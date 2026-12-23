@@ -1,11 +1,11 @@
 import { PDFDocument } from 'pdf-lib';
-import { PdfFormatEngine } from '../packages/plugins/src/modules/office/service/src/pdf-format.js';
+import { PdfFormatEngine } from '../packages/office/src/pdf-format.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { prepareAttachmentInput } from '../packages/execution-plane/src/attachment-understanding.js';
 import { sessionAttachmentOptions } from '../packages/execution-plane/src/attachment-text-window.js';
 import { createSessionAttachmentReader } from '../packages/execution-plane/src/session-attachment-reader.js';
-import { understandingFromInspection } from '../packages/plugins/src/modules/office/service/src/attachment-understanding.js';
+import { understandingFromInspection } from '../packages/office/src/attachment-understanding.js';
 
 const content = Buffer.from('test bytes');
 const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;

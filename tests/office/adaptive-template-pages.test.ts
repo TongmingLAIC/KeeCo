@@ -1,4 +1,4 @@
-import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
+import '../../packages/office/src/node-platform.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { InMemoryDocumentStore } from '@keeco/document';
@@ -7,12 +7,12 @@ import { inspectDocument, openDocument, type InspectView } from '@keeco/office-k
 import { createNodeHost } from '@keeco/office-kernel/node-host';
 import { builtinTemplateManifest, OfficeService } from '@keeco/office';
 import { memoryOfficeTemplateCatalog } from '../../packages/plugins/src/modules/office/template-catalog.js';
-import { runOfficeCompute } from '../../packages/plugins/src/modules/office/service/src/compute.js';
-import { pptxEngine } from '../../packages/plugins/src/modules/office/service/src/formats-core.js';
-import { slotsOf } from '../../packages/plugins/src/modules/office/service/src/slots.js';
+import { runOfficeCompute } from '../../packages/office/src/compute.js';
+import { pptxEngine } from '../../packages/office/src/formats-core.js';
+import { slotsOf } from '../../packages/office/src/slots.js';
 
 const bytes = readFileSync(
-  new URL('../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx', import.meta.url)
+  new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url)
 );
 const host = createNodeHost();
 const inspect = (content: Uint8Array) => inspectDocument(openDocument(content, host));

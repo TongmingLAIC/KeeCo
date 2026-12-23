@@ -120,73 +120,45 @@
       "openSqliteCompositionPublicationStore"
     ],
     "packages/plugins/src/composition/sqlite-owner.ts": ["sqliteOwnerRegistration"],
-    "packages/plugins/src/modules/agents/platform/src/sql-store.ts": [
+    "packages/agent-platform/src/sql-store.ts": [
       "openSqliteAgentPlatformTables",
       "sqliteAgentPlatformOptions"
     ],
-    "packages/plugins/src/modules/agents/platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
+    "packages/agent-platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
     "packages/plugins/src/modules/office/template-catalog.ts": ["pgOfficeTemplateCatalog", "pgSql"],
-    "packages/plugins/src/modules/sessions/service/src/admission-pg.ts": ["PgSessionAdmission"],
-    "packages/plugins/src/modules/sessions/service/src/authority-handoff.ts": [
-      "openSqliteSessionHandoff"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-commands.ts": [
-      "openSqliteDelegationCommands"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.ts": [
-      "openSqliteDelegationInboxStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.ts": [
-      "openSqliteDelegationOutboxStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/delegation-usage-store.ts": [
-      "openSqliteDelegationUsageStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/peer-access-sqlite.ts": [
-      "SqliteSessionPeerAccess"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/pg.ts": [
-      "PgSessionDelegationStore",
-      "pgSessionStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/project-files-sqlite.ts": [
+    "packages/session/src/admission-pg.ts": ["PgSessionAdmission"],
+    "packages/session/src/authority-handoff.ts": ["openSqliteSessionHandoff"],
+    "packages/session/src/delegation-commands.ts": ["openSqliteDelegationCommands"],
+    "packages/session/src/delegation-inbox-store.ts": ["openSqliteDelegationInboxStore"],
+    "packages/session/src/delegation-outbox-store.ts": ["openSqliteDelegationOutboxStore"],
+    "packages/session/src/delegation-usage-store.ts": ["openSqliteDelegationUsageStore"],
+    "packages/session/src/peer-access-sqlite.ts": ["SqliteSessionPeerAccess"],
+    "packages/session/src/pg.ts": ["PgSessionDelegationStore", "pgSessionStore"],
+    "packages/session/src/project-files-sqlite.ts": [
       "openSqliteProjectFiles",
       "sqliteProjectFiles"
     ],
-    "packages/plugins/src/modules/sessions/service/src/project-files.ts": ["pgProjectFiles"],
-    "packages/plugins/src/modules/sessions/service/src/projects-pg.ts": [
-      "pgProjects",
-      "pgSessionProjects"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/projects-sqlite.ts": [
+    "packages/session/src/project-files.ts": ["pgProjectFiles"],
+    "packages/session/src/projects-pg.ts": ["pgProjects", "pgSessionProjects"],
+    "packages/session/src/projects-sqlite.ts": [
       "openSqliteProjects",
       "sqliteProjects",
       "sqliteSessionProjects"
     ],
-    "packages/plugins/src/modules/sessions/service/src/resources-store.ts": [
-      "openSqliteSessionResourceStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sqlite.ts": ["openSqliteSessionStore"],
-    "packages/plugins/src/modules/sessions/service/src/sync/account-claim-store.ts": [
-      "openSqliteAccountClaimStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sync/handoff-store.ts": [
-      "openSqliteHandoffStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sync/replicas-store.ts": [
-      "openSqliteSyncReplicas"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sync/runtime.ts": ["openSqliteSyncRuntime"],
-    "packages/plugins/src/modules/sessions/service/src/sync/sync-state-store.ts": [
-      "openSqliteSyncStateStore"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sync/watermark-window.ts": [
+    "packages/session/src/resources-store.ts": ["openSqliteSessionResourceStore"],
+    "packages/session/src/sqlite.ts": ["openSqliteSessionStore"],
+    "packages/session/src/sync/account-claim-store.ts": ["openSqliteAccountClaimStore"],
+    "packages/session/src/sync/handoff-store.ts": ["openSqliteHandoffStore"],
+    "packages/session/src/sync/replicas-store.ts": ["openSqliteSyncReplicas"],
+    "packages/session/src/sync/runtime.ts": ["openSqliteSyncRuntime"],
+    "packages/session/src/sync/sync-state-store.ts": ["openSqliteSyncStateStore"],
+    "packages/session/src/sync/watermark-window.ts": [
       "pgDatabaseClock",
       "pgTimeParam",
       "sqliteDatabaseClock",
       "sqliteTimeParam"
     ],
-    "packages/plugins/src/modules/skills/service/src/sql-store.ts": ["openSqliteSkillStore"],
+    "packages/skills/src/sql-store.ts": ["openSqliteSkillStore"],
     "packages/protocol-mcp/src/input-decisions.ts": ["openSqliteMcpInputDecisionStore"],
     "packages/protocol-mcp/src/sql-store.ts": [
       "openSqliteInstalledMcpStore",
@@ -349,7 +321,7 @@
       "trusted_service_acquisitions",
       "trusted_service_runs"
     ],
-    "packages/plugins/src/modules/agents/platform/src/sqlite.ts": [
+    "packages/agent-platform/src/sqlite.ts": [
       "agent_i18n_backup",
       "agent_owner_backup",
       "agent_owner_chunk_backup",
@@ -395,21 +367,19 @@
       "session_coding_folders",
       "session_granted_folders"
     ],
-    "packages/plugins/src/modules/sessions/service/src/project-file-tree-migration.ts": [
+    "packages/session/src/project-file-tree-migration.ts": [
       "project_directories",
       "project_file_path_revisions",
       "project_files"
     ],
-    "packages/plugins/src/modules/sessions/service/src/project-files-sqlite.ts": ["project_files"],
-    "packages/plugins/src/modules/sessions/service/src/sync/handoff-store.ts": [
-      "sync_handoff_owner_backup"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/sync/replicas-store.ts": [
+    "packages/session/src/project-files-sqlite.ts": ["project_files"],
+    "packages/session/src/sync/handoff-store.ts": ["sync_handoff_owner_backup"],
+    "packages/session/src/sync/replicas-store.ts": [
       "sync_independent_imports",
       "sync_replica_items",
       "sync_replica_streams"
     ],
-    "packages/plugins/src/modules/skills/service/src/sql-store.ts": [
+    "packages/skills/src/sql-store.ts": [
       "skill_i18n_backup",
       "skill_local_owner_backup",
       "skill_relational_sources"
@@ -487,8 +457,8 @@
     "packages/plugin-platform/src/standard-sqlite.ts",
     "packages/plugin-platform/src/trusted-service-owner.ts",
     "packages/plugins/src/composition/publication-sqlite.ts",
-    "packages/plugins/src/modules/agents/platform/src/sql-store.ts",
-    "packages/plugins/src/modules/agents/platform/src/sqlite.ts",
+    "packages/agent-platform/src/sql-store.ts",
+    "packages/agent-platform/src/sqlite.ts",
     "packages/plugins/src/modules/directory/personal.ts",
     "packages/plugins/src/modules/external-agents/catalog-links.ts",
     "packages/plugins/src/modules/external-agents/project-grants.ts",
@@ -505,22 +475,22 @@
     "packages/plugins/src/modules/project-files/local-repository-clones.ts",
     "packages/plugins/src/modules/project-files/local-repository-pushes.ts",
     "packages/plugins/src/modules/projects/session-folders.ts",
-    "packages/plugins/src/modules/sessions/service/src/authority-handoff.ts",
-    "packages/plugins/src/modules/sessions/service/src/delegation-commands.ts",
-    "packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/delegation-usage-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/peer-access-sqlite.ts",
-    "packages/plugins/src/modules/sessions/service/src/project-file-tree-migration.ts",
-    "packages/plugins/src/modules/sessions/service/src/project-files-sqlite.ts",
-    "packages/plugins/src/modules/sessions/service/src/projects-sqlite.ts",
-    "packages/plugins/src/modules/sessions/service/src/resources-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/sqlite.ts",
-    "packages/plugins/src/modules/sessions/service/src/sync/account-claim-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/sync/handoff-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/sync/replicas-store.ts",
-    "packages/plugins/src/modules/sessions/service/src/sync/sync-state-store.ts",
-    "packages/plugins/src/modules/skills/service/src/sql-store.ts",
+    "packages/session/src/authority-handoff.ts",
+    "packages/session/src/delegation-commands.ts",
+    "packages/session/src/delegation-inbox-store.ts",
+    "packages/session/src/delegation-outbox-store.ts",
+    "packages/session/src/delegation-usage-store.ts",
+    "packages/session/src/peer-access-sqlite.ts",
+    "packages/session/src/project-file-tree-migration.ts",
+    "packages/session/src/project-files-sqlite.ts",
+    "packages/session/src/projects-sqlite.ts",
+    "packages/session/src/resources-store.ts",
+    "packages/session/src/sqlite.ts",
+    "packages/session/src/sync/account-claim-store.ts",
+    "packages/session/src/sync/handoff-store.ts",
+    "packages/session/src/sync/replicas-store.ts",
+    "packages/session/src/sync/sync-state-store.ts",
+    "packages/skills/src/sql-store.ts",
     "packages/protocol-mcp/src/input-decisions.ts",
     "packages/protocol-mcp/src/sql-store.ts",
     "packages/quota/src/reservations.ts"

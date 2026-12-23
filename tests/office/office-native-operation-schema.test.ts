@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   officeOperationArgumentSchema,
   parseInvocation
-} from '../../packages/plugins/src/modules/office/service/src/arguments.js';
+} from '../../packages/office/src/arguments.js';
 
 vi.mock('@keeco/office', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/office')>()),

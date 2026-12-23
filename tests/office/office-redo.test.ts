@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'vitest';
 import { InMemoryDocumentStore } from '../../packages/document/src/memory.js';
-import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
-import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
-import type { AttachmentsPort } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { OfficeService } from '../../packages/office/src/service.js';
+import { ComputeHost } from '../../packages/office/src/worker-host.js';
+import type { AttachmentsPort } from '../../packages/office/src/service.js';
 
 const actor = { tenantId: 'tenant', userId: 'alice' };
 const hosts: ComputeHost[] = [];

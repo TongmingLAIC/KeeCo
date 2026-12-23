@@ -30,13 +30,13 @@
       "path": "../../packages/plugins/src/modules/computer/cua"
     },
     {
-      "path": "../../packages/plugins/src/modules/computer/service"
+      "path": "../../packages/computer-use"
     },
     {
-      "path": "../../packages/plugins/src/modules/browser/service"
+      "path": "../../packages/browser-use"
     },
     {
-      "path": "../../packages/plugins/src/modules/authoring/creator-runtime"
+      "path": "../../packages/creator-runtime"
     },
     {
       "path": "../../packages/plugins/src/modules/authoring/agent-creator"
@@ -48,7 +48,7 @@
       "path": "../../packages/agent-context"
     },
     {
-      "path": "../../packages/plugins/src/modules/agents/platform"
+      "path": "../../packages/agent-platform"
     },
     {
       "path": "../../packages/artifacts"
@@ -87,7 +87,7 @@
       "path": "../../packages/legacy-history"
     },
     {
-      "path": "../../packages/plugins/src/modules/memory/engine"
+      "path": "../../packages/memory"
     },
     {
       "path": "../../packages/highlights"
@@ -105,10 +105,10 @@
       "path": "../../packages/secrets"
     },
     {
-      "path": "../../packages/plugins/src/modules/sessions/service"
+      "path": "../../packages/session"
     },
     {
-      "path": "../../packages/plugins/src/modules/skills/service"
+      "path": "../../packages/skills"
     },
     {
       "path": "../../packages/storage"
@@ -156,10 +156,10 @@
       "path": "../../packages/tags"
     },
     {
-      "path": "../../packages/plugins/src/modules/office/service"
+      "path": "../../packages/office"
     },
     {
-      "path": "../../packages/plugins/src/modules/websearch/service"
+      "path": "../../packages/websearch"
     },
     {
       "path": "../../packages/conversion"
@@ -171,7 +171,7 @@
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/plugins/src/modules/authoring/optimization-runtime"
+      "path": "../../packages/optimization-runtime"
     },
     {
       "path": "../../packages/plugins/src/modules/authoring/skill-optimizer"
@@ -180,10 +180,10 @@
       "path": "../../packages/plugins/src/modules/authoring/agent-optimizer"
     },
     {
-      "path": "../../packages/plugins/src/modules/interactions/genui"
+      "path": "../../packages/genui"
     },
     {
-      "path": "../../packages/plugins/src/modules/sessions/intent-router"
+      "path": "../../packages/intent-router"
     },
     {
       "path": "../../packages/evaluation"

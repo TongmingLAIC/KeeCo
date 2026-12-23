@@ -25,7 +25,7 @@
   "include": [
     "scripts/**/*.ts",
     "apps/mobile/host/core-js-modules.d.ts",
-    "packages/plugins/src/modules/office/service/src/fast-formula-parser.d.ts",
+    "packages/office/src/fast-formula-parser.d.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
     "src/client/shared/vite-env.d.ts",

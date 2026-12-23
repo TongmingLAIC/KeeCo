@@ -4,11 +4,11 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
+} from '../../packages/office-kernel/src/document.js';
 import { testHost } from './host.js';
 
 const bytes = readFileSync(
-  new URL('../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx', import.meta.url)
+  new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url)
 );
 const source = openDocument(bytes, testHost);
 const table = inspectDocument(source)

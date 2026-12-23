@@ -3879,7 +3879,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/agents/platform/src/runtime-modes.ts:283",
+        "locator": "packages/agent-platform/src/runtime-modes.ts:283",
         "route": "GET /api/runtime/v1/runtime-modes"
       },
       "evidence": [
@@ -30674,7 +30674,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/agents/platform/src/runtime-modes.ts:276",
+        "locator": "packages/agent-platform/src/runtime-modes.ts:276",
         "route": "GET /api/v1/runtime-modes"
       },
       "evidence": [
@@ -31770,7 +31770,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/input-routes.ts:92",
+        "locator": "packages/session/src/input-routes.ts:92",
         "route": "POST /api/v1/session-drafts"
       },
       "evidence": [
@@ -32269,7 +32269,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/input-routes.ts:100",
+        "locator": "packages/session/src/input-routes.ts:100",
         "route": "GET /api/v1/session-submissions/:token"
       },
       "evidence": [
@@ -32318,7 +32318,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/management-routes.ts:300",
+        "locator": "packages/session/src/management-routes.ts:300",
         "route": "GET /api/v1/sessions"
       },
       "evidence": [
@@ -32379,7 +32379,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/management-routes.ts:307",
+        "locator": "packages/session/src/management-routes.ts:307",
         "route": "POST /api/v1/sessions"
       },
       "evidence": [
@@ -32434,7 +32434,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/management-routes.ts:337",
+        "locator": "packages/session/src/management-routes.ts:337",
         "route": "DELETE /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -32495,7 +32495,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/detail-route.ts:148",
+        "locator": "packages/session/src/detail-route.ts:148",
         "route": "GET /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -32562,7 +32562,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/management-routes.ts:323",
+        "locator": "packages/session/src/management-routes.ts:323",
         "route": "PATCH /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -33005,7 +33005,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/input-routes.ts:116",
+        "locator": "packages/session/src/input-routes.ts:116",
         "route": "POST /api/v1/sessions/:sessionId/controls"
       },
       "evidence": [
@@ -33499,7 +33499,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/goal-routes.ts:52",
+        "locator": "packages/session/src/goal-routes.ts:52",
         "route": "GET /api/v1/sessions/:sessionId/goals"
       },
       "evidence": [
@@ -33546,7 +33546,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/goal-routes.ts:97",
+        "locator": "packages/session/src/goal-routes.ts:97",
         "route": "POST /api/v1/sessions/:sessionId/goals"
       },
       "evidence": [
@@ -33623,7 +33623,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/sessions/service/src/goal-routes.ts:163",
+        "locator": "packages/session/src/goal-routes.ts:163",
         "route": "POST /api/v1/sessions/:sessionId/goals/:goalId/control"
       },
       "evidence": [],
@@ -50705,7 +50705,7 @@
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/recovery",
       "matchPath": "/api/v1/sessions/{}/recovery",
-      "locator": "packages/plugins/src/modules/sessions/service/src/input-routes.ts:171"
+      "locator": "packages/session/src/input-routes.ts:171"
     },
     {
       "method": "GET",

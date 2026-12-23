@@ -27,7 +27,7 @@ function strings(value: unknown): string[] {
 
 /**
  * Hub-installed skill keys (`linkee.<sourceKey>.<remoteAssetId>`; the asset id
- * is a hub-minted UUID v7 — canonical pattern in packages/plugins/src/modules/skills/service hub-contracts,
+ * is a hub-minted UUID v7 — canonical pattern in packages/skills hub-contracts,
  * duplicated here because browser code cannot import backend workspaces).
  */
 const HUB_SKILL_KEY_PATTERN =

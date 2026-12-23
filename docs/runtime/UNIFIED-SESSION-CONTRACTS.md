@@ -2,7 +2,7 @@
 
 > 2026-10-06 范围取代：WorkItem 已正式退役，原 2026-09-29「迁入 Session」设计及 B10 产品承诺由 [工作项退役决定](WORK-ITEM-RETIREMENT.md) 取代。保留旧数据和历史回归；不以占位表、旧用例或 delegation 声称 Session 工作项已实现。本文其余历史验证记录不因此成为当前验证结果。
 
-本文保留 2026-09-29 的产品身份、受理、访问与投影设计。维护会话受理时，从 [Session 服务](../../packages/plugins/src/modules/sessions/service/src/)、[受理用例](../../tests/unified-session-admission.test.ts)和 [PostgreSQL 事务用例](../../tests/unified-session-admission.pg.test.ts)核对。任务推进、持久等待与资源释放见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)。
+本文保留 2026-09-29 的产品身份、受理、访问与投影设计。维护会话受理时，从 [Session 服务](../../packages/session/src/)、[受理用例](../../tests/unified-session-admission.test.ts)和 [PostgreSQL 事务用例](../../tests/unified-session-admission.pg.test.ts)核对。任务推进、持久等待与资源释放见 [Harness 执行契约](HARNESS-EXECUTION-CONTRACTS.md)。
 
 ## 1. 一个身份，三种不同的生命周期
 

@@ -140,8 +140,8 @@ export default tseslint.config(
   {
     // Office template generators use the Node 24 UTF-8 encoder.
     files: [
-      'packages/plugins/src/modules/office/kernel/templates/report-presentation.mjs',
-      'packages/plugins/src/modules/office/kernel/templates/word-templates.mjs'
+      'packages/office-kernel/templates/report-presentation.mjs',
+      'packages/office-kernel/templates/word-templates.mjs'
     ],
     languageOptions: { globals: { TextEncoder: 'readonly' } }
   },

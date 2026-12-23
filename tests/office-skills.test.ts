@@ -9,7 +9,7 @@ import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
 import { searchToolCatalog } from '../packages/plugins/src/modules/sessions/discovery.js';
 import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/modules/office/template-catalog.js';
-import { validateOutline } from '../packages/plugins/src/modules/office/service/src/generation.js';
+import { validateOutline } from '../packages/office/src/generation.js';
 import {
   OFFICE_SKILL_ACTOR,
   docxStructureFailures,
@@ -23,7 +23,7 @@ import {
   DOCX_AUTHORING_GUIDANCE,
   OFFICE_TOOLS,
   PPTX_INSERT_SLIDE_GUIDANCE
-} from '../packages/plugins/src/modules/office/service/src/tools.js';
+} from '../packages/office/src/tools.js';
 
 const officePluginOptions = {
   store: new InMemoryDocumentStore(),
@@ -268,10 +268,7 @@ it('supplies format-specific authoring guidance when a model creates an Office f
       format: 'pptx',
       kind: 'template',
       bytes: readFileSync(
-        new URL(
-          '../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-          import.meta.url
-        )
+        new URL('../packages/office-kernel/templates/weekly.pptx', import.meta.url)
       ),
       manifestStatus: 'confirmed'
     });

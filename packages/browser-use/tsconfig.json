@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../plugins/src/modules/browser/playwright"
+    },
+    {
+      "path": "../interaction-contracts"
+    },
+    {
+      "path": "../interaction-runtime"
+    },
+    {
+      "path": "../interaction-client"
+    },
+    {
+      "path": "../interaction-view"
+    },
+    {
+      "path": "../interaction-node"
+    }
+  ]
+}

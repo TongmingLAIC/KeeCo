@@ -8,26 +8,26 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/session/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/session/src/delegation-usage.js';
 import {
   openSqliteDelegationUsageStore,
   type SqlDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
-import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+} from '../packages/session/src/delegation-usage-store.js';
+import { RemoteDelegationService } from '../packages/session/src/delegation-remote.js';
+import type { RemoteDelegationExecutionPort } from '../packages/session/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 import {
   delegationReservationId,
   verifyDelegationBudget,
   DelegationBudgetUnavailableError,
   DelegationBudgetRecovery,
   type DelegationBudgetLedgerPort
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/session/src/delegation-budget-ledger.js';
 // A03's real implementation — importing it against MY structural port is the
 // compile-time compatibility proof (no adapter shim should ever be needed).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';

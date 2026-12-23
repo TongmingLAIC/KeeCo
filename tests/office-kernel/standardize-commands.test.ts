@@ -3,9 +3,9 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { OfficeError } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { OfficeError } from '../../packages/office-kernel/src/protocol.js';
 import { testHost } from './host.js';
 
 const agenda = [

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { sessionEventItemShape, type SessionEventRow } from '@keeco/session';
-import { conversationEvent } from '../packages/plugins/src/modules/sessions/service/src/conversation-events.js';
+import { conversationEvent } from '../packages/session/src/conversation-events.js';
 import { createPluginBriefContext } from '../apps/api/src/plugin-brief-context.js';
 
 const installationId = newEntityId(),

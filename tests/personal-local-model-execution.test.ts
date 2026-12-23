@@ -11,7 +11,7 @@ import {
   createPersonalLocalSessionPreviewPort,
   type PersonalLocalExecutionPumpService
 } from '../packages/execution-plane/src/personal-local-execution.js';
-import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
+import { createAgentRunDelegationExecution } from '../packages/session/src/delegation-execution-agentrun.js';
 import type { AgentRunService } from '../packages/agent-runtime/src/service.js';
 
 /**

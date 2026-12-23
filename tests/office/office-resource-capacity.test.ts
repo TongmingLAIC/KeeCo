@@ -10,12 +10,12 @@ import {
   displayList
 } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
-import { PdfFormatEngine } from '../../packages/plugins/src/modules/office/service/src/pdf-format.js';
-import { TextFormatEngine } from '../../packages/plugins/src/modules/office/service/src/text-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
-import { parseInvocation } from '../../packages/plugins/src/modules/office/service/src/arguments.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
+import { PdfFormatEngine } from '../../packages/office/src/pdf-format.js';
+import { TextFormatEngine } from '../../packages/office/src/text-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
+import { parseInvocation } from '../../packages/office/src/arguments.js';
 const host = createNodeHost();
 
 test('native PPT table capacity uses cell geometry and XML work instead of row and column counts', () => {

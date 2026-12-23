@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { utf8Encode } from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
-import { parseChart } from '../../packages/plugins/src/modules/office/kernel/src/render-chart.js';
-import { parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import { utf8Encode } from '../../packages/office-kernel/src/bytes.js';
+import { parseChart } from '../../packages/office-kernel/src/render-chart.js';
+import { parseXml } from '../../packages/office-kernel/src/xml.js';
 
 // c:autoTitleDeleted val="1" tells the reader the auto title is gone; a stale
 // <c:title> left in the file must not be drawn as the current title.

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { utf8Encode } from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
-import { parseChart } from '../../packages/plugins/src/modules/office/kernel/src/render-chart.js';
-import { parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import { utf8Encode } from '../../packages/office-kernel/src/bytes.js';
+import { parseChart } from '../../packages/office-kernel/src/render-chart.js';
+import { parseXml } from '../../packages/office-kernel/src/xml.js';
 
 // An axis caption's a:rich can hold several a:p paragraphs, one per line. The
 // parser read the caption with xmlText, fusing every a:t, so a two-line axis

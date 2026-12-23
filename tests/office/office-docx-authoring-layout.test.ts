@@ -1,16 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 const source = () =>
-  readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/templates/article.docx',
-      import.meta.url
-    )
-  );
+  readFileSync(new URL('../../packages/office-kernel/templates/article.docx', import.meta.url));
 const xml = (bytes: Uint8Array, name: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(name));
 type Block = {
@@ -225,10 +220,7 @@ it.each(['compose', 'transact'])(
 
 it('inherits template column proportions without copying template cell content', () => {
   const original = readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/templates/project-plan.docx',
-      import.meta.url
-    )
+    new URL('../../packages/office-kernel/templates/project-plan.docx', import.meta.url)
   );
   // The plan's first table has five columns: stage, dates, work, owner and milestone.
   const result = engine.apply(original, [{ type: 'insertTable', rows: 2, columns: 5 }]);

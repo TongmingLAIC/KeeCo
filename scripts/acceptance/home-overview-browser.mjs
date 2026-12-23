@@ -10,7 +10,7 @@ import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { pgSessionStore, SqlSessionResourceStore } from '@keeco/session';
 import { createPresentation } from '@keeco/office-kernel';
-import { docxEngine } from '../../packages/plugins/src/modules/office/service/dist/formats.js';
+import { docxEngine } from '../../packages/office/dist/formats.js';
 import { buildApp } from '../../apps/api/dist/app.js';
 
 const loaded = await loadConfig('.local/test-database.yaml');
