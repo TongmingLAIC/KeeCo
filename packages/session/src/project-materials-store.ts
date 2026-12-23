@@ -105,7 +105,10 @@ export class SqlProjectMaterials implements ProjectMaterialStore {
   /** The owned project, refused when its materials cannot change here. */
   private async project(actor: ProjectActor, projectId: string, writable: boolean) {
     const project = await this.projects.get(actor, projectId);
-    if (project.localFolder)
+    if (
+      project.localFolder &&
+      (!project.workspaceSource || project.workspaceSource === 'user-selected')
+    )
       throw new ProjectError(
         'project_unavailable',
         '本地代码文件读写尚未启用；不会将操作转写到项目资料文件区。'

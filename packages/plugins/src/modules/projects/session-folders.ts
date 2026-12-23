@@ -4,8 +4,6 @@ import { ProjectError, type ProjectActor } from '@keeco/session';
 
 type Folder = { path: string; device: string; inode: string };
 
-export { initializeCodingRoots } from '../../libraries/workspace/coding-roots.js';
-
 export class SessionFolders {
   constructor(private readonly db: SqliteDatabase) {}
 

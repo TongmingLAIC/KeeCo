@@ -1,0 +1,1 @@
+DROP TABLE local_project_default_folders;

@@ -140,7 +140,7 @@ it('previews and hard-deletes a project with its sessions, facts and ladder-crea
     const receipt = await projects.remove(actor, ladder.id, {
       expectedRevision: ladder.revision
     });
-    expect(receipt).toEqual({ workspaceFolder: ladderFolder.path });
+    expect(receipt).toEqual({ workspaceFolder: ladderFolder });
     // The host removes the folder after the records; the store only claims it.
     expect((await stat(ladderFolder.path)).isDirectory()).toBe(true);
 

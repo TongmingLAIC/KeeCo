@@ -278,6 +278,11 @@
       "interaction_owner_migration",
       "interaction_state"
     ],
+    "packages/local-schema/src/coding-roots.ts": [
+      "local_coding_roots",
+      "session_coding_folders",
+      "session_granted_folders"
+    ],
     "packages/local-schema/src/core-memory.ts": ["memory_owner_legacy_commands"],
     "packages/local-schema/src/data.ts": [
       "data_answer_delivery",
@@ -362,11 +367,6 @@
     "packages/plugins/src/modules/project-files/local-execution.ts": ["local_code_executions"],
     "packages/plugins/src/modules/project-files/local-files.ts": ["local_code_files"],
     "packages/plugins/src/modules/project-files/local-repository-clones.ts": ["repository_clones"],
-    "packages/plugins/src/libraries/workspace/coding-roots.ts": [
-      "local_coding_roots",
-      "session_coding_folders",
-      "session_granted_folders"
-    ],
     "packages/session/src/project-file-tree-migration.ts": [
       "project_directories",
       "project_file_path_revisions",
@@ -472,7 +472,6 @@
     "packages/plugins/src/modules/project-files/local-files.ts",
     "packages/plugins/src/modules/project-files/local-repository-clones.ts",
     "packages/plugins/src/modules/project-files/local-repository-pushes.ts",
-    "packages/plugins/src/libraries/workspace/coding-roots.ts",
     "packages/session/src/authority-handoff.ts",
     "packages/session/src/delegation-commands.ts",
     "packages/session/src/delegation-inbox-store.ts",

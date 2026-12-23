@@ -10,6 +10,7 @@ export type Folder = {
   path: string;
   device: string;
   inode: string;
+  workspaceSource?: WorkspaceRootSource;
 };
 export type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
 export type SavedAuxiliary = { id: string; access: 'read' | 'write' };
@@ -40,6 +41,7 @@ export interface LocalProjectFolders {
     token: string,
     auxiliary?: SelectedAuxiliary[]
   ): Promise<import('@keeco/contracts').ProjectView>;
+  enableDefaultWorkspaces(actor: ProjectActor): Promise<number>;
   resolveDefaultWorkspace(
     actor: ProjectActor,
     projectName: string
@@ -183,6 +185,19 @@ export interface LocalProjectFolders {
     task: () => Promise<T>
   ): Promise<T>;
   has(actor: ProjectActor, id: string): Promise<boolean>;
+  projectFileRoot(
+    actor: ProjectActor,
+    ownerId: string,
+    path: string,
+    projectId?: string
+  ): Promise<{
+    auxiliaryId?: string;
+    projectId: string;
+    root: string;
+    device: string;
+    inode: string;
+    folderRevision: number;
+  } | null>;
   access(
     actor: ProjectActor,
     id: string,

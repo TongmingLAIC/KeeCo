@@ -1904,6 +1904,14 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           app.log.warn({ err: error, plugin: contribution.id }, 'Plugin restore failed')
         );
     await restoreLocalBundles(d.pluginPlatform.service, bundleActor);
+    // Migrating a project requires its live installation and current application permissions.
+    if (localFolders && d.runtime.context.workspaceFiles) {
+      const skipped = await localFolders.enableDefaultWorkspaces({
+        tenantId: applicationOwner.tenantId,
+        userId: applicationOwner.userId
+      });
+      if (skipped) app.log.warn({ skipped }, 'Some projects retained their original file storage');
+    }
     registerApplicationSettingsRoutes(
       app,
       async (request, id) => {

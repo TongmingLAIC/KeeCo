@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-23T19:31:07.344Z",
+  "updatedAt": "2026-12-23T20:08:38.181Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -27636,7 +27636,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:806",
+        "locator": "apps/api/src/projects.ts:817",
         "route": "GET /api/v1/projects/:projectId/files/changes"
       },
       "evidence": [],
@@ -27666,7 +27666,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:731",
+        "locator": "apps/api/src/projects.ts:742",
         "route": "GET /api/v1/projects/:projectId/files/content"
       },
       "evidence": [
@@ -27705,7 +27705,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:839",
+        "locator": "apps/api/src/projects.ts:850",
         "route": "POST /api/v1/projects/:projectId/files/copy"
       },
       "evidence": [],
@@ -27735,7 +27735,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:845",
+        "locator": "apps/api/src/projects.ts:856",
         "route": "POST /api/v1/projects/:projectId/files/copy-to-project"
       },
       "evidence": [
@@ -27770,7 +27770,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:823",
+        "locator": "apps/api/src/projects.ts:834",
         "route": "POST /api/v1/projects/:projectId/files/directories"
       },
       "evidence": [],
@@ -27800,7 +27800,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:833",
+        "locator": "apps/api/src/projects.ts:844",
         "route": "POST /api/v1/projects/:projectId/files/move"
       },
       "evidence": [],
@@ -27830,7 +27830,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:816",
+        "locator": "apps/api/src/projects.ts:827",
         "route": "GET /api/v1/projects/:projectId/files/node"
       },
       "evidence": [
@@ -27869,7 +27869,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:905",
+        "locator": "apps/api/src/projects.ts:916",
         "route": "GET /api/v1/projects/:projectId/files/paths"
       },
       "evidence": [],
@@ -27899,7 +27899,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:939",
+        "locator": "apps/api/src/projects.ts:950",
         "route": "POST /api/v1/projects/:projectId/files/remove"
       },
       "evidence": [],
@@ -27929,7 +27929,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:859",
+        "locator": "apps/api/src/projects.ts:870",
         "route": "POST /api/v1/projects/:projectId/files/remove-node"
       },
       "evidence": [],
@@ -27959,7 +27959,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:920",
+        "locator": "apps/api/src/projects.ts:931",
         "route": "POST /api/v1/projects/:projectId/files/write"
       },
       "evidence": [
@@ -28258,7 +28258,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1168",
+        "locator": "apps/api/src/projects.ts:1179",
         "route": "GET /api/v1/projects/:projectId/workspace/branches"
       },
       "evidence": [],
@@ -28288,7 +28288,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1179",
+        "locator": "apps/api/src/projects.ts:1190",
         "route": "POST /api/v1/projects/:projectId/workspace/branches"
       },
       "evidence": [],
@@ -28318,7 +28318,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1191",
+        "locator": "apps/api/src/projects.ts:1202",
         "route": "GET /api/v1/projects/:projectId/workspace/commit-preview"
       },
       "evidence": [],
@@ -28348,7 +28348,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1203",
+        "locator": "apps/api/src/projects.ts:1214",
         "route": "POST /api/v1/projects/:projectId/workspace/commit-staged"
       },
       "evidence": [],
@@ -28378,7 +28378,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1117",
+        "locator": "apps/api/src/projects.ts:1128",
         "route": "GET /api/v1/projects/:projectId/workspace/conflict"
       },
       "evidence": [
@@ -28413,7 +28413,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1129",
+        "locator": "apps/api/src/projects.ts:1140",
         "route": "POST /api/v1/projects/:projectId/workspace/conflict"
       },
       "evidence": [
@@ -28633,7 +28633,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1143",
+        "locator": "apps/api/src/projects.ts:1154",
         "route": "GET /api/v1/projects/:projectId/workspace/index"
       },
       "evidence": [
@@ -28668,7 +28668,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1155",
+        "locator": "apps/api/src/projects.ts:1166",
         "route": "POST /api/v1/projects/:projectId/workspace/index"
       },
       "evidence": [
@@ -28703,7 +28703,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1094",
+        "locator": "apps/api/src/projects.ts:1105",
         "route": "GET /api/v1/projects/:projectId/workspace/operation"
       },
       "evidence": [
@@ -28738,7 +28738,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1105",
+        "locator": "apps/api/src/projects.ts:1116",
         "route": "POST /api/v1/projects/:projectId/workspace/operation"
       },
       "evidence": [
@@ -28773,7 +28773,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:962",
+        "locator": "apps/api/src/projects.ts:973",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery"
       },
       "evidence": [
@@ -28808,7 +28808,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:971",
+        "locator": "apps/api/src/projects.ts:982",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery/download"
       },
       "evidence": [],
@@ -28838,7 +28838,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:994",
+        "locator": "apps/api/src/projects.ts:1005",
         "route": "GET /api/v1/projects/:projectId/workspace/recovery/entry"
       },
       "evidence": [],
@@ -28868,7 +28868,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/projects.ts:1004",
+        "locator": "apps/api/src/projects.ts:1015",
         "route": "POST /api/v1/projects/:projectId/workspace/recovery/resolve"
       },
       "evidence": [],
@@ -50327,61 +50327,61 @@
       "method": "POST",
       "path": "/api/v1/projects/:projectId/materials",
       "matchPath": "/api/v1/projects/{}/materials",
-      "locator": "apps/api/src/projects.ts:703"
+      "locator": "apps/api/src/projects.ts:714"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/materials/:materialId/remove",
       "matchPath": "/api/v1/projects/{}/materials/{}/remove",
-      "locator": "apps/api/src/projects.ts:717"
+      "locator": "apps/api/src/projects.ts:728"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files",
       "matchPath": "/api/v1/projects/{}/files",
-      "locator": "apps/api/src/projects.ts:784"
+      "locator": "apps/api/src/projects.ts:795"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files/entry",
       "matchPath": "/api/v1/projects/{}/files/entry",
-      "locator": "apps/api/src/projects.ts:869"
+      "locator": "apps/api/src/projects.ts:880"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/files/search",
       "matchPath": "/api/v1/projects/{}/files/search",
-      "locator": "apps/api/src/projects.ts:888"
+      "locator": "apps/api/src/projects.ts:899"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/files/edit",
       "matchPath": "/api/v1/projects/{}/files/edit",
-      "locator": "apps/api/src/projects.ts:928"
+      "locator": "apps/api/src/projects.ts:939"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace",
       "matchPath": "/api/v1/projects/{}/workspace",
-      "locator": "apps/api/src/projects.ts:1014"
+      "locator": "apps/api/src/projects.ts:1025"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace/diff",
       "matchPath": "/api/v1/projects/{}/workspace/diff",
-      "locator": "apps/api/src/projects.ts:1031"
+      "locator": "apps/api/src/projects.ts:1042"
     },
     {
       "method": "GET",
       "path": "/api/v1/projects/:projectId/workspace/log",
       "matchPath": "/api/v1/projects/{}/workspace/log",
-      "locator": "apps/api/src/projects.ts:1062"
+      "locator": "apps/api/src/projects.ts:1073"
     },
     {
       "method": "POST",
       "path": "/api/v1/projects/:projectId/workspace/commit",
       "matchPath": "/api/v1/projects/{}/workspace/commit",
-      "locator": "apps/api/src/projects.ts:1216"
+      "locator": "apps/api/src/projects.ts:1227"
     },
     {
       "method": "POST",
