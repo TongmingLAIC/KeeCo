@@ -47,6 +47,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('Session attachment preview', () => {
+  it('refreshes local images when returning from an editor even if the size did not change', async () => {
+    const photo = {
+      id: 'photo',
+      name: 'photo.png',
+      mediaType: 'image/png',
+      sizeBytes: 3,
+      originalFile: true
+    };
+    api.read
+      .mockResolvedValueOnce({ ...photo, contentDigest: 'sha256:' + 'b'.repeat(64) })
+      .mockResolvedValueOnce({ ...photo, contentDigest: 'sha256:' + 'c'.repeat(64) });
+    api.blob.mockResolvedValueOnce(new Blob(['one'])).mockResolvedValueOnce(new Blob(['two']));
+    createObjectURL.mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:latest');
+    render(
+      <SessionAttachment
+        attachmentId="photo"
+        expectedContent={{ mediaType: 'image/png', sizeBytes: 2, contentDigest: 'a'.repeat(64) }}
+      />
+    );
+    const button = await screen.findByRole('button', { name: 'photo.png' });
+    await waitFor(() =>
+      expect(button.querySelector('img')?.getAttribute('src')).toBe('blob:first')
+    );
+    fireEvent(window, new Event('focus'));
+    await waitFor(() =>
+      expect(button.querySelector('img')?.getAttribute('src')).toBe('blob:latest')
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
+  });
+
   it('browses uploaded images in message order across a document that still opens in the workspace', async () => {
     const photo = (id: string) => ({
       id,

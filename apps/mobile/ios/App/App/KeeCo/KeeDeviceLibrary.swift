@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import UIKit
 import AVFoundation
 import AlarmKit
@@ -91,7 +92,7 @@ final class KeeDeviceFolders {
       return refs.allSatisfy { all[$0] != nil }
     }
   }
-  func open<T>(_ ref: String, _ path: String?, directory: Bool = false,
+  func open<T>(_ ref: String, _ path: String?, directory: Bool = false, editingIn selected: URL? = nil,
     _ body: (Int32, URL) throws -> T) throws -> T {
     let grant = locked { stored()[ref] }
     guard let bookmark = grant?["bookmark"] as? Data, let expected = grant?["identity"] as? String else { throw KeeDeviceData.Failure.invalid }
@@ -108,7 +109,7 @@ final class KeeDeviceFolders {
     guard rootFD >= 0 else { throw KeeDeviceData.Failure.invalid }
     defer { close(rootFD) }
     guard try identity(root, pinned: rootFD) == expected else { throw KeeDeviceData.Failure.invalid }
-    if stale {
+    if stale && selected == nil {
       let updated = try root.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
       locked {
         var all = stored()
@@ -127,7 +128,7 @@ final class KeeDeviceFolders {
     }
     guard name(ref) != nil else { throw KeeDeviceData.Failure.invalid }
     var error: NSError?, result: Result<T, Error>?
-    NSFileCoordinator().coordinate(readingItemAt: target, error: &error) { url in
+    func accessTarget(_ url: URL) {
       // A provider can move the item or wait for a download. Never reopen a coordinator
       // URL by absolute path or resolve links in a caller-supplied relative path.
       guard url.isFileURL, url.path == target.path || url.path == alias.path,
@@ -138,6 +139,9 @@ final class KeeDeviceFolders {
       defer { close(fd) }
       var before = stat()
       guard fstat(fd, &before) == 0 else { return }
+      if let selected {
+        guard directory, selected.isFileURL, (try? identity(selected, pinned: fd)) != nil else { return }
+      }
       let value = Result { try body(fd, target) }
       let check = Darwin.openat(rootFD, path ?? ".", mode)
       guard check >= 0 else { return }
@@ -145,6 +149,12 @@ final class KeeDeviceFolders {
       var after = stat()
       guard fstat(check, &after) == 0, before.st_dev == after.st_dev, before.st_ino == after.st_ino else { return }
       result = value
+    }
+    let coordinator = NSFileCoordinator()
+    if selected != nil {
+      coordinator.coordinate(writingItemAt: target, options: [], error: &error, byAccessor: accessTarget)
+    } else {
+      coordinator.coordinate(readingItemAt: target, error: &error, byAccessor: accessTarget)
     }
     if let error { throw error }
     guard let result, try identity(root, pinned: rootFD) == expected, name(ref) != nil else { throw KeeDeviceData.Failure.invalid }
@@ -279,6 +289,12 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
   private let query: String?
   let playback: KeeMusicPlayback?
   private let folders: KeeDeviceFolders?
+  private let previewOnly: Bool
+  private let fileMode: String?
+  private(set) var fileDigest: String?
+  private(set) var writable = false
+  private let replacement: (expected: String, data: Data)?
+  var replacesFile: Bool { replacement != nil }
   private let ref: String?
   private let path: String?
   private let keys: [String]
@@ -295,6 +311,25 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
       guard folders?.valid == true else { throw Failure.refused("folder_session_expired") }
     }
     self.folders = folders
+    previewOnly = ["folder.list", "folder.fetch"].contains(action) && input["preview"] as? Bool == true
+    if let request = input["file"] {
+      guard action == "folder.fetch", !previewOnly, let file = request as? [String: Any],
+        let mode = file["mode"] as? String else { throw Failure.invalid }
+      fileMode = mode
+      if mode == "replace" {
+        guard file.count == 3, let digest = file["expectedDigest"] as? String, digest.utf8.count == 64,
+          digest.allSatisfy({ $0.isHexDigit && !$0.isUppercase }), let encoded = file["data"] as? String,
+          let bytes = Data(base64Encoded: encoded), bytes.count <= 65536, !bytes.contains(0),
+          String(data: bytes, encoding: .utf8) != nil else { throw Failure.invalid }
+        replacement = (digest, bytes)
+      } else {
+        guard mode == "read", file.count == 1 else { throw Failure.invalid }
+        replacement = nil
+      }
+    } else {
+      fileMode = nil
+      replacement = nil
+    }
     var limit = 1, offset = 0
     if KeeDeviceLibrary.paged.contains(action) {
       guard let value = input["limit"] as? Int, (1...100).contains(value) else { throw Failure.invalid }
@@ -337,7 +372,10 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     }
   }
 
-  var confirms: Bool { !["folders.read", "folder.revoke", "settings.read", "access.read", "access.request", "folder.grant"].contains(action) }
+  var confirms: Bool {
+    !previewOnly && fileMode != "read" &&
+      !["folders.read", "folder.revoke", "settings.read", "access.read", "access.request", "folder.grant"].contains(action)
+  }
   var title: String {
     switch action {
     case "steps.read": return "读取步数"
@@ -345,7 +383,10 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     case "music.status": return "查看音乐播放状态"
     case "music.control": return "控制音乐播放"
     case "folder.list": return "列出文件夹内容"
-    case "folder.fetch": return "取用文件夹里的文件"
+    case "folder.fetch":
+      if replacesFile { return "替换原文件" }
+      if fileMode == "read" { return "读取原文件" }
+      return previewOnly ? "预览文件夹里的图片" : "取用文件夹里的文件"
     case "settings.set": return "修改系统设置"
     default: return ""
     }
@@ -371,6 +412,19 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     case "folder.list":
       return .query(located ?? "", symbol: "folder", fields: [("可见信息", "名称、类型、大小和修改时间"), ("文件内容", "添加为附件时另行确认")])
     case "folder.fetch":
+      if let replacement {
+        return .init(located ?? "", symbol: "doc", action: "选择所在文件夹",
+          fields: [("写入内容", "\(replacement.data.count) 字节")],
+          hint: "请重新选择这个文件所在的文件夹，授权本次替换。原内容会被覆盖，不保留写入权限。", source: "系统文件")
+      }
+      if fileMode == "read" {
+        return .init(located ?? "", symbol: "doc", action: "查看原文件",
+          hint: "仅在本机查看，不添加为附件，也不发送给模型。", source: "系统文件")
+      }
+      if previewOnly {
+        return .init(located ?? "", symbol: "photo", action: "在会话中预览",
+          hint: "仅在本机显示，不添加为附件，也不发送给模型。", source: KeeDeviceReview.thisDevice)
+      }
       return .init(located ?? "", symbol: "doc", action: "添加文件", hint: "文件将作为附件发送到当前会话。")
     default:
       return .init("屏幕亮度", symbol: "sun.max", action: "调整亮度", fields: [("亮度", "\(brightness())% → \(value ?? 0)%")])
@@ -567,15 +621,90 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
 
   /// Blocking. One regular file under the granted folder, refused when it is larger than the limit.
   func file(_ limit: Int) throws -> (Data, String, String) {
-    guard let ref, let path, let folders else { throw Failure.invalid }
+    guard let ref, let path, let folders, !replacesFile else { throw Failure.invalid }
     return try folders.open(ref, path) { fd, file in
-      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-      var info = stat()
-      guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
-        info.st_size <= limit else { throw Failure.refused("file_unavailable_or_too_large") }
-      let size = Int(info.st_size)
-      guard let bytes = try handle.read(upToCount: size + 1), bytes.count == size else { throw Failure.refused("file_unavailable_or_too_large") }
-      return (bytes, UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream", KeeDeviceData.clip(file.lastPathComponent, 180))
+      let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+      if self.previewOnly && !["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(type) {
+        throw Failure.refused("file_unavailable_or_too_large")
+      }
+      let (info, bytes) = try snapshot(fd, limit)
+      if fileMode == "read" {
+        fileDigest = version(info, bytes)
+        writable = editable(info, bytes)
+      } else if bytes.isEmpty { throw Failure.refused("file_unavailable_or_too_large") }
+      return (bytes, type, KeeDeviceData.clip(file.lastPathComponent, 180))
+    }
+  }
+
+  private func snapshot(_ fd: Int32, _ limit: Int) throws -> (stat, Data) {
+    var info = stat(), after = stat()
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0,
+      info.st_size <= limit, lseek(fd, 0, SEEK_SET) == 0 else { throw Failure.refused("file_unavailable_or_too_large") }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+    let bytes = try handle.read(upToCount: Int(info.st_size) + 1) ?? Data()
+    guard bytes.count == info.st_size, fstat(fd, &after) == 0, after.st_size == info.st_size,
+      after.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec, after.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec
+    else { throw Failure.refused("target_changed") }
+    return (info, bytes)
+  }
+
+  private func version(_ info: stat, _ bytes: Data) -> String {
+    let birth = info.st_birthtimespec, modified = info.st_mtimespec
+    var hash = SHA256()
+    hash.update(data: Data("\(ref ?? "")/\(path ?? "")\0\(info.st_dev)/\(info.st_ino)/\(birth.tv_sec)/\(birth.tv_nsec)/\(modified.tv_sec)/\(modified.tv_nsec)\0".utf8))
+    hash.update(data: bytes)
+    return hash.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func editable(_ info: stat, _ bytes: Data) -> Bool {
+    info.st_nlink == 1 && info.st_mode & 0o200 != 0 && info.st_mode & 0o111 == 0 &&
+      bytes.count <= 65536 && !bytes.contains(0) && String(data: bytes, encoding: .utf8) != nil
+  }
+
+  /// Only the freshly selected parent authorizes a write. The stored grant pins the original location.
+  func replace(in selected: URL, commit: (_ change: () throws -> Void) throws -> Void) throws -> String {
+    guard let ref, let path, let folders, let replacement, selected.isFileURL else { throw Failure.invalid }
+    let parts = path.components(separatedBy: "/")
+    guard let leaf = parts.last, reviewable(leaf, ref) else { throw Failure.invalid }
+    let parent = parts.count == 1 ? nil : parts.dropLast().joined(separator: "/")
+    return try folders.open(ref, parent, directory: true, editingIn: selected) { directory, _ in
+      let flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK
+      let old = openat(directory, leaf, flags)
+      guard old >= 0 else { throw Failure.refused(errno == ENOENT || errno == ELOOP ? "target_changed" : "folder_unavailable") }
+      defer { close(old) }
+      guard flock(old, LOCK_EX | LOCK_NB) == 0 else { throw Failure.refused("target_changed") }
+      let (original, bytes) = try snapshot(old, 65536)
+      guard editable(original, bytes), version(original, bytes) == replacement.expected else { throw Failure.refused("target_changed") }
+      let temp = ".keeco-\(UUID().uuidString).tmp"
+      let next = openat(directory, temp, flags | O_CREAT | O_EXCL, 0o600)
+      guard next >= 0 else { throw Failure.refused("folder_unavailable") }
+      defer { close(next) }
+      func matches(_ name: String, _ descriptor: Int32) -> Bool {
+        var pinned = stat(), live = stat()
+        return fstat(descriptor, &pinned) == 0 && fstatat(directory, name, &live, AT_SYMLINK_NOFOLLOW) == 0 &&
+          live.st_mode & S_IFMT == S_IFREG && live.st_nlink == 1 && live.st_dev == pinned.st_dev && live.st_ino == pinned.st_ino
+      }
+      defer { if matches(temp, next) { unlinkat(directory, temp, 0) } }
+      let writer = FileHandle(fileDescriptor: next, closeOnDealloc: false)
+      try writer.write(contentsOf: replacement.data)
+      guard fchmod(next, original.st_mode & 0o777) == 0 else { throw Failure.refused("folder_unavailable") }
+      try writer.synchronize()
+      let (newInfo, newBytes) = try snapshot(next, 65536)
+      guard newBytes == replacement.data else { throw Failure.refused("folder_unavailable") }
+      try commit {
+        let (checked, current) = try snapshot(old, 65536)
+        var pinned = stat(), live = stat()
+        guard folders.name(ref) != nil, fstat(directory, &pinned) == 0, lstat(selected.path, &live) == 0,
+          pinned.st_dev == live.st_dev, pinned.st_ino == live.st_ino, matches(leaf, old), matches(temp, next),
+          version(checked, current) == replacement.expected else { throw Failure.refused("target_changed") }
+        guard renameatx_np(directory, temp, directory, leaf, UInt32(RENAME_SWAP)) == 0
+        else { throw Failure.refused("folder_unavailable") }
+        guard matches(leaf, next), matches(temp, old), unlinkat(directory, temp, 0) == 0 else {
+          if matches(leaf, next) { _ = renameatx_np(directory, temp, directory, leaf, UInt32(RENAME_SWAP)) }
+          throw Failure.refused("write_unverified")
+        }
+      }
+      return version(newInfo, newBytes)
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-23T20:08:38.181Z",
+  "updatedAt": "2026-12-23T20:42:26.765Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -3984,6 +3984,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/session-meetings.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/files-plugin-installation.local.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -4006,19 +4010,25 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 11,
+          "line": 39,
+          "group": "result",
+          "anchor": "/api/self/v1/agent-attachments"
+        },
+        {
+          "file": "src/client/shared/api/agentAttachments.ts",
+          "line": 50,
           "group": "uploadAgentAttachment",
           "anchor": "/api/self/v1/agent-attachments"
         },
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 24,
+          "line": 71,
           "group": "uploadMeetingAudio",
           "anchor": "/api/self/v1/agent-attachments"
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:482",
+        "locator": "apps/api/src/agent-attachments.ts:519",
         "route": "POST /api/self/v1/agent-attachments"
       },
       "evidence": [
@@ -4041,6 +4051,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/session-meetings.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/files-plugin-installation.local.test.ts"
         }
       ],
       "status": "partial",
@@ -4065,13 +4079,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 34,
+          "line": 81,
           "group": "getAgentAttachment",
           "anchor": "/api/self/v1/agent-attachments/detail"
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:484",
+        "locator": "apps/api/src/agent-attachments.ts:521",
         "route": "GET /api/self/v1/agent-attachments/detail"
       },
       "evidence": [
@@ -4114,7 +4128,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 65,
+          "line": 112,
           "group": "response",
           "anchor": "/api/self/v1/agent-attachments/download"
         },
@@ -4126,7 +4140,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:496",
+        "locator": "apps/api/src/agent-attachments.ts:533",
         "route": "GET /api/self/v1/agent-attachments/download"
       },
       "evidence": [
@@ -4177,13 +4191,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 53,
+          "line": 100,
           "group": "retryAgentAttachmentParsing",
           "anchor": "/api/self/v1/agent-attachments/parse/retry"
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:488",
+        "locator": "apps/api/src/agent-attachments.ts:525",
         "route": "POST /api/self/v1/agent-attachments/parse/retry"
       },
       "evidence": [],
@@ -4209,13 +4223,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 47,
+          "line": 94,
           "group": "getAgentAttachmentTextWindow",
           "anchor": "/api/self/v1/agent-attachments/text"
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:486",
+        "locator": "apps/api/src/agent-attachments.ts:523",
         "route": "GET /api/self/v1/agent-attachments/text"
       },
       "evidence": [
@@ -11533,7 +11547,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:491",
+        "locator": "apps/api/src/agent-attachments.ts:528",
         "route": "GET /api/v1/agent-attachments/download"
       },
       "evidence": [
@@ -13637,7 +13651,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/artifacts.ts:138",
+        "locator": "apps/api/src/artifacts.ts:140",
         "route": "GET /api/v1/artifacts"
       },
       "evidence": [
@@ -18399,7 +18413,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:143",
+        "locator": "apps/api/src/files.ts:153",
         "route": "POST /api/v1/files/commands"
       },
       "evidence": [
@@ -18438,7 +18452,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:155",
+        "locator": "apps/api/src/files.ts:165",
         "route": "GET /api/v1/files/commands/:commandId"
       },
       "evidence": [
@@ -18479,7 +18493,7 @@
         },
         {
           "file": "src/client/app/session/sessionImageSources.ts",
-          "line": 62,
+          "line": 64,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
@@ -18515,7 +18529,7 @@
         },
         {
           "file": "packages/plugins/src/modules/office/client/materialDraft.ts",
-          "line": 53,
+          "line": 57,
           "group": "entries",
           "anchor": "/api/v1/files/entry"
         },
@@ -18572,13 +18586,13 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/agentAttachments.ts",
-          "line": 80,
+          "line": 127,
           "group": "readCatalogAttachmentBlob",
           "anchor": "/api/v1/files/local-content"
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:216",
+        "locator": "apps/api/src/files.ts:250",
         "route": "GET /api/v1/files/local-content"
       },
       "evidence": [
@@ -18589,6 +18603,80 @@
         {
           "kind": "test-locator",
           "ref": "tests/native-source-pages.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/files/local-content",
+      "method": "POST",
+      "path": "/api/v1/files/local-content",
+      "matchPath": "/api/v1/files/local-content",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "files",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/shared/api/localCatalog.ts",
+          "line": 21,
+          "group": "result",
+          "anchor": "/api/v1/files/local-content"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/files.ts:231",
+        "route": "POST /api/v1/files/local-content"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/files-plugin-installation.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/native-source-pages.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/files/local-reference",
+      "method": "POST",
+      "path": "/api/v1/files/local-reference",
+      "matchPath": "/api/v1/files/local-reference",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "files",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/office/client/materialDraft.ts",
+          "line": 190,
+          "group": "reference",
+          "anchor": "/api/v1/files/local-reference"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/files.ts:240",
+        "route": "POST /api/v1/files/local-reference"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/files-plugin-installation.local.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -18617,7 +18705,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:206",
+        "locator": "apps/api/src/files.ts:216",
         "route": "GET /api/v1/files/native-history"
       },
       "evidence": [
@@ -18652,7 +18740,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:189",
+        "locator": "apps/api/src/files.ts:199",
         "route": "POST /api/v1/files/open-native"
       },
       "evidence": [
@@ -18691,7 +18779,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/files.ts:228",
+        "locator": "apps/api/src/files.ts:262",
         "route": "POST /api/v1/files/operations"
       },
       "evidence": [
@@ -25444,7 +25532,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:462",
+        "locator": "apps/api/src/agent-attachments.ts:499",
         "route": "POST /api/v1/observability/workflow-receipts"
       },
       "evidence": [],
@@ -49067,25 +49155,25 @@
       "method": "POST",
       "path": "/api/v1/agent-attachments",
       "matchPath": "/api/v1/agent-attachments",
-      "locator": "apps/api/src/agent-attachments.ts:460"
+      "locator": "apps/api/src/agent-attachments.ts:497"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/detail",
       "matchPath": "/api/v1/agent-attachments/detail",
-      "locator": "apps/api/src/agent-attachments.ts:483"
+      "locator": "apps/api/src/agent-attachments.ts:520"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-attachments/text",
       "matchPath": "/api/v1/agent-attachments/text",
-      "locator": "apps/api/src/agent-attachments.ts:485"
+      "locator": "apps/api/src/agent-attachments.ts:522"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-attachments/parse/retry",
       "matchPath": "/api/v1/agent-attachments/parse/retry",
-      "locator": "apps/api/src/agent-attachments.ts:487"
+      "locator": "apps/api/src/agent-attachments.ts:524"
     },
     {
       "method": "GET",
@@ -49211,25 +49299,25 @@
       "method": "POST",
       "path": "/api/v1/artifacts",
       "matchPath": "/api/v1/artifacts",
-      "locator": "apps/api/src/artifacts.ts:102"
+      "locator": "apps/api/src/artifacts.ts:104"
     },
     {
       "method": "GET",
       "path": "/api/v1/artifacts/:artifactId",
       "matchPath": "/api/v1/artifacts/{}",
-      "locator": "apps/api/src/artifacts.ts:160"
+      "locator": "apps/api/src/artifacts.ts:162"
     },
     {
       "method": "GET",
       "path": "/api/v1/artifacts/:artifactId/content",
       "matchPath": "/api/v1/artifacts/{}/content",
-      "locator": "apps/api/src/artifacts.ts:177"
+      "locator": "apps/api/src/artifacts.ts:179"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/artifacts/:artifactId",
       "matchPath": "/api/v1/artifacts/{}",
-      "locator": "apps/api/src/artifacts.ts:248"
+      "locator": "apps/api/src/artifacts.ts:250"
     },
     {
       "method": "POST",
@@ -49667,13 +49755,13 @@
       "method": "POST",
       "path": "/api/v1/files/folders",
       "matchPath": "/api/v1/files/folders",
-      "locator": "apps/api/src/files.ts:222"
+      "locator": "apps/api/src/files.ts:256"
     },
     {
       "method": "POST",
       "path": "/api/v1/files/placement",
       "matchPath": "/api/v1/files/placement",
-      "locator": "apps/api/src/files.ts:225"
+      "locator": "apps/api/src/files.ts:259"
     },
     {
       "method": "GET",
@@ -51280,6 +51368,12 @@
   ],
   "review": {
     "unresolvedCallSites": [
+      {
+        "file": "src/client/shared/api/agentAttachments.ts",
+        "line": 57,
+        "group": "discardUnsentOriginal",
+        "kind": "apiRequest"
+      },
       {
         "file": "src/client/shared/api/conversationRun.ts",
         "line": 18,

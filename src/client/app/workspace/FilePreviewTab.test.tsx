@@ -43,9 +43,9 @@ it('keeps local file previews and downloads on the original even with a publicat
   render(<FilePreviewTab entry={entry} actionsContainer={toolbar} onClose={vi.fn()} />);
   await screen.findByText('original contents');
   expect(readCatalogAttachmentBlob).toHaveBeenCalledWith(
-    { id: entry.id, localFile: true },
+    entry,
     expect.any(AbortSignal),
-    100 * 1024 * 1024
+    4 * 1024 * 1024
   );
   const download = await waitFor(() => {
     const button = toolbar.querySelector('[aria-label="下载文件"]');

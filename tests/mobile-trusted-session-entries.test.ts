@@ -1945,7 +1945,19 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
 
   it('projects persist with owner-issued IDs and reject unowned reads and forged principals', async () => {
     await withFile(async (path) => {
-      let engine = await freshHost(path, Date.now());
+      const bytes = nativeBytes();
+      const workspaces: Record<string, string>[] = [];
+      const files: NonNullable<TrustedFacilities['files']> = {
+        call(operation, input) {
+          if (operation === 'workspace.supported') return JSON.stringify({ value: true });
+          if (operation === 'workspace.prepare') {
+            workspaces.push(JSON.parse(input));
+            return JSON.stringify({ value: { device: '41', inode: '150' } });
+          }
+          return bytes.facility.call(operation, input);
+        }
+      };
+      let engine = await freshHost(path, Date.now(), undefined, files, 'ios');
       try {
         expect(await ok(engine.host, 'project.list', null)).toMatchObject({
           status: 401,
@@ -1957,6 +1969,13 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const project = created['project'] as Record<string, unknown>;
         expect(isEntityId(project['id'])).toBe(true);
         expect(await ok(engine.host, 'project.create', input)).toEqual(created);
+        expect(workspaces).toHaveLength(1);
+        expect(workspaces[0]!.owner).toMatch(/^[0-9a-f]{64}$/u);
+        expect(workspaces[0]!.leaf).toMatch(/^手机项目-/u);
+        expect(project).toMatchObject({
+          localFolder: { path: `Projects/${workspaces[0]!.owner}/${workspaces[0]!.leaf}` },
+          workspaceSource: 'data-root-fallback'
+        });
         expect(await ok(engine.host, 'project.sessions', { projectId: project['id'] })).toEqual({
           sessions: []
         });
@@ -1974,6 +1993,22 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const listed = await ok(engine.host, 'project.list', null);
         expect(listed).toMatchObject({ localFoldersAvailable: false, projects: [project] });
         expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
+        const prior = { name: '旧项目', commandKey: 'navigation-prior-project' };
+        const legacy = (await ok(engine.host, 'project.create', prior)).project as { id: string };
+        expect(legacy).not.toHaveProperty('localFolder');
+        await engine.close();
+        engine = await freshHost(path, Date.now(), undefined, files, 'android');
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect(workspaces).toHaveLength(2);
+        expect(await ok(engine.host, 'project.create', prior)).toMatchObject({
+          project: {
+            id: legacy.id,
+            workspaceSource: 'data-root-fallback',
+            localFolder: { path: `Projects/${workspaces[1]!.owner}/${workspaces[1]!.leaf}` }
+          }
+        });
+        expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
+        expect(workspaces).toHaveLength(2);
       } finally {
         await engine.close();
       }

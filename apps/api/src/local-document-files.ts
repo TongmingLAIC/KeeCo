@@ -34,6 +34,7 @@ import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { ApplicationInvocation } from '@keeco/files';
 import type { DesktopFileAccess, DesktopFilePlugins } from './desktop-file-plugins.js';
+import type { DesktopOriginalFiles } from './desktop-original-files.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
 import { LocalManagedDocuments } from './local-managed-documents.js';
 import { watchArtifactDirectory } from './local-artifact-directory.js';
@@ -71,6 +72,7 @@ export async function mountLocalDocumentFiles(input: {
     plugins?: DesktopFilePlugins;
   };
   attachments: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>;
+  originalFiles?: Pick<DesktopOriginalFiles, 'attachCatalogReader' | 'referenceCatalog'>;
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
   reviewPublication?: import('@keeco/office').OfficeServiceOptions['reviewPublication'];
@@ -90,7 +92,11 @@ export async function mountLocalDocumentFiles(input: {
     guard: NonNullable<import('@keeco/office').OfficeServiceOptions['invocationGuard']>;
     evaluator: ResourceEvaluator;
   };
-  fileAuthority: { admission: FileAdmission; evaluator: ResourceEvaluator };
+  fileAuthority: {
+    admission: FileAdmission;
+    evaluator: ResourceEvaluator;
+    input: ReturnType<typeof import('./local-files-authority.js').localFilesAuthority>['input'];
+  };
   fileCanManage: (
     invocation: ApplicationInvocation,
     actor: { tenantId: string; userId: string }
@@ -232,6 +238,14 @@ export async function mountLocalDocumentFiles(input: {
   if (working) {
     documents.bindWorkingFiles(working);
     await catalog.observeDirectory({
+      readText: (actor, id, disk) =>
+        working.readText(disk, async () => {
+          if (!disk.localOnly) await input.attachments.metadata(actor, id);
+        }),
+      writeText: (actor, id, disk, expectedDigest, text) =>
+        working.writeText(disk, expectedDigest, text, async () => {
+          if (!disk.localOnly) await input.attachments.metadata(actor, id);
+        }),
       commitMove: (from, to, commit) => working.moveDirectory(from, to, commit),
       scan: (actor, force, reconcile) => working.scan(actor, force, reconcile),
       migrate: async (actor, sources) => {
@@ -292,13 +306,73 @@ export async function mountLocalDocumentFiles(input: {
   };
   const fileInvocation = (request: import('fastify').FastifyRequest) =>
     files.forInvocation({ kind: 'human', principal: filePrincipal(request) });
+  const originals = working && nativeFiles && input.originalFiles;
+  if (working && nativeFiles && originals) {
+    originals.attachCatalogReader(async (actor, id, limit = Infinity, signal) => {
+      const source = { kind: 'attachment' as const, id };
+      const current = async () => {
+        const entry = await catalog.get(actor, source, false);
+        const disk = await catalog.diskEntry(actor, source);
+        if (!entry.localFile || entry.localOnly || !disk || disk.localOnly || disk.folder)
+          throw new FileError(404, '本机资料已不可用。');
+        await input.attachments.metadata(actor, id);
+        return { entry, disk };
+      };
+      return input.fileAuthority.input(
+        actor,
+        async () => {
+          signal?.throwIfAborted();
+          const owner = await nativeFiles.owner();
+          if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
+            throw new FileError(403, '当前账号无权读取此文件。');
+        },
+        async () => {
+          let selected = await current();
+          const snapshot = await working
+            .readSnapshot(selected.disk, limit, signal)
+            .catch(async (error: unknown) => {
+              // An atomic save can reach disk before the directory watcher sees the new inode.
+              if (!(error instanceof FileError) || (error.status !== 404 && error.status !== 409))
+                throw error;
+              signal?.throwIfAborted();
+              await catalog.refreshDirectory(actor, true);
+              selected = await current();
+              return working.readSnapshot(selected.disk, limit, signal);
+            });
+          const { entry, disk } = selected;
+          const latest = await current();
+          if (
+            !snapshot ||
+            latest.disk.identity !== disk.identity ||
+            latest.disk.path !== disk.path ||
+            latest.entry.name !== entry.name ||
+            latest.entry.mediaType !== entry.mediaType
+          )
+            throw new FileError(409, '文件正在更新，请重试。');
+          return { name: entry.name, mediaType: entry.mediaType, content: snapshot.bytes };
+        }
+      );
+    });
+  }
   const plugins = nativeFiles?.plugins;
   input.product.files({
+    ...(originals && {
+      localReference: (request, actor, id) =>
+        input.fileAuthority.admission(
+          { kind: 'human', principal: filePrincipal(request) },
+          actor,
+          'files.import',
+          { id, requiresRead: true },
+          () => originals.referenceCatalog(actor, id)
+        )
+    }),
     ...(working
       ? {
+          writeLocalText: (request, actor, change) =>
+            fileInvocation(request).writeLocalText(actor, change),
           localContent: async (request, actor, id, reply) => {
             const source = { kind: 'attachment' as const, id };
-            const entry = await fileInvocation(request).get(actor, source);
+            const entry = await fileInvocation(request).get(actor, source, false);
             const disk = await catalog.diskEntry(actor, source);
             if (!disk) throw new FileError(404, '本机文件不存在。');
             if (!entry.localOnly) await input.attachments.metadata(actor, id);
@@ -332,7 +406,7 @@ export async function mountLocalDocumentFiles(input: {
                   type: 'all',
                   offset: 0
                 });
-              else await invocation.get(actor, { kind: entry.kind, id: entry.id });
+              else await invocation.get(actor, { kind: entry.kind, id: entry.id }, false);
               return plugins.history(filePrincipal(request), entry);
             }
           }
@@ -352,7 +426,7 @@ export async function mountLocalDocumentFiles(input: {
                 if (!parts) throw new FileError(404, '文件夹不存在或不可访问。');
                 return send(parts);
               }
-              const indexed = await invocation.get(actor, { kind: entry.kind, id });
+              const indexed = await invocation.get(actor, { kind: entry.kind, id }, false);
               if (entry.kind === 'attachment') {
                 const disk = await catalog.diskEntry(actor, { kind: entry.kind, id });
                 if (!disk) throw new FileError(404, '产物没有可打开的本地文件。');

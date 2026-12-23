@@ -1217,6 +1217,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     const localDocuments = await mountLocalDocumentFiles({
       templatesPlugin: templateProvider && d.localHostPlugin(templateProvider.templatesPackage),
       product: d.product,
+      ...(d.originalFiles && { originalFiles: d.originalFiles }),
       ...(options.hostProfile !== 'mobile'
         ? {
             nativeFiles: {

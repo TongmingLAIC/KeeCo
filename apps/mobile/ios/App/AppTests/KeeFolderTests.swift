@@ -3,6 +3,48 @@ import XCTest
 @testable import App
 
 final class KeeFolderDescriptorTests: XCTestCase {
+  func testDirectTextReplacementRequiresTheSelectedParentAndUnchangedOriginal() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let parent = root.appendingPathComponent("Reports")
+    try files.createDirectory(at: parent, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let target = parent.appendingPathComponent("note.txt")
+    let original = Data("first".utf8), changed = Data("下一版".utf8)
+    try original.write(to: target)
+    let folders = KeeDeviceFolders(owner: try XCTUnwrap(KeeDeviceSchedule.scope(UUID().uuidString)), until: .max)
+    let ref = try XCTUnwrap(try folders.grant(root)["ref"] as? String)
+    defer { try? folders.revoke(ref) }
+    func request(_ file: [String: String]) throws -> KeeDeviceLibrary {
+      try KeeDeviceLibrary("folder.fetch", ["ref": ref, "path": "Reports/note.txt", "file": file], folders: folders)
+    }
+    func read(_ expected: Data) throws -> String {
+      let read = try request(["mode": "read"])
+      XCTAssertFalse(read.confirms)
+      XCTAssertEqual(try read.file(65536).0, expected)
+      XCTAssertTrue(read.writable)
+      return try XCTUnwrap(read.fileDigest)
+    }
+    func replace(_ digest: String) throws -> KeeDeviceLibrary {
+      try request(["mode": "replace", "expectedDigest": digest, "data": changed.base64EncodedString()])
+    }
+    let first = try read(original)
+    XCTAssertTrue(try replace(first).confirms)
+    XCTAssertThrowsError(try replace(first).replace(in: root) { try $0() })
+    try original.write(to: target, options: .atomic)
+    XCTAssertThrowsError(try replace(first).replace(in: parent) { try $0() })
+    let current = try read(original)
+    let saved = try replace(current).replace(in: parent) { try $0() }
+    XCTAssertEqual(try read(changed), saved)
+    XCTAssertThrowsError(try replace(current).replace(in: parent) { try $0() })
+    XCTAssertThrowsError(try replace(saved).replace(in: parent) { change in
+      try folders.revoke(ref)
+      try change()
+    })
+    XCTAssertEqual(try files.contentsOfDirectory(atPath: parent.path), ["note.txt"])
+    XCTAssertEqual(try Data(contentsOf: target), changed)
+  }
+
   func testRootAliasAllowsListingAndReadingButChildLinksStayBlocked() throws {
     let files = FileManager.default
     let fixture = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

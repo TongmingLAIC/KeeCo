@@ -5,11 +5,17 @@ import {
 } from '@keeco/contracts/mobile-native-bridge';
 import {
   mobileDeviceActions,
+  mobileDeviceImagePreview,
+  mobileDeviceFileChunk,
+  mobileDeviceFileRequest,
+  type MobileDeviceFileRequest,
   personalDeviceKinds,
   type MobileDeviceAction,
   type MobileDeviceTarget,
   type MobileDeviceResult
 } from '@keeco/contracts/mobile-device';
+import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { MOBILE_ATTACHMENT_CHUNK_BYTES } from '@keeco/contracts/mobile-attachments';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   pluginFailure,
@@ -40,6 +46,7 @@ function pauseRead(signal?: AbortSignal) {
 export async function describeMobileDevice(signal?: AbortSignal): Promise<{
   actions: MobileDeviceAction[];
   shared: boolean;
+  canOpenFiles?: boolean;
   multiShare?: boolean;
   assistantPending?: boolean;
   communicationSignalsPaused?: boolean;
@@ -53,6 +60,7 @@ export async function describeMobileDevice(signal?: AbortSignal): Promise<{
   let result: {
     actions?: unknown;
     shared?: unknown;
+    canOpenFiles?: unknown;
     multiShare?: unknown;
     assistantPending?: unknown;
     communicationSignalsPaused?: unknown;
@@ -81,6 +89,7 @@ export async function describeMobileDevice(signal?: AbortSignal): Promise<{
         )
       : [],
     shared: result?.shared === true,
+    ...(result?.canOpenFiles === true ? { canOpenFiles: true } : {}),
     ...(typeof result?.signalInboxActive === 'boolean'
       ? { signalInboxActive: result.signalInboxActive }
       : {}),
@@ -143,19 +152,178 @@ export async function performMobileDeviceAction(
   }
 }
 
+type OriginalFileJob = {
+  file?: MobileDeviceFileRequest;
+  check(): void;
+  reader?: { offset: number; append(reply: MobileDeviceResult): boolean };
+};
+
+export type DeviceFileLocation = { ref: string; path: string };
+export type DeviceFile = Pick<
+  NonNullable<MobileDeviceResult['file']>,
+  'digest' | 'name' | 'writable' | 'canOpen'
+> & { blob: Blob };
+
+let previewQueue = Promise.resolve();
+const invalidFile = () => new Error(interfaceCopy('文件暂时无法读取'));
+
+function originalFileJob<T>(signal: AbortSignal, work: (check: () => void) => Promise<T>) {
+  const carrier = readNativeBridgeCarrier(globalThis);
+  if (!carrier) throw invalidFile();
+  const generation = getSessionGeneration();
+  const check = () => {
+    signal.throwIfAborted();
+    if (
+      isSessionAttemptPending() ||
+      generation !== getSessionGeneration() ||
+      readNativeBridgeCarrier(globalThis) !== carrier
+    )
+      throw new Error(interfaceCopy('手机账户尚未就绪，请返回 KeeCo 检查登录状态。'));
+  };
+  check();
+  const task = previewQueue.then(async () => {
+    await waitForMobileForeground(signal);
+    check();
+    return work(check);
+  });
+  previewQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task;
+}
+
+async function readOriginal(
+  action: 'photo.fetch' | 'folder.fetch',
+  input: unknown,
+  signal: AbortSignal,
+  image: boolean
+) {
+  if (action !== 'photo.fetch' && action !== 'folder.fetch') throw invalidFile();
+  const parsed = mobileDeviceActions[action].safeParse(input);
+  if (!parsed.success) throw invalidFile();
+  return originalFileJob(signal, async (check) => {
+    type Chunk = NonNullable<MobileDeviceResult['file' | 'preview']>;
+    let info: Chunk | undefined;
+    let bytes: Uint8Array<ArrayBuffer> | undefined;
+    const reader: NonNullable<OriginalFileJob['reader']> = {
+      offset: 0,
+      append(reply) {
+        const result = image
+          ? mobileDeviceImagePreview.safeParse(reply.preview)
+          : mobileDeviceFileChunk.safeParse(reply.file);
+        if (!result.success) throw invalidFile();
+        const part = result.data;
+        const chunk = part.data ? decodeBase64Text(part.data) : new Uint8Array();
+        info ??= part;
+        if (
+          part.name !== info.name ||
+          part.mediaType !== info.mediaType ||
+          part.sizeBytes !== info.sizeBytes ||
+          ('digest' in part &&
+            (!('digest' in info) ||
+              part.digest !== info.digest ||
+              part.writable !== info.writable ||
+              part.canOpen !== info.canOpen)) ||
+          part.offset !== this.offset ||
+          (!chunk.length && part.sizeBytes !== 0) ||
+          chunk.length > MOBILE_ATTACHMENT_CHUNK_BYTES ||
+          encodeBase64Text(chunk) !== part.data ||
+          part.nextOffset !== this.offset + chunk.length ||
+          part.nextOffset > part.sizeBytes ||
+          part.done !== (part.nextOffset === part.sizeBytes)
+        )
+          throw invalidFile();
+        bytes ??= new Uint8Array(part.sizeBytes);
+        bytes.set(chunk, this.offset);
+        this.offset = part.nextOffset;
+        return part.done;
+      }
+    };
+    const result = await performOnce(action, parsed.data, signal, undefined, {
+      check,
+      reader,
+      ...(image ? {} : { file: { mode: 'read' } })
+    });
+    check();
+    if (result.status === 'cancelled') throw new Error(interfaceCopy('操作已取消。'));
+    if (result.status !== 'completed' || !bytes || !info) throw invalidFile();
+    return { blob: new Blob([bytes], { type: info.mediaType }), info };
+  });
+}
+
+export async function readDeviceImagePreview(
+  action: 'photo.fetch' | 'folder.fetch',
+  input: unknown,
+  signal: AbortSignal
+) {
+  return (await readOriginal(action, input, signal, true)).blob;
+}
+
+export async function readDeviceFile(
+  input: DeviceFileLocation,
+  signal: AbortSignal
+): Promise<DeviceFile> {
+  const { blob, info } = await readOriginal('folder.fetch', input, signal, false);
+  if (!('digest' in info)) throw invalidFile();
+  const { name, digest, writable, canOpen } = info;
+  return { blob, name, digest, writable, canOpen };
+}
+
+export async function updateDeviceFile(
+  input: DeviceFileLocation,
+  file: Exclude<MobileDeviceFileRequest, { mode: 'read' }>,
+  signal: AbortSignal
+) {
+  const request = mobileDeviceFileRequest.safeParse(file);
+  const location = mobileDeviceActions['folder.fetch'].parse(input);
+  if (!request.success || request.data.mode === 'read') throw invalidFile();
+  return originalFileJob(signal, async (check) => {
+    const result = await performOnce('folder.fetch', location, signal, undefined, {
+      file: request.data,
+      check
+    });
+    check();
+    if (result.status === 'cancelled') throw new Error(interfaceCopy('操作已取消。'));
+    if (file.mode === 'open' && result.status === 'opened') return;
+    if (
+      file.mode === 'replace' &&
+      result.status === 'completed' &&
+      result.digest &&
+      /^[0-9a-f]{64}$/.test(result.digest)
+    )
+      return result.digest;
+    throw invalidFile();
+  });
+}
+
+export function importMobileFileCopy(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return performOnce('file.pick', {}, signal, undefined, undefined, true);
+}
+
 async function performOnce(
   action: MobileDeviceAction,
   input: Record<string, unknown>,
   signal?: AbortSignal,
-  target?: MobileDeviceTarget
+  target?: MobileDeviceTarget,
+  original?: OriginalFileJob,
+  importCopy = false
 ): Promise<MobileDeviceResult> {
   const carrier = readNativeBridgeCarrier(globalThis);
   if (!carrier) throw new Error('手机功能不可用。');
   const bridge = createMobileNativeBridge({ carrier });
   const started = (await bridge.request(
     'device.start',
-    { action, input, ...(target ? { target } : {}) },
-    signal ? { signal } : {}
+    {
+      action,
+      input,
+      ...(importCopy ? { importCopy: true } : {}),
+      ...(target ? { target } : {}),
+      ...(original?.file ? { file: original.file } : original ? { preview: true } : {})
+    },
+    // A late start still needs its job ID for cancellation.
+    signal && !original ? { signal } : {}
   )) as { id?: string; status?: number; code?: string };
   if (
     !started?.id &&
@@ -164,19 +332,22 @@ async function performOnce(
     throw new Error('无法打开手机功能，请返回应用后重试。', { cause: 'device_read_not_ready' });
   if (!started?.id) throw new Error('无法打开手机功能，请返回应用后重试。');
   try {
+    original?.check();
     const deadline = Date.now() + 5 * 60 * 1000;
     let resumeUntil: number | undefined;
     while (Date.now() < deadline) {
       await waitForMobileForeground(signal);
       signal?.throwIfAborted();
+      original?.check();
       if (Date.now() >= deadline) break;
       let result: MobileDeviceResult | { status: 503 };
       try {
         result = (await bridge.request(
           'device.poll',
-          { id: started.id },
+          { id: started.id, ...(original?.reader ? { offset: original.reader.offset } : {}) },
           signal ? { signal } : {}
         )) as MobileDeviceResult | { status: 503 };
+        original?.check();
         if (result?.status === 503) {
           resumeUntil ??= Date.now() + 10000;
           if (Date.now() >= resumeUntil)
@@ -204,8 +375,12 @@ async function performOnce(
         throw new Error('手机操作已失效，请重试。');
       if (result.status === 'failed') {
         const message = deviceErrorMessage(result.code, action, { input, data: result.data });
+        if (original?.file?.mode === 'replace' && result.code === 'target_changed')
+          throw Object.assign(new Error(message, { cause: result.code }), { status: 409 });
         throw new Error(message, { cause: result.code });
       }
+      if (original?.reader && result.status === 'completed' && !original.reader.append(result))
+        continue;
       if (result.status !== 'pending') return result;
       await pauseRead(signal);
     }
@@ -216,6 +391,7 @@ async function performOnce(
 }
 
 const operationFailures: Record<string, string> = {
+  file_original_unavailable: '无法持续读取原件，请重新选择文件或选择导入副本。',
   write_unverified: '已提交，但无法核实保存结果。请先在系统中检查，避免重复添加。',
   job_session_expired: '任务授权已失效，请返回 KeeCo 核对当前账户。',
   authentication_unavailable: '当前无法验证身份，请检查设备锁屏密码设置',

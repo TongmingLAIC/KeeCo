@@ -59,6 +59,8 @@ import { dialSpeechRelay } from '@keeco/asr/portable';
 import { mobileSocketDialer } from './socket-platform.js';
 import { openTrustedSpeech } from './trusted-speech-entries.js';
 import { openTrustedAttachments } from './trusted-attachment-entries.js';
+import { attachMobileWorkspaces } from './mobile-workspaces.js';
+import { mobileOriginalAccess } from './mobile-originals.js';
 import { openTrustedPeers } from './trusted-peer-entries.js';
 /**
  * Trusted-bundle entry point (phase 3, 2026-10-22; ABI pinned in
@@ -231,6 +233,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let realmStandard: RealmStandardHandle | undefined;
     let owners: LocalOwnerStore | undefined;
     let sessionStores: TrustedSessionStores | undefined;
+    let bindWorkspaces: ReturnType<typeof attachMobileWorkspaces>;
     let chatServices: TrustedChatServices | undefined;
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
     let businessComposition: Composition | undefined;
@@ -348,6 +351,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     };
 
     const sessionProvider = mobileFeature('sessionStorage');
+    const projectProvider = mobileFeature('projectStorage');
     const bootstrap: TrustedEntryHandler = async (payload) => {
       const accepted = readBootstrapPayload(payload);
       if (accepted === null) {
@@ -382,6 +386,14 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           sessionToken = login.token; // stays in the trusted closure
           await pluginRegistry?.bootstrap();
           await device?.restorePersonalSessions();
+          if (pluginRegistry && chatServices && bindWorkspaces && projectProvider) {
+            const bind = bindWorkspaces,
+              permissions = chatServices.permissions;
+            await pluginRegistry
+              .retain(projectProvider.domain)
+              .then((use) => use.run(() => bind(permissions)))
+              .catch(() => {});
+          }
           const view = await ownerDisplay(login.owner);
           // A cold launch may have suspended and resumed before it had an
           // owner. Only this successful login can reopen those services.
@@ -585,6 +597,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 return null;
               }
             );
+            if (facilities.files)
+              bindWorkspaces = attachMobileWorkspaces(
+                sessionStores.projects,
+                facilities.files,
+                resolveCurrent
+              );
             const requireSessionStores = (): TrustedSessionStores => {
               if (!sessionStores) {
                 throw new TrustedEntryFailure(
@@ -684,6 +702,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 resolveCurrent,
                 () => facilities.clock.now(),
                 understand,
+                facilities.device
+                  ? mobileOriginalAccess(
+                      facilities.device,
+                      resolveCurrent,
+                      (action) => {
+                        if (!deviceBundleAdmission) throw new Error('device_plugin_unavailable');
+                        return deviceBundleAdmission(action);
+                      },
+                      () => {
+                        const token = sessionToken;
+                        return () => !!token && token === sessionToken;
+                      }
+                    )
+                  : undefined,
                 documentProvider?.feature.accepts
               );
               for (const [name, handler] of attachments.entries) entries.set(name, handler);

@@ -7,6 +7,7 @@ const device = vi.hoisted(() => ({
   native: true,
   capabilities: vi.fn(),
   perform: vi.fn(),
+  preview: vi.fn(),
   read: vi.fn()
 }));
 vi.mock('../../shared/api/agentAttachments', async (original) => ({
@@ -18,6 +19,7 @@ vi.mock('../../shared/api/mobileNativeTransport', () => ({
 }));
 vi.mock('../../shared/api/mobileDevice', () => ({
   mobileDeviceCapabilities: device.capabilities,
+  readDeviceImagePreview: device.preview,
   performMobileDeviceAction: device.perform
 }));
 
@@ -65,6 +67,42 @@ it('reads inline pictures and a gallery on the phone without saving or exporting
   expect(device.perform).not.toHaveBeenCalled();
   view.unmount();
   expect(revoke).toHaveBeenCalledWith('blob:photo');
+});
+
+it('only requests native previews on tap and never imports them as attachments', async () => {
+  const ref = '24f95f87-71c9-4e27-97ac-069971949f2a';
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:original';
+      static override revokeObjectURL = revoke;
+    }
+  );
+  device.preview.mockResolvedValue(new Blob(['photo'], { type: 'image/jpeg' }));
+  const path = '图片/样稿 (2).jpg';
+  const view = render(
+    <SessionMessageText
+      text={`![相片](#photo/${ref})\n\n![样稿](#folder/${ref}/${encodeURIComponent(path)})\n\n![越界](#folder/${ref}/..%2Fx.jpg)`}
+    />
+  );
+  expect(device.preview).not.toHaveBeenCalled();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: /相片/ }));
+  await screen.findByRole('img', { name: '相片' });
+  expect(device.preview).toHaveBeenCalledWith('photo.fetch', { ref }, expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: /样稿/ }));
+  await screen.findByRole('img', { name: '样稿' });
+  expect(device.preview).toHaveBeenCalledWith(
+    'folder.fetch',
+    { ref, path },
+    expect.any(AbortSignal)
+  );
+  expect(device.read).not.toHaveBeenCalled();
+  expect(device.perform).not.toHaveBeenCalled();
+  view.unmount();
+  expect(revoke).toHaveBeenCalledTimes(2);
 });
 
 it('offers 保存到相册 and saves the viewed attachment to the album', async () => {

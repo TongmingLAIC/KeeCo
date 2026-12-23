@@ -2,7 +2,8 @@
 // (public/keeco.png; public/logo-mark.png is byte-identical and kept as an
 // alias — scripts/ci/icon-assets.test.mjs asserts both stay in sync):
 //   resources/icons/keeco-tray.ico  multi-size ICO for the Windows tray
-//   resources/icons/keeco-tray.png  32x32 PNG for macOS/Linux trays
+//   resources/icons/keeco-tray.png  32x32 PNG for Linux and fallback
+//   resources/icons/keeco-trayTemplate{,@2x}.png  macOS menu bar
 //   resources/icons/keeco.png       byte-identical copy for the
 //                                   BrowserWindow/taskbar window icon
 // Re-run from the repo root after the brand mark changes:
@@ -73,6 +74,19 @@ function pngToBuffer(png) {
   return PNG.sync.write(png, { colorType: 6 });
 }
 
+function menuBarIcon(src, scale) {
+  // At 26pt the white mark spans the central 18pt. Its brightness becomes the template mask.
+  const tile = resample(src, 26 * scale);
+  const size = 18 * scale;
+  const icon = new PNG({ width: size, height: size });
+  PNG.bitblt(tile, icon, 4 * scale, 4 * scale, size, size, 0, 0);
+  for (let i = 0; i < icon.data.length; i += 4) {
+    icon.data[i + 3] = icon.data[i];
+    icon.data.fill(0, i, i + 3);
+  }
+  return pngToBuffer(icon);
+}
+
 // ICO container with PNG-compressed entries (supported since Windows Vista).
 function buildIco(entries) {
   const header = Buffer.alloc(6);
@@ -107,6 +121,8 @@ const entries = ICO_SIZES.map((size) => ({
 }));
 writeFileSync(path.join(outDir, 'keeco-tray.ico'), buildIco(entries));
 writeFileSync(path.join(outDir, 'keeco-tray.png'), pngToBuffer(resample(src, PNG_SIZE)));
+writeFileSync(path.join(outDir, 'keeco-trayTemplate.png'), menuBarIcon(src, 1));
+writeFileSync(path.join(outDir, 'keeco-trayTemplate@2x.png'), menuBarIcon(src, 2));
 // Window/taskbar icon: the brand mark verbatim (Electron scales it per DPI).
 writeFileSync(path.join(outDir, 'keeco.png'), readFileSync(source));
 

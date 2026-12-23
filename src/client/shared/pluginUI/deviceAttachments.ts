@@ -23,11 +23,17 @@ export type AttachmentInbox = {
 export type AttachmentPicker = {
   kind: 'picker';
   sources: Partial<Record<AttachmentSource, Record<string, unknown>>>;
+  canImportCopy?(error: unknown): boolean;
 };
 export type AttachmentSave = {
   kind: 'save';
   destination: 'download' | 'savePhoto';
 };
+export type AttachmentReference = {
+  kind: 'reference';
+  scheme: string;
+  isImage(path?: string): boolean;
+};
 export type DeviceAttachment =
-  AttachmentPicker | AttachmentBatch | AttachmentInbox | AttachmentSave;
+  AttachmentPicker | AttachmentBatch | AttachmentInbox | AttachmentSave | AttachmentReference;
 export type DeviceAttachments = Partial<Record<MobileDeviceAction, DeviceAttachment>>;

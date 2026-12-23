@@ -4,8 +4,17 @@ import type { DeviceAttachments } from '@keeco/shared/pluginUI/deviceAttachments
 import { exportSummary } from '@keeco/shared/pluginUI/fileExport';
 
 export default {
-  'file.pick': { kind: 'picker', sources: { file: {} } },
+  'file.pick': {
+    kind: 'picker',
+    sources: { file: {} },
+    canImportCopy: (error) => error instanceof Error && error.cause === 'file_original_unavailable'
+  },
   'file.export': { kind: 'save', destination: 'download' },
+  'folder.fetch': {
+    kind: 'reference',
+    scheme: 'folder',
+    isImage: (path) => !!path && /\.(png|jpe?g|gif|webp|heic|heif)$/iu.test(path)
+  },
   'files.export': {
     kind: 'batch',
     destination: 'export',

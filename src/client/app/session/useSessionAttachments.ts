@@ -7,7 +7,11 @@
  * settled — an empty pre-restore draft must not delete a stored upload.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getAgentAttachment, uploadAgentAttachment } from '@keeco/shared/api';
+import {
+  discardUnsentOriginal,
+  getAgentAttachment,
+  uploadAgentAttachment
+} from '@keeco/shared/api';
 import { getSessionGeneration } from '../../shared/api/session';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { AgentInputComposerAttachment } from '@keeco/components/advanced';
@@ -70,6 +74,7 @@ export function useSessionAttachments(
     undefined
   );
   const removed = useRef(new Set<string>());
+  const draftOriginals = useRef(new Map<string, string>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -119,8 +124,15 @@ export function useSessionAttachments(
         const visible = () => mounted.current && activeScope.current === uploadScope;
         try {
           const uploaded = await transport.upload(file);
-          if (removed.current.has(localId) || sessionDraftGeneration(userId) !== ownerGeneration)
-            continue;
+          if (sessionDraftGeneration(userId) !== ownerGeneration) continue;
+          if (transport === localTransport && uploaded.originalFile) {
+            if (removed.current.has(localId)) {
+              await discardUnsentOriginal(uploaded.id).catch(() => {});
+              continue;
+            }
+            if (visible()) draftOriginals.current.set(localId, uploaded.id);
+          }
+          if (removed.current.has(localId)) continue;
           const ref = {
             fileId: uploaded.id,
             name: uploaded.name,
@@ -238,6 +250,12 @@ export function useSessionAttachments(
 
   const removeAttachment = useCallback((localId: string) => {
     removed.current.add(localId);
+    const original = draftOriginals.current.get(localId);
+    if (original) {
+      draftOriginals.current.delete(localId);
+      // A concurrent submission or another retained reference takes precedence.
+      void discardUnsentOriginal(original).catch(() => {});
+    }
     const work = restoreWork.current;
     if (work?.scope === activeScope.current && work.pending.delete(localId) && !work.pending.size) {
       setSettledScope(work.scope);
@@ -249,11 +267,17 @@ export function useSessionAttachments(
   const removeMany = useCallback((localIds: readonly string[]) => {
     if (!localIds.length) return;
     const sent = new Set(localIds);
-    for (const id of sent) removed.current.add(id);
+    for (const id of sent) {
+      removed.current.add(id);
+      draftOriginals.current.delete(id);
+    }
     setAttachments((current) => current.filter((item) => !sent.has(item.localId)));
   }, []);
 
-  const clear = useCallback(() => setAttachments([]), []);
+  const clear = useCallback(() => {
+    draftOriginals.current.clear();
+    setAttachments([]);
+  }, []);
 
   const submitRefs = useMemo(
     (): SessionAttachmentRef[] =>
@@ -298,6 +322,7 @@ export function useSessionAttachments(
     setRestoreSettled(false);
     const refs = restoreRefsRef.current?.() ?? [];
     restoredRefs.current.clear();
+    draftOriginals.current.clear();
     if (!refs.length) {
       // Scope switch into an empty draft: reset the list so the previous
       // scope's attachments never bleed into the new one. The hook owns this

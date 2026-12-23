@@ -10,7 +10,7 @@ import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactPayload';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
-import { mediaId, isFileImage, fileImages } from './sessionImageSources';
+import { mediaId, isFileImage, fileImages, deviceImages } from './sessionImageSources';
 import { canSaveDeviceAttachment, saveDeviceAttachment } from '../plugins/deviceAttachments';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from '../plugins/sessionTransport';
@@ -88,7 +88,7 @@ export function useMediaUrl(
       if (!document.hidden) void read();
     };
     void read();
-    if (transport === fileImages) {
+    if (transport === fileImages || transport === deviceImages) {
       window.addEventListener('focus', refresh);
       document.addEventListener('visibilitychange', refresh);
     }
@@ -272,7 +272,48 @@ export function InlineAttachmentImage({ src, alt }: { src: string; alt: string }
   return <img src={url} alt={alt} loading="lazy" />;
 }
 
-export function SessionImage({ src, caption }: { src: string; caption: string }) {
+export function DeviceImage({ src, caption }: { src: string; caption: string }) {
+  const remote = useRemoteSession();
+  const available = !remote && hostCapability('deviceActions');
+  const [attempt, setAttempt] = useState(0);
+  // An assistant message may describe a device resource, but cannot start a native read.
+  const { url, error } = useMediaUrl(available ? src : undefined, deviceImages, attempt);
+  if (!available)
+    return (
+      <StatusNotice as="span" tone="warning">
+        {caption} · {copy('在手机上预览')}
+      </StatusNotice>
+    );
+  if (url) return <SessionImage src={url} caption={caption} inline />;
+  return (
+    <>
+      <Button
+        inline
+        type="link"
+        disabled={!!attempt && !error}
+        onClick={() => setAttempt(attempt + 1)}
+      >
+        {caption} · {copy(error ? '重试' : attempt ? '正在读取附件…' : '在手机上预览')}
+      </Button>
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+    </>
+  );
+}
+
+export function SessionImage({
+  src,
+  caption,
+  inline
+}: {
+  src: string;
+  caption: string;
+  inline?: boolean;
+}) {
+  const Frame = inline ? 'span' : 'figure';
   const id = attachmentLinkId(src);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -281,7 +322,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
   const status =
     resolved.error ?? (failed ? copy('图片无法显示') : !url ? copy('正在读取附件…') : undefined);
   return (
-    <figure className="sess-media-card sess-photo">
+    <Frame className="sess-media-card sess-photo">
       <ConversationContentButton
         kind="file"
         compact
@@ -304,7 +345,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
       {(failed || resolved.error) &&
         (id ? (
           <AttachmentDownload id={id}>{copy('下载图片')}</AttachmentDownload>
-        ) : isFileImage(src) ? null : (
+        ) : inline || isFileImage(src) ? null : (
           <a href={src} rel="noopener noreferrer" target="_blank">
             {copy('打开原图')}
           </a>
@@ -327,7 +368,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
           <img className="sess-photo-original" src={url} alt={caption} />
         </Modal>
       )}
-    </figure>
+    </Frame>
   );
 }
 

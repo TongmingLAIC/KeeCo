@@ -1,14 +1,89 @@
 import { app, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { desktopText, type DesktopLanguage } from './localization.js';
 import type { LocalFiles } from './local-files.js';
+import type { FileSelections } from './file-selections.js';
 import { HOST_IPC } from './protocol.js';
 
 export function registerLocalFiles(
   guard: (event: IpcMainInvokeEvent) => boolean,
   service: () => LocalFiles | undefined,
   window: () => BrowserWindow | null,
-  language: () => DesktopLanguage
+  language: () => DesktopLanguage,
+  originals: {
+    selections: FileSelections;
+    dataRoot(): string;
+    privateRoots(): string[];
+    available(): boolean;
+  }
 ) {
+  ipcMain.handle(HOST_IPC.authorizeOriginal, async (event, input: unknown) => {
+    const owner = window();
+    const frame = event.senderFrame;
+    if (!owner || !frame || !guard(event) || !originals.available())
+      throw new Error('host_ipc_denied');
+    const origin = new URL(frame.url).origin;
+    const active = () =>
+      originals.available() &&
+      window() === owner &&
+      !owner.isDestroyed() &&
+      !owner.webContents.isDestroyed() &&
+      !owner.webContents.isCrashed() &&
+      owner.webContents.mainFrame === frame &&
+      guard(event) &&
+      new URL(frame.url).origin === origin;
+    const accessDetails = () =>
+      desktopText(
+        '当前本机账号将保留对这个路径的只读权限。会话会读取这里的最新文件，包括保存后替换的内容。KeeCo 不会复制原件，也不会获得同一文件夹中其他文件的权限。',
+        language()
+      );
+    try {
+      return await originals.selections.authorize(input, {
+        active,
+        dataRoot: originals.dataRoot(),
+        privateRoots: originals.privateRoots(),
+        confirm: async (path) => {
+          const result = await dialog.showMessageBox(owner, {
+            type: 'question',
+            message: desktopText('允许 KeeCo 只读引用这份原文件？', language()),
+            detail: path + '\n\n' + accessDetails(),
+            buttons: [desktopText('取消', language()), desktopText('允许读取', language())],
+            defaultId: 0,
+            cancelId: 0
+          });
+          return result.response === 1;
+        },
+        ...(process.mas && {
+          scope: async (path: string) => {
+            const picked = await dialog.showOpenDialog(owner, {
+              title: desktopText('请再次选择同一份文件以授权读取', language()),
+              message:
+                desktopText('请再次选择同一份文件以授权读取', language()) + '\n' + accessDetails(),
+              buttonLabel: desktopText('允许读取', language()),
+              defaultPath: path,
+              properties: ['openFile', 'noResolveAliases'],
+              securityScopedBookmarks: true
+            });
+            const bookmark = picked.bookmarks?.[0];
+            if (
+              !active() ||
+              picked.canceled ||
+              !bookmark ||
+              picked.filePaths[0]?.normalize('NFC') !== path.normalize('NFC')
+            )
+              throw new Error('local_file_denied');
+            return bookmark;
+          }
+        })
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /^local_(file_changed|file_denied|path_invalid)$/.test(error.message)
+      )
+        throw error;
+      throw new Error('local_files_unavailable', { cause: error });
+    }
+  });
   let busy = false;
   let confirmCaller: (() => boolean) | undefined;
   function handle<Args extends unknown[], Result>(

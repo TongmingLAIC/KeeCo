@@ -11,6 +11,8 @@ import {
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import { migrateLocalConnectorCredentials } from '../local-connector-migration.js';
 import { createLocalGoalCalendarObserver } from '../local-goal-calendar.js';
+import { DesktopOriginalFiles } from '../desktop-original-files.js';
+import { DesktopProjectAccess } from '../desktop-project-access.js';
 import { requestPrincipal, type StoredHost } from '../host.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
@@ -414,12 +416,27 @@ export async function composeRuntime(d: BootScope) {
       (await sessionRetainer.retained(fact)) ||
       (await d.dataRetainer?.retained(fact)) === true
   };
+  const originalFiles =
+    outboundSealer && options.hostProfile !== 'mobile' && options.hostKey
+      ? new DesktopOriginalFiles(
+          options.hostKey,
+          outboundSealer,
+          () => owners.current(),
+          meta,
+          new DesktopProjectAccess(
+            () => owners.current(),
+            () => runtime.context.get('localProjectFolders')
+          ),
+          (): ArtifactService => artifacts
+        )
+      : undefined;
   const artifacts = new ArtifactService(
     meta,
     new FsBlobStore(layout.objectsDir),
     undefined,
     undefined,
-    artifactRetainer
+    artifactRetainer,
+    originalFiles
   );
   // Crash residue from an interrupted upload blocks its idempotent key on this
   // host (no periodic GC tick here). Heal at boot: verifying rows whose bytes
@@ -778,6 +795,7 @@ export async function composeRuntime(d: BootScope) {
       localVideoGateway = value;
     },
     artifacts,
+    originalFiles,
     materialPolicy,
     materials,
     publications,

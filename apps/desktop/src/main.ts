@@ -48,7 +48,7 @@ import {
   type NativeImage,
   type OpenDialogOptions
 } from 'electron';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -61,7 +61,7 @@ import {
   probeBrowserEnvironment,
   type BackendExitReport
 } from './backend-supervisor.js';
-import type { ControlFileSelectionPort } from './control-core.js';
+import { FileSelections } from './file-selections.js';
 import {
   DesktopBootstrapError,
   dataRootLabel,
@@ -141,7 +141,7 @@ import {
   type StartupAssets
 } from './startup-page.js';
 import { saveInstaller } from './installer-download.js';
-import { createDesktopUpdates } from './updates.js';
+import { createDesktopUpdates, downloadedUpdateDialog } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
 // Stdout and stderr are pipes whenever the host is launched from a terminal or
@@ -164,35 +164,24 @@ const DRAIN_TIMEOUT_MS = 15_000;
 const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
 const CACHE_MAINTENANCE_INTERVAL_MS = 30 * 60_000;
-const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PICKED_FILES = 32;
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
-// Tray icons ship as real assets (resources/icons/, see
-// scripts/generate-tray-icons.mjs): a multi-size ICO on Windows so the shell
-// picks the right frame per DPI, a PNG elsewhere. The previous icon was a
-// hard-coded 16x16 solid teal circle, which is what the tray showed instead
-// of the app icon.
-function trayIconFile(): string {
-  return process.platform === 'win32' ? 'keeco-tray.ico' : 'keeco-tray.png';
-}
-
-function loadTrayIcon(): NativeImage {
-  const file = trayIconFile();
-  const candidates = [
-    // Packaged: extraResources copies resources/icons next to the app bundle.
-    join(process.resourcesPath, 'icons', file),
-    // Development: apps/desktop/dist/main.js → apps/desktop/resources/icons.
-    join(HERE, '..', 'resources', 'icons', file),
-    // ICO decoding can vary; every platform can fall back to a PNG frame.
-    join(process.resourcesPath, 'icons', 'keeco-tray.png'),
-    join(HERE, '..', 'resources', 'icons', 'keeco-tray.png')
-  ];
-  for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    const image = nativeImage.createFromPath(candidate);
-    if (!image.isEmpty()) return image;
+function loadTrayIcon(platform: NodeJS.Platform): NativeImage {
+  const icons = app.isPackaged
+    ? join(process.resourcesPath, 'icons')
+    : join(HERE, '..', 'resources', 'icons');
+  const files = ['keeco-tray.png'];
+  if (platform === 'win32') files.unshift('keeco-tray.ico');
+  // Electron recognizes the Template suffix and loads the matching @2x image.
+  if (platform === 'darwin') files.unshift('keeco-trayTemplate.png');
+  for (const file of files) {
+    const image = nativeImage.createFromPath(join(icons, file));
+    if (image.isEmpty()) continue;
+    if (platform === 'darwin' && file === 'keeco-tray.png')
+      return image.resize({ width: 18, height: 18 });
+    return image;
   }
   return nativeImage.createEmpty();
 }
@@ -230,38 +219,8 @@ app.setName(
 app.enableSandbox();
 app.commandLine.appendSwitch('disk-cache-size', String(HTTP_CACHE_BUDGET));
 
-class FileSelections implements ControlFileSelectionPort {
-  private readonly entries = new Map<string, { path: string; name: string; expiresAt: number }>();
-
-  add(path: string): string {
-    this.prune();
-    const token = `fsel_${randomBytes(16).toString('hex')}`;
-    this.entries.set(token, {
-      path,
-      name: basename(path),
-      expiresAt: Date.now() + FILE_TOKEN_TTL_MS
-    });
-    return token;
-  }
-
-  resolve(token: string): { path: string; name: string } | null {
-    this.prune();
-    const entry = this.entries.get(token);
-    if (entry === undefined) return null;
-    // One-time: a resolved token is gone even if the backend asks again.
-    this.entries.delete(token);
-    return { path: entry.path, name: entry.name };
-  }
-
-  private prune(): void {
-    const now = Date.now();
-    for (const [token, entry] of this.entries) {
-      if (entry.expiresAt <= now) this.entries.delete(token);
-    }
-  }
-}
-
 class DesktopHost {
+  private readonly onWindows = process.platform === 'win32';
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
@@ -285,7 +244,21 @@ class DesktopHost {
   private layout: DesktopLayout | null = null;
   private config: PreparedDesktopConfig | null = null;
   private origin: string | null = null;
-  private files = new FileSelections();
+  private files = new FileSelections(
+    process.mas
+      ? {
+          storage: safeStorage,
+          roots: () => ({
+            dataRoot: this.requireLayout().root,
+            privateRoots: [app.getPath('userData'), app.getPath('sessionData')]
+          }),
+          startAccess: (bookmark) => {
+            const stop = app.startAccessingSecurityScopedResource(bookmark);
+            return () => stop();
+          }
+        }
+      : undefined
+  );
   private localFiles?: LocalFiles;
   private settingsPath = '';
   private language: DesktopLanguage = 'zh-CN';
@@ -504,6 +477,13 @@ class DesktopHost {
         packaged: app.isPackaged,
         acceptance: this.args.acceptance,
         resources: process.resourcesPath,
+        confirmDownloaded: async (state) => {
+          if (this.quitting) return false;
+          const { response } = await this.showNativeMessageBox(
+            downloadedUpdateDialog(state, this.language)
+          );
+          return response === 0 && !this.quitting;
+        },
         downloadInstaller: async (release, progress) => {
           const partition = session.fromPartition('keeco-installer', { cache: false });
           const view = new WebContentsView({
@@ -521,7 +501,10 @@ class DesktopHost {
               release,
               progress
             );
-            shell.showItemInFolder(path);
+            return async () => {
+              if (!(await stat(path)).isFile()) throw new Error('installer_missing');
+              shell.showItemInFolder(path);
+            };
           } finally {
             view.webContents.close();
           }
@@ -1034,11 +1017,7 @@ class DesktopHost {
 
   private defaultNodeBinary(): string | null {
     if (app.isPackaged) {
-      return join(
-        process.resourcesPath,
-        'node',
-        process.platform === 'win32' ? 'node.exe' : join('bin', 'node')
-      );
+      return join(process.resourcesPath, 'node', this.onWindows ? 'node.exe' : join('bin', 'node'));
     }
     return this.args.nodeBinary;
   }
@@ -1109,7 +1088,10 @@ class DesktopHost {
     window.webContents.on('did-attach-webview', (_event, contents) =>
       this.nativeBrowser.attachGuest(contents)
     );
-    window.on('show', () => this.publishWindowActivity(true));
+    window.on('show', () => {
+      if (this.onWindows) window.setThumbnailToolTip(APP_NAME);
+      this.publishWindowActivity(true);
+    });
     for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'] as const)
       window.on(event as 'focus', () => this.companion.sync());
     // The page that owned the companion is gone; a reloaded one publishes its own.
@@ -1277,7 +1259,7 @@ class DesktopHost {
       return;
     }
     try {
-      const icon = loadTrayIcon();
+      const icon = loadTrayIcon(process.platform);
       if (icon.isEmpty()) this.log('tray_icon_missing');
       const tray = new Tray(icon);
       tray.setToolTip(APP_NAME);
@@ -1402,46 +1384,51 @@ class DesktopHost {
     try {
       const state = await this.updates?.check();
       if (this.quitting) return;
-      const action =
-        state?.phase === 'available'
-          ? 'download'
-          : state?.phase === 'downloaded'
-            ? 'install'
-            : null;
-      const message =
-        state?.phase === 'available'
+      if (state?.phase === 'downloaded' || state?.retry === 'install') {
+        const next = await this.updates?.install();
+        if (next?.phase === 'error' && state.phase !== 'error')
+          await this.showNativeMessageBox({
+            type: 'warning',
+            message: desktopText('更新操作未完成，请重试。', this.language)
+          });
+        return;
+      }
+      const action = state?.phase === 'available' || state?.retry === 'download';
+      const saved =
+        state?.mode === 'manual' && state.phase === 'available' && state.percent === 100;
+      const message = saved
+        ? desktopText('新版本 {{v0}} 已下载', this.language, { v0: state.version })
+        : action
           ? desktopText('发现新版本 {{v0}}', this.language, { v0: state.version })
-          : state?.phase === 'downloaded'
-            ? desktopText('新版本 {{v0}} 已下载', this.language, { v0: state.version })
-            : state?.phase === 'idle'
-              ? desktopText('当前已是最新版本', this.language)
-              : state?.phase === 'disabled'
-                ? desktopText(
-                    state.error === 'update_managed_by_apple'
-                      ? '请通过 TestFlight 或 App Store 更新此应用。'
-                      : state.error === 'update_development_build'
-                        ? '开发环境使用工作区代码'
-                        : '此安装包未配置更新通道。',
-                    this.language
-                  )
-                : state?.phase === 'downloading'
-                  ? desktopText('正在下载 {{v0}}%', this.language, {
-                      v0: Math.floor(state.percent)
-                    })
-                  : state?.phase === 'checking'
-                    ? desktopText('正在检查更新，请稍后重试', this.language)
-                    : state?.phase === 'installing'
-                      ? desktopText('正在安装更新', this.language)
-                      : desktopText('检查更新失败，请稍后重试', this.language);
-      const result = await dialog.showMessageBox({
+          : state?.phase === 'idle'
+            ? desktopText('当前已是最新版本', this.language)
+            : state?.phase === 'disabled'
+              ? desktopText(
+                  state.error === 'update_managed_by_apple'
+                    ? '请通过 TestFlight 或 App Store 更新此应用。'
+                    : state.error === 'update_development_build'
+                      ? '开发环境使用工作区代码'
+                      : '此安装包未配置更新通道。',
+                  this.language
+                )
+              : state?.phase === 'downloading'
+                ? desktopText('正在下载 {{v0}}%', this.language, {
+                    v0: Math.floor(state.percent)
+                  })
+                : state?.phase === 'checking'
+                  ? desktopText('正在检查更新，请稍后重试', this.language)
+                  : state?.phase === 'installing'
+                    ? desktopText('正在安装更新', this.language)
+                    : desktopText('检查更新失败，请稍后重试', this.language);
+      const result = await this.showNativeMessageBox({
         type: state?.phase === 'error' ? 'warning' : 'info',
         title: desktopText('KeeCo 更新', this.language),
         message,
         detail: [
-          action === 'download' && state?.mode === 'manual'
-            ? desktopText('下载完成后，打开安装包完成更新。', this.language)
-            : action === 'install'
-              ? desktopText('请先保存当前工作。', this.language)
+          saved
+            ? desktopText('安装包已保存到下载文件夹，请打开安装包完成更新。', this.language)
+            : action && state?.mode === 'manual'
+              ? desktopText('下载完成后，打开安装包完成更新。', this.language)
               : desktopText('当前版本 {{v0}}', this.language, { v0: app.getVersion() }),
           state?.notes
         ]
@@ -1451,9 +1438,7 @@ class DesktopHost {
           ? [
               state?.store
                 ? desktopText('前往 {{v0}} 更新', this.language, { v0: state.store })
-                : action === 'download'
-                  ? desktopText('下载更新', this.language)
-                  : desktopText('重启更新', this.language),
+                : desktopText(saved ? '查看安装包' : '下载更新', this.language),
               desktopText('稍后', this.language)
             ]
           : [desktopText('好', this.language)],
@@ -1461,7 +1446,7 @@ class DesktopHost {
         cancelId: action ? 1 : 0
       });
       if (action && result.response === 0 && !this.quitting) {
-        const next = await this.updates?.[action]();
+        const next = await this.updates?.download();
         if (next?.phase === 'error')
           await dialog.showMessageBox({
             type: 'warning',
@@ -1854,7 +1839,13 @@ class DesktopHost {
       guard,
       () => this.localFiles,
       () => this.window,
-      () => this.language
+      () => this.language,
+      {
+        selections: this.files,
+        dataRoot: () => this.requireLayout().root,
+        privateRoots: () => [app.getPath('userData'), app.getPath('sessionData')],
+        available: () => !this.quitting && !!this.control && !!this.origin
+      }
     );
     const releaseCaptureWakeLocks = installCaptureWakeLocks(
       ipcMain,

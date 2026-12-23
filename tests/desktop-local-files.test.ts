@@ -121,6 +121,28 @@ it.each(['open', 'reveal', 'share'] as const)(
   }
 );
 
+it('hands off only a verified project under the default workspace in a private data root', async () => {
+  selected = join(base, '.keeco');
+  const { deliver, handlers } = fileDelivery();
+  const workspaces = join(selected, 'workspaces');
+  const project = join(workspaces, '项目 A');
+  const { file, target } = await workspaceFile('资料/report.txt', project);
+  await expect(deliver({ ...target, action: 'open' })).resolves.toEqual({ status: 'opened' });
+  expect(host.openDocument).toHaveBeenCalledWith(file);
+  for (const root of [
+    workspaces,
+    join(selected, 'private'),
+    join(project, '资料'),
+    join(workspaces, '.hidden')
+  ]) {
+    const unsafe = await workspaceFile('secret.txt', root);
+    await expect(deliver({ ...unsafe.target, action: 'open' })).rejects.toThrow();
+  }
+  const secret = await workspaceFile('credentials.txt', project);
+  await expect(deliver({ ...secret.target, action: 'open' })).rejects.toThrow();
+  expect(handlers.confirm).toHaveBeenCalledTimes(1);
+});
+
 it('refuses stale workspace proofs, non-documents, credentials and export before confirmation', async () => {
   const { handlers, deliver } = fileDelivery();
   const { target } = await workspaceFile();

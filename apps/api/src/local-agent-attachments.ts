@@ -13,7 +13,8 @@ export function mountLocalAgentAttachments(
   extractAttachmentText?: AgentAttachmentRouteOptions['extractAttachmentText'],
   admission?: AgentAttachmentRouteOptions['admission'],
   documentAccess?: AgentAttachmentRouteOptions['documentAccess'],
-  publication?: AgentAttachmentRouteOptions['publication']
+  publication?: AgentAttachmentRouteOptions['publication'],
+  referenceOriginal?: AgentAttachmentRouteOptions['referenceOriginal']
 ): void {
   const owner = new DocumentHostAttachments(
     service,
@@ -24,6 +25,7 @@ export function mountLocalAgentAttachments(
     {
       ...(admission ? { admission } : {}),
       ...(publication ? { publication } : {}),
+      ...(referenceOriginal ? { referenceOriginal } : {}),
       ...(documentAccess ? { documentAccess } : {}),
       ...(extractAttachmentText ? { extractAttachmentText } : {}),
       resolveActor: (request) => request.localActor ?? null,

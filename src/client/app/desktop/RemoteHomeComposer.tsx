@@ -400,6 +400,7 @@ function RemoteDraft({
             message={media.error}
             resumeImport={media.unfinished}
             onRetry={media.retry}
+            onImportCopy={media.importCopy}
             onRemove={media.dismiss}
           />
         )}

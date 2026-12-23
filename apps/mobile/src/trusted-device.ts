@@ -10,6 +10,9 @@ export interface TrustedDeviceFacility {
       | 'share.session'
       | 'systemSearch.session'
       | 'folders.session'
+      | 'original.retain'
+      | 'original.open'
+      | 'original.release'
       | 'signals.clear'
       | 'jobs.session'
       | `${PersonalDeviceKind}.session`

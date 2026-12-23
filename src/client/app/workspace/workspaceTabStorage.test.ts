@@ -51,7 +51,8 @@ it('restores the editable original independently from a publication with the sam
   const local = {
     ...entry,
     localFile: true as const,
-    preview: 'private draft'
+    preview: 'private draft',
+    localDigest: 'private revision'
   };
   const publication = { key: fileEntryKey(entry), kind: 'file' as const, title: entry.name, entry };
   writeWorkspaceLayout('original', {

@@ -3,6 +3,7 @@ import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FilesPage from './FilesPage';
+import * as device from '@keeco/shared/api/mobileDevice';
 import { ApiError } from '@keeco/shared/api/errors';
 import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
@@ -200,6 +201,72 @@ describe('mobile files', () => {
       </MemoryRouter>
     );
   }
+
+  it('opens only the original selected in the mobile session and passes its location to the system', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    const location = { ref: 'f52fd6c1-8fa9-426f-a776-c50f5f7fb928', path: '目录/笔记.txt' };
+    const read = vi.spyOn(device, 'readDeviceFile').mockResolvedValue({
+      name: '笔记.txt',
+      digest: '1'.repeat(64),
+      writable: false,
+      canOpen: true,
+      blob: new Blob(['本机原件'], { type: 'text/plain' })
+    });
+    const open = vi.spyOn(device, 'updateDeviceFile').mockResolvedValue(undefined);
+    try {
+      phone({ pathname: '/files', search: '?section=local', state: { deviceFile: location } });
+      expect(screen.getByRole('link', { name: '本机文件' }).getAttribute('href')).toBe(
+        '/files?section=local'
+      );
+      await openRow(screen.findByRole('button', { name: '在系统中打开' }));
+      expect(read).toHaveBeenCalledWith(location, expect.any(AbortSignal));
+      expect(open).toHaveBeenCalledWith(location, { mode: 'open' }, expect.any(AbortSignal));
+      read.mockResolvedValueOnce({
+        name: '笔记.txt',
+        digest: '2'.repeat(64),
+        writable: false,
+        canOpen: true,
+        blob: new Blob(['修改后的原件'], { type: 'text/plain' })
+      });
+      fireEvent(document, new Event('visibilitychange'));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      expect(read).toHaveBeenLastCalledWith(location, expect.any(AbortSignal));
+      expect(open).toHaveBeenCalledOnce();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      open.mockRestore();
+    }
+  });
+
+  it('hands a large Android original to the system without first loading its bytes', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    const location = { ref: 'f52fd6c1-8fa9-426f-a776-c50f5f7fb928', path: '影片.mp4' };
+    const describe = vi
+      .spyOn(device, 'describeMobileDevice')
+      .mockResolvedValue({ actions: ['folder.fetch'], shared: false, canOpenFiles: true });
+    const list = vi
+      .spyOn(device, 'performMobileDeviceAction')
+      .mockResolvedValueOnce({
+        status: 'completed',
+        records: [{ ref: location.ref, name: '影像' }]
+      })
+      .mockResolvedValueOnce({
+        status: 'completed',
+        records: [{ kind: 'file', name: location.path, path: location.path, sizeBytes: 50000000 }]
+      });
+    const read = vi.spyOn(device, 'readDeviceFile');
+    const open = vi.spyOn(device, 'updateDeviceFile').mockResolvedValue(undefined);
+    try {
+      phone('/files?section=local');
+      await openRow(screen.findByText('影像'));
+      await openRow(screen.findByText(location.path));
+      expect(open).toHaveBeenCalledWith(location, { mode: 'open' }, expect.any(AbortSignal));
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [describe, list, read, open]) spy.mockRestore();
+    }
+  });
 
   it('keeps the native file location and search while switching between real catalog types', async () => {
     vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });

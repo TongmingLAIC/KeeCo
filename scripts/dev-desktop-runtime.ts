@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,10 +13,11 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 /** A certificate fingerprint is local developer configuration. Never select a release identity. */
 export async function prepareDevDesktopRuntime(binary: string): Promise<string> {
+  if (process.platform === 'win32') return prepareWindowsRuntime(binary);
   if (process.platform !== 'darwin') return binary;
   const source = resolve(dirname(binary), '../..');
   const identityFile = resolve('.local/dev-macos-signing-identity');
@@ -109,29 +112,65 @@ export async function prepareDevDesktopRuntime(binary: string): Promise<string> 
   return join(bundle, 'Contents/MacOS/Electron');
 }
 
+async function prepareWindowsRuntime(binary: string): Promise<string> {
+  // Keep electron.exe for Electron's development-mode detection. Windows reads its version resources.
+  const source = dirname(binary);
+  const version = readFileSync(join(source, 'version'), 'utf8').trim();
+  const iconPath = resolve('apps/desktop/resources/icons/keeco-tray.ico');
+  const versionStrings = { FileDescription: 'KeeCo', ProductName: 'KeeCo', CompanyName: 'KeeCo' };
+  const hash = createHash('sha256').update(version).update(JSON.stringify(versionStrings));
+  hash.update(readFileSync(iconPath));
+  for await (const chunk of createReadStream(binary)) hash.update(chunk);
+  const cache = resolve('node_modules/.cache/keeco-win');
+  const runtime = join(cache, hash.digest('hex').slice(0, 16));
+  const executable = join(runtime, basename(binary));
+  if (existsSync(executable)) return executable;
+
+  const { editWindowsResources } = await import('app-builder-lib/out/util/resEdit.js');
+  mkdirSync(cache, { recursive: true });
+  const staging = mkdtempSync(join(cache, '.building-'));
+  try {
+    cpSync(source, staging, { recursive: true });
+    await editWindowsResources({
+      file: join(staging, basename(binary)),
+      fileVersion: version,
+      productVersion: version,
+      versionStrings,
+      iconPath
+    });
+    try {
+      renameSync(staging, runtime);
+    } catch (error) {
+      if (!existsSync(executable)) throw error;
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return executable;
+}
+
 function brandDevelopmentBundle(bundle: string): void {
   const plist = join(bundle, 'Contents/Info.plist');
-  for (const key of ['CFBundleName', 'CFBundleDisplayName']) {
-    const value = execFileSync('/usr/bin/plutil', ['-extract', key, 'raw', plist], {
-      encoding: 'utf8'
-    }).trim();
-    if (value !== 'KeeCo')
-      execFileSync('/usr/bin/plutil', ['-replace', key, '-string', 'KeeCo', plist]);
+  // macOS ignores the localized name when the base display name differs from the .app filename.
+  const baseName = basename(bundle, '.app');
+  if (baseName !== 'KeeCo') {
+    writeFileSync(
+      join(bundle, 'Contents/Resources/InfoPlist.strings'),
+      '"CFBundleName" = "KeeCo";\n"CFBundleDisplayName" = "KeeCo";\n'
+    );
   }
-  for (const key of ['NSCalendarsUsageDescription', 'NSCalendarsFullAccessUsageDescription']) {
-    execFileSync('/usr/bin/plutil', [
-      '-replace',
-      key,
-      '-string',
-      'KeeCo 读取你选择的日历，用于整理日程和提醒会议。',
-      plist
-    ]);
+  const calendarUsage = 'KeeCo 读取你选择的日历，用于整理日程和提醒会议。';
+  for (const [key, value] of Object.entries({
+    CFBundleName: 'KeeCo',
+    CFBundleDisplayName: baseName,
+    NSCalendarsUsageDescription: calendarUsage,
+    NSCalendarsFullAccessUsageDescription: calendarUsage
+  })) {
+    execFileSync('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
   }
 }
 
 function registerDevelopmentBundle(bundle: string): void {
-  // Dock reads the Launch Services record, which can still contain Electron
-  // even when Info.plist already says KeeCo. Refresh only this bundle.
   execFileSync(
     '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister',
     ['-f', bundle]

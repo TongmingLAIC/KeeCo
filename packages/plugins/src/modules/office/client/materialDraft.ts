@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { apiQuery } from '@keeco/shared/api';
+import { apiQuery, apiRequest } from '@keeco/shared/api';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import type { AuthUser } from '@keeco/shared/auth';
@@ -31,6 +31,7 @@ const sourceSchema = z.discriminatedUnion('kind', [
     id: z.string(),
     name: z.string().min(1).max(300),
     fileId: z.string(),
+    localFile: z.literal(true).optional(),
     mimeType: z.string(),
     sizeBytes: z.number()
   })
@@ -47,7 +48,10 @@ export const materialDraftSchema = z
   .refine((draft) => !draft.templatePrompt || !draft.sources.length);
 export type MaterialDraft = z.infer<typeof materialDraftSchema>;
 
-async function currentEntries(sources: Pick<FileEntry, 'id' | 'kind'>[], signal?: AbortSignal) {
+async function currentEntries(
+  sources: (Pick<FileEntry, 'id' | 'kind'> & { localFile?: true | undefined })[],
+  signal?: AbortSignal
+) {
   const entries = await Promise.all(
     sources.map(({ id, kind }) =>
       apiQuery<FileEntry>('/api/v1/files/entry', { query: { id, kind }, signal })
@@ -55,7 +59,12 @@ async function currentEntries(sources: Pick<FileEntry, 'id' | 'kind'>[], signal?
   );
   for (const [index, entry] of entries.entries()) {
     const source = sources[index]!;
-    if (entry.id !== source.id || entry.kind !== source.kind || entry.localOnly)
+    if (
+      entry.id !== source.id ||
+      entry.kind !== source.kind ||
+      entry.localOnly ||
+      (source.localFile && !entry.localFile)
+    )
       throw new Error(copy('参考资料已更新，请重新选择。'));
   }
   signal?.throwIfAborted();
@@ -77,6 +86,7 @@ export async function selectDraftSources(
           id: entry.id,
           name: entry.name,
           fileId: entry.artifactId ?? entry.id,
+          ...(entry.localFile ? { localFile: true as const } : {}),
           mimeType: entry.mediaType,
           sizeBytes: entry.sizeBytes ?? 0
         };
@@ -173,11 +183,28 @@ export async function prepareMaterialDraft(draft: MaterialDraft, signal?: AbortS
     )
       throw new Error(copy('参考资料已更新，请重新选择。'));
   }
-  const attachments = draft.sources.flatMap((source) => {
-    if (source.kind !== 'attachment') return [];
-    const { fileId, name, mimeType, sizeBytes } = source;
-    return [{ fileId, name, mimeType, sizeBytes }];
-  });
+  const attachments = [];
+  for (const [index, source] of draft.sources.entries()) {
+    if (source.kind !== 'attachment') continue;
+    if (current[index]!.localFile) {
+      const reference = await apiRequest<{
+        id: string;
+        name: string;
+        mediaType: string;
+        sizeBytes: number;
+      }>('/api/v1/files/local-reference', { method: 'POST', body: { id: source.id }, signal });
+      signal?.throwIfAborted();
+      attachments.push({
+        fileId: reference.id,
+        name: reference.name,
+        mimeType: reference.mediaType,
+        sizeBytes: reference.sizeBytes
+      });
+    } else {
+      const { fileId, name, mimeType, sizeBytes } = source;
+      attachments.push({ fileId, name, mimeType, sizeBytes });
+    }
+  }
   const { template, title, key } = draft;
   const created = await invokeOffice(
     'create',

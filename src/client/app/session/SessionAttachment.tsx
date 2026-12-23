@@ -56,7 +56,7 @@ function attachmentEntry(attachment: AgentAttachmentView): FileEntry {
     name: attachment.name,
     mediaType: attachment.mediaType,
     sizeBytes: attachment.sizeBytes,
-    preview: attachment.preview,
+    preview: attachment.originalFile ? undefined : attachment.preview,
     version: null,
     updatedAt: ''
   };
@@ -184,9 +184,13 @@ export function SessionAttachment({
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let active = true;
+    let original = false;
+    let reading = false;
     setAttachment(undefined);
     setFailure(undefined);
     const read = async () => {
+      if (reading) return;
+      reading = true;
       try {
         const value = await (transport
           ? transport.get(attachmentId)
@@ -196,20 +200,38 @@ export function SessionAttachment({
           contentDigest &&
           (value.id !== attachmentId ||
             value.mediaType !== mediaType ||
-            value.contentDigest.replace(/^sha256:/, '') !== contentDigest ||
-            value.sizeBytes !== sizeBytes)
+            ((!value.originalFile || transport) &&
+              (value.contentDigest.replace(/^sha256:/, '') !== contentDigest ||
+                value.sizeBytes !== sizeBytes)))
         ) {
+          setAttachment(undefined);
           setFailure('附件不可读取');
           return;
         }
+        if (value.originalFile && !original && !transport) {
+          original = true;
+          window.addEventListener('focus', refresh);
+          document.addEventListener('visibilitychange', refresh);
+        }
+        setFailure(undefined);
         setAttachment(value);
       } catch (error) {
-        if (active) setFailure(attachmentReadFailure(error, '附件不可读取'));
+        if (active) {
+          setAttachment(undefined);
+          setFailure(attachmentReadFailure(error, '附件不可读取'));
+        }
+      } finally {
+        reading = false;
       }
+    };
+    const refresh = () => {
+      if (!document.hidden) void read();
     };
     void read();
     return () => {
       active = false;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [attachmentId, transport, contentDigest, sizeBytes, mediaType]);
   const kind = attachment ? artifactKind(attachment.name, attachment.mediaType) : 'other';
@@ -229,7 +251,8 @@ export function SessionAttachment({
       src: attachmentDownloadUrl(attachment.id),
       caption: attachment.name,
       sizeBytes: attachment.sizeBytes,
-      ...(url ? { previewUrl: url } : {})
+      ...(attachment.originalFile && { contentDigest: attachment.contentDigest }),
+      ...(url && !attachment.originalFile ? { previewUrl: url } : {})
     });
     return () => registerImage(attachmentId);
   }, [registerImage, attachment, attachmentId, image, previewError, url]);

@@ -1,7 +1,7 @@
 import { isPersonalArtifactSource } from './types.js';
 import { artifactHandoffSnapshot, type ArtifactHandoffActor } from './handoff.js';
 import { newEntityId } from '@keeco/ids';
-import { createSha256Hasher, sha256Hex } from '@keeco/contracts/sha256';
+import { createSha256Hasher, sha256BytesHex, sha256Hex } from '@keeco/contracts/sha256';
 import { encodeBase64Text } from '@keeco/contracts/base64';
 import { ArtifactError, ArtifactUploadCapacityError } from './types.js';
 import type { ArtifactRecord } from './types.js';
@@ -23,6 +23,26 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
 const newId = () => newEntityId();
 const DIGEST_PREFIX = 'sha256:';
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
+export interface OriginalFileAccess {
+  read(
+    record: ArtifactRecord,
+    locator: string,
+    signal?: AbortSignal,
+    maxBytes?: number
+  ): Promise<Uint8Array>;
+  release?(record: ArtifactRecord, locator: string): Promise<void>;
+}
+
+function originalPrefix(digest: string) {
+  const hex = digest.slice(DIGEST_PREFIX.length);
+  return `originals/${hex.slice(0, 2)}/${hex.slice(2, 4)}/${hex}.`;
+}
+function originalLocator(record: ArtifactRecord) {
+  const prefix = record.digest && originalPrefix(record.digest);
+  if (!prefix || !record.blobKey?.startsWith(prefix) || record.blobKey.length === prefix.length)
+    throw new ArtifactError('artifact_invalid', 'Invalid original file reference');
+  return record.blobKey.slice(prefix.length);
+}
 export interface ArtifactLimits {
   maxObjectBytes: number;
   maxStoredBytes: number;
@@ -60,7 +80,8 @@ export class ArtifactService {
      * Absent means only artifact-row refcounts protect bytes, which is correct
      * for a deployment where no other domain pins artifact versions.
      */
-    private readonly references?: ArtifactReferenceRetainer
+    private readonly references?: ArtifactReferenceRetainer,
+    private readonly originals?: OriginalFileAccess
   ) {}
 
   /** Share the startup lock connection for all metadata access while retaining deployment code. */
@@ -71,7 +92,16 @@ export class ArtifactService {
     return this.meta.coordinate(
       key,
       (store) =>
-        work(new ArtifactService(store, this.blobs, this.now, this.limits, this.references)),
+        work(
+          new ArtifactService(
+            store,
+            this.blobs,
+            this.now,
+            this.limits,
+            this.references,
+            this.originals
+          )
+        ),
       'deployment'
     );
   }
@@ -168,6 +198,98 @@ export class ArtifactService {
       activation: metadata.activation,
       discard: metadata.discard
     };
+  }
+
+  get maxObjectBytes() {
+    return this.limits.maxObjectBytes;
+  }
+
+  async referenceOriginal(input: {
+    tenantId: string;
+    createdBy: string;
+    name: string;
+    mediaType: string;
+    content: Uint8Array;
+    seal: (record: ArtifactRecord) => Promise<string>;
+  }): Promise<ArtifactRecord> {
+    const { tenantId, createdBy, content } = input;
+    const name = input.name.trim(),
+      mediaType = input.mediaType.trim();
+    if (
+      !this.originals ||
+      !tenantId.trim() ||
+      !createdBy.trim() ||
+      !name ||
+      name.length > 500 ||
+      !mediaType ||
+      mediaType.length > 200 ||
+      content.length > this.limits.maxObjectBytes
+    )
+      throw new ArtifactError('artifact_invalid', 'Invalid original file');
+    const now = this.now();
+    const digest = DIGEST_PREFIX + sha256BytesHex(content);
+    const record: ArtifactRecord = {
+      id: newId(),
+      tenantId,
+      createdBy,
+      name,
+      mediaType,
+      sizeBytes: content.length,
+      digest,
+      blobKey: null,
+      status: 'available',
+      failureReason: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null
+    };
+    const locator = await input.seal({ ...record });
+    if (!locator)
+      throw new ArtifactError('artifact_invalid', 'Missing original file authorization');
+    record.blobKey = originalPrefix(digest) + locator;
+    try {
+      const inserted = await this.meta.insert(record, null);
+      if (!inserted)
+        throw new ArtifactError('artifact_metadata_commit_failed', 'File reference unavailable');
+      return inserted;
+    } catch (error) {
+      // A lost acknowledgement does not prove that the record failed to commit.
+      if (
+        this.originals.release &&
+        (await this.meta.get(tenantId, record.id).catch(() => undefined)) === null
+      )
+        await this.originals.release(record, locator);
+      throw error;
+    }
+  }
+
+  private async readOriginal(record: ArtifactRecord, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (!this.originals)
+      throw new ArtifactError('artifact_gone', 'Original file access unavailable');
+    const bytes = await this.originals.read(
+      record,
+      originalLocator(record),
+      signal,
+      this.limits.maxObjectBytes
+    );
+    signal?.throwIfAborted();
+    if (bytes.byteLength > this.limits.maxObjectBytes)
+      throw new ArtifactError('artifact_invalid', '文件超过本机可处理的大小。');
+    // The persisted facts authenticate the grant. A read describes the bytes just opened.
+    return {
+      bytes,
+      record: {
+        ...record,
+        sizeBytes: bytes.byteLength,
+        digest: DIGEST_PREFIX + sha256BytesHex(bytes)
+      }
+    };
+  }
+
+  async currentRecord(tenantId: string, id: string): Promise<ArtifactRecord> {
+    const { record, blobKey } = await this.readableRecord(tenantId, id);
+    return blobKey.startsWith('originals/') ? (await this.readOriginal(record)).record : record;
   }
 
   async put(input: {
@@ -519,6 +641,15 @@ export class ArtifactService {
     id: string
   ): Promise<{ record: ArtifactRecord; stream: AsyncIterable<Uint8Array> }> {
     const { record, blobKey } = await this.readableRecord(tenantId, id);
+    if (blobKey.startsWith('originals/')) {
+      const { bytes, record: current } = await this.readOriginal(record);
+      return {
+        record: current,
+        stream: (async function* () {
+          yield bytes;
+        })()
+      };
+    }
     const stream = await this.blobs.openRead(blobKey);
     return { record, stream };
   }
@@ -536,6 +667,28 @@ export class ArtifactService {
     context: { signal?: AbortSignal } = {}
   ): Promise<{ record: ArtifactRecord; reader: ArtifactByteReader }> {
     const { record, blobKey } = await this.readableRecord(tenantId, id);
+    if (blobKey.startsWith('originals/')) {
+      const opened = await this.readOriginal(record, context.signal);
+      let bytes: Uint8Array | undefined = opened.bytes;
+      let offset = 0;
+      return {
+        record: opened.record,
+        reader: {
+          async next() {
+            if (!bytes || offset === bytes.byteLength || context.signal?.aborted) {
+              bytes = undefined;
+              return { done: true, value: undefined };
+            }
+            const value = bytes.subarray(offset, offset + 64 * 1024);
+            offset += value.byteLength;
+            return { done: false, value };
+          },
+          async close() {
+            bytes = undefined;
+          }
+        }
+      };
+    }
     const reader = await this.blobs.openByteRead(blobKey, context);
     return { record, reader };
   }
@@ -570,6 +723,44 @@ export class ArtifactService {
         await this.releaseBlobClaim(record.blobKey, store, { ...record, status: 'deleted' });
       const updated = await store.get(tenantId, id);
       return updated ?? { ...record, status: 'deleted', deletedAt: now };
+    });
+  }
+
+  /** A draft grant is self-contained. Its host must fence new consumers at the metadata write. */
+  async removeUnreferencedOriginal(
+    actor: { tenantId: string; userId: string },
+    id: string,
+    commit: (revoke: () => Promise<boolean>) => Promise<boolean>
+  ): Promise<boolean> {
+    const { tenantId, userId } = actor;
+    return this.meta.coordinate(`record:${id}`, async (store) => {
+      const record = await store.get(tenantId, id);
+      if (
+        !this.originals ||
+        this.originals.release ||
+        !record ||
+        record.createdBy !== userId ||
+        record.status !== 'available' ||
+        !record.blobKey?.startsWith('originals/') ||
+        record.personalSource ||
+        (await store.readPublicationKey(tenantId, id)) !== null
+      )
+        throw new ArtifactError('artifact_not_found', 'Artifact not found');
+      originalLocator(record);
+      if (
+        !this.references ||
+        (await this.references.retained({
+          tenantId,
+          artifactId: id,
+          digest: record.digest,
+          blobKey: record.blobKey
+        }))
+      )
+        return false;
+      const now = this.now();
+      return commit(() =>
+        store.updateStatus(tenantId, id, { status: 'deleted', deletedAt: now, blobKey: null }, now)
+      );
     });
   }
 
@@ -862,6 +1053,8 @@ export class ArtifactService {
       return { promoted, repointed, failed, verified, unsupported: true };
     const available = await this.meta.scanByStatus('available', limit);
     for (const row of available) {
+      // A revoked or changed original cannot be repaired with a stored copy.
+      if (row.blobKey?.startsWith('originals/')) continue;
       await this.meta.coordinate(`record:${row.id}`, async (store) => {
         const live = await store.get(row.tenantId, row.id);
         if (!live || live.status !== 'available') return;
@@ -933,7 +1126,7 @@ export class ArtifactService {
     for (;;) {
       const key = await store.findLiveBlob(digest, after);
       if (!key || key === after) return null;
-      if (key !== excluded && (await usable(key))) return key;
+      if (key !== excluded && !key.startsWith('originals/') && (await usable(key))) return key;
       after = key;
     }
   }
@@ -993,7 +1186,12 @@ export class ArtifactService {
       // An ID-only reference can still pin a tombstone. Only that row's
       // own retention check may detach it, even when another row shares the bytes.
       const claimed = await locked.hasBlobClaim(blobKey, record?.id);
-      if (!claimed) await this.blobs.deleteBlob(blobKey);
+      if (!claimed && blobKey.startsWith('originals/')) {
+        if (!record || !this.originals) return false;
+        const original = await locked.findById(record.id);
+        if (!original) return false;
+        await this.originals.release?.(original, originalLocator(original));
+      } else if (!claimed) await this.blobs.deleteBlob(blobKey);
       if (!record) return !claimed;
       return locked.updateStatus(
         record.tenantId,

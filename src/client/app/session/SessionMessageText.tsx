@@ -1,8 +1,8 @@
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import { Button, PickerPopover } from '@keeco/components/basic';
 import { MessageMarkdownTable } from '@keeco/components/advanced/conversation/MessageBlockTools';
-import { isFileImage, mediaId } from './sessionImageSources';
-import { LocalFileLink } from './LocalFileLink';
+import { isFileImage, isDeviceImage, mediaId } from './sessionImageSources';
+import { DeviceFileLink, LocalFileLink } from './LocalFileLink';
 import { catalogSetupLocation } from './catalogRequests';
 import { SessionCatalogLink } from './SessionCatalogLink';
 import { SessionImageGallery } from './SessionImageGallery';
@@ -19,6 +19,7 @@ import {
   SessionImage,
   SessionLinkCard,
   attachmentLinkId,
+  DeviceImage,
   attachmentDownloadUrl
 } from './SessionMedia';
 import { interfaceCopy as copy, useInterfaceLanguage } from '../../shared/interfaceCopy';
@@ -208,6 +209,8 @@ function SessionMessageText({
       },
       img: ({ src, alt }) => {
         if (!src || typeof src !== 'string') return alt;
+        if (isDeviceImage(src))
+          return <DeviceImage key={src} src={src} caption={alt || copy('图片', {}, language)} />;
         if (attachmentLinkId(src) || isFileImage(src))
           return <InlineAttachmentImage src={src} alt={alt ?? ''} />;
         return /^https?:\/\//i.test(src) ? <img src={src} alt={alt ?? ''} loading="lazy" /> : alt;
@@ -215,7 +218,8 @@ function SessionMessageText({
       a: ({ node, href, children }) => {
         const target = href && catalogSetupLocation(href);
         if (target) return <SessionCatalogLink target={target}>{children}</SessionCatalogLink>;
-        if (href?.startsWith('#folder/')) return children;
+        if (href?.startsWith('#folder/'))
+          return <DeviceFileLink href={href}>{children}</DeviceFileLink>;
         if (href?.startsWith('/api/v1/files/local-content')) {
           const prefix = '/api/v1/files/local-content?id=';
           const id = href.startsWith(prefix) && href.slice(prefix.length);

@@ -2,6 +2,7 @@ import { byteRange } from './byte-range.js';
 import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { z } from 'zod';
 import { managementRequestContext } from './management-credentials.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import {
@@ -24,6 +25,11 @@ import {
 
 export interface AgentAttachmentRouteOptions {
   attachments: DocumentAttachments | null;
+  referenceOriginal?: (
+    actor: DocumentActor,
+    token: string,
+    mediaType: string
+  ) => Promise<DocumentAttachment>;
   authorizeReceipt?: (actor: DocumentActor) => Promise<boolean>;
   publication?: (
     request: FastifyRequest,
@@ -101,6 +107,7 @@ export function agentAttachmentView(
   const parseDigest = ready ? `sha256:${createHash('sha256').update(text).digest('hex')}` : '';
   return {
     id: attachment.id,
+    ...(attachment.originalFile && { originalFile: true }),
     name: attachment.name,
     mediaType: attachment.mediaType,
     sizeBytes: content.length,
@@ -168,7 +175,12 @@ export function registerAgentAttachmentRoutes(
           capability,
           {
             ...((request.query ?? {}) as Record<string, unknown>),
-            ...(capability === 'files.manage' ? { requiresRead: true } : {})
+            ...(capability === 'files.manage' ||
+            (capability === 'files.import' &&
+              options.referenceOriginal &&
+              !Buffer.isBuffer(request.body))
+              ? { requiresRead: true }
+              : {})
           },
           async () => handler.call(this, request, reply)
         );
@@ -246,6 +258,27 @@ export function registerAgentAttachmentRoutes(
     }
     const raw = request.body;
     if (!Buffer.isBuffer(raw)) {
+      if (options.referenceOriginal && !Object.keys(request.query ?? {}).length) {
+        const selection = z
+          .strictObject({
+            originalToken: z.string().regex(/^fsel_[a-f0-9]{32}$/),
+            mediaType: z
+              .string()
+              .max(200)
+              .regex(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i)
+          })
+          .safeParse(raw);
+        if (!selection.success)
+          return fail(reply, request, 400, 'invalid_request', '文件授权无效，请重新选择。');
+        const reference = await options.referenceOriginal(
+          actor,
+          selection.data.originalToken,
+          selection.data.mediaType
+        );
+        const view = await viewOf(request, actor, reference);
+        reply.code(201).header('cache-control', 'no-store');
+        return view;
+      }
       return fail(reply, request, 400, 'invalid_request', 'A multipart file body is required.');
     }
     const contentType = String(request.headers['content-type'] ?? '');
@@ -429,6 +462,10 @@ export function registerAgentAttachmentRoutes(
         file.mediaType === 'text/markdown' && isUtf8(file.content) && !file.content.includes(0)
           ? 'text/markdown; charset=utf-8'
           : file.mediaType;
+      if (options.referenceOriginal)
+        reply
+          .header('content-security-policy', "sandbox; default-src 'none'")
+          .header('x-content-type-options', 'nosniff');
       reply
         .header('cache-control', 'private, no-store')
         .header('accept-ranges', 'bytes')

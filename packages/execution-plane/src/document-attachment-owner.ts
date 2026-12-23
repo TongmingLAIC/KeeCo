@@ -46,8 +46,7 @@ export class DocumentAttachmentOwner<
     return key?.startsWith(prefix) ? key.slice(prefix.length) : artifactId;
   }
 
-  /** Catalog verification uses persisted byte facts without loading the entire attachment. */
-  async metadata(actor: DocumentActor, id: string) {
+  private async readable(actor: DocumentActor, id: string) {
     if (!validActor(actor) || !validId(id))
       throw new DocumentError('document_invalid', 'Invalid attachment');
     const record = await this.ownedRecord(actor, id);
@@ -59,8 +58,22 @@ export class DocumentAttachmentOwner<
     ) {
       throw new DocumentError('document_not_found', 'Attachment not found');
     }
+    return record;
+  }
+
+  async assertReadable(actor: DocumentActor, id: string): Promise<void> {
+    await this.readable(actor, id);
+  }
+
+  private async describe(
+    actor: DocumentActor,
+    id: string,
+    record: import('@keeco/artifacts/portable').ArtifactRecord
+  ) {
+    if (!record.digest) throw new DocumentError('document_not_found', 'Attachment not found');
     return {
       id,
+      ...(record.blobKey?.startsWith('originals/') ? { originalFile: true as const } : {}),
       artifactId: record.id,
       importKey: await this.importKey(actor, record.id),
       name: record.name,
@@ -70,11 +83,27 @@ export class DocumentAttachmentOwner<
     };
   }
 
+  async metadata(actor: DocumentActor, id: string) {
+    const record = await this.readable(actor, id);
+    return this.describe(
+      actor,
+      id,
+      record.blobKey?.startsWith('originals/')
+        ? await this.service.currentRecord(actor.tenantId, record.id)
+        : record
+    );
+  }
+
   /** Bounded host transport reads reuse the same owner check and cancellable byte source. */
   async openReader(actor: DocumentActor, id: string, context: { signal?: AbortSignal } = {}) {
-    const metadata = await this.metadata(actor, id);
-    const { reader } = await this.service.openReader(actor.tenantId, metadata.artifactId, context);
-    return { metadata, reader };
+    const owned = await this.readable(actor, id);
+    const { reader, record } = await this.service.openReader(actor.tenantId, owned.id, context);
+    try {
+      return { metadata: await this.describe(actor, id, record), reader };
+    } catch (error) {
+      await reader.close();
+      throw error;
+    }
   }
 
   /** A missing optional record is a value, so a normal cache miss does not fail
@@ -96,8 +125,10 @@ export class DocumentAttachmentOwner<
       throw new DocumentError('document_not_found', 'document: not found');
     }
     let content: TBytes;
+    let current = record;
     try {
-      const { stream } = await this.service.open(actor.tenantId, record.id);
+      const { stream, record: opened } = await this.service.open(actor.tenantId, record.id);
+      if (record.blobKey?.startsWith('originals/')) current = opened;
       const chunks: Uint8Array[] = [];
       let total = 0;
       for await (const chunk of stream) {
@@ -122,12 +153,10 @@ export class DocumentAttachmentOwner<
       }
       throw error;
     }
-    // The publication owns immutable byte facts even when an older caller has
-    // no digest in its reference. Never return damaged storage as that version.
     if (
-      !record.digest ||
-      content.byteLength !== record.sizeBytes ||
-      documentDigest(content) !== record.digest.replace(/^sha256:/, '')
+      !current.digest ||
+      content.byteLength !== current.sizeBytes ||
+      documentDigest(content) !== current.digest.replace(/^sha256:/, '')
     )
       throw new ArtifactError(
         'artifact_digest_mismatch',
@@ -135,6 +164,7 @@ export class DocumentAttachmentOwner<
       );
     return {
       id,
+      ...(record.blobKey?.startsWith('originals/') ? { originalFile: true as const } : {}),
       artifactId: record.id,
       importKey: await this.importKey(actor, record.id),
       name: record.name,

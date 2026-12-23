@@ -16,11 +16,14 @@ export class DesktopUpdateController {
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   private manualRelease: Awaited<ReturnType<UserUpdatePort['check']>> = null;
+  private savedInstaller: { url: string; sha256: string; reveal: () => Promise<void> } | null =
+    null;
 
   constructor(
     currentVersion: string,
     private readonly updater: UpdatePort | null,
     private readonly changed: (state: DesktopUpdateSnapshot) => void,
+    private readonly confirmDownloaded: (state: DesktopUpdateSnapshot) => Promise<boolean>,
     private readonly prepareInstall: () => Promise<void>,
     private readonly recoverInstall: () => Promise<void>,
     disabledReason: string | null = null,
@@ -104,6 +107,13 @@ export class DesktopUpdateController {
     try {
       if (this.manual) {
         this.manualRelease = await this.manual.check(this.state.currentVersion);
+        if (
+          !this.manualRelease ||
+          !('sha256' in this.manualRelease) ||
+          this.manualRelease.url !== this.savedInstaller?.url ||
+          this.manualRelease.sha256 !== this.savedInstaller?.sha256
+        )
+          this.savedInstaller = null;
         this.set({
           phase: this.manualRelease ? 'available' : 'idle',
           version: this.manualRelease?.version ?? null,
@@ -112,7 +122,7 @@ export class DesktopUpdateController {
             !!this.manualRelease &&
             'url' in this.manualRelease &&
             this.manualRelease.url.endsWith('.AppImage'),
-          percent: 0
+          percent: this.savedInstaller ? 100 : 0
         });
       } else {
         await this.updater!.checkForUpdates();
@@ -137,31 +147,49 @@ export class DesktopUpdateController {
     )
       return this.snapshot();
     this.busy = true;
-    this.set({
-      phase: this.state.store ? 'checking' : 'downloading',
-      percent: 0,
-      error: null,
-      retry: null
-    });
     try {
+      if (this.savedInstaller) {
+        await this.savedInstaller.reveal();
+        return this.snapshot();
+      }
+      this.set({
+        phase: this.state.store ? 'checking' : 'downloading',
+        percent: 0,
+        error: null,
+        retry: null
+      });
       if (this.manual) {
         if (!this.manualRelease) throw new Error('update_unavailable');
         if ('open' in this.manualRelease) await this.manualRelease.open();
         else if ('download' in this.manual) {
-          await this.manual.download(this.manualRelease, (percent) => {
+          const reveal = await this.manual.download(this.manualRelease, (percent) => {
             if (percent !== this.state.percent) this.set({ percent });
           });
+          this.savedInstaller = {
+            url: this.manualRelease.url,
+            sha256: this.manualRelease.sha256,
+            reveal
+          };
         } else throw new Error('update_unavailable');
         this.set({ phase: 'available', percent: 100 });
+        if (this.savedInstaller && (await this.confirmReady())) await this.savedInstaller.reveal();
       } else {
         await this.updater!.downloadUpdate();
       }
     } catch {
+      this.savedInstaller = null;
       this.fail('update_download_failed', 'download');
     } finally {
       this.busy = false;
     }
-    return this.snapshot();
+    const result = this.snapshot();
+    return result.phase === 'downloaded' ? this.install() : result;
+  }
+
+  private async confirmReady(): Promise<boolean> {
+    if (this.stopped) return false;
+    const confirmed = await this.confirmDownloaded(this.snapshot()).catch(() => false);
+    return confirmed && !this.stopped;
   }
 
   async install(): Promise<DesktopUpdateSnapshot> {
@@ -176,8 +204,9 @@ export class DesktopUpdateController {
     )
       return this.snapshot();
     this.busy = true;
-    this.set({ phase: 'installing', error: null, retry: null });
     try {
+      if (!(await this.confirmReady())) return this.snapshot();
+      this.set({ phase: 'installing', error: null, retry: null });
       await this.prepareInstall();
       this.updater.quitAndInstall(false, true);
     } catch {
