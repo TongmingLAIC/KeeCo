@@ -76,7 +76,18 @@ const names: Record<string, string> = {
   'delegation.settled': '委派已结束',
   'delegation.dispatched': '委派已派发',
   'delegation.deferred': '委派延迟处理',
-  'delegation.agent_refused': '委派被拒绝'
+  'delegation.agent_refused': '委派被拒绝',
+  'delegation.pending_stall': '委派长时间未推进',
+  'delegation.reconcile_refused': '委派核对被拒绝',
+  'delegation.reconcile_local_failure': '委派核对未通过',
+  'process.updated': '更新执行进度',
+  'plugin.lifecycle': '插件运行状态',
+  'external.message.updated': '外部智能体消息',
+  'external.turn.updated': '外部智能体回合',
+  'knowledge.brief.published': '快报已发布',
+  'plugin.delivery': '插件交付',
+  'plugin.progress': '插件进度',
+  'session.memory.updated': '会话记忆已更新'
 };
 export const states: Record<string, string> = {
   pending: '等待',
