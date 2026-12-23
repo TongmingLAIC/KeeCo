@@ -71,6 +71,7 @@ import {
 import { applyResidentBackgroundFence } from '@keeco/local-schema';
 import { openLocalAutomation } from '../local-automation.js';
 import { readFeishuInbox } from './feishu-inbox-review.js';
+import { mountFeishuWork } from './feishu-work-routes.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { createLocalDataHistoryRefresh } from '../local-data-history-refresh.js';
 import { localModelGovernance } from '../local-data-models.js';
@@ -1207,6 +1208,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   }
   if (runsLedger !== undefined) {
     if (residentAgentStore) await applyResidentBackgroundFence(d.database);
+    let work: Awaited<ReturnType<typeof mountFeishuWork>>;
     const localAutomationSignals = automationSignals(
       sqliteAutomationSignalReader(d.database),
       'sqlite',
@@ -1214,7 +1216,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         const actor = await resolveActor();
         return actor?.tenantId === tenantId && actor.userId === userId ? actor : null;
       },
-      ownerItems ? ownerItemSignals(ownerItems) : {}
+      ownerItems
+        ? ownerItemSignals(ownerItems, async (scope) => (await work?.managedItemIds(scope)) ?? [])
+        : {}
     );
     if (d.localAgents)
       d.localAutomation = await openLocalAutomation({
@@ -1252,6 +1256,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       }
     }
     if (d.localAutomation) await d.runtime.context.plugin(localAutomationSignals.plugin);
+    if (d.localAutomation && residentAgentStore && ownerItems) work = await mountFeishuWork(d);
     if (d.localAutomation && d.localMemory)
       await d.runtime.context.plugin(memoryChangeSourcePlugin(() => d.localMemory!.core));
     let capabilityRevisionWork: Promise<void> | undefined;

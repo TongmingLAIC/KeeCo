@@ -18,6 +18,7 @@ export {
 export { applyDataModelBudgetSchema } from './data-model-budget.js';
 export { applyDeviceDataSchema } from './device-scopes.js';
 export { applyDocumentCollaborationSchema } from './document-collaboration.js';
+export { applyFeishuWorkSchema } from './feishu-work.js';
 export { applyGenuiSchema } from './genui.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';

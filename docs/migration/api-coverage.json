@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-23T19:24:18.176Z",
+  "updatedAt": "2026-12-23T19:31:07.344Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -11439,7 +11439,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/kee/client/index.tsx",
-          "line": 110,
+          "line": 112,
           "group": "literal:comparison"
         }
       ],
@@ -16830,13 +16830,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 473,
+          "line": 637,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 511,
+          "line": 676,
           "group": "disconnect",
           "anchor": "/api/v1/connectors/feishu"
         },
@@ -18130,6 +18130,180 @@
       "statusReason": null,
       "gaps": [],
       "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/feishu/work",
+      "method": "GET",
+      "path": "/api/v1/feishu/work",
+      "matchPath": "/api/v1/feishu/work",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "feishu",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/kee/client/feishuWorkApi.ts",
+          "line": 4,
+          "group": "literal:variable"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal/feishu-work-routes.ts:131",
+        "route": "GET /api/v1/feishu/work"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-work-routes.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": ["literal-context"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/feishu/work",
+      "method": "POST",
+      "path": "/api/v1/feishu/work",
+      "matchPath": "/api/v1/feishu/work",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "feishu",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/kee/client/feishuWorkApi.ts",
+          "line": 10,
+          "group": "workCommand",
+          "anchor": "/api/v1/feishu/work"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal/feishu-work-routes.ts:135",
+        "route": "POST /api/v1/feishu/work"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-work-routes.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/feishu/work/chats",
+      "method": "POST",
+      "path": "/api/v1/feishu/work/chats",
+      "matchPath": "/api/v1/feishu/work/chats",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "feishu",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/kee/client/feishuWorkApi.ts",
+          "line": 14,
+          "group": "workCommand",
+          "anchor": "/api/v1/feishu/work/chats"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal/feishu-work-routes.ts:147",
+        "route": "POST /api/v1/feishu/work/chats"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-work-routes.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/feishu/work/preview",
+      "method": "POST",
+      "path": "/api/v1/feishu/work/preview",
+      "matchPath": "/api/v1/feishu/work/preview",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "feishu",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/kee/client/feishuWorkApi.ts",
+          "line": 12,
+          "group": "workCommand",
+          "anchor": "/api/v1/feishu/work/preview"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal/feishu-work-routes.ts:139",
+        "route": "POST /api/v1/feishu/work/preview"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-work-routes.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/feishu/work/respond",
+      "method": "POST",
+      "path": "/api/v1/feishu/work/respond",
+      "matchPath": "/api/v1/feishu/work/respond",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "feishu",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/kee/client/feishuWorkApi.ts",
+          "line": 16,
+          "group": "workCommand",
+          "anchor": "/api/v1/feishu/work/respond"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal/feishu-work-routes.ts:143",
+        "route": "POST /api/v1/feishu/work/respond"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-work-routes.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -30328,7 +30502,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/kee/client/index.tsx",
-          "line": 86,
+          "line": 88,
           "group": "binding",
           "anchor": "/api/v1/resident-agents/keeco.kee"
         }
@@ -30372,13 +30546,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/kee/client/index.tsx",
-          "line": 93,
+          "line": 95,
           "group": "changeStatus",
           "anchor": "/api/v1/resident-agents/keeco.kee"
         },
         {
           "file": "packages/plugins/src/modules/kee/client/index.tsx",
-          "line": 98,
+          "line": 100,
           "group": "quietHours",
           "anchor": "/api/v1/resident-agents/keeco.kee"
         }
@@ -31726,7 +31900,7 @@
         },
         {
           "file": "packages/plugins/src/modules/kee/client/index.tsx",
-          "line": 123,
+          "line": 125,
           "group": "waiting",
           "anchor": "/api/v1/session-attention"
         }
@@ -37534,6 +37708,12 @@
           "line": 154,
           "group": "rows",
           "anchor": "/api/v1/standard-plugins/installations"
+        },
+        {
+          "file": "packages/plugins/src/modules/kee/client/FeishuWorkSettings.tsx",
+          "line": 261,
+          "group": "installs",
+          "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
@@ -37812,7 +37992,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 269,
+          "line": 266,
           "group": "reportOptions",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
@@ -37867,7 +38047,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 333,
+          "line": 352,
           "group": "saveAccess",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
@@ -37900,6 +38080,41 @@
         {
           "kind": "test-locator",
           "ref": "tests/web-plugin-first-use.pg.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/standard-plugins/installations/{}/feishu-permissions/sync",
+      "method": "POST",
+      "path": "/api/v1/standard-plugins/installations/{param}/feishu-permissions/sync",
+      "matchPath": "/api/v1/standard-plugins/installations/{}/feishu-permissions/sync",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "standard-plugins",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
+          "line": 428,
+          "group": "value",
+          "anchor": "/api/v1/standard-plugins/installations/"
+        }
+      ],
+      "node": {
+        "locator": "packages/plugins/src/modules/feishu/host/permissions.ts:669",
+        "route": "POST /api/v1/standard-plugins/installations/:id/feishu-permissions/sync"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-plugin-permissions.local.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -51004,12 +51219,6 @@
     },
     {
       "method": "POST",
-      "path": "/api/v1/standard-plugins/installations/:id/feishu-permissions/sync",
-      "matchPath": "/api/v1/standard-plugins/installations/{}/feishu-permissions/sync",
-      "locator": "packages/plugins/src/modules/feishu/host/permissions.ts:669"
-    },
-    {
-      "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans",
       "matchPath": "/api/v1/knowledge-subscription/plans",
       "locator": "packages/plugins/src/modules/knowledge-subscription/host/routes.ts:50"
@@ -51366,8 +51575,32 @@
         "kind": "apiCommand"
       },
       {
+        "file": "packages/plugins/src/modules/kee/client/FeishuWork.tsx",
+        "line": 68,
+        "group": "work",
+        "kind": "apiGet"
+      },
+      {
+        "file": "packages/plugins/src/modules/kee/client/FeishuWorkSettings.tsx",
+        "line": 147,
+        "group": "grants",
+        "kind": "apiGet"
+      },
+      {
+        "file": "packages/plugins/src/modules/kee/client/FeishuWorkSettings.tsx",
+        "line": 290,
+        "group": "accounts",
+        "kind": "apiGet"
+      },
+      {
+        "file": "packages/plugins/src/modules/kee/client/FeishuWorkSettings.tsx",
+        "line": 320,
+        "group": "details",
+        "kind": "apiGet"
+      },
+      {
         "file": "packages/plugins/src/modules/kee/client/index.tsx",
-        "line": 110,
+        "line": 112,
         "group": "activity",
         "kind": "apiGet"
       },

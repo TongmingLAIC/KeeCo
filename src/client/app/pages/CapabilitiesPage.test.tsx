@@ -3446,7 +3446,9 @@ it.each([
   }
 );
 
-it('opens the personal Feishu account and read-only calendar permissions from the marketplace', async () => {
+async function openMarketplaceFeishuAccount(connected: boolean) {
+  const identity = { id: id(74), kind: 'user', label: '张明' };
+  const scopes = ['calendar:calendar:read'];
   const pkg = {
     packageKey: '@keeco/plugins/feishu',
     hostKey: 'feishu',
@@ -3463,7 +3465,7 @@ it('opens the personal Feishu account and read-only calendar permissions from th
         kind: 'connector',
         title: '查看日历',
         description: '查看日历',
-        permissions: []
+        permissions: [{ connection: 'feishu', scopeAlternatives: [scopes] }]
       }
     ],
     declaredConnections: [{ id: 'feishu', title: '飞书', authMethods: ['device-code'] }]
@@ -3487,7 +3489,19 @@ it('opens the personal Feishu account and read-only calendar permissions from th
           installation: { id: id(73), packageId: pkg.packageId, observedState: 'active' }
         }
       ] as never;
-    if (path.endsWith('/feishu-permissions'))
+    if (path.endsWith('/feishu-permissions')) {
+      if (connected)
+        return {
+          identities: [identity],
+          selectedId: identity.id,
+          account: { label: identity.label, status: 'active', scopes },
+          userBinding: {
+            connectionId: identity.id,
+            appId: id(75),
+            authMethod: 'device-code',
+            grantedScopes: scopes
+          }
+        } as never;
       return {
         identities: [],
         selectedId: null,
@@ -3495,22 +3509,53 @@ it('opens the personal Feishu account and read-only calendar permissions from th
         platform: { status: 'unconnected' },
         features: []
       } as never;
+    }
     return fallback(path, options);
   });
   mount('/market/plugins?plugin=' + encodeURIComponent(pkg.packageKey));
-  const accounts = within(await screen.findByRole('region', { name: '飞书账号' }));
-  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  const account = within(await screen.findByRole('region', { name: '飞书账号' }));
+  await account.findByRole('heading', { name: '连接与授权' });
+  return account;
+}
+
+it('keeps Feishu connection in the marketplace account card and cancels without requesting access', async () => {
+  const account = await openMarketplaceFeishuAccount(false);
+  const connect = account.getByRole('button', { name: '连接账号' });
+  expect(screen.getByRole('button', { name: '连接账号' })).toBe(connect);
+  fireEvent.click(connect);
   const review = within(await screen.findByRole('dialog', { name: '连接飞书' }));
   fireEvent.click(review.getByRole('button', { name: '取消' }));
-  fireEvent.click(await accounts.findByRole('button', { name: '查看权限' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(account.getByText('尚未连接飞书账号')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '飞书功能设置' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '连接应用身份' })).toBeNull();
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+it('opens the personal Feishu account and read-only calendar permissions from the marketplace', async () => {
+  const account = await openMarketplaceFeishuAccount(true);
+  fireEvent.click(account.getByRole('button', { name: '管理连接' }));
+  const review = within(await screen.findByRole('dialog', { name: '管理连接 · 飞书' }));
+  fireEvent.click(review.getByRole('button', { name: '功能设置' }));
+  const settings = within(await screen.findByRole('region', { name: '飞书功能设置' }));
+  fireEvent.click(settings.getByRole('tab', { name: '日历与待办' }));
   expect(screen.queryByRole('button', { name: '连接应用身份' })).toBeNull();
   expect(screen.getByRole('heading', { name: '关于' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: '功能概览' })).toBeNull();
-  expect(screen.queryByRole('tablist')).toBeNull();
-  expect(screen.getByRole('switch', { name: '日历访问权限' })).toBeTruthy();
-  expect(screen.getByText('查看日历')).toBeTruthy();
+  const calendar = await settings.findByRole('button', { name: '查看日历访问权限详情' });
+  expect(within(calendar).getByText('查看日历')).toBeTruthy();
+  expect(within(calendar).getByText('已授权')).toBeTruthy();
+  expect(settings.queryByRole('switch', { name: '日历访问权限' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(calendar);
+  const detail = within(await screen.findByRole('dialog', { name: '日历访问权限' }));
+  expect(detail.getByText('查看日历', { selector: 'dt span' })).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: '连接飞书' })).toBeNull();
   expect(pluginApiCommand).not.toHaveBeenCalled();
+  expect(accountApiRequest).not.toHaveBeenCalledWith(
+    expect.stringMatching(/feishu-permissions$/),
+    expect.objectContaining({ method: 'PATCH' })
+  );
 });
 
 it('requires explicit installation before configuring the model routing catalog offer', async () => {

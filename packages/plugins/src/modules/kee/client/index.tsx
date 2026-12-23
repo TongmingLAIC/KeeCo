@@ -22,6 +22,7 @@ import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { apiGet, apiRequest } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { KeeActivity } from './KeeActivity';
@@ -32,6 +33,7 @@ import { KeeItems, useOwnerItemChange, useOwnerItems } from './KeeItems';
 import { KeeMemories, useKeeMemoryEntries } from './KeeMemories';
 import { KeeSettings } from './KeeSettings';
 import { KeeToday } from './KeeToday';
+import { useFeishuWork } from './FeishuWork';
 import {
   keeView,
   pendingCount,
@@ -133,6 +135,15 @@ export default function KeePage({
   const memory = useKeeMemoryEntries(scope, !!id && view === 'memory');
   const liveItems = useOwnerItems(scope, 'candidate,open,waiting', !!id);
   const changeItem = useOwnerItemChange(scope);
+  const feishu = useFeishuWork({
+    scope,
+    resident:
+      id && hostCapability('localIdentity', user) && hostCapability('automationTasks', user)
+        ? binding.data
+        : undefined,
+    view,
+    defaultModel: model.data?.effectiveModelId
+  });
 
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={copy('登录后使用 KeeBot')} />;
@@ -175,6 +186,7 @@ export default function KeePage({
       next.delete('pane');
       next.delete('items');
       next.delete('item');
+      next.delete('finding');
       return next;
     });
   }
@@ -198,6 +210,7 @@ export default function KeePage({
           }
           overview={
             <KeeToday
+              feishu={view === 'session' && feishu.panel}
               resident={resident}
               running={running}
               waiting={{
@@ -209,7 +222,9 @@ export default function KeePage({
               activity={firstActivity}
               activityFailed={activity.isError}
               refreshActivity={activity.refetch}
-              items={liveItems.data?.items ?? []}
+              items={
+                liveItems.data?.items.filter((item) => !feishu.managedItemIds?.has(item.id)) ?? []
+              }
               changeItem={changeItem}
             />
           }
@@ -242,6 +257,7 @@ export default function KeePage({
       label: copy('跟进中'),
       children: (
         <KeeFollowUp
+          feishu={view === 'follow-up' && feishu.panel}
           runningTasks={runningTasks}
           goals={firstActivity?.goals}
           sessions={sessions}
@@ -265,6 +281,8 @@ export default function KeePage({
       label: copy('设置'),
       children: (
         <KeeSettings
+          feishu={view === 'settings' && feishu.panel}
+          feishuEnabled={feishu.enabled}
           resident={resident}
           modelLabel={model.label}
           ratings={firstActivity?.ratings}

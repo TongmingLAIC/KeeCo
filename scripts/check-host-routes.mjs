@@ -53,6 +53,7 @@ const PERSONAL =
   'the personal device: local processes, the LAN, the operating system or the desktop end of a device connection';
 const LEGACY = 'reads records only an upgraded Web deployment holds';
 const PENDING = 'a shared product feature the other host does not mount yet';
+const DESKTOP_PLUGIN = 'its plugin manifest declares the capabilities for desktop hosts';
 const PERSONAL_PLUGIN = 'the personal host mounts this plugin through its contribution';
 
 const src = (file, declaration) => `apps/api/src/${file}.ts#${declaration}`;
@@ -157,6 +158,7 @@ export const ONE_HOST = {
   [src('local-authoring', 'openLocalAuthoring')]: ['local', PENDING],
   [src('local-creator-reviews', 'registerLocalCreatorReviews')]: ['local', PERSONAL],
   [src('personal/account-routes', 'mountAccountRoutes')]: ['local', SHELL],
+  [src('personal/feishu-work-routes', 'mountFeishuWork')]: ['local', DESKTOP_PLUGIN],
   [src('personal/host-services', 'composeHostServices')]: ['local', SHELL],
   [src('local-host-auth', 'registerLocalHostAuth')]: ['local', IDENTITY],
   [src('local-product-routes', 'registerLocalProductRoutes')]: ['local', SHELL],

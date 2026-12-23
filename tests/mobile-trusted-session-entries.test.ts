@@ -1471,7 +1471,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     });
   });
 
-  it('enables Starmap by default and preserves the user’s choice across restarts', async () => {
+  it('seeds registered views and preserves independent stops across restarts', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
@@ -1497,6 +1497,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(first.map((row) => row.pluginKey)).toEqual([
           'keeco.meeting',
           'keeco.memory',
+          'keeco.permission-control',
           'keeco.starmap'
         ]);
         expect(first.every((row) => row.active && row.generation !== null)).toBe(true);
@@ -1512,33 +1513,38 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           next.every((row, index) => row.active && row.generation !== first[index]!.generation)
         ).toBe(true);
         const catalog = await readCatalog(engine.host, 'plugin.installations.list');
-        const starmap = (
-          catalog as unknown as {
-            installation: { id: string; controlVersion: number };
-            revision: { packageKey: string };
-          }[]
-        ).find((row) => row.revision.packageKey === '@keeco/plugins/starmap')!.installation;
-        await ok(engine.host, 'plugin.installations.control', {
-          id: starmap.id,
-          action: 'disable',
-          expectedControlVersion: starmap.controlVersion
-        });
+        const installations = catalog as unknown as {
+          installation: { id: string; controlVersion: number };
+          revision: { packageKey: string };
+        }[];
+        for (const key of ['permission-control', 'starmap']) {
+          const { installation } = installations.find(
+            (row) => row.revision.packageKey === '@keeco/plugins/' + key
+          )!;
+          await ok(engine.host, 'plugin.installations.control', {
+            id: installation.id,
+            action: 'disable',
+            expectedControlVersion: installation.controlVersion
+          });
+          expect((await read()).find((row) => row.pluginKey === 'keeco.' + key)).toMatchObject({
+            active: false,
+            generation: null
+          });
+        }
         expect(await ok(engine.host, 'starmap.groups', { action: 'list' })).toMatchObject({
           ok: false,
           status: 503,
           code: 'plugin_unavailable'
         });
-        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
-          active: false,
-          generation: null
-        });
         await engine.close();
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);
-        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
-          active: false,
-          generation: null
-        });
+        const restored = await read();
+        for (const key of ['keeco.starmap', 'keeco.permission-control'])
+          expect(restored.find((row) => row.pluginKey === key)).toMatchObject({
+            active: false,
+            generation: null
+          });
       } finally {
         await engine.close();
       }

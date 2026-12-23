@@ -1241,19 +1241,19 @@
     "key": "feishu",
     "section": "integrations",
     "name": "飞书",
-    "summary": "在会话里协作文档、查询任务和管理日程。",
+    "summary": "设置文档协作、日历同步和 KeeBot 预读。",
     "features": [
       {
-        "title": "文档协作",
-        "description": "阅读云文档，按段落追加或替换内容。"
+        "title": "预读与预审",
+        "description": "桌面端可让 KeeBot 预读群消息、邮件和审批。"
       },
       {
-        "title": "查找资料",
-        "description": "浏览知识库、云盘，查询表格与任务。"
+        "title": "文档与资料",
+        "description": "查阅云文档、知识库和表格，按需授权写入。"
       },
       {
-        "title": "管理日程",
-        "description": "查看日历，按授权修改或删除日程。"
+        "title": "日历与待办",
+        "description": "选择日历来源，逐条设置待办同步。"
       }
     ],
     "functions": [

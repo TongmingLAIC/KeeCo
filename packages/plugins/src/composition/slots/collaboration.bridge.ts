@@ -3,6 +3,9 @@ import type {
   AppStoreOperation,
   AppStorePlan,
   Principal,
+  FeishuWorkFinding,
+  FeishuWorkRecord,
+  FeishuWorkSettings,
   appStoreFeishuPlatformSchema
 } from '@keeco/contracts';
 import type {
@@ -87,4 +90,12 @@ export interface CollaborationBridge {
     receiveId: string
   ): readonly { msg_type: string; content: string }[];
   consent(name: string, request: string): ChannelContent;
+  judge(
+    settings: FeishuWorkSettings,
+    records: FeishuWorkRecord[],
+    now: Date,
+    generate?: (prompt: string) => Promise<string>,
+    previous?: FeishuWorkFinding[],
+    separated?: Readonly<Record<string, string>>
+  ): Promise<FeishuWorkFinding[]>;
 }

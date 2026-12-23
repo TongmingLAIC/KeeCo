@@ -187,6 +187,7 @@ export const mobilePluginProfile = [
   { id: 'keeco-meeting', name: '@keeco/plugins/meeting' },
   { id: 'keeco-notifications', name: '@keeco/plugins/notifications', disabled: true },
   { id: 'keeco-office', name: '@keeco/plugins/documents' },
+  { id: 'keeco-permission-control', name: '@keeco/plugins/permission-control', disabled: true },
   { id: 'keeco-personal-todos', name: '@keeco/plugins/todos', disabled: true },
   { id: 'keeco-projects', name: '@keeco/plugins/projects', disabled: true },
   { id: 'keeco-sessions', name: '@keeco/plugins/sessions', disabled: true },
