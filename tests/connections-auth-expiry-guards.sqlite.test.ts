@@ -185,26 +185,28 @@ describe('ConnectionAuthService expiry and lifetime fail-closed guards', () => {
 
   it('fails closed on corrupted attempt expires_at in SQLite, marking expired and scrubbing secrets', async () => {
     const h = await createAuthHarness();
-    const started = await h.auth.begin({
-      providerId: 'demo-oauth',
-      providerAppId: h.appId,
-      scope: h.scope,
-      principal: h.principal,
-      initiatorKind: 'local-owner',
-      requestedScopes: ['read']
-    });
+    for (const corrupted of ['not-a-timestamp', '']) {
+      const started = await h.auth.begin({
+        providerId: 'demo-oauth',
+        providerAppId: h.appId,
+        scope: h.scope,
+        principal: h.principal,
+        initiatorKind: 'local-owner',
+        requestedScopes: ['read']
+      });
 
-    await h.db.query(
-      "UPDATE connection_auth_attempts SET expires_at='not-a-timestamp' WHERE id=?",
-      [started.attemptId]
-    );
+      await h.db.query('UPDATE connection_auth_attempts SET expires_at=? WHERE id=?', [
+        corrupted,
+        started.attemptId
+      ]);
 
-    const viewed = await h.auth.view(started.attemptId, h.scope);
-    expect(viewed.status).toBe('expired');
+      const viewed = await h.auth.view(started.attemptId, h.scope);
+      expect(viewed.status).toBe('expired');
 
-    const remainingSecrets = (await h.db.query('SELECT * FROM credential_records')).rows.filter(
-      (row) => JSON.stringify(row).includes(started.attemptId)
-    );
-    expect(remainingSecrets).toHaveLength(0);
+      const remainingSecrets = (await h.db.query('SELECT * FROM credential_records')).rows.filter(
+        (row) => JSON.stringify(row).includes(started.attemptId)
+      );
+      expect(remainingSecrets).toHaveLength(0);
+    }
   });
 });

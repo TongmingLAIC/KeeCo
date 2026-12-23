@@ -1124,7 +1124,7 @@ export class ConnectionAuthService {
         throw new ConnectionAuthError('attempt_forbidden', '无权访问该授权尝试');
       if (
         record.status === 'pending' &&
-        record.expiresAt &&
+        record.expiresAt !== null &&
         !(Date.parse(record.expiresAt) > this.now().getTime())
       ) {
         const expired = await this.options.store.updateAttempt(attemptId, {
