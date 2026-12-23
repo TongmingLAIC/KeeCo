@@ -1086,6 +1086,16 @@ export async function openTrustedPluginRegistry(input: {
       };
     }
   };
+  for (const domain of available.keys()) {
+    const factory = mobileEntries[domain];
+    if ('standaloneView' in factory)
+      await registry.register(domain, {
+        ...factory.standaloneView,
+        requiresInstallation: true,
+        active: () => true,
+        probe: async () => {}
+      });
+  }
   return registry;
 }
 export type TrustedPluginRegistry = Awaited<ReturnType<typeof openTrustedPluginRegistry>>;

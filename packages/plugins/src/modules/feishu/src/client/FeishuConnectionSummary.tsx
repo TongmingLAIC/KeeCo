@@ -16,7 +16,8 @@ export function FeishuConnectionSummary({
   onManage,
   onConnect,
   onDocuments,
-  onManageDocuments,
+  onPermissions,
+  onRenew,
   children,
   busy
 }: {
@@ -25,9 +26,10 @@ export function FeishuConnectionSummary({
   legacy: boolean;
   documents: boolean;
   onManage(): void;
+  onRenew?: (() => void) | undefined;
+  onPermissions?: (() => void) | undefined;
   onConnect(): void;
   onDocuments?: (() => void) | undefined;
-  onManageDocuments?: (() => void) | undefined;
   children?: ReactNode;
   busy: boolean;
 }) {
@@ -51,33 +53,41 @@ export function FeishuConnectionSummary({
             : onDocuments
               ? copy('文档读取与写入需分别授权。')
               : copy('在管理连接中查看和调整每项权限。');
-  if (useContext(PluginConnectionOverview)) {
-    const accountAction = count
-      ? { label: copy('管理连接'), onClick: onManage }
-      : { label: copy('连接账号'), onClick: onConnect };
-    const documentAction = onDocuments
-      ? { label: copy('授权文档'), onClick: onDocuments }
-      : onManageDocuments
-        ? { label: copy('管理文档权限'), onClick: onManageDocuments }
+  const overview = useContext(PluginConnectionOverview);
+  if (overview) {
+    const manage = { label: copy('管理连接'), onClick: onManage };
+    const primary = onPermissions
+      ? { label: copy('管理权限'), onClick: onPermissions }
+      : onRenew
+        ? { label: copy('重新连接原账号'), onClick: onRenew }
         : undefined;
+    const connected = account?.status === 'active';
+    const authorized = connected && account.scopes.some((s) => s !== 'offline_access');
     return (
       <PluginConnectionCard
-        connected={account?.status === 'active'}
+        connected={authorized}
         account={count === 1 ? account?.label : undefined}
-        status={count ? (status ?? copy('待确认')) : undefined}
-        description={
-          !count ? undefined : onDocuments ? copy('已关联飞书账号，文档读写仍需单独授权。') : hint
+        status={
+          !count
+            ? copy('未授权')
+            : connected
+              ? copy(authorized ? '已授权' : '未授权')
+              : (status ?? copy('待选择账号'))
         }
-        action={documentAction ?? accountAction}
-        secondaryAction={documentAction ? accountAction : undefined}
+        description={
+          !count
+            ? copy('尚未连接飞书账号')
+            : count > 1
+              ? copy('以下设置仅对所选账号生效。')
+              : connected && !legacy
+                ? copy('已连接当前飞书账号')
+                : hint
+        }
+        action={primary ?? (count ? manage : { label: copy('连接账号'), onClick: onConnect })}
+        secondaryAction={primary ? manage : undefined}
         disabled={busy}
       >
         {children}
-        {!count && (
-          <Button type="link" inline onClick={onManage} disabled={busy}>
-            {copy('查看权限')}
-          </Button>
-        )}
       </PluginConnectionCard>
     );
   }

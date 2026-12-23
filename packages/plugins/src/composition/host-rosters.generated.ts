@@ -8,6 +8,7 @@ export const hostRosters = {
     'meeting',
     'notifications',
     'documents',
+    'permission-control',
     'todos',
     'projects',
     'sessions',

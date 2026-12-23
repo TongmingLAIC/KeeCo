@@ -733,6 +733,11 @@
       "keeco-source": "./src/modules/permission-control/index.ts",
       "import": "./dist/releases/permission-control/dist/plugin.mjs"
     },
+    "./permission-control/mobile": {
+      "types": "./dist/modules/permission-control/mobile.d.ts",
+      "keeco-source": "./src/modules/permission-control/mobile.ts",
+      "import": "./dist/releases/permission-control/dist/mobile.mjs"
+    },
     "./permission-control/package.json": "./dist/releases/permission-control/package.json",
     "./permission-control/command.svg": "./src/modules/permission-control/command.svg",
     "./permission-control/command-definition": {
@@ -2485,6 +2490,11 @@
       "keeco-source": "./src/modules/feishu/entry.ts",
       "types": "./dist/modules/feishu/entry.d.ts",
       "import": "./dist/releases/feishu/dist/plugin.mjs"
+    },
+    "./feishu/work-judgment": {
+      "keeco-source": "./src/modules/feishu/work-judgment.ts",
+      "types": "./dist/modules/feishu/work-judgment.d.ts",
+      "import": "./dist/modules/feishu/work-judgment.js"
     },
     "./feishu/client": {
       "types": "./src/modules/feishu/src/client/index.tsx",

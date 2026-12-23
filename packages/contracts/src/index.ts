@@ -657,6 +657,7 @@ export * from './todo-sharing.js';
 export * from './device-model-conversation.js';
 export * from './account-resources.js';
 export * from './feishu-permissions.js';
+export * from './feishu-work.js';
 export * from './mcp-registry.js';
 export * from './installed-skill-catalog.js';
 export * from './session-plan.js';

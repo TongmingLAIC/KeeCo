@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BellRing } from 'lucide-react';
 import { ownerItemDue, type OwnerItem } from '@keeco/contracts';
@@ -153,6 +153,7 @@ function DueItems({
 }
 
 export function KeeToday({
+  feishu,
   resident,
   running,
   waiting,
@@ -163,6 +164,7 @@ export function KeeToday({
   items,
   changeItem
 }: {
+  feishu?: ReactNode;
   resident: KeeBinding;
   running: Count;
   waiting: Count;
@@ -205,6 +207,7 @@ export function KeeToday({
         <h2>{copy('今天')}</h2>
         <p>{date.format(new Date())}</p>
       </header>
+      {feishu}
       <DueItems items={items} changeItem={changeItem} time={time} />
       <KeeCard
         title={copy('等你决定')}

@@ -15,6 +15,7 @@ import {
   renderFeishuMessageParts,
   knowledgeConsentCard
 } from '../capabilities/collaboration.channels.js';
+import { judgeFeishuWork } from '../capabilities/collaboration.judgment.js';
 import { registerFeishuPermissionRoutes } from '../host/permissions.js';
 
 export default {
@@ -42,6 +43,7 @@ export default {
     permissions: registerFeishuPermissionRoutes,
     card: renderFeishuCard,
     parts: renderFeishuMessageParts,
-    consent: knowledgeConsentCard
+    consent: knowledgeConsentCard,
+    judge: judgeFeishuWork
   } satisfies CollaborationBridge
 };

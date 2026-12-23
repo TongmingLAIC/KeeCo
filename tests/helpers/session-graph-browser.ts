@@ -43,6 +43,7 @@ export async function buildSessionGraphFixture(entry: string) {
         const { pathname } = new URL(route.request().url());
         const asset = assets.get(pathname);
         if (asset) return route.fulfill(asset);
+        if (pathname.startsWith('/api/')) return route.fallback();
         return pathname === '/'
           ? route.fulfill({ contentType: 'text/html', body })
           : route.fulfill({ status: 404 });
