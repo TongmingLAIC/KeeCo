@@ -142,7 +142,6 @@ async function consumeResponsesSse(
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
-  let canUseStreamedText = true;
   const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');

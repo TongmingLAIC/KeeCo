@@ -8,7 +8,6 @@ import {
   type OfficeInspectResult,
   type OfficeProposalSummary,
   type OfficeSelection,
-  type WordPageStoryParagraph,
   type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';

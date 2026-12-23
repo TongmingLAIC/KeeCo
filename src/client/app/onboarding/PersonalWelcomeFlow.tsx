@@ -2,6 +2,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { ActionCard, Alert, Button, Modal, PrimaryActionButton } from '@keeco/components/basic';
+import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -9,7 +10,6 @@ import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/b
 import { MobileWelcomeChoices, MobileWelcomeModel } from './MobileWelcome';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { wordmarkUrl as wordmark } from '@keeco/shared/productBrand';
 import closeIcon from '@keeco/shared/assets/mobile/welcome/x.svg';
 import arrow from '@keeco/shared/assets/mobile/session/arrowLeft.svg';
 import chevron from '@keeco/shared/assets/mobile/session/back.svg';

@@ -78,7 +78,7 @@ it('names the external agent and marks an archived session on the flat recent ro
   const archived: SessionSummary = {
     ...row,
     lifecycle: 'archived',
-    externalAgent: { provider: 'claude-code' }
+    externalAgent: { provider: 'claude-code', projectPath: null }
   };
   function Archived() {
     const list = useMobileSessionList({ sessions: [archived], scope: 'test', active: true });

@@ -875,7 +875,7 @@ function PersonalAccounts({
             setDisableTarget(undefined);
             setError('');
           }}
-          onConfirm={() => void confirmDisable()}
+          onConfirm={() => confirmDisable()}
         />
       )}
       {review && (

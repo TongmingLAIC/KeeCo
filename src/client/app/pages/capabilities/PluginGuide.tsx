@@ -1,7 +1,7 @@
 import type { CatalogOverview } from '@keeco/shared/pluginUI/catalogDetail';
 import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
@@ -45,7 +45,6 @@ import {
   Workflow,
   type LucideIcon
 } from 'lucide-react';
-import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { Button, IconButton, ListItemButton, Modal } from '@keeco/components/basic';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { CapabilityListSkeleton } from '@keeco/components/advanced/market/CapabilityList';
@@ -289,6 +288,7 @@ function FeatureCards({
   features,
   icons,
   count,
+  allLabel = copy('全部功能'),
   openAll,
   openItem,
   action
@@ -296,6 +296,7 @@ function FeatureCards({
   features: readonly GuideItem[];
   icons: LucideIcon[];
   count: string;
+  allLabel?: string;
   openAll?: () => void;
   openItem: (item: GuideItem) => void;
   action?: (item: GuideItem, index: number) => { open: () => void } | undefined;
@@ -315,24 +316,13 @@ function FeatureCards({
             iconPlacement="end"
             onClick={openAll}
           >
-            {copy('全部功能')}
+            {allLabel}
           </Button>
         )}
       </header>
       <ul>
         {features.map((item, i) => {
           const Icon = icons[i] ?? Layers;
-          const target = action?.(item, i);
-          const content = (
-            <>
-              <strong>
-                <Icon size={19} aria-hidden />
-                {item.title}
-                {target && <ChevronRight size={15} aria-hidden />}
-              </strong>
-              <span>{item.description}</span>
-            </>
-          );
           return (
             <li key={item.title}>
               <ListItemButton
@@ -427,14 +417,14 @@ export function WorkflowFeatures({
   const { steps } = workflow;
   const count = copy('{{count}} 个步骤', { count: steps.length });
   const icons = steps.map((step) => step.icon);
-  const allLabel = copy('全部步骤');
+  const allLabel = copy('全部功能');
   return (
     <>
       <FeatureCards
         features={steps.slice(0, 3)}
         count={count}
         icons={icons}
-        allLabel={allLabel}
+        openItem={() => setOpen(true)}
         openAll={steps.length > 3 ? () => setOpen(true) : undefined}
       />
       <GuideModal
@@ -484,7 +474,6 @@ export function GuideContent({
   const [selected, show] = useState<Panel>();
   const panel: Panel | undefined = usageOpen ? { kind: 'usage' } : selected;
   const go = useNavigate();
-  const location = useLocation();
   const children = guides.filter((item) => item.parent === entry.key);
   const platform = entry.section === 'platform';
   const managed = platform || entry.section === 'children';
@@ -533,6 +522,8 @@ export function GuideContent({
         ? copy('全部{{kind}}', { kind: panel.group.label })
         : panel?.kind === 'usage'
           ? copy('{{name}} · 用法', { name: entry.name })
+          : panel?.kind === 'scope'
+            ? copy('查看范围')
           : panel?.kind === 'examples'
             ? copy('更多使用示例')
             : all;
@@ -541,11 +532,11 @@ export function GuideContent({
       ? MessageSquare
       : panel?.kind === 'usage'
         ? BookOpen
+        : panel?.kind === 'scope'
+          ? AccessIcon
         : panel?.kind === 'item' && skills?.includes(panel.item)
           ? Sparkles
-          : panel?.kind === 'examples'
-            ? MessageSquare
-            : LayoutGrid;
+          : LayoutGrid;
   const close = () => {
     show(undefined);
     onCloseUsage?.();
@@ -660,50 +651,6 @@ export function GuideContent({
           />
         </>
       )}
-      {groups.length > 0 && (
-        <div className="plugin-guide-groups">
-          {groups.map((group) => (
-            <section key={group.label} className="plugin-feature-overview">
-              <header>
-                <h2>{group.label}</h2>
-                <span>{group.items.length}</span>
-                {group.items.length > 2 && (
-                  <Button
-                    className="plugin-all-features"
-                    type="link"
-                    icon={<ChevronRight size={15} />}
-                    iconPlacement="end"
-                    aria-haspopup="dialog"
-                    onClick={() => show({ kind: 'group', group })}
-                  >
-                    {copy('更多')}
-                  </Button>
-                )}
-              </header>
-              <div className="plugin-guide-members">
-                {group.items.slice(0, 2).map((item) => memberRow(item, group))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-      <GuideExample
-        example={entry.example}
-        action={
-          live?.examples && (
-            <Button
-              type="link"
-              className="plugin-all-features"
-              aria-haspopup="dialog"
-              onClick={() => show({ kind: 'examples' })}
-              icon={<ChevronRight size={15} />}
-              iconPlacement="end"
-            >
-              {copy('更多使用示例')}
-            </Button>
-          )
-        }
-      />
       <GuideModal
         open={!!panel}
         expanded={!!member}
@@ -744,6 +691,12 @@ export function GuideContent({
         {panel?.kind === 'functions' &&
           (live?.operations || <GuideOperations functions={functions} icons={icons} />)}
         {panel?.kind === 'examples' && live?.examples}
+        {panel?.kind === 'scope' && (
+          <div className="plugin-guide-purpose">
+            <strong>{entry.scope}</strong>
+            <p>{entry.permission}</p>
+          </div>
+        )}
         {panel?.kind === 'usage' && (
           <ol className="plugin-guide-steps">
             {entry.steps?.map((step, index) => (

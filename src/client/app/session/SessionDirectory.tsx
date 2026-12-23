@@ -46,7 +46,7 @@ export interface DirectoryRow {
   readOnly?: boolean;
   active?: boolean;
   externalAgent?: NativeAgentSource | undefined;
-  lifecycle?: 'active' | 'archived';
+  lifecycle?: 'open' | 'active' | 'archived' | 'tombstoned' | undefined;
 }
 
 export function SessionDirectory({
