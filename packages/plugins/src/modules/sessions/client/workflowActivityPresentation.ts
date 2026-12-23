@@ -90,12 +90,18 @@ export function isTerminalWorkflowExecutionStatus(status: string): boolean {
 
 const WORKFLOW_NODE_RUN_STATUS_LABELS: Readonly<Record<string, string>> = {
   pending: '待执行',
+  ready: '就绪',
   running: '执行中',
   waiting: '等待中',
   succeeded: '已完成',
   skipped: '已跳过',
+  not_run: '未运行',
+  unrecorded: '无节点执行记录',
   failed: '失败',
   cancelled: '已取消',
+  interrupted: '执行已停止',
+  unknown: '结果待确认',
+  timed_out: '已超时',
   compensating: '补偿中',
   compensated: '已补偿'
 };
