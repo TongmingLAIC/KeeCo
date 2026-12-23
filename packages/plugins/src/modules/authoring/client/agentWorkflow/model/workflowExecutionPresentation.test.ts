@@ -462,6 +462,33 @@ describe('workflow execution presentation', () => {
     );
   });
 
+  it('names the remaining run-journal events instead of reading them as a fresh start', () => {
+    // The run journal also records creation, refusal, rewind, cancellation and
+    // a tool-boundary steering event; none may collapse to 已创建本次执行.
+    expect(workflowObservationTimelineKindLabel('execution', 'run.created')).toBe('创建执行');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.created')).toBe(
+      '已记录本次执行'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.canceled')).toBe('执行取消');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.canceled')).toBe(
+      '本次执行已取消'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.refused')).toBe('执行被拒绝');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.refused')).toBe(
+      '本次执行未开始'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.rewound')).toBe('回退执行');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.rewound')).toBe(
+      '已回退到保存点'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'input.tool_boundary')).toBe(
+      '工具边界输入'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'input.tool_boundary')).toBe(
+      '已在工具调用边界送达输入'
+    );
+  });
+
   it('turns runtime failure codes into a concrete reason and next step', () => {
     expect(workflowFailurePresentation('child_workflow_failed')).toEqual({
       title: '子工作流执行失败',
