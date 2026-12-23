@@ -11,6 +11,7 @@ import { appendProcessCheckpoints, type SessionStore } from '@keeco/session';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import type { SessionRuntimeHost } from './tools.js';
+import { sessionPlanCallStatusLabel } from './sessionPlanTrace.js';
 
 export interface SessionPlanHost {
   store: Pick<RunStore, 'readNativeToolDispatch' | 'getRun' | 'listCalls' | 'revalidateSessionRun'>;
@@ -240,13 +241,6 @@ export function sessionPlanTools(
                       : 'running';
               const describe = (op: string) =>
                 op === 'session.member.result' ? '引用成员结论' : '读取资料';
-              const states: Record<string, string> = {
-                succeeded: '已完成',
-                failed: '失败',
-                canceled: '已取消',
-                pending: '等待',
-                running: '执行中'
-              };
               const summary = terminal
                 ? trace
                     .map((t) =>
@@ -254,7 +248,7 @@ export function sessionPlanTools(
                         t.branch && '分支 ' + t.branch,
                         t.node,
                         describe(t.operation),
-                        states[t.status] ?? t.status,
+                        sessionPlanCallStatusLabel(t.status),
                         t.memberRunId && String(t.memberRole) + ' · Run ' + t.memberRunId
                       ]
                         .filter(Boolean)
