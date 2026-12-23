@@ -40,6 +40,8 @@ const WORKFLOW_NODE_KIND_TITLES: Readonly<Record<string, string>> = {
   MemoryRead: '召回会话记忆',
   MemoryWrite: '写入会话记忆',
   AgentCall: '智能体调用',
+  SubWorkflow: '子工作流',
+  Question: '人机问答',
   HumanApproval: '人工审批',
   Wait: '等待',
   Schedule: '定时',
