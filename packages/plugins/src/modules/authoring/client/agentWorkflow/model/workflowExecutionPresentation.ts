@@ -256,11 +256,16 @@ export function workflowObservationLinkageLabel(kind: string): string {
 }
 
 const LEDGER_EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
+  'run.created': '创建执行',
   'run.started': '开始执行',
   'graph.transition': '推进执行',
   'run.succeeded': '执行成功',
   'run.failed': '执行失败',
-  'input.steered': '追加输入'
+  'run.canceled': '执行取消',
+  'run.refused': '执行被拒绝',
+  'run.rewound': '回退执行',
+  'input.steered': '追加输入',
+  'input.tool_boundary': '工具边界输入'
 };
 
 /**
@@ -288,11 +293,16 @@ export function workflowObservationTimelineDetail(
   type?: string
 ): string {
   if (type) {
+    if (type === 'run.created') return '已记录本次执行';
     if (type === 'run.started') return '已创建本次执行';
     if (type === 'graph.transition') return '已推进到下一个节点';
     if (type === 'run.succeeded') return '本次执行已完成';
     if (type === 'run.failed') return '本次执行失败';
+    if (type === 'run.canceled') return '本次执行已取消';
+    if (type === 'run.refused') return '本次执行未开始';
+    if (type === 'run.rewound') return '已回退到保存点';
     if (type === 'input.steered') return '已追加输入';
+    if (type === 'input.tool_boundary') return '已在工具调用边界送达输入';
   }
   if (kind === 'execution') return '已创建本次执行';
   if (kind === 'node_run') return workflowNodeKindLabel(detail ?? '');
