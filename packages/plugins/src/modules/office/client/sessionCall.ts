@@ -395,7 +395,13 @@ function officeCommands(value: unknown, language: string): unknown {
     setSlideNumber: interfaceCopy('设置幻灯片编号', {}, language),
     setBrandMark: interfaceCopy('设置品牌标识', {}, language),
     rearrangeTheme: interfaceCopy('调整主题配色', {}, language),
-    convertLegacy: interfaceCopy('转换旧版文档', {}, language)
+    convertLegacy: interfaceCopy('转换旧版文档', {}, language),
+    addPdfNote: interfaceCopy('添加 PDF 批注', {}, language),
+    setPdfNote: interfaceCopy('修改 PDF 批注', {}, language),
+    removePdfNote: interfaceCopy('删除 PDF 批注', {}, language),
+    rotatePdfPage: interfaceCopy('旋转 PDF 页面', {}, language),
+    deletePdfPage: interfaceCopy('删除 PDF 页面', {}, language),
+    insertPdfPage: interfaceCopy('插入 PDF 空白页', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -705,7 +711,13 @@ function officeCommands(value: unknown, language: string): unknown {
     lineNumberRestart: '行号重新编号',
     pageBorder: '页面边框',
     pageVerticalAlign: '页面垂直对齐',
-    differentFirstPage: '首页不同'
+    differentFirstPage: '首页不同',
+    page: '页码',
+    degrees: '旋转角度',
+    annotationId: '批注标识',
+    clientRef: '批注引用',
+    xPt: '横坐标',
+    yPt: '纵坐标'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
