@@ -33,12 +33,11 @@ it('ships distinct display names, concise bilingual descriptions and categories 
     'authoring-evaluation',
     'authoring-delivery'
   ].map((key) => {
-    const folder = key.startsWith('authoring-') ? 'authoring-guidance' : key;
+    const folder = key.startsWith('authoring-')
+      ? 'authoring-guidance'
+      : `plugins/src/modules/authoring/${key}`;
     const source = readFileSync(
-      new URL(
-        `../packages/plugins/src/modules/authoring/${folder}/skills/${key}/SKILL.md`,
-        import.meta.url
-      ),
+      new URL(`../packages/${folder}/skills/${key}/SKILL.md`, import.meta.url),
       'utf8'
     );
     const frontmatter = parse(/^---\n([\s\S]*?)\n---/.exec(source)![1]!);

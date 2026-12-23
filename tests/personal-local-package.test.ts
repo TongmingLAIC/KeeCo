@@ -204,7 +204,7 @@ describe('H02: stage plan budget', () => {
         plan([
           'apps/api/dist/local-entry.js',
           'packages/plugins/dist/catalog/client/index.js',
-          'packages/plugins/src/modules/office/kernel/assets/themes/plain.pptx',
+          'packages/office-kernel/assets/themes/plain.pptx',
           'node_modules/node-pty/prebuilds/win32-x64/pty.node',
           'node_modules/undici/lib/web/fetch/client/index.js',
           'vendor/example/dist/index.js.map',

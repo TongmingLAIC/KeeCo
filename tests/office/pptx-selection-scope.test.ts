@@ -3,11 +3,11 @@ import {
   reviewScopeValid,
   scopesAuthorize,
   type ReviewScope
-} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+} from '../../packages/office/src/review-scope.js';
 import {
   pptxTextBatchCoverage,
   selectedPptxMetadata
-} from '../../packages/plugins/src/modules/office/service/src/pptx-selection.js';
+} from '../../packages/office/src/pptx-selection.js';
 const scope: ReviewScope = {
   documentId: 'deck',
   version: 1,

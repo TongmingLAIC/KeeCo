@@ -1,4 +1,4 @@
-import { XlsxFormatEngine } from '../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../packages/office/src/xlsx-format.js';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { build } from 'esbuild';
 import { chromium, type Browser } from 'playwright';

@@ -25,7 +25,7 @@ import {
 import { documentDigest, type DocumentConsumerGuard } from '@keeco/document';
 import { LocalPeerSyncContent } from '../apps/api/src/local-peer-sync-content.js';
 import { SessionResourceAuthority } from '../packages/execution-plane/src/session-resource-authority.js';
-import { createArtifactExportChannel } from '../packages/plugins/src/modules/sessions/service/src/delivery-channels.js';
+import { createArtifactExportChannel } from '../packages/session/src/delivery-channels.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 function pause() {

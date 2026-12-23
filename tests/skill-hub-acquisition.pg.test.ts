@@ -17,7 +17,7 @@ import {
   type SkillHubClient,
   type SkillPublicationService
 } from '@keeco/skills';
-import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { zipFromParts } from '../packages/office-kernel/src/zip.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

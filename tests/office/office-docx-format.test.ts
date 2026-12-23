@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -2371,10 +2371,7 @@ describe('Word format computation', () => {
   test('refuses a style that is not in a template style mapping', () => {
     const engine = new DocxFormatEngine();
     const notice = readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/notice.docx',
-        import.meta.url
-      )
+      new URL('../../packages/office-kernel/templates/notice.docx', import.meta.url)
     );
     expect(() =>
       engine.compose(notice, {

@@ -7,8 +7,8 @@ import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqlDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { SqlDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { SqlDelegationInboxStore } from '../packages/session/src/delegation-inbox-store.js';
+import { SqlDelegationOutboxStore } from '../packages/session/src/delegation-outbox-store.js';
 import {
   DELEGATION_INBOX_PG_DDL,
   DELEGATION_PREPARATION_PG_DDL,
@@ -16,16 +16,16 @@ import {
   DELEGATION_UNPRICED_CALLS_PG_DDL,
   DELEGATION_USAGE_PG_DDL
 } from './helpers/delegation-pg-ddl.js';
-import { SqlDelegationUsageStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import { SqlDelegationUsageStore } from '../packages/session/src/delegation-usage-store.js';
+import { DelegationBudgetReconciler } from '../packages/session/src/delegation-usage.js';
 import {
   delegationOrderDigest,
   delegationMaterialsDigest
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
+} from '../packages/session/src/delegation-initiator.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 
 /**
  * EC-06a PG twins (R14 cloud side). Exclusive-schema harness — the same

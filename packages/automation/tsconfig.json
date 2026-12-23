@@ -23,10 +23,10 @@
       "path": "../agent-runtime"
     },
     {
-      "path": "../plugins/src/modules/agents/platform"
+      "path": "../agent-platform"
     },
     {
-      "path": "../plugins/src/modules/skills/service"
+      "path": "../skills"
     }
   ],
   "exclude": ["src/client"]

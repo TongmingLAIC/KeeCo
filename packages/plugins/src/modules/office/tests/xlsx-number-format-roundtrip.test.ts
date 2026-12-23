@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { OoxmlPackage } from '../service/src/ooxml-package';
-import { XlsxFormatEngine } from '../service/src/xlsx-format';
+import { OoxmlPackage } from '../../../../../office/src/ooxml-package';
+import { XlsxFormatEngine } from '../../../../../office/src/xlsx-format';
 import { sheetFormatPatch, sheetNumberFormat } from '../client/officeSheetEditing';
 
 interface FormatView {

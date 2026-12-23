@@ -11,13 +11,13 @@
       "path": "../credentials"
     },
     {
-      "path": "../plugins/src/modules/memory/engine"
+      "path": "../memory"
     },
     {
-      "path": "../plugins/src/modules/websearch/service"
+      "path": "../websearch"
     },
     {
-      "path": "../plugins/src/modules/agents/platform"
+      "path": "../agent-platform"
     },
     {
       "path": "../agent-runtime"
@@ -47,10 +47,10 @@
       "path": "../secrets"
     },
     {
-      "path": "../plugins/src/modules/skills/service"
+      "path": "../skills"
     },
     {
-      "path": "../plugins/src/modules/sessions/service"
+      "path": "../session"
     },
     {
       "path": "../storage"
@@ -74,7 +74,7 @@
       "path": "../document"
     },
     {
-      "path": "../plugins/src/modules/office/service"
+      "path": "../office"
     },
     {
       "path": "../automation"
@@ -92,7 +92,7 @@
       "path": "../cordis-plugin-loader"
     },
     {
-      "path": "../plugins/src/modules/authoring/creator-runtime"
+      "path": "../creator-runtime"
     },
     {
       "path": "../plugins/src/modules/authoring/agent-creator"
@@ -104,7 +104,7 @@
       "path": "../plugins"
     },
     {
-      "path": "../plugins/src/modules/authoring/optimization-runtime"
+      "path": "../optimization-runtime"
     },
     {
       "path": "../plugins/src/modules/authoring/skill-optimizer"
@@ -113,13 +113,13 @@
       "path": "../plugins/src/modules/authoring/agent-optimizer"
     },
     {
-      "path": "../plugins/src/modules/authoring/authoring-guidance"
+      "path": "../authoring-guidance"
     },
     {
-      "path": "../plugins/src/modules/interactions/genui"
+      "path": "../genui"
     },
     {
-      "path": "../plugins/src/modules/sessions/intent-router"
+      "path": "../intent-router"
     },
     {
       "path": "../evaluation"

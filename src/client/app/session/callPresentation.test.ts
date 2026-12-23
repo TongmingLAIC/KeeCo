@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveSessionActivity } from '../../../../packages/plugins/src/modules/sessions/service/src/activity';
+import { deriveSessionActivity } from '../../../../packages/session/src/activity';
 import { readKleinSessionActivity } from '../../../../packages/plugins/src/modules/klein/session-activity';
 
 it.each(['running', 'succeeded', 'failed'] as const)(

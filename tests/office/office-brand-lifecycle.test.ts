@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { newEntityId } from '@keeco/ids';
-import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { OfficeService } from '../../packages/office/src/service.js';
 import { memoryOfficeTemplateCatalog } from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 function serviceWith(templates: ReturnType<typeof memoryOfficeTemplateCatalog>) {

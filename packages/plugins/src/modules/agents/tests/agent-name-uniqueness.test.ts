@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryAgentPlatformStore } from '../platform/src/memory.js';
-import { AgentAuthoringService } from '../platform/src/service.js';
-import { AgentPlatformError } from '../platform/src/types.js';
+import { InMemoryAgentPlatformStore } from '../../../../../agent-platform/src/memory.js';
+import { AgentAuthoringService } from '../../../../../agent-platform/src/service.js';
+import { AgentPlatformError } from '../../../../../agent-platform/src/types.js';
 
 function service() {
   return new AgentAuthoringService(new InMemoryAgentPlatformStore());

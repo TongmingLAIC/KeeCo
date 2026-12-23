@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanBody } from '../packages/plugins/src/modules/websearch/service/src/security.js';
+import { cleanBody } from '../packages/websearch/src/security.js';
 
 describe('cleanBody HTML folding', () => {
   it('keeps text after a skipped tag when case folding lengthens earlier characters', () => {

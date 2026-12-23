@@ -11,8 +11,8 @@ it.each(['pptx', 'xlsx', 'docx'] as const)(
       fileURLToPath(
         new URL(
           format === 'pptx'
-            ? '../kernel/templates/weekly.pptx'
-            : '../kernel/themes/briefing.' + format,
+            ? '../../../../../office-kernel/templates/weekly.pptx'
+            : '../../../../../office-kernel/themes/briefing.' + format,
           import.meta.url
         )
       )

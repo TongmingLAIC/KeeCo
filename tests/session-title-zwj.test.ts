@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveSessionTitle } from '../packages/plugins/src/modules/sessions/service/src/title.js';
+import { deriveSessionTitle } from '../packages/session/src/title.js';
 
 it('keeps a joined emoji in the derived session title', () => {
   expect(deriveSessionTitle('你好 👨‍👩‍👧‍👦 标题')).toBe('你好 👨‍👩‍👧‍👦 标题');

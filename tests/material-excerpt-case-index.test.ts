@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { materialExcerpt } from '../packages/plugins/src/modules/sessions/service/src/material-excerpt.js';
+import { materialExcerpt } from '../packages/session/src/material-excerpt.js';
 
 describe('materialExcerpt', () => {
   it('keeps a match whose case folding is longer than the source character', () => {

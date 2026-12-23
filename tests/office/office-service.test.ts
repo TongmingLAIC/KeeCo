@@ -1,31 +1,25 @@
-import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
+import '../../packages/office/src/node-platform.js';
 import { randomBytes } from 'node:crypto';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 import { describe, expect, test, afterAll } from 'vitest';
 import { InMemoryDocumentStore } from '../../packages/document/src/memory.js';
 import { officeDocumentId, documentDigest } from '@keeco/document';
-import {
-  parseInvocation,
-  requestDigest
-} from '../../packages/plugins/src/modules/office/service/src/arguments.js';
+import { parseInvocation, requestDigest } from '../../packages/office/src/arguments.js';
 import { type DocumentActor } from '../../packages/document/src/types.js';
-import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { OfficeService } from '../../packages/office/src/service.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
-} from '../../packages/plugins/src/modules/office/service/src/service.js';
-import {
-  scopeAuthorizeCommand,
-  type ReviewScope
-} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
-import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+} from '../../packages/office/src/service.js';
+import { scopeAuthorizeCommand, type ReviewScope } from '../../packages/office/src/review-scope.js';
+import { ComputeHost } from '../../packages/office/src/worker-host.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
 import { PNG } from 'pngjs';
 import { deflateRawSync } from 'node:zlib';
-import { parseZip, writeZip } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { parseZip, writeZip } from '../../packages/office-kernel/src/zip.js';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import type { GenerationState } from '../../packages/plugins/src/modules/office/service/src/generation.js';
+import type { GenerationState } from '../../packages/office/src/generation.js';
 import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 
@@ -202,7 +196,7 @@ function memoryAttachments(): AttachmentsPort & { published: Map<string, Uint8Ar
 
 function makeService(
   existingStore?: InMemoryDocumentStore,
-  reviewPublication?: import('../../packages/plugins/src/modules/office/service/src/service.js').OfficeServiceOptions['reviewPublication']
+  reviewPublication?: import('../../packages/office/src/service.js').OfficeServiceOptions['reviewPublication']
 ): {
   service: OfficeService;
   store: InMemoryDocumentStore;

@@ -552,7 +552,9 @@ it('finds templates by their familiar names and keeps the search and focus on re
 });
 
 it('shows the printed page for its bundled revision and keeps older revisions readable', async () => {
-  const bytes = readFileSync(resolve(import.meta.dirname, '../kernel/templates/summary.xlsx'));
+  const bytes = readFileSync(
+    resolve(import.meta.dirname, '../../../../../office-kernel/templates/summary.xlsx')
+  );
   const current = {
     ...theme,
     templateId: 'current',
@@ -600,7 +602,9 @@ it('shows the printed page for its bundled revision and keeps older revisions re
 const PITCH_PAGES = 8;
 
 function packagingTemplate() {
-  const bytes = readFileSync(resolve(import.meta.dirname, '../kernel/templates/pitch.pptx'));
+  const bytes = readFileSync(
+    resolve(import.meta.dirname, '../../../../../office-kernel/templates/pitch.pptx')
+  );
   return {
     ...theme,
     name: '方案提案',
@@ -702,7 +706,7 @@ it.each([
 
 it('pages through the printed Word revision and keeps the reader on its page after viewing an excerpt', async () => {
   const bytes = readFileSync(
-    resolve(import.meta.dirname, '../kernel/templates/special-report.docx')
+    resolve(import.meta.dirname, '../../../../../office-kernel/templates/special-report.docx')
   );
   const report = {
     ...theme,

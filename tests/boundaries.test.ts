@@ -565,14 +565,13 @@ describe('boundary guard regressions', () => {
       })
     );
   });
-  it('keeps memory isolated from the execution engine after moving its implementation into builtin', async () => {
-    const root = await fixture('builtin-memory-boundary', {
+  it('keeps memory isolated from the execution engine', async () => {
+    const root = await fixture('memory-boundary', {
       'packages/plugins/package.json': manifest('@keeco/plugins', { '@keeco/memory': '0.1.0' }),
-      'packages/plugins/src/modules/memory/engine/package.json': manifest('@keeco/memory', {
+      'packages/memory/package.json': manifest('@keeco/memory', {
         '@keeco/agent-runtime': '0.1.0'
       }),
-      'packages/plugins/src/modules/memory/engine/src/index.ts':
-        "import '../../../../../../agent-runtime/src/index.js';",
+      'packages/memory/src/index.ts': "import '../../agent-runtime/src/index.js';",
       'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
       'packages/agent-runtime/src/index.ts': 'export {};'
     });
@@ -673,7 +672,7 @@ describe('boundary guard regressions', () => {
   it('preserves standard model roles and explicit immutable migration sources', async () => {
     const root = await fixture('session-protocol-history', {
       'packages/model/src/protocol.ts': 'export interface AssistantMessage { role: "assistant" }',
-      'packages/plugins/src/modules/sessions/service/src/history.ts':
+      'packages/session/src/history.ts':
         'export const sourceKinds = ["assistant"]; export const sql = "SELECT id FROM assistant_inputs";',
       'src/client/app/session/draft.ts':
         'const oldKey = "keeco.assistant.draft"; export const currentKey = "keeco.session.draft";'
@@ -687,7 +686,7 @@ describe('boundary guard regressions', () => {
 
   it('prevents abandoned work-item writers and product surfaces from returning', async () => {
     const root = await fixture('retired-work-items', {
-      'packages/plugins/src/modules/sessions/service/src/work.ts':
+      'packages/session/src/work.ts':
         'export const sql = "INSERT INTO session_work_items (id) VALUES ($1)";',
       'apps/api/src/work.ts': 'export function registerCollaborationWorkRoutes() {}',
       'apps/api/src/legacy-work.ts':
@@ -706,7 +705,7 @@ describe('boundary guard regressions', () => {
       'apps/api/src/relative-work.ts',
       'apps/api/src/work.ts',
       'packages/execution-plane/src/work.ts',
-      'packages/plugins/src/modules/sessions/service/src/work.ts',
+      'packages/session/src/work.ts',
       'src/client/app/work.ts'
     ]);
   });
@@ -732,8 +731,7 @@ describe('boundary guard regressions', () => {
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
-      'packages/plugins/src/modules/sessions/service/src/history.ts':
-        'export const sql = "SELECT id FROM session_work_items";',
+      'packages/session/src/history.ts': 'export const sql = "SELECT id FROM session_work_items";',
       'migrations/0164_unified_sessions.sql': 'CREATE TABLE session_work_items (id text);'
     });
     expect(

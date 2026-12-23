@@ -1,20 +1,20 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/office-kernel/src/render.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
 import {
   parseXml,
   elementsByNs,
   directChildren,
   NS
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+} from '../../packages/office-kernel/src/xml.js';
 import { capture } from './host.js';
 
 const PNG = Uint8Array.from(

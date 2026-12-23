@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatChartPercent } from '../packages/plugins/src/modules/office/kernel/src/chart-percent.js';
+import { formatChartPercent } from '../packages/office-kernel/src/chart-percent.js';
 
 describe('formatChartPercent', () => {
   it('keeps exact and ordinary shares', () => {

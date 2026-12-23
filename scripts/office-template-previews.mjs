@@ -24,19 +24,15 @@ const checking = args.includes('--check');
 const only = (option('--only', '') ?? '').split(',').filter(Boolean);
 const here = dirname(fileURLToPath(import.meta.url));
 const office = join(here, '../packages/plugins/src/modules/office');
-const templates = option('--templates', join(office, 'kernel/templates'));
+const templates = option('--templates', join(here, '../packages/office-kernel/templates'));
 const output = option('--out', join(office, 'client/assets/template-thumbnails'));
 const dump = option('--dump', '');
 
-const kernel = await import(
-  new URL('../packages/plugins/src/modules/office/kernel/dist/index.js', import.meta.url)
-);
+const kernel = await import(new URL('../packages/office-kernel/dist/index.js', import.meta.url));
 const { createNodeHost } = await import(
-  new URL('../packages/plugins/src/modules/office/kernel/dist/node-host.js', import.meta.url)
+  new URL('../packages/office-kernel/dist/node-host.js', import.meta.url)
 );
-const { ComputeHost } = await import(
-  new URL('../packages/plugins/src/modules/office/service/dist/index.js', import.meta.url)
-);
+const { ComputeHost } = await import(new URL('../packages/office/dist/index.js', import.meta.url));
 const { chromium } = createRequire(import.meta.url)('playwright');
 const { parseZip, readPartBytes, parseXml, directChildren } = kernel;
 const host = createNodeHost();

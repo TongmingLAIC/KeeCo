@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  renderText,
-  type DisplayParagraph
-} from '../../packages/plugins/src/modules/office/kernel/src/text';
+import { renderText, type DisplayParagraph } from '../../packages/office-kernel/src/text';
 import { OfficePptScene } from '../../packages/plugins/src/modules/office/client/OfficePptScene';
 import {
   OfficePptTextEditor,

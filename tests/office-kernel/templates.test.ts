@@ -3,20 +3,17 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { composeDeck } from '../../packages/plugins/src/modules/office/kernel/src/compose.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { composeDeck } from '../../packages/office-kernel/src/compose.js';
 import {
   DECK_THEMES,
   SLIDE_LAYOUTS,
   themedSlideXml,
   themePaletteHex,
   type DeckTheme
-} from '../../packages/plugins/src/modules/office/kernel/src/templates.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+} from '../../packages/office-kernel/src/templates.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
 import { testHost } from './host.js';
 
 // The theme loop ports the legacy per-theme matrix case (native layouts keep

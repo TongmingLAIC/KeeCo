@@ -8,21 +8,21 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { RemoteDelegationService } from '../packages/session/src/delegation-remote.js';
+import type { RemoteDelegationExecutionPort } from '../packages/session/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 import {
   evaluateAuthorityFence,
   storeDerivedSelf,
   DelegationAuthorityFenceError,
   type DelegationAuthorityFencePort
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
-import type { DelegationBudgetLedgerPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
-import { DelegationBudgetUnavailableError } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/session/src/delegation-authority-fence.js';
+import type { DelegationBudgetLedgerPort } from '../packages/session/src/delegation-budget-ledger.js';
+import { DelegationBudgetUnavailableError } from '../packages/session/src/delegation-budget-ledger.js';
 // A03's REAL EC-05c handoff coordinator — driving it (not hand-written fact
 // rows) is the proof that this fence reads A03's actual record semantics:
 // phase vocabulary, seal permanence, activation-once-at-epoch. The structural
@@ -32,7 +32,7 @@ import {
   buildManifest,
   type HandoffRecord,
   type HandoffStore
-} from '../packages/plugins/src/modules/sessions/service/src/sync/handoff.js';
+} from '../packages/session/src/sync/handoff.js';
 
 const T0 = new Date('2026-10-17T12:00:00.000Z');
 

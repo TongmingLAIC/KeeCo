@@ -1,24 +1,20 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render.js';
 import { draftParagraphs } from '../../packages/plugins/src/modules/office/client/officePptTextLayout.js';
 import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 import { capture, testHost } from './host.js';
-import { preserveTextBodyRuns } from '../../packages/plugins/src/modules/office/kernel/src/text-body-edit.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import {
-  parseXml,
-  directChildren,
-  NS
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import { preserveTextBodyRuns } from '../../packages/office-kernel/src/text-body-edit.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import { parseXml, directChildren, NS } from '../../packages/office-kernel/src/xml.js';
 
 function fixture() {
   const initial = openDocument(createPresentation('AB😀CD'), testHost);

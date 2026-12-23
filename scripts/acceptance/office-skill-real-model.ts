@@ -2,7 +2,7 @@
  * Deterministic checks prove file structure only.
  */
 import { acceptancePath } from './acceptance-location.mjs';
-import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
+import '../../packages/office/src/node-platform.js';
 import { officeCatalogCases, checkCatalogFile, type CatalogCase } from './office-catalog-cases.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,11 +15,11 @@ import { configSchema } from '@keeco/config';
 import type { SqliteDatabase } from '@keeco/storage';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
-import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
-import { chartData } from '../../packages/plugins/src/modules/office/kernel/src/package-ops.js';
-import { calculateSheetCells } from '../../packages/plugins/src/modules/office/service/src/xlsx-calculation.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
+import { openDocument } from '../../packages/office-kernel/src/document.js';
+import { textOccupancy } from '../../packages/office-kernel/src/model.js';
+import { chartData } from '../../packages/office-kernel/src/package-ops.js';
+import { calculateSheetCells } from '../../packages/office/src/xlsx-calculation.js';
 import {
   docxStructureFailures,
   officeSkillEvaluationTasks,
@@ -713,10 +713,7 @@ try {
           : null);
   if (sourceFile) {
     const source = await readFile(
-      new URL(
-        `../../packages/plugins/src/modules/office/kernel/templates/${sourceFile}`,
-        import.meta.url
-      )
+      new URL(`../../packages/office-kernel/templates/${sourceFile}`, import.meta.url)
     );
     const digests = (file: Uint8Array) =>
       Object.fromEntries(

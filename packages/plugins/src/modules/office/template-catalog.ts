@@ -22,10 +22,7 @@ import {
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage/local';
 import type { OfficeTemplateMutation } from '@keeco/office/portable';
 
-const kernelAssets = new URL(
-  'kernel/',
-  import.meta.resolve('@keeco/plugins/documents/package.json')
-);
+const kernelAssets = new URL('./', import.meta.resolve('@keeco/office-kernel/package.json'));
 
 export const OFFICE_TEMPLATE_ACTOR = 'system:office-templates';
 type OfficeTemplateOrigin = OfficeTemplateSummary['origin'];

@@ -1,24 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
-import {
-  crc32,
-  utf8Encode,
-  writeU16,
-  writeU32
-} from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
-import { MAX_PART_BYTES } from '../../packages/plugins/src/modules/office/kernel/src/host.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+import { crc32, utf8Encode, writeU16, writeU32 } from '../../packages/office-kernel/src/bytes.js';
+import { MAX_PART_BYTES } from '../../packages/office-kernel/src/host.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import {
-  parseZip,
-  zipFromParts
-} from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { parseZip, zipFromParts } from '../../packages/office-kernel/src/zip.js';
 import { capture } from './host.js';
 import { testHost } from './host.js';
 

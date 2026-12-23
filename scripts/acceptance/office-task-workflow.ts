@@ -1,4 +1,4 @@
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

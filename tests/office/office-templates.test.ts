@@ -35,10 +35,7 @@ import {
 } from '../../packages/plugins/src/modules/office/template-catalog.js';
 import { templatePartFailures } from '../../packages/plugins/src/modules/office/evaluation.js';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import {
-  buildRenderTree,
-  type DisplayItem
-} from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+import { buildRenderTree, type DisplayItem } from '../../packages/office-kernel/src/render-tree.js';
 import { sqliteOfficeTemplateCatalog } from '../helpers/local-stores.js';
 
 const roots: string[] = [];
@@ -504,12 +501,7 @@ it('names shipped themes in Chinese and saves the current document as a template
     '结束'
   ]);
   const weeklyFile = new Uint8Array(
-    readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-        import.meta.url
-      )
-    )
+    readFileSync(new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url))
   );
   const weeklyDeck = openDocument(weeklyFile, {
     sha256: (data) => createHash('sha256').update(data).digest('hex'),
@@ -1066,10 +1058,7 @@ it('applies a saved Word or Excel theme as a new titled document', async () => {
     format: 'docx',
     kind: 'theme',
     bytes: readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
-        import.meta.url
-      )
+      new URL('../../packages/office-kernel/themes/briefing.docx', import.meta.url)
     ),
     manifestStatus: 'confirmed'
   });
@@ -1080,10 +1069,7 @@ it('applies a saved Word or Excel theme as a new titled document', async () => {
     format: 'xlsx',
     kind: 'theme',
     bytes: readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
-        import.meta.url
-      )
+      new URL('../../packages/office-kernel/themes/briefing.xlsx', import.meta.url)
     ),
     manifestStatus: 'confirmed'
   });
@@ -1156,10 +1142,7 @@ it('uses the same theme file for another format when that theme is the default',
     format: 'docx',
     kind: 'theme',
     bytes: readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
-        import.meta.url
-      )
+      new URL('../../packages/office-kernel/themes/briefing.docx', import.meta.url)
     ),
     manifestStatus: 'confirmed'
   });
@@ -1219,16 +1202,10 @@ it('recolors a shipped Word or Excel theme when create names a color variant', a
   const person = actor(newEntityId());
   const owner = { tenantId: person.tenantId, userId: 'system:office-templates' };
   const wordBytes = readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
-      import.meta.url
-    )
+    new URL('../../packages/office-kernel/themes/briefing.docx', import.meta.url)
   );
   const sheetBytes = readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
-      import.meta.url
-    )
+    new URL('../../packages/office-kernel/themes/briefing.xlsx', import.meta.url)
   );
   const word = await catalog.save({
     actor: owner,
@@ -1388,12 +1365,7 @@ it('does not pretend the template catalog is empty when it is not mounted', asyn
 it('duplicates a weekly template page on the same layout', () => {
   const host = createNodeHost();
   const opened = openDocument(
-    readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-        import.meta.url
-      )
-    ),
+    readFileSync(new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url)),
     host
   );
   const source = opened.model.slides[3];
@@ -1432,12 +1404,7 @@ it('records the layout of each weekly template page', () => {
   const manifest = JSON.parse(
     builtinTemplateManifest(
       'pptx',
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url))
     )
   ) as {
     pages: Array<{
@@ -1475,12 +1442,7 @@ it('records the layout of each weekly template page', () => {
       JSON.parse(
         builtinTemplateManifest(
           'pptx',
-          readFileSync(
-            new URL(
-              `../../packages/plugins/src/modules/office/kernel/templates/${name}`,
-              import.meta.url
-            )
-          )
+          readFileSync(new URL(`../../packages/office-kernel/templates/${name}`, import.meta.url))
         )
       ) as {
         pages: Array<{
@@ -1502,12 +1464,7 @@ it('records the layout of each weekly template page', () => {
   expect(manifest.pages.flatMap((page) => page.placeholders ?? [])).not.toContain('pic');
   expect(manifest.pages.every((page) => page.purpose === null)).toBe(true);
   const pitch = openDocument(
-    readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/pitch.pptx',
-        import.meta.url
-      )
-    ),
+    readFileSync(new URL('../../packages/office-kernel/templates/pitch.pptx', import.meta.url)),
     createNodeHost()
   );
   const pitchSlides = inspectDocument(pitch).slides;
@@ -1530,12 +1487,7 @@ it('records the layout of each weekly template page', () => {
     expect(
       inspectDocument(
         openDocument(
-          readFileSync(
-            new URL(
-              `../../packages/plugins/src/modules/office/kernel/templates/${name}`,
-              import.meta.url
-            )
-          ),
+          readFileSync(new URL(`../../packages/office-kernel/templates/${name}`, import.meta.url)),
           createNodeHost()
         )
       )
@@ -1554,10 +1506,7 @@ it('refreshes a shipped builtin when its file or manifest is newer and keeps con
   const person = actor(newEntityId());
   const owner = { tenantId: person.tenantId, userId: OFFICE_TEMPLATE_ACTOR };
   const weekly = readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-      import.meta.url
-    )
+    new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url)
   );
   const fresh = JSON.parse(builtinTemplateManifest('pptx', weekly)) as {
     pages: Array<{ order: number }>;
@@ -1596,12 +1545,7 @@ it('records Word numbering, cover paragraphs and headers in the template manifes
   const notice = JSON.parse(
     builtinTemplateManifest(
       'docx',
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/templates/notice.docx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/templates/notice.docx', import.meta.url))
     )
   ) as {
     styles: { styleId: string }[];
@@ -1634,12 +1578,7 @@ it('records Word numbering, cover paragraphs and headers in the template manifes
   const theme = JSON.parse(
     builtinTemplateManifest(
       'docx',
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.docx', import.meta.url))
     )
   ) as {
     cover: { style: string; text: string }[];
@@ -1832,12 +1771,7 @@ it('ships the summary template input range apart from formula cells', () => {
   const manifest = JSON.parse(
     builtinTemplateManifest(
       'xlsx',
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/templates/summary.xlsx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/templates/summary.xlsx', import.meta.url))
     )
   ) as {
     definedNames: { name: string; refersTo: string }[];
@@ -1872,12 +1806,7 @@ it('ships the summary template input range apart from formula cells', () => {
   const theme = JSON.parse(
     builtinTemplateManifest(
       'xlsx',
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.xlsx', import.meta.url))
     )
   ) as { styles?: { name: string }[] };
   expect(theme.styles?.map((style) => style.name)).toEqual([
@@ -1899,12 +1828,7 @@ it('ships the summary template input range apart from formula cells', () => {
 
 it('ships four numbering levels in the notice template', () => {
   const notice = new TextDecoder().decode(
-    readFileSync(
-      new URL(
-        '../../packages/plugins/src/modules/office/kernel/templates/notice.docx',
-        import.meta.url
-      )
-    )
+    readFileSync(new URL('../../packages/office-kernel/templates/notice.docx', import.meta.url))
   );
   expect(notice).toContain('numbering.xml');
   expect(notice).toContain('chineseCounting');
@@ -1931,12 +1855,7 @@ it('ships the direction of every gradient where Office and the renderer read it'
     items.flatMap((item) => (item.fill?.kind === 'gradient' ? [item.fill.angleDeg ?? 0] : []));
   for (const kind of ['pitch', 'weekly', 'special-report']) {
     const opened = openDocument(
-      readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/templates/${kind}.pptx`,
-          import.meta.url
-        )
-      ),
+      readFileSync(new URL(`../../packages/office-kernel/templates/${kind}.pptx`, import.meta.url)),
       host
     );
     const written = [...opened.parts]
@@ -1962,10 +1881,7 @@ it.each(['pitch', 'weekly', 'special-report'])(
   (template) => {
     const opened = openDocument(
       readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/templates/${template}.pptx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/templates/${template}.pptx`, import.meta.url)
       ),
       createNodeHost()
     );

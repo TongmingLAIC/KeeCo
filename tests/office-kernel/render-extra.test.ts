@@ -1,16 +1,12 @@
 import { expect, test } from 'vitest';
-import { parseEmbeddedFont } from '../../packages/plugins/src/modules/office/kernel/src/render-font.js';
-import { renderMetafile } from '../../packages/plugins/src/modules/office/kernel/src/render-metafile.js';
+import { parseEmbeddedFont } from '../../packages/office-kernel/src/render-font.js';
+import { renderMetafile } from '../../packages/office-kernel/src/render-metafile.js';
 import { designedPresentation } from './fixtures.js';
-import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import {
-  cssFontFamily,
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { openDocument } from '../../packages/office-kernel/src/document.js';
+import { cssFontFamily, displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
 import { testHost } from './host.js';
-import type { DisplayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import type { DisplayList } from '../../packages/office-kernel/src/render-tree.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 
 test('renders SVG-only Office picture extensions through embedded relationships', () => {
   const opened = openDocument(designedPresentation(), testHost);
