@@ -3,8 +3,13 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
+
+const count = (rows: number) =>
+  `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<${rows}) SELECT sum(x) FROM n`;
 
 it('keeps CPU-heavy SQLite work off the event loop and rejects excess queued work', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-queue-'));
@@ -76,6 +81,142 @@ it('recovers the OS owner lock and committed WAL after abrupt process death', as
   } finally {
     if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await db?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('serves later work after one request exceeds its deadline', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-deadline-'));
+  const db = await SqliteDatabase.open(join(directory, 'authority.db'), { requestDeadlineMs: 150 });
+  try {
+    await db.query('CREATE TABLE facts (value TEXT PRIMARY KEY)');
+    const token = await db.changeToken();
+    const slow = db.query(count(6_000_000));
+    const queued = db.query('SELECT 1');
+    await expect(slow).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+    await expect(queued).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+    await Promise.all([
+      db.query("INSERT INTO facts VALUES ('query')"),
+      db.transact((tx) => tx.run([{ sql: "INSERT INTO facts VALUES ('transaction')", params: [] }]))
+    ]);
+    expect((await db.query('SELECT value FROM facts ORDER BY value')).rows).toEqual([
+      { value: 'query' },
+      { value: 'transaction' }
+    ]);
+    expect((await db.changeToken()).split(':')[0]).not.toBe(token.split(':')[0]);
+
+    const interrupted = db.transact(async (tx) => {
+      await tx.run([{ sql: "INSERT INTO facts VALUES ('lost')", params: [] }]);
+      await tx.run([{ sql: count(6_000_000), params: [] }]).catch(() => undefined);
+      await tx.run([{ sql: "INSERT INTO facts VALUES ('late')", params: [] }]);
+    });
+    const waiting = db.query('SELECT count(*) AS total FROM facts');
+    await expect(interrupted).rejects.toMatchObject({ code: 'sqlite_transaction_ended' });
+    expect((await waiting).rows).toEqual([{ total: 2 }]);
+    const closing = db.query(count(6_000_000));
+    await expect(closing).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('gives a request its full deadline again after the host was suspended', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-suspend-'));
+  const db = await SqliteDatabase.open(join(directory, 'authority.db'), { requestDeadlineMs: 500 });
+  try {
+    const answer = db.query(count(1_500_000));
+    await new Promise((resolve) => setImmediate(resolve));
+    // Blocking the thread past the deadline expires the timer before the answer can be read.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000);
+    expect((await answer).rows).toHaveLength(1);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('refuses work while the database cannot be reopened, then resumes without a restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-reopen-'));
+  const filename = join(directory, 'authority.db');
+  const db = await SqliteDatabase.open(filename);
+  const blocker = new DatabaseSync(`${filename}.owner`);
+  const terminate = Worker.prototype.terminate;
+  const stops = vi.spyOn(Worker.prototype, 'terminate').mockImplementationOnce(async function (
+    this: Worker
+  ) {
+    const code = await terminate.call(this);
+    blocker.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+    return code;
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  try {
+    await db.query('CREATE TABLE facts (value TEXT PRIMARY KEY)');
+    const slow = db.query(count(3_000_000));
+    slow.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(slow).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+    const waiting = db.query('SELECT 1');
+    waiting.catch(() => undefined);
+    const write = db.transact((tx) => tx.run([{ sql: 'SELECT 1', params: [] }]));
+    write.catch(() => undefined);
+    // The second stop is the worker that could not take the owner lock.
+    await vi.waitUntil(() => stops.mock.calls.length === 2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(waiting).rejects.toMatchObject({ code: 'sqlite_owner_locked' });
+    await expect(write).rejects.toMatchObject({ code: 'sqlite_owner_locked' });
+    await expect(db.query('SELECT 1')).rejects.toMatchObject({ code: 'sqlite_owner_locked' });
+
+    blocker.close();
+    await vi.waitFor(() => db.query("INSERT INTO facts VALUES ('later')"), { timeout: 10_000 });
+    expect((await db.query('SELECT value FROM facts')).rows).toEqual([{ value: 'later' }]);
+  } finally {
+    vi.useRealTimers();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
+it('closes while the old connection will not stop, and leaves no connection behind', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-stuck-'));
+  const filename = join(directory, 'authority.db');
+  const db = await SqliteDatabase.open(filename);
+  let stop!: () => void;
+  const stuck = new Promise<void>((resolve) => (stop = resolve));
+  const terminate = Worker.prototype.terminate;
+  const spy = vi.spyOn(Worker.prototype, 'terminate').mockImplementationOnce(async function (
+    this: Worker
+  ) {
+    await stuck;
+    return terminate.call(this);
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  try {
+    const slow = db.query(count(3_000_000));
+    slow.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const closing = db.close();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await closing;
+    await expect(db.query('SELECT 1')).rejects.toMatchObject({ code: 'sqlite_owner_closed' });
+    vi.useRealTimers();
+    stop();
+    await spy.mock.results[0]!.value;
+    const reopened = await SqliteDatabase.open(filename);
+    expect((await reopened.query('SELECT 1 AS alive')).rows).toEqual([{ alive: 1 }]);
+    await reopened.close();
+  } finally {
+    vi.useRealTimers();
+    stop();
+    await db.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
