@@ -2228,6 +2228,23 @@ it('shows a sheet-structure constraint and rename lock change', () => {
   expect(text).not.toContain('［external_or_structured_references］');
 });
 
+it('localizes a PDF read-only code instead of leaking the raw code', () => {
+  // The PDF engine reports readOnlyCode encrypted/signed/unsupported/resource_budget;
+  // the change diff must name them like the PDF editor does, not print the code.
+  const before: OfficeInspectResult = { editable: true };
+  const after: OfficeInspectResult = {
+    editable: false,
+    readOnlyCode: 'signed',
+    readOnlyReason: '已签名 PDF 仅支持阅读，避免编辑破坏签名。'
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('已签名');
+  expect(text).not.toContain('只读原因码：signed');
+});
+
 it('shows the page-setup details beyond size and margins', () => {
   const before: OfficeInspectResult = {
     pageLayout: {
