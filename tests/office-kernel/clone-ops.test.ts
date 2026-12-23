@@ -14,7 +14,7 @@ const bytes = readFileSync(
 const source = openDocument(bytes, testHost);
 const view = inspectDocument(source);
 const table = view.slides[5]!.elements.find((e) => e.kind === 'table')!;
-const body = view.slides[3]!.elements.find((e) => e.name === 'Body 事项一')!;
+const body = view.slides[3]!.elements.find((e) => e.name === 'Body 存在问题')!;
 
 it('copies the native element beside its source, preserving styles and allocating a usable alias', () => {
   const batch = applyCommands(
@@ -50,7 +50,6 @@ it('copies the native element beside its source, preserving styles and allocatin
     yEmu: 75,
     text: '原生样式',
     fontSizePt: 13.25,
-    bold: true,
     textColor: body.textColor
   });
   expect(shapes[i]).toEqual(body);

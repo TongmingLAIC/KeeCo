@@ -17,7 +17,7 @@ interface TemplateLibraryCardProps {
 
 function CoverPages({ row, pages }: Pick<TemplateLibraryCardProps, 'row' | 'pages'>) {
   const [failed, setFailed] = useState<string[]>([]);
-  const { slides = [1, 2, 3] } = templateInfo(row);
+  const { slides = [1, 2, 3], portrait } = templateInfo(row);
   function paper(
     page: number | undefined,
     x: number,
@@ -62,7 +62,7 @@ function CoverPages({ row, pages }: Pick<TemplateLibraryCardProps, 'row' | 'page
       </>
     );
   }
-  if (row.format === 'docx') {
+  if (row.format === 'docx' || portrait) {
     return (
       <>
         {pages[1] ? paper(1, 12, 89, 185, -6, 0.88) : paper(undefined, 14, 86, 188, -6, 0.62)}

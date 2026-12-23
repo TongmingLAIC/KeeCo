@@ -118,9 +118,17 @@ function officialStyles() {
   );
 }
 
-function footer(even, official) {
-  const rp = fonts(official ? '宋体' : 'Arial') + `<w:sz w:val="${official ? 28 : 20}"/>`;
-  return `<w:ftr xmlns:w="${W}"><w:p><w:pPr><w:pStyle w:val="PageNumber"/><w:jc w:val="${even ? 'left' : 'right'}"/><w:ind w:left="280" w:right="280"/>${spacing(280)}</w:pPr>${run(official ? '— ' : '', rp)}<w:r><w:rPr>${rp}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(even ? '2' : '1', rp)}<w:r><w:fldChar w:fldCharType="end"/></w:r>${run(official ? ' —' : '', rp)}</w:p></w:ftr>`;
+function footer(even) {
+  const rp = fonts('宋体') + '<w:sz w:val="28"/>';
+  return `<w:ftr xmlns:w="${W}"><w:p><w:pPr><w:pStyle w:val="PageNumber"/><w:jc w:val="${even ? 'left' : 'right'}"/><w:ind w:left="280" w:right="280"/>${spacing(280)}</w:pPr>${run('— ', rp)}<w:r><w:rPr>${rp}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(even ? '2' : '1', rp)}<w:r><w:fldChar w:fldCharType="end"/></w:r>${run(' —', rp)}</w:p></w:ftr>`;
+}
+
+/** 第 X 页 共 Y 页, centred. */
+function plainFooter() {
+  const rp = fonts('微软雅黑') + '<w:sz w:val="18"/>';
+  const field = (name) =>
+    `<w:r><w:rPr>${rp}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr>${rp}</w:rPr><w:instrText xml:space="preserve"> ${name} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run('1', rp)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  return `<w:ftr xmlns:w="${W}"><w:p><w:pPr><w:pStyle w:val="PageNumber"/><w:jc w:val="center"/></w:pPr>${run('第 ', rp)}${field('PAGE')}${run(' 页　共 ', rp)}${field('NUMPAGES')}${run(' 页', rp)}</w:p></w:ftr>`;
 }
 
 function pack(body, styles, official, listNumbering = numbering(), brandHeaders = false) {
@@ -129,8 +137,8 @@ function pack(body, styles, official, listNumbering = numbering(), brandHeaders 
     'word/styles.xml': styles,
     'word/numbering.xml': listNumbering,
     'word/settings.xml': `<w:settings xmlns:w="${W}"><w:evenAndOddHeaders/><w:defaultTabStop w:val="640"/><w:updateFields w:val="true"/></w:settings>`,
-    'word/footer1.xml': footer(false, official),
-    'word/footer2.xml': footer(true, official)
+    'word/footer1.xml': official ? footer(false) : plainFooter(),
+    'word/footer2.xml': official ? footer(true) : plainFooter()
   };
   const types = {
     document: 'document.main',
@@ -185,11 +193,16 @@ function pack(body, styles, official, listNumbering = numbering(), brandHeaders 
 }
 
 /** Floating last-page imprint; its bottom is anchored to the text area's bottom. */
-function imprint() {
-  return `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="160" w:bottomFromText="0" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpX="0" w:tblpYSpec="bottom"/><w:tblW w:w="8844" w:type="dxa"/><w:tblBorders>${border('top', '000000', 8)}${border('bottom', '000000', 8)}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4422"/><w:gridCol w:w="4422"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="8844" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>${p('Imprint', '抄送：[抄送机关]。')}</w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="4422" w:type="dxa"/><w:tcBorders>${border('top', '000000', 6)}</w:tcBorders></w:tcPr>${p('Imprint', '[印发机关]')}</w:tc><w:tc><w:tcPr><w:tcW w:w="4422" w:type="dxa"/><w:tcBorders>${border('top', '000000', 6)}</w:tcBorders></w:tcPr>${p('Imprint', '[年]年[月]月[日]日印发', '<w:jc w:val="right"/>')}</w:tc></w:tr></w:tbl>${blank(20)}`;
+function imprint({
+  copies = '[抄送机关]',
+  printer = '[印发机关]',
+  printed = '[年]年[月]月[日]日'
+}) {
+  return `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="160" w:bottomFromText="0" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpX="0" w:tblpYSpec="bottom"/><w:tblW w:w="8844" w:type="dxa"/><w:tblBorders>${border('top', '000000', 8)}${border('bottom', '000000', 8)}</w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4422"/><w:gridCol w:w="4422"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="8844" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>${p('Imprint', `抄送：${copies}。`)}</w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="4422" w:type="dxa"/><w:tcBorders>${border('top', '000000', 6)}</w:tcBorders></w:tcPr>${p('Imprint', printer)}</w:tc><w:tc><w:tcPr><w:tcW w:w="4422" w:type="dxa"/><w:tcBorders>${border('top', '000000', 6)}</w:tcBorders></w:tcPr>${p('Imprint', `${printed}印发`, '<w:jc w:val="right"/>')}</w:tc></w:tr></w:tbl>${blank(20)}`;
 }
 
-export function officialDocument(kind) {
+/** `sample` replaces the prompts with example content for the gallery. */
+export function officialDocument(kind, sample = {}) {
   const specs = {
     notice: {
       title: '关于报送[材料名称]的通知',
@@ -240,16 +253,24 @@ export function officialDocument(kind) {
       close: '特此报告。'
     }
   };
-  const spec = specs[kind];
-  let number = p('DocumentNumber', '[机关代字]〔[年份]〕[序号]号');
+  const spec = { ...specs[kind], ...sample };
+  const {
+    agency = '[发文机关]',
+    reference = '[机关代字]〔[年份]〕[序号]号',
+    signer = '[姓名]',
+    recipient = '[主送机关]',
+    signature = '[发文机关署名]',
+    date = '[成文日期]'
+  } = sample;
+  let number = p('DocumentNumber', reference);
   if (kind !== 'notice')
-    number = `<w:p><w:pPr><w:pStyle w:val="DocumentNumber"/><w:jc w:val="left"/><w:ind w:left="320" w:right="320"/><w:tabs><w:tab w:val="right" w:pos="8204"/></w:tabs></w:pPr>${run('[机关代字]〔[年份]〕[序号]号')}<w:r><w:tab/></w:r>${run('签发人：')}${run('[姓名]', fonts('楷体'))}</w:p>`;
+    number = `<w:p><w:pPr><w:pStyle w:val="DocumentNumber"/><w:jc w:val="left"/><w:ind w:left="320" w:right="320"/><w:tabs><w:tab w:val="right" w:pos="8204"/></w:tabs></w:pPr>${run(reference)}<w:r><w:tab/></w:r>${run('签发人：')}${run(signer, fonts('楷体'))}</w:p>`;
   const body =
     blank(mm(35)) +
-    p('Letterhead', '[发文机关]文件') +
+    p('Letterhead', `${agency}文件`) +
     number +
     p('Title', spec.title) +
-    p('Recipient', '[主送机关]：') +
+    p('Recipient', `${recipient}：`) +
     p('Normal', spec.intro) +
     spec.sections
       .map(
@@ -259,138 +280,13 @@ export function officialDocument(kind) {
       )
       .join('') +
     (spec.close ? p('Normal', spec.close, '<w:keepNext/>') : '') +
-    p('Signature', '[发文机关署名]') +
-    p('Date', '[成文日期]') +
-    imprint();
+    p('Signature', signature) +
+    p('Date', date) +
+    imprint(sample);
   return pack(body, officialStyles(), true);
 }
 
-function reportStyles() {
-  return (
-    `<w:styles xmlns:w="${W}">` +
-    style(
-      'Normal',
-      '正文',
-      '宋体',
-      12,
-      spacing(440, 0, 160) + '<w:jc w:val="both"/>',
-      '<w:color w:val="243449"/>'
-    ) +
-    style('Spacer', '留白', '宋体', 1) +
-    style(
-      'Title',
-      '报告标题',
-      '黑体',
-      30,
-      spacing(900, 0, 360) + '<w:jc w:val="left"/><w:keepNext/>',
-      '<w:color w:val="193C48"/>'
-    ) +
-    style('Subtitle', '报告信息', '宋体', 13, spacing(480, 0, 220)) +
-    style(
-      'Heading1',
-      '章节标题',
-      '黑体',
-      21,
-      spacing(620, 0, 300) + '<w:keepNext/>',
-      '<w:color w:val="193C48"/>'
-    ) +
-    style(
-      'Heading2',
-      '小节标题',
-      '黑体',
-      14,
-      spacing(460, 220, 160) + '<w:keepNext/>',
-      '<w:color w:val="855032"/>'
-    ) +
-    style(
-      'Caption',
-      '来源与口径',
-      '宋体',
-      10,
-      spacing(320, 120, 160),
-      '<w:color w:val="52677C"/>'
-    ) +
-    style('TableText', '表格正文', '宋体', 11, spacing(340, 100, 100)) +
-    style('PageNumber', '页码', 'Arial', 10, spacing(280)) +
-    '</w:styles>'
-  );
-}
-
-function table(rows, widths, header = true) {
-  return `<w:tbl><w:tblPr><w:tblW w:w="9298" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${border('bottom', 'CED5DC', 4)}${border('insideH', 'CED5DC', 4)}</w:tblBorders><w:tblCellMar><w:top w:w="100" w:type="dxa"/><w:bottom w:w="100" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.map((row, i) => `<w:tr><w:trPr><w:cantSplit/>${header && i === 0 ? '<w:tblHeader/>' : ''}</w:trPr>${row.map((text, j) => `<w:tc><w:tcPr><w:tcW w:w="${widths[j]}" w:type="dxa"/><w:shd w:fill="${header && i === 0 ? '193C48' : i % 2 ? 'EAF1F0' : 'FFFFFF'}"/></w:tcPr><w:p><w:pPr><w:pStyle w:val="TableText"/></w:pPr>${run(text, header && i === 0 ? '<w:color w:val="FFFFFF"/><w:b/>' : '')}</w:p></w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`;
-}
-
-export function specialReportWord() {
-  const cue = (text) => p('Normal', text);
-  const sub = (index, text) => p('Heading2', `${['（一）', '（二）', '（三）'][index]}${text}`);
-  const cueRow = (cells) => cells.map((cell) => `[${cell}]`);
-  const body =
-    p('Subtitle', '报告单位　[单位名称]　·　报告日期　[日期]') +
-    p('Title', '[专项工作名称]\n专项工作进展报告') +
-    cue('[概述本期总体进展、未完成事项和需要协调的问题]') +
-    table(
-      [
-        ['报告周期', '[起止日期]'],
-        ['报送对象', '[单位或会议名称]'],
-        ['编制与复核', '[编制人]　／　[复核人]'],
-        ['数据截止', '[日期及时间]']
-      ],
-      [2350, 6948],
-      false
-    ) +
-    p('Heading1', '一、总体进展') +
-    cue('[说明计划总量、已完成数量和完成比例，并与上期比较]') +
-    table(
-      [
-        ['工作类别', '计划数量', '已完成', '未完成', '完成比例'],
-        cueRow(['工作类别', '数量', '数量', '数量', '比例']),
-        cueRow(['工作类别', '数量', '数量', '数量', '比例']),
-        cueRow(['工作类别', '数量', '数量', '数量', '比例']),
-        ['合计', ...cueRow(['数量', '数量', '数量', '比例'])]
-      ],
-      [2498, 1700, 1700, 1700, 1700]
-    ) +
-    p('Caption', '[数据来源：台账名称、版本和统计时点]') +
-    p('Heading1', '二、主要工作及成效') +
-    sub(0, '[工作事项]') +
-    cue('[说明开展的工作、完成情况和效果]') +
-    sub(1, '[工作事项]') +
-    cue('[说明开展的工作、完成情况和效果]') +
-    p('Heading1', '三、存在问题') +
-    cue('[说明未按计划完成的事项、原因和影响]') +
-    table(
-      [
-        ['问题', '原因', '处理措施', '责任方'],
-        cueRow(['问题', '原因', '处理措施', '责任方']),
-        cueRow(['问题', '原因', '处理措施', '责任方'])
-      ],
-      [2600, 2400, 2698, 1600]
-    ) +
-    p('Heading1', '四、下一步安排') +
-    table(
-      [
-        ['完成时间', '工作内容', '负责方', '交付物'],
-        cueRow(['时间', '工作内容', '负责方', '交付物']),
-        cueRow(['时间', '工作内容', '负责方', '交付物']),
-        cueRow(['时间', '工作内容', '负责方', '交付物'])
-      ],
-      [2000, 4298, 1500, 1500]
-    ) +
-    p('Heading1', '五、需协调事项') +
-    table(
-      [
-        ['事项', '需要的支持', '提请协调方', '期望完成时间'],
-        cueRow(['事项', '需要的支持', '协调方', '时间']),
-        cueRow(['事项', '需要的支持', '协调方', '时间'])
-      ],
-      [2400, 3298, 1800, 1800]
-    ) +
-    p('Heading1', '六、附件及数据来源') +
-    cue('[附件或台账名称、版本及存放位置]') +
-    cue('[附件或台账名称、版本及存放位置]') +
-    p('Caption', '编制人　[姓名]　　审核人　[姓名]　　报告日期　[日期]');
-  return pack(body, reportStyles(), false);
-}
-
-// Shared OPC and typography primitives for shipped Word assets.
-export { W, p, style, noIndent, spacing, pack, table };
+// Shared OPC and typography primitives for the other shipped Word assets.
+const packDocument = (body, styles, listNumbering, brandHeaders) =>
+  pack(body, styles, false, listNumbering, brandHeaders);
+export { W, border, p, packDocument, run, style };

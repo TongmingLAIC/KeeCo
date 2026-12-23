@@ -85,15 +85,17 @@ try {
   const search = gallery.getByPlaceholder('搜索模板名称或用途');
   await search.fill('会议纪要');
   await gallery.getByRole('link', { name: '查看项目会议纪要 Word' }).waitFor();
-  await search.fill('审批记录');
+  await search.fill('审批意见');
   const change = gallery.getByRole('link', { name: '查看项目变更申请单 Word' });
   await change.focus();
   await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: '项目变更申请单' }).waitFor();
   await page.getByRole('tab', { name: '正文节选' }).click();
-  await page.getByText('[写明申请变更的事项]', { exact: true }).waitFor();
+  await page
+    .getByText('[需返工的已完成工作，以及需相应更新的文件和合同]', { exact: true })
+    .waitFor();
   await page.getByRole('button', { name: '返回模板' }).click();
-  assert.equal(await search.inputValue(), '审批记录');
+  assert.equal(await search.inputValue(), '审批意见');
   assert.equal(await change.evaluate((el) => document.activeElement === el), true);
   report.checks.push(
     'Word use-case search opens its printed page and readable excerpt, then restores the query and focus'
@@ -107,15 +109,11 @@ try {
   await page.getByRole('button', { name: '返回模板' }).click();
   await search.fill('');
   await formats.getByRole('button', { name: 'Excel', exact: true }).click();
-  await gallery.getByRole('link', { name: '查看月度经营对比表 Excel' }).click();
+  await gallery.getByRole('link', { name: '查看月度经营分析表 Excel' }).click();
   await page.getByRole('tab', { name: '工作表节选' }).click();
-  const balance = page
-    .getByRole('row')
-    .filter({ has: page.getByRole('cell', { name: '经营结余', exact: true }) });
-  await balance
-    .getByRole('cell', { name: '毛利扣除经营费用，未计税费及利息。', exact: true })
-    .waitFor();
-  report.checks.push('Excel preview includes the closing-balance row and its formula note');
+  await page.getByRole('cell', { name: '预算完成率', exact: true }).waitFor();
+  await page.getByRole('cell', { name: '毛利', exact: true }).waitFor();
+  report.checks.push('Excel preview includes the column headings and the gross profit row');
   await page.getByRole('button', { name: '返回模板' }).click();
   await formats.getByRole('button', { name: 'PPT', exact: true }).click();
   const row = gallery.getByRole('link', { name: '查看周例会汇报 PPT' });
@@ -136,17 +134,17 @@ try {
   };
   page.on('request', watchPreview);
   await gallery.getByRole('link', { name: '查看方案提案 PPT' }).click();
-  const options = page.getByRole('button', { name: '第 4 页 · 方案对比', exact: true });
+  const options = page.getByRole('button', { name: '第 7 页 · 方案比选', exact: true });
   await options.focus();
   await page.keyboard.press('Enter');
   const printedPage = await page
-    .getByRole('img', { name: '第 4 页', exact: true })
+    .getByRole('img', { name: '第 7 页', exact: true })
     .evaluate(async (img) => {
       await img.decode();
       return { source: img.currentSrc, width: img.naturalWidth, height: img.naturalHeight };
     });
   page.off('request', watchPreview);
-  assert.match(new URL(printedPage.source).pathname, /\.page-4[^/]*\.jpg$/);
+  assert.match(new URL(printedPage.source).pathname, /\.page-7[^/]*\.jpg$/);
   assert.ok(printedPage.width > 0 && printedPage.height > 0);
   assert.deepEqual(previewRequests, []);
   await page
