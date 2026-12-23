@@ -49,12 +49,15 @@ describe('manual installer updates without a signed auto-install channel', () =>
     vi.useFakeTimers();
     const selected = entry();
     const check = vi.fn(async () => selected);
-    const open = vi.fn(async () => undefined);
+    const reveal = vi.fn(async () => undefined);
+    const open = vi.fn(async () => reveal);
+    const confirm = vi.fn(async () => false);
     const prepare = vi.fn();
     const controller = new DesktopUpdateController(
       '0.1.0-beta.4',
       null,
       vi.fn(),
+      confirm,
       prepare,
       vi.fn(),
       null,
@@ -73,9 +76,15 @@ describe('manual installer updates without a signed auto-install channel', () =>
       expect(prepare).not.toHaveBeenCalled();
       await controller.download();
       expect(open).toHaveBeenCalledExactlyOnceWith(selected, expect.any(Function));
-      expect(controller.snapshot().phase).toBe('available');
+      expect(controller.snapshot()).toMatchObject({ phase: 'available', percent: 100 });
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(reveal).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
       expect(check).toHaveBeenCalledTimes(2);
+      await controller.download();
+      expect(reveal).toHaveBeenCalledOnce();
+      expect(open).toHaveBeenCalledOnce();
+      expect(prepare).not.toHaveBeenCalled();
       controller.stop();
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
       expect(check).toHaveBeenCalledTimes(2);
@@ -86,11 +95,12 @@ describe('manual installer updates without a signed auto-install channel', () =>
   });
   it('recovers network and download failures without exposing internal errors', async () => {
     const check = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValue(entry());
-    const open = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValue(undefined);
+    const open = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValue(vi.fn());
     const controller = new DesktopUpdateController(
       '0.1.0-beta.4',
       null,
       vi.fn(),
+      vi.fn(async () => false),
       vi.fn(),
       vi.fn(),
       null,

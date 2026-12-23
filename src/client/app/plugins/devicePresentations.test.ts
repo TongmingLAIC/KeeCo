@@ -125,7 +125,7 @@ it('keeps browser paths and clipboard contents for the final phone confirmation'
 it.each(['android', 'ios'] as const)(
   'registers only owned %s operations for composer files',
   (platform) => {
-    const { sources, batches, inbox, saves } = deviceAttachments[platform];
+    const { sources, batches, inbox, saves, references } = deviceAttachments[platform];
     expect(sources).toMatchObject({
       file: { action: 'file.pick' },
       photos: { action: 'media.pick' },
@@ -139,5 +139,7 @@ it.each(['android', 'ios'] as const)(
     expect(batches.share?.action).toBe('file.share');
     expect(batches.export?.action).toBe('files.export');
     expect(saves).toEqual({ download: 'file.export', savePhoto: 'photo.save' });
+    expect(references.get('folder')?.action).toBe('folder.fetch');
+    expect(references.get('photo')?.action).toBe('photo.fetch');
   }
 );

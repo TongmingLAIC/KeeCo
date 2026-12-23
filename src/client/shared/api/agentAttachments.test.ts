@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  discardUnsentOriginal,
   downloadAgentAttachment,
   getAgentAttachment,
   getAgentAttachmentTextWindow,
@@ -27,6 +28,69 @@ describe('agent attachment API', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('uses a one-time file grant and never retries a denied or expired selection as an upload', async () => {
+    const token = 'fsel_' + 'a'.repeat(32);
+    const authorizeOriginal = vi
+      .fn()
+      .mockResolvedValueOnce({ token })
+      .mockRejectedValueOnce(new Error('local_file_denied'))
+      .mockResolvedValueOnce({ token });
+    vi.stubGlobal('keecoHost', {
+      version: 1,
+      getStatus: vi.fn(),
+      onStatus: vi.fn(),
+      localFiles: { authorizeOriginal }
+    });
+    const file = new File(['local text'], 'note.txt', { type: 'text/plain' });
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ id: 'original' }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'expired' } }, { status: 403 }));
+    expect(await uploadAgentAttachment(file)).toMatchObject({ id: 'original', originalFile: true });
+    expect(authorizeOriginal).toHaveBeenCalledWith(file);
+    await expect(uploadAgentAttachment(file)).rejects.toThrow('已取消文件授权');
+    await expect(uploadAgentAttachment(file)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchMock.mock.calls)
+      expect(JSON.parse(init.body)).toEqual({ originalToken: token, mediaType: 'text/plain' });
+    fetchMock.mockResolvedValueOnce(Response.json({ status: 'deleted' }));
+    await discardUnsentOriginal('original');
+    expect(String(fetchMock.mock.calls[2]![0])).toContain(
+      '/api/v1/artifacts/original?unreferencedOriginal=1'
+    );
+    expect(fetchMock.mock.calls[2]![1].method).toBe('DELETE');
+  });
+
+  it('only falls back to multipart when the desktop host confirms a memory-backed file', async () => {
+    const host = { version: 1, getStatus: vi.fn(), onStatus: vi.fn(), localFiles: {} };
+    vi.stubGlobal('keecoHost', host);
+    const file = new File(['pasted text'], 'paste.md');
+    await expect(uploadAgentAttachment(file)).rejects.toThrow('重启或更新');
+    expect(fetchMock).not.toHaveBeenCalled();
+    host.localFiles = { authorizeOriginal: vi.fn().mockResolvedValue(null) };
+    fetchMock.mockResolvedValueOnce(Response.json({ id: 'paste' }));
+    await expect(uploadAgentAttachment(file)).resolves.toEqual({ id: 'paste' });
+    expect(fetchMock.mock.calls[0]?.[1].body).toBeInstanceOf(FormData);
+  });
+
+  it('does not redeem a file grant if the caller stops during authorization', async () => {
+    const caller = new AbortController();
+    vi.stubGlobal('keecoHost', {
+      version: 1,
+      getStatus: vi.fn(),
+      onStatus: vi.fn(),
+      localFiles: {
+        authorizeOriginal: async () => {
+          caller.abort();
+          return { token: 'fsel_' + 'a'.repeat(32) };
+        }
+      }
+    });
+    await expect(
+      uploadAgentAttachment(new File(['test'], 'note.docx'), caller.signal)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('uploads one file as browser-owned multipart data', async () => {

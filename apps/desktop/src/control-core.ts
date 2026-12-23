@@ -1,4 +1,5 @@
 import {
+  desktopOriginalFileSchema,
   desktopWorkspaceFileSchema,
   nativeBrowserRequestSchema,
   meetingJoinUrl,
@@ -7,6 +8,7 @@ import {
   hostNetworkRoute,
   type DesktopFileDelivery,
   type DesktopFileReceipt,
+  type DesktopOriginalFile,
   type HostNetworkResolver,
   type MeetingLaunchReceipt,
   type SystemCalendarPort
@@ -50,8 +52,15 @@ export interface ControlVaultPort {
 }
 
 export interface ControlFileSelectionPort {
-  /** One-time: a token resolves at most once, then is forgotten. */
-  resolve(token: string): { path: string; name: string } | null;
+  /** Resolve consumes the selection. Only its pending native confirmation can remain. */
+  resolve(token: string):
+    | (Omit<DesktopOriginalFile, 'original'> & {
+        original?: DesktopOriginalFile['original'];
+      })
+    | null;
+  confirmOriginalFile?(token: string, active: () => boolean): Promise<DesktopOriginalFile | null>;
+  refreshOriginalFile?(file: DesktopOriginalFile): Promise<DesktopOriginalFile>;
+  readOriginalChunk?(file: DesktopOriginalFile, offset: number): Promise<Buffer>;
 }
 
 type CommitManagedFile = () => Promise<DesktopFileReceipt>;
@@ -236,6 +245,43 @@ export class HostControlSession {
           return await this.handleVaultRemove(envelope);
         case 'file.resolve':
           return this.handleFileResolve(envelope);
+        case 'file.confirmOriginal':
+        case 'file.refreshOriginal': {
+          const { file, token } = envelope.body;
+          try {
+            const approved =
+              envelope.op === 'file.confirmOriginal'
+                ? typeof token === 'string' &&
+                  /^fsel_[a-f0-9]{32}$/.test(token) &&
+                  (await this.options.files.confirmOriginalFile?.(token, () => !this.closed))
+                : await this.options.files.refreshOriginalFile?.(
+                    desktopOriginalFileSchema.parse(file)
+                  );
+            if (approved && !approved.pending && !this.closed)
+              return this.ok(envelope.id, desktopOriginalFileSchema.parse(approved));
+          } catch {
+            this.log('original_file_unavailable');
+          }
+          return this.ok(envelope.id, null);
+        }
+        case 'file.readOriginalChunk': {
+          const { offset, file } = envelope.body;
+          try {
+            if (this.options.files.readOriginalChunk && typeof offset === 'number') {
+              const bytes = await this.options.files.readOriginalChunk(
+                desktopOriginalFileSchema.parse(file),
+                offset
+              );
+              return this.ok(envelope.id, { offset, data: bytes.toString('base64') });
+            }
+          } catch {
+            this.log('original_file_unavailable');
+          }
+          return {
+            reply: this.error(envelope.id, 'original_file_unavailable', 'File is unavailable.'),
+            close: false
+          };
+        }
         case 'file.deliverManaged':
         case 'file.commitManaged':
           return this.handleManagedFile(envelope);
@@ -499,7 +545,12 @@ export class HostControlSession {
     if (resolved === null) {
       return this.ok(envelope.id, null);
     }
-    return this.ok(envelope.id, { path: resolved.path, name: resolved.name });
+    const { path, name, original, parent, pending, scopedGrant } = resolved;
+    return this.ok(envelope.id, {
+      path,
+      name,
+      ...(original && { original, parent, pending, scopedGrant })
+    });
   }
 
   private readKeyId(envelope: Envelope): string | { code: string; message: string } {

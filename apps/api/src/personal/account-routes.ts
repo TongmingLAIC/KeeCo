@@ -25,6 +25,7 @@ import { registerLocalAccountResources } from '../local-account-resources.js';
 import { mountLocalAgentAttachments } from '../local-agent-attachments.js';
 import { localDataGateway, localModelGovernance } from '../local-data-models.js';
 import { localFileArtifacts, readLocalReport } from '../local-file-artifacts.js';
+import { sqliteCommitFence } from '@keeco/storage';
 import { unavailableHostFeatures } from '../host-feature-availability.js';
 import { registerPeerConnectionRoutes } from '../peer-connections.js';
 import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
@@ -80,7 +81,14 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     service: artifacts,
     forRequest: (request, actor) => {
       const { admission, invocation } = requestFilesAuthority(request);
-      return localFileArtifacts(artifacts, meta, admission, invocation, actor);
+      return localFileArtifacts(
+        artifacts,
+        meta,
+        admission,
+        invocation,
+        actor,
+        d.originalFiles ? sqliteCommitFence(d.database) : undefined
+      );
     },
     withReportRead: (request, actor, id, read) => {
       const { admission, invocation } = requestFilesAuthority(request);
@@ -141,7 +149,8 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
           await d.synchronizePublishedAttachment?.(actor, id, async () => attachment.content);
           return consume({ ...result, id });
         }
-      )
+      ),
+    d.originalFiles?.reference.bind(d.originalFiles)
   );
   // /me (A05 desktop request): the frozen frontend's AuthContext probes
   // /api/center/v1/me (authApi.me) right after login; without it a logged-in
@@ -169,6 +178,10 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       ...(unified?.kind === 'local-owner' ? unified : {}),
       scope: { tenantId: actor.tenantId, userId: actor.userId },
       productSurface: 'application' as const,
+      defaultEnterpriseOrigin: config.personal?.defaultEnterpriseOrigin,
+      defaultEnterpriseName: config.personal?.defaultEnterpriseOrigin
+        ? config.personal.defaultEnterpriseName
+        : undefined,
       managementAvailable: false,
       roles: options.hostProfile === 'mobile' ? [] : ['system_admin'],
       unavailableFeatures: unavailableHostFeatures(app)

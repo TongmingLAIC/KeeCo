@@ -207,7 +207,8 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
         `SELECT
         COALESCE(sum(CASE WHEN status='available' OR (status IN ('failed','deleted') AND blob_key IS NOT NULL) THEN size_bytes ELSE 0 END),0) AS bytes,
         COALESCE(sum(CASE WHEN status IN ('uploading','verifying') THEN 1 ELSE 0 END),0) AS uploads
-        FROM artifacts WHERE (CAST(? AS TEXT) IS NULL OR tenant_id=?) AND (CAST(? AS TEXT) IS NULL OR created_by=?)`,
+        FROM artifacts WHERE (blob_key IS NULL OR blob_key NOT LIKE 'originals/%')
+          AND (CAST(? AS TEXT) IS NULL OR tenant_id=?) AND (CAST(? AS TEXT) IS NULL OR created_by=?)`,
         [tenantId, tenantId, createdBy, createdBy]
       )
     ).rows[0];
@@ -240,7 +241,7 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
   async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     const row = (
       await this.engine.query(
-        "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key>? ORDER BY blob_key LIMIT 1",
+        "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key>? AND blob_key NOT LIKE 'originals/%' ORDER BY blob_key LIMIT 1",
         [digest, afterKey]
       )
     ).rows[0];
@@ -286,6 +287,31 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
     ]);
     if (record) await this.binding.access?.({ tenantId, userId: record.createdBy }, id, false);
     return record;
+  }
+
+  /** The lookup tag only narrows candidates. The host must authenticate each grant. */
+  async *originalGrants(actor: { tenantId: string; userId: string }, tag: string) {
+    if (!/^[a-f0-9]{64}$/.test(tag)) throw new Error('invalid_original_tag');
+    let before = '';
+    for (;;) {
+      const page = await this.engine.query(
+        `SELECT id FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available'
+         AND blob_key LIKE 'originals/%' AND (blob_key LIKE ? OR blob_key NOT LIKE '%.%.%')
+         AND (?='' OR id<?) ORDER BY id DESC LIMIT 32`,
+        [actor.tenantId, actor.userId, `%.${tag}.%`, before, before]
+      );
+      for (const row of page.rows) {
+        before = String(row['id']);
+        const record = await this.get(actor.tenantId, before);
+        if (
+          record?.createdBy === actor.userId &&
+          record.status === 'available' &&
+          record.blobKey?.startsWith('originals/')
+        )
+          yield record;
+      }
+      if (page.rows.length < 32) return;
+    }
   }
 
   async getMany(tenantId: string, ids: readonly string[]): Promise<ArtifactRecord[]> {
@@ -351,7 +377,7 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
 
   findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
     return this.one(
-      `SELECT ${COLUMNS} FROM artifacts WHERE tenant_id=? AND digest=? AND status='available' ORDER BY created_at,id LIMIT 1`,
+      `SELECT ${COLUMNS} FROM artifacts WHERE tenant_id=? AND digest=? AND status='available' AND blob_key NOT LIKE 'originals/%' ORDER BY created_at,id LIMIT 1`,
       [tenantId, digest]
     );
   }

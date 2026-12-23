@@ -547,7 +547,26 @@ final class KeeDeviceData: KeeDeviceOperation {
   var reviewedMedia: (asset: PHAsset, preview: UIImage)?
 
   /// User approval is tied to the visible version, not just the library identifier.
-  func media(_ limit: Int) throws -> (Data, String, String) {
+  func media(_ limit: Int, previewOnly: Bool = false) throws -> (Data, String, String) {
+    if previewOnly {
+      guard !Thread.isMainThread, let asset, asset.mediaType == .image else { throw Failure.invalid }
+      let options = PHImageRequestOptions()
+      options.isSynchronous = true
+      options.isNetworkAccessAllowed = true
+      options.version = .current
+      options.deliveryMode = .highQualityFormat
+      options.resizeMode = .exact
+      let edge = CGFloat(Self.imageEdge(asset))
+      var image: UIImage?
+      PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: edge, height: edge),
+        contentMode: .aspectFit, options: options) { result, info in
+        guard info?[PHImageErrorKey] == nil, info?[PHImageCancelledKey] as? Bool != true,
+          info?[PHImageResultIsDegradedKey] as? Bool != true else { return }
+        image = result
+      }
+      guard let image else { throw Failure.refused("data_unavailable") }
+      reviewedMedia = (asset, image)
+    }
     guard let reviewed = reviewedMedia else { throw Failure.invalid }
     defer { reviewedMedia = nil }
     func currentAsset() throws -> PHAsset {

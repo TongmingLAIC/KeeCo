@@ -125,6 +125,18 @@ type DirectoryChanges = {
   diskFiles?: DiskFileChange[];
 };
 export type DirectoryObserver = {
+  readText?(
+    actor: Actor,
+    id: string,
+    disk: IndexedDiskEntry
+  ): Promise<{ preview: string; localDigest?: string } | undefined>;
+  writeText?(
+    actor: Actor,
+    id: string,
+    disk: IndexedDiskEntry,
+    expectedDigest: string,
+    text: string
+  ): Promise<{ localDigest: string; sizeBytes: number }>;
   apply(actor: Actor, changes: DirectoryChanges): Promise<void>;
   commitMove(from: string[], to: string[], commit: () => Promise<void>): Promise<void>;
   migrate(actor: Actor, sources: FileSource[]): Promise<void>;
@@ -687,6 +699,11 @@ export class SqlFileCatalog {
     );
     if (!found || (state.disk && !state.disk[key(input)]))
       throw new FileError(404, '文件不存在或不可访问');
+    const disk = state.disk?.[key(input)];
+    const local =
+      includePreview && input.kind === 'attachment' && disk
+        ? await this.directoryObserver?.readText?.(actor, input.id, disk)
+        : undefined;
     const revision =
       includePreview &&
       found.kind === 'document' &&
@@ -698,6 +715,7 @@ export class SqlFileCatalog {
         : undefined;
     return {
       ...found,
+      ...local,
       kind: input.kind,
       ...(revision
         ? {
@@ -707,6 +725,31 @@ export class SqlFileCatalog {
           }
         : {})
     };
+  }
+  async writeLocalText(actor: Actor, input: { id: string; expectedDigest: string; text: string }) {
+    const observer = this.directoryObserver;
+    if (!observer?.writeText) throw new FileError(403, '此设备不支持本机文件编辑。');
+    return this.engine.coordinate(this.lockKey(actor), async () => {
+      await this.syncDirectory(actor, true);
+      const { state, sources } = await this.snapshot(this.engine, actor, true);
+      const disk = state.disk?.['attachment:' + input.id];
+      if (
+        !disk ||
+        !this.entries(state, sources).some(
+          (entry) => entry.kind === 'attachment' && entry.id === input.id
+        )
+      )
+        throw new FileError(404, '本机文件不存在。');
+      const result = await observer.writeText!(
+        actor,
+        input.id,
+        disk,
+        input.expectedDigest,
+        input.text
+      );
+      await this.syncDirectory(actor, true);
+      return { id: input.id, ...result };
+    });
   }
   async search(actor: Actor, input: { query: string; take: number; titlesOnly?: true }) {
     if (this.directoryObserver) await this.recoverDirectory(actor);
@@ -723,18 +766,27 @@ export class SqlFileCatalog {
       } else if (
         !input.titlesOnly &&
         needle &&
-        entry.kind === 'document' &&
-        entry.sizeBytes <= 1048576 &&
-        ['text/plain', 'text/markdown'].includes(entry.mediaType)
+        entry.kind !== 'folder' &&
+        entry.sizeBytes <= 1048576
       ) {
-        const text = await (this.documentAccess ?? ((_actor, _operation, work) => work()))(
-          actor,
-          'read',
-          async () =>
-            new TextDecoder().decode(
-              (await this.documents.readDocument(actor, entry.id, 0)).content
-            )
-        );
+        const disk = state.disk?.[key(entry)];
+        let text: string | undefined;
+        if (entry.kind === 'attachment' && disk) {
+          text = (await this.directoryObserver?.readText?.(actor, entry.id, disk))?.preview;
+        } else if (
+          entry.kind === 'document' &&
+          ['text/plain', 'text/markdown'].includes(entry.mediaType)
+        ) {
+          text = await (this.documentAccess ?? ((_actor, _operation, work) => work()))(
+            actor,
+            'read',
+            async () =>
+              new TextDecoder().decode(
+                (await this.documents.readDocument(actor, entry.id, 0)).content
+              )
+          );
+        }
+        if (!text) continue;
         const position = text.toLocaleLowerCase().indexOf(needle);
         if (position >= 0)
           matches.push({
@@ -951,13 +1003,13 @@ export class SqlFileCatalog {
         copyFile: async (item, parentId, name) => {
           if (item.kind === 'document') return createDocument(parentId, name, item.id);
           const disk = state.disk?.[key(item)];
-          if (disk?.localOnly) {
+          if (disk && this.directoryObserver) {
             const id = newEntityId();
             const target = { id, kind: 'attachment' as const };
             const to = [...this.ancestorsOf(state, parentId).map((part) => part.name), name].join(
               '/'
             );
-            state.disk![key(target)] = { ...disk, path: to, identity: '' };
+            state.disk![key(target)] = { ...disk, path: to, identity: '', localOnly: true };
             place(target, parentId, name);
             diskFiles.push({ from: disk, to, copy: true });
             return target;

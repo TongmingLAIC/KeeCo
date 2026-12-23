@@ -1,12 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { i18n } from '../../shared/i18n';
 import SessionMessageText from './SessionMessageText';
 import { automationSignalSourceLabels } from '@keeco/contracts';
 import * as api from '../../shared/api/client';
 import * as attachments from '../../shared/api/agentAttachments';
 import * as sessionAccess from './SessionAccess';
+import * as host from '@keeco/shared/host/hostCapabilities';
+import * as device from '@keeco/shared/api/mobileDevice';
+import { isDeviceImage } from './sessionImageSources';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
 const workspaceImage = vi.hoisted(() => vi.fn());
@@ -102,6 +105,73 @@ describe('session answer formatting', () => {
     view.rerender(<SessionMessageText text={`[办公插件](${href}) \`${href}\``} />);
     expect(screen.queryByRole('link')).toBeNull();
     expect(view.container.textContent).toContain('办公插件');
+  });
+
+  it('passes a granted device file through router state only on click, keeping its path out of the URL', async () => {
+    const ref = '24f95f87-71c9-4e27-97ac-069971949f2a';
+    const path = '笔记/第 2 份 #1.txt';
+    const href = '#folder/' + ref + '/' + encodeURIComponent(path);
+    vi.spyOn(host, 'hostCapability').mockImplementation((key) => key === 'deviceActions');
+    const read = vi.spyOn(device, 'readDeviceFile');
+    const preview = vi.spyOn(device, 'readDeviceImagePreview');
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: <SessionMessageText text={'[记录](' + href + ') ![记录](' + href + ')'} />
+      },
+      { path: '/files', element: <div>Files</div> }
+    ]);
+    render(<RouterProvider router={router} />);
+    expect(router.state.location.pathname).toBe('/');
+    expect(read).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    expect(isDeviceImage(href)).toBe(false);
+    expect(isDeviceImage(href + '.jpg')).toBe(true);
+    const link = screen.getByRole('link', { name: '记录' });
+    expect(link.getAttribute('href')).toBe('/files?section=local');
+    fireEvent.click(link);
+    await screen.findByText('Files');
+    expect(router.state.location).toMatchObject({
+      pathname: '/files',
+      search: '?section=local',
+      hash: '',
+      state: { deviceFile: { ref, path } }
+    });
+    router.dispose();
+  });
+
+  it('keeps invalid, remote and unavailable device file links inert', () => {
+    const ref = '24f95f87-71c9-4e27-97ac-069971949f2a';
+    const base = '#folder/' + ref + '/';
+    const file = '[文档](' + base + 'note.txt)';
+    const show = (text: string) => (
+      <MemoryRouter>
+        <SessionMessageText text={text} />
+      </MemoryRouter>
+    );
+    const capability = vi
+      .spyOn(host, 'hostCapability')
+      .mockImplementation((key) => key === 'deviceActions');
+    const view = render(
+      show(
+        [
+          base + '..%2Fhidden.txt',
+          base + '%2Fabsolute.txt',
+          base + 'note.txt?extra=1',
+          base.replace('-4e27-', '-7e27-') + 'other.txt'
+        ]
+          .map((href) => '[无效](' + href + ')')
+          .join(' ')
+      )
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+    capability.mockReturnValue(false);
+    view.rerender(show(file));
+    expect(screen.queryByRole('link')).toBeNull();
+    capability.mockImplementation((key) => key === 'deviceActions');
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue({} as never);
+    view.rerender(show('远程 ' + file));
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('opens local file links only in their own catalog and never as a historical attachment', async () => {

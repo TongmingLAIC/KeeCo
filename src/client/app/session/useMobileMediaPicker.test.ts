@@ -5,6 +5,7 @@ import { useMobileMediaPicker } from './useMobileMediaPicker';
 
 vi.mock('@keeco/shared/host/hostCapabilities', () => ({ hostCapability: () => true }));
 const pick = vi.hoisted(() => vi.fn());
+const copy = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api/mobileDevice', () => ({
   describeMobileDevice: vi.fn(async () => ({
     shared: false,
@@ -17,14 +18,51 @@ vi.mock('../../shared/api/mobileDevice', () => ({
       'document.scan'
     ]
   })),
-  performMobileDeviceAction: pick
+  performMobileDeviceAction: pick,
+  importMobileFileCopy: copy
 }));
 
 afterEach(() => {
   cleanup();
   pick.mockReset();
+  copy.mockReset();
   vi.mocked(describeMobileDevice).mockReset();
   vi.restoreAllMocks();
+});
+
+it('offers a new copy picker only after a failed original grant and an explicit choice', async () => {
+  const imported = vi.fn();
+  pick.mockRejectedValueOnce(new Error('无法持续读取原件', { cause: 'file_original_unavailable' }));
+  copy.mockResolvedValueOnce({ status: 'completed', attachmentId: 'copied' });
+  const { result } = renderHook(() => useMobileMediaPicker(imported, false, 'draft-a'));
+  await waitFor(() => expect(result.current.selectFile).toBeTruthy());
+  expect(result.current.importCopy).toBeUndefined();
+  act(() => result.current.selectFile?.());
+  await waitFor(() => expect(result.current.importCopy).toBeTruthy());
+  expect(result.current.retry).toBeTruthy();
+  expect(copy).not.toHaveBeenCalled();
+  expect(imported).not.toHaveBeenCalled();
+  act(() => result.current.importCopy?.());
+  await waitFor(() => expect(imported).toHaveBeenCalledWith('copied'));
+  expect(copy).toHaveBeenCalledOnce();
+  expect(result.current.importCopy).toBeUndefined();
+});
+
+it('blocks a pending copy choice when only the photo picker is still granted', async () => {
+  pick.mockRejectedValueOnce(new Error('无法持续读取原件', { cause: 'file_original_unavailable' }));
+  const { result } = renderHook(() => useMobileMediaPicker(vi.fn(), false, 'draft-a'));
+  await waitFor(() => expect(result.current.selectFile).toBeTruthy());
+  act(() => result.current.selectFile?.());
+  await waitFor(() => expect(result.current.importCopy).toBeTruthy());
+  const revoked = result.current.importCopy!;
+  vi.mocked(describeMobileDevice).mockResolvedValueOnce({ actions: ['media.pick'], shared: false });
+  act(() => {
+    window.dispatchEvent(new Event('keeco-ui-plugins-changed'));
+  });
+  await waitFor(() => expect(result.current.importCopy).toBeUndefined());
+  act(revoked);
+  expect(copy).not.toHaveBeenCalled();
+  expect(pick).toHaveBeenCalledOnce();
 });
 
 it('retries the failed native picker only in its own draft and commits a replacement after import', async () => {
@@ -40,6 +78,7 @@ it('retries the failed native picker only in its own draft and commits a replace
   await waitFor(() => expect(result.current.selectFile).toBeTruthy());
   act(() => result.current.selectFile?.(replace));
   await waitFor(() => expect(result.current.error).toContain('16 MB'));
+  expect(result.current.importCopy).toBeUndefined();
   expect(replace).not.toHaveBeenCalled();
   rerender('draft-b');
   expect(result.current.error).toBe('');

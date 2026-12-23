@@ -131,8 +131,20 @@ export class PersonalFilesService {
           })),
           access: { manage: await this.canManage(invocation, actor), commands: true }
         })),
-      get: (actor: Actor, input: Parameters<SqlFileCatalog['get']>[1]) =>
-        call(actor, 'files.read', input, (catalog) => catalog.get(actor, input)),
+      get: (actor: Actor, input: Parameters<SqlFileCatalog['get']>[1], includePreview = true) =>
+        call(actor, 'files.read', input, async (catalog) => {
+          const entry = await catalog.get(actor, input, includePreview);
+          if (
+            entry.localDigest &&
+            (invocation.kind !== 'human' || !(await this.canManage(invocation, actor)))
+          )
+            delete entry.localDigest;
+          return entry;
+        }),
+      writeLocalText: (actor: Actor, input: Parameters<SqlFileCatalog['writeLocalText']>[1]) =>
+        call(actor, 'files.manage', { id: input.id, requiresRead: true }, (catalog) =>
+          catalog.writeLocalText(actor, input)
+        ),
       createFolder: (actor: Actor, input: Parameters<SqlFileCatalog['createFolder']>[1]) =>
         call(
           actor,

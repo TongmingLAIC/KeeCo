@@ -2547,6 +2547,7 @@ function SessionComposerContent({
               message={mobileMedia.error}
               resumeImport={mobileMedia.unfinished}
               onRetry={mobileMedia.retry}
+              onImportCopy={mobileMedia.importCopy}
               onRemove={mobileMedia.dismiss}
             />
           ) : null}
@@ -2590,6 +2591,15 @@ function SessionComposerContent({
                       onClick={mobileMedia.retry}
                     >
                       {interfaceCopy('重试')}
+                    </ControlButton>
+                  )}
+                  {mobileMedia.importCopy && (
+                    <ControlButton
+                      htmlType="button"
+                      className="sess-text-button"
+                      onClick={mobileMedia.importCopy}
+                    >
+                      {interfaceCopy('导入副本')}
                     </ControlButton>
                   )}
                   <ControlButton

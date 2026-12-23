@@ -13,6 +13,9 @@ export interface TrustedFileFacility {
       | 'discard'
       | 'list'
       | 'info'
+      | 'workspace.supported'
+      | 'workspace.prepare'
+      | 'workspace.discard'
       | 'dispose',
     payload: string
   ): string;

@@ -17,7 +17,7 @@
 // way to reach `electron`, and the `require` free variable is the sandbox's
 // own, not Node's. Both rules are therefore disabled for this one line.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const CHANNELS = Object.freeze({
   startupAction: 'keeco-host:startup-action',
@@ -50,6 +50,7 @@ const CHANNELS = Object.freeze({
   chooseDataRoot: 'keeco-host:choose-data-root',
   revealDataRoot: 'keeco-host:reveal-data-root',
   chooseLocalFolder: 'keeco-host:choose-local-folder',
+  authorizeOriginal: 'keeco-host:authorize-original',
   listLocalFolder: 'keeco-host:list-local-folder',
   listLocalFolderPage: 'keeco-host:list-local-folder-page',
   trustLocalFolder: 'keeco-host:trust-local-folder',
@@ -74,6 +75,20 @@ function sanitizePickOptions(options) {
 }
 
 const localFiles = {
+  authorizeOriginal: async (file) => {
+    const path = webUtils.getPathForFile(file);
+    if (path === '') return null;
+    const { name, size, lastModified } = file;
+    const result = await ipcRenderer.invoke(CHANNELS.authorizeOriginal, {
+      path,
+      name,
+      size,
+      lastModified
+    });
+    if (typeof result?.token !== 'string' || !/^fsel_[a-f0-9]{32}$/.test(result.token))
+      throw new Error('local_files_unavailable');
+    return { token: result.token };
+  },
   read: (token, parts) => ipcRenderer.invoke(CHANNELS.readLocalFile, token, parts),
   ...(process.platform === 'darwin'
     ? {

@@ -15,7 +15,11 @@ import {
   macStoreManifestSchema,
   macStoreManifestUrl,
   mobileBuildSchema,
-  mobileUpdateManifestSchema
+  mobileUpdateManifestSchema,
+  parseReleaseHistory,
+  releaseHistoryMaxBytes,
+  releaseHistoryMaxRecords,
+  releaseHistoryTargetKey
 } from '../../packages/contracts/src/download-publisher.ts';
 import { inspectAndroidApk, stageAndroidApk, verifyAndroidRelease } from './android-channel.mjs';
 import { publishChannel } from './channel-storage.mjs';
@@ -241,6 +245,52 @@ async function desktopRelease(plan, privateKey, read, updates, assets) {
   for (const { name, data } of release.feeds) updates.set(name, data);
   for (const asset of release.assets)
     assets.push({ ...asset, directories: ['desktop', 'v' + plan.desktop.version] });
+  return [...release.downloads, ...release.linux];
+}
+
+function releaseHistory(plan, previous, desktop, updates) {
+  const now = new Date().toISOString();
+  const targets = new Map();
+  function add({ version, build, notes, publishedAt }, download) {
+    const key = releaseHistoryTargetKey({ version, build }, download);
+    targets.set(key, {
+      publishedAt: targets.get(key)?.publishedAt ?? publishedAt ?? now,
+      version,
+      ...(build && { build }),
+      ...(notes && { notes }),
+      download
+    });
+  }
+  if (previous) {
+    for (const record of parseReleaseHistory(previous, plan))
+      for (const download of record.downloads) add(record, download);
+  }
+  for (const item of desktop) {
+    const { platform, arch, url, pkg } = item;
+    const format = item.format ?? (platform === 'darwin' ? 'dmg' : 'exe');
+    add(item, { platform, arch, format, url });
+    if (pkg) add(item, { platform, arch, format: 'pkg', url: pkg.url });
+  }
+  for (const platform of ['android', 'ios', 'macos']) {
+    const item = updates.get(platform + '.json');
+    if (!item) continue;
+    if (platform === 'android')
+      add(item, { platform, format: 'apk', url: plan.origin + item.path });
+    else add(item, { platform, format: 'store', url: item.url });
+  }
+  const groups = new Map();
+  for (const { download, ...record } of targets.values()) {
+    const key = JSON.stringify(record);
+    if (!groups.has(key)) groups.set(key, { ...record, downloads: [] });
+    groups.get(key).downloads.push(download);
+  }
+  const records = [...groups.values()]
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, releaseHistoryMaxRecords);
+  const history = { schemaVersion: 1, channel: plan.channel, records };
+  while (Buffer.byteLength(JSON.stringify(history)) + 1 > releaseHistoryMaxBytes) records.pop();
+  parseReleaseHistory(history, plan);
+  return history;
 }
 
 function compareBuild(a, b) {
@@ -380,9 +430,12 @@ export async function publishUpdates({
         const { version, build, url } = plan[platform];
         platformManifest(plan, platform, { version, build, url }, read, updates);
       }
-      if (plan.desktop) await desktopRelease(plan, privateKey, read, updates, assets);
+      const desktop = plan.desktop
+        ? await desktopRelease(plan, privateKey, read, updates, assets)
+        : [];
       const verifyAndroid =
         plan.android && (await androidRelease(plan, work, read, updates, assets));
+      updates.set('history.json', releaseHistory(plan, read('history.json'), desktop, updates));
       await validateAssets?.(assets);
       return {
         updates,

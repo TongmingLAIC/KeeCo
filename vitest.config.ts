@@ -29,6 +29,7 @@ const resolve = {
 // mkdtemp roots, listen(0) ports) and safe to run in parallel.
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
+  'tests/interaction/optional-integrations.test.ts',
   'tests/feishu-permissions-browser.test.ts',
   'tests/session-plan-execution.test.ts',
   'tests/conditional-finish-execution.test.ts',

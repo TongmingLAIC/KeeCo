@@ -12,6 +12,7 @@ import {
   filePreviewKind
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import type { FileEntry } from './FileEntries';
+import { LocalTextPreview } from './LocalTextPreview';
 
 export function filePreviewPresentation(entry: FileEntry) {
   const kind = filePreviewKind(entry.name, entry.mediaType);
@@ -38,6 +39,7 @@ export function useFilePreviewRead(
       entry.kind,
       entry.id,
       entry.version,
+      entry.localDigest,
       entry.updatedAt,
       entry.name,
       entry.mediaType,
@@ -90,7 +92,7 @@ export function FilePreviewContent({
   registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
   actionsContainer?: HTMLElement | null;
 }) {
-  const { inlineSource, editorView: Editor } = filePreviewPresentation(entry);
+  const { inlineSource, editorView: Editor, kind } = filePreviewPresentation(entry);
   const { id, localFile } = entry;
   const loadBlob = useCallback(
     (signal: AbortSignal) =>
@@ -103,6 +105,22 @@ export function FilePreviewContent({
             : readAgentAttachmentBlob(id, signal, 100 * 1024 * 1024),
     [id, localFile, entry.mediaType, entry.preview, inlineSource, readBlob]
   );
+  if (
+    entry.kind === 'attachment' &&
+    localFile &&
+    !readBlob &&
+    purpose === 'file' &&
+    ['text', 'markdown', 'html', 'table'].includes(kind)
+  )
+    return (
+      <LocalTextPreview
+        entry={entry}
+        registerCloseGuard={registerCloseGuard}
+        actionsContainer={actionsContainer}
+        onRead={onRead}
+        onFailure={onFailure}
+      />
+    );
   return Editor && !readBlob ? (
     <Suspense
       fallback={

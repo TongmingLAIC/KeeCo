@@ -37,12 +37,14 @@ export function MobileAttachmentError({
   message,
   resumeImport,
   onRetry,
+  onImportCopy,
   onRemove
 }: {
   item?: AgentInputComposerAttachment;
   message: string;
   resumeImport?: boolean;
   onRetry: (() => void) | undefined;
+  onImportCopy?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
 }) {
   const target = useContext(MobileComposerDraftTarget);
@@ -63,6 +65,11 @@ export function MobileAttachmentError({
       {onRetry && (
         <button type="button" onClick={onRetry}>
           {interfaceCopy(resumeImport ? '重试' : '重新选择文件')}
+        </button>
+      )}
+      {onImportCopy && (
+        <button type="button" onClick={onImportCopy}>
+          {interfaceCopy('导入副本')}
         </button>
       )}
       {onRemove && (

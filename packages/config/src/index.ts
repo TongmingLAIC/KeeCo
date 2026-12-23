@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
+import { defaultEnterpriseNameSchema } from './default-enterprise.js';
 import { evaluationKeys } from './evaluation-keys.generated.js';
 import { PlatformPluginConfiguration } from './plugin-configuration.js';
 import { calendarProductAppsSchema, mailProductAppsSchema } from './desktop-product-apps.js';
@@ -1306,6 +1307,8 @@ export const configSchema = z.strictObject({
   personal: z
     .strictObject({
       codingSandbox: z.enum(['auto', 'native', 'docker']).optional(),
+      defaultEnterpriseOrigin: downloadPublisherSchema.shape.origin.max(2048).optional(),
+      defaultEnterpriseName: defaultEnterpriseNameSchema.optional(),
       dataRoot: z
         .string()
         .trim()
@@ -1511,6 +1514,10 @@ export const configSchema = z.strictObject({
           noProxy: z.string().trim().max(4096).default('')
         })
         .optional()
+    })
+    .refine((value) => !value.defaultEnterpriseName || !!value.defaultEnterpriseOrigin, {
+      path: ['defaultEnterpriseName'],
+      message: 'personal.defaultEnterpriseName requires personal.defaultEnterpriseOrigin'
     })
     .nullable()
     .default(null)

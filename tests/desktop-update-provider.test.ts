@@ -4,11 +4,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import updaterModule from 'electron-updater';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createDesktopUpdates } from '../apps/desktop/src/updates.js';
+import { createDesktopUpdates, downloadedUpdateDialog } from '../apps/desktop/src/updates.js';
 import { SignedUpdateProvider } from '../apps/desktop/src/signed-update-provider.js';
 import type { DesktopUpdateConfig } from '../apps/desktop/src/update-feed.js';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('defaults to later on Enter or Escape and only offers restart for automatic installation', () => {
+  expect(downloadedUpdateDialog({ mode: 'automatic', version: '1.2.0' }, 'zh-CN')).toMatchObject({
+    message: '新版本 1.2.0 已下载',
+    buttons: ['重启更新', '稍后'],
+    defaultId: 1,
+    cancelId: 1
+  });
+  expect(downloadedUpdateDialog({ mode: 'manual', version: '1.2.0' }, 'en-US')).toMatchObject({
+    buttons: ['Show Installer', 'Later'],
+    defaultId: 1,
+    cancelId: 1
+  });
+});
 
 it('never polls or downloads the DMG channel for an Apple-distributed desktop app', async () => {
   const fetcher = vi.fn();
@@ -21,6 +35,7 @@ it('never polls or downloads the DMG channel for an Apple-distributed desktop ap
     appleStore: true,
     resources: '/unused',
     changed: vi.fn(),
+    confirmDownloaded: vi.fn(),
     prepareInstall: vi.fn(),
     recoverInstall: vi.fn(),
     downloadInstaller: download
@@ -71,6 +86,7 @@ it.each([
         resources,
         openAppleStore,
         changed: vi.fn(),
+        confirmDownloaded: vi.fn(),
         prepareInstall: vi.fn(),
         recoverInstall: vi.fn(),
         downloadInstaller
@@ -112,6 +128,7 @@ it('enables manual checks only with a bundled publisher and no signed channel co
     acceptance: false,
     resources,
     changed: vi.fn(),
+    confirmDownloaded: vi.fn(),
     prepareInstall: vi.fn(),
     recoverInstall: vi.fn(),
     downloadInstaller: vi.fn()

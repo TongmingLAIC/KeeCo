@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { Button, StatusNotice } from '@keeco/components/basic';
 import { readLocalFileEntry } from '@keeco/shared/api/localCatalog';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
@@ -6,6 +7,21 @@ import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useFileOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import { useRemoteSession } from './SessionAccess';
+import { deviceFileReference } from './sessionImageSources';
+import { localFilesHref } from '../workspace/materialSections';
+
+export function DeviceFileLink({ href, children }: { href: string; children: ReactNode }) {
+  const remote = useRemoteSession();
+  const routed = useInRouterContext();
+  if (remote || !routed || !hostCapability('deviceActions')) return children;
+  const deviceFile = deviceFileReference(href);
+  if (!deviceFile) return children;
+  return (
+    <Link to={localFilesHref} state={{ deviceFile }}>
+      {children}
+    </Link>
+  );
+}
 
 export function LocalFileLink({ id, children }: { id: string; children: ReactNode }) {
   const remote = useRemoteSession();

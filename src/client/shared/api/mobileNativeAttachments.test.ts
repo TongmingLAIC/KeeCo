@@ -131,6 +131,7 @@ it.each([
   async (mediaType, status, textExtractionStatus, nativeInputReady) => {
     const metadata = {
       artifactId: id,
+      originalFile: true,
       digest: 'digest',
       mediaType,
       name: '文档',

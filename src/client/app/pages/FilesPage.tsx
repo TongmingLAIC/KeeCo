@@ -11,6 +11,7 @@ import { filePanel, fileSections, materialSection } from '../workspace/materialS
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
+import { MobileLocalFilesBrowser } from '../workspace/MobileLocalFilesBrowser';
 import { LocalFilesBrowser } from '../workspace/LocalFilesBrowser';
 import '../desktop/DesktopHome.css';
 import '../workspace/WorkspaceAppPanels.css';
@@ -23,6 +24,7 @@ export default function FilesPage() {
   const signedIn = status === 'authenticated';
   const section = materialSection(location.pathname, location.search);
   const directory = fileSections.find((item) => item.key === section);
+  const mobileFiles = section === 'local' && hostCapability('deviceActions');
   const panel = filePanel(section);
   const grouped = Boolean(panel?.navigationGroups?.length);
   const panelKey = JSON.stringify([
@@ -62,7 +64,7 @@ export default function FilesPage() {
             directory && {
               id: directory.key,
               navigationKey: grouped ? location.key : undefined,
-              title: interfaceCopy(directory.label)
+              title: interfaceCopy(mobileFiles ? '本机文件' : directory.label)
             }
           }
         >
@@ -72,6 +74,13 @@ export default function FilesPage() {
           >
             {section === 'self' ? (
               <PersonalFilesBrowser catalog />
+            ) : mobileFiles ? (
+              <MobileLocalFilesBrowser
+                key={JSON.stringify([
+                  authSubjectId(user),
+                  location.state?.deviceFile && location.key
+                ])}
+              />
             ) : section === 'local' ? (
               <LocalFilesBrowser />
             ) : (

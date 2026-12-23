@@ -35,7 +35,7 @@ function missingSource(error: NodeJS.ErrnoException) {
   throw error;
 }
 
-function within(parent: string, child: string) {
+export function within(parent: string, child: string) {
   const path = relative(parent, child);
   return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
 }
@@ -69,6 +69,35 @@ const protectedRoots = [
   '/programdata'
 ];
 
+export function inDefaultWorkspace(dataRoot: string, path: string) {
+  const slug = relative(join(dataRoot, 'workspaces'), path).split(sep)[0] ?? '';
+  return (
+    slug.length <= 100 &&
+    /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/u.test(slug) &&
+    !/[. ]$/u.test(slug) &&
+    !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(slug)
+  );
+}
+
+export function privateDesktopPath(root: string, dataRoot?: string, allowArtifacts = false) {
+  const fromVolume = root
+    .replace(/^[a-z]:/iu, '')
+    .split(sep)
+    .join('/')
+    .toLowerCase();
+  const managed =
+    dataRoot &&
+    (inDefaultWorkspace(dataRoot, root) ||
+      (allowArtifacts && within(join(dataRoot, 'artifacts'), root)));
+  return (
+    !isAbsolute(root) ||
+    root.startsWith('\\\\') ||
+    dirname(root) === root ||
+    protectedRoots.some((path) => fromVolume === path || fromVolume.startsWith(path + '/')) ||
+    (managed ? relative(dataRoot, root) : root).split(sep).some(privateSegment)
+  );
+}
+
 async function workspaceDocument(
   host: FileHost,
   proof: DesktopWorkspaceFile,
@@ -77,20 +106,12 @@ async function workspaceDocument(
 ) {
   const { root } = proof;
   const data = await realpath(host.root);
-  const fromVolume = root
-    .replace(/^[a-z]:/iu, '')
-    .split(sep)
-    .join('/')
-    .toLowerCase();
+  const managed = dirname(root) === join(data, 'workspaces') && inDefaultWorkspace(data, root);
   if (
-    !isAbsolute(root) ||
-    root.startsWith('\\\\') ||
-    dirname(root) === root ||
+    privateDesktopPath(root, data) ||
     within(root, homedir()) ||
     within(root, data) ||
-    within(data, root) ||
-    protectedRoots.some((path) => fromVolume === path || fromVolume.startsWith(path + '/')) ||
-    root.split(sep).some(privateSegment) ||
+    (within(data, root) && !managed) ||
     parts.some((part) => privateSegment(part) || /[\\:*?"<>|]|[. ]$/u.test(part))
   )
     throw new Error('local_path_invalid');

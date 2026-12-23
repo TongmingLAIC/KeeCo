@@ -21,7 +21,7 @@ export {
   artifactsTable,
   openSqliteArtifactMetaStore
 } from './sql-store.js';
-export { ArtifactService, type ArtifactLimits } from './service.js';
+export { ArtifactService, type ArtifactLimits, type OriginalFileAccess } from './service.js';
 // Stage A reference protection: retain/release lifecycle that keeps
 // artifact bytes alive while Sessions/Runs still reference them.
 export * from './references.js';

@@ -24,7 +24,9 @@ export interface ArtifactRouteOptions {
   forRequest?: (
     request: FastifyRequest,
     actor: ArtifactActor
-  ) => Pick<ArtifactService, 'put' | 'get' | 'list' | 'remove' | 'openReader'>;
+  ) => Pick<ArtifactService, 'put' | 'get' | 'list' | 'remove' | 'openReader'> & {
+    revokeOriginal?(id: string): Promise<boolean>;
+  };
   resolveActor: (request: FastifyRequest) => ArtifactActor | Promise<ArtifactActor>;
 }
 
@@ -247,9 +249,28 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
 
   app.delete('/api/v1/artifacts/:artifactId', async (request, reply) => {
     const who = await resolveActor(request);
-    const service = options.forRequest?.(request, who) ?? options.service;
+    const scoped = options.forRequest?.(request, who);
+    const service = scoped ?? options.service;
     const { artifactId } = request.params as { artifactId: string };
     try {
+      const query = request.query as Record<string, unknown>;
+      if ('unreferencedOriginal' in query) {
+        if (
+          query.unreferencedOriginal !== '1' ||
+          Object.keys(query).length !== 1 ||
+          !scoped?.revokeOriginal
+        )
+          throw new ArtifactError('artifact_not_found', 'Artifact not found');
+        if (!(await scoped.revokeOriginal(artifactId)))
+          return fail(
+            reply,
+            request,
+            409,
+            'artifact_retained',
+            '文件已被使用，保留了原件读取权限。'
+          );
+        return { artifactId, status: 'deleted' };
+      }
       const record = await service.get(who.tenantId, artifactId);
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
         throw new ArtifactError('artifact_not_found', 'Artifact not found');
