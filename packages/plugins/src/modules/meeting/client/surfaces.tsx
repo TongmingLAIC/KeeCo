@@ -44,6 +44,7 @@ import {
   MEETING_WHISPER_LIMITS,
   MEETING_WHISPER_POLICY,
   meetingCaptureIssueLabel,
+  meetingResearchStatusLabel,
   meetingSceneLabel,
   meetingWhisperKindLabel,
   meetingWhisperLevelLabel,
@@ -565,6 +566,14 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
                 onChange={(enabled) => void m.setResearch(enabled)}
               />
               <span>仅使用本会话内容和附件，可能产生模型费用。</span>
+              {/* The backend projects follow-up status on every read; show its
+                  progress rather than reducing follow-up to an on/off switch. */}
+              {m.record.research?.enabled && m.record.research.status ? (
+                <span role="status">
+                  {interfaceCopy('跟进状态')} ·{' '}
+                  {meetingResearchStatusLabel(m.record.research.status)}
+                </span>
+              ) : null}
               {m.researchError ? (
                 <StatusNotice as="span" tone="error" role="alert">
                   {m.researchError}
@@ -1105,6 +1114,25 @@ function MeetingRecordContent({
                 label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
               }))}
             />
+            {archived ? (
+              // The export names each revision's model, call and transcript
+              // coverage; the history pane must not drop them either.
+              <p className="sess-meeting-muted">
+                {interfaceCopy('模型 {{v0}}', { v0: archived.modelId })}
+                {' · '}
+                {interfaceCopy('调用 {{v0}}', { v0: archived.callId })}
+                {' · '}
+                {interfaceCopy('转写 1–{{v0}}', { v0: String(archived.through) })}
+                {archived.captureIssues.length
+                  ? ' · ' +
+                    interfaceCopy('采集中断 {{v0}} 次', {
+                      v0: String(archived.captureIssues.length)
+                    }) +
+                    ' · ' +
+                    meetingCaptureIssueLabel(archived.captureIssues[0]!.reason)
+                  : ''}
+              </p>
+            ) : null}
             {historyLoading ? <ContentState busy title={'正在读取整理记录…'} /> : null}
             {historyError ? (
               <StatusNotice as="p" tone="error" role="alert">
@@ -1132,6 +1160,16 @@ function MeetingRecordContent({
               >
                 {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
               </StatusNotice>
+            ) : null}
+            {tab === 'notes' &&
+            value &&
+            value.sources.length > 0 &&
+            value.processedThrough < value.sources.length ? (
+              // The export names 已整理 X/Y 段; the live notes must not imply the
+              // whole transcript is summarized while segments remain unprocessed.
+              <p className="sess-meeting-muted">
+                已整理 {value.processedThrough}/{value.sources.length} 段
+              </p>
             ) : null}
             {section('notes', '核心内容', shownDigest?.overview ?? [], { core: true })}
             {section('decisions', '已定事项', shownDigest?.decisions ?? [], {

@@ -1390,6 +1390,10 @@ export function TraceSpanDetail({
                 { label: '上级步骤', value: parent ? spanLink(parent) : null },
                 { label: '开始时间', value: formatDateTime(span.startedAt) },
                 {
+                  label: '完成时间',
+                  value: span.endedAt ? formatDateTime(span.endedAt) : '未完成或未记录'
+                },
+                {
                   label: '持续时间',
                   value: formatSpanDuration(timing?.durationMs ?? span.durationMs)
                 },
@@ -1673,6 +1677,12 @@ function LLMCaptureSummary({ summary }: { summary: GatewayLLMCaptureSummary }) {
           value: `请求 ${formatByteCount(summary.requestBytes)} · 响应 ${formatByteCount(summary.responseBytes)}${
             summary.responseChunks ? ` · ${summary.responseChunks} 个响应分片` : ''
           }`
+        },
+        // The trace archive records when the capture finished; a completed capture
+        // must not look identical to one still pending.
+        summary.completedAt && {
+          label: '采集完成',
+          value: <time dateTime={summary.completedAt}>{formatDateTime(summary.completedAt)}</time>
         }
       ]}
     />

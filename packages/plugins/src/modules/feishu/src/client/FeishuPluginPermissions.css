@@ -238,12 +238,13 @@
   padding-block-start: var(--keeco-space-5);
   gap: var(--keeco-space-4);
 }
-.capabilities-workspace[data-default-theme] .feishu-permission-section[data-mcp='true'],
-body:has(.capabilities-workspace[data-default-theme])
+.capabilities-workspace .feishu-permission-section[data-mcp='true'],
+body:has(.capabilities-workspace)
   :is(.feishu-mcp-review-dialog, [role='dialog']:has(.feishu-mcp-access-title)) {
-  --keeco-color-primary: var(--keeco-catalog-accent);
   --keeco-color-primary-soft: var(--keeco-catalog-tint);
   --keeco-color-primary-on-soft: var(--keeco-catalog-accent);
+  --keeco-color-success-on-soft: var(--keeco-catalog-success);
+  --keeco-color-success-soft: var(--keeco-catalog-mint);
   --keeco-color-text-heading: var(--keeco-catalog-heading);
   --keeco-color-text-body: var(--keeco-catalog-body);
   --keeco-color-text-secondary: var(--keeco-catalog-secondary);
@@ -322,20 +323,34 @@ body:has(.capabilities-workspace[data-default-theme])
   }
 }
 @media (min-width: 768px) {
-  .plugin-record[data-account-page]
+  .plugin-record[data-account-page]:not([data-overview])
     .plugin-detail-document:has(.feishu-features, .feishu-permission-section) {
     max-width: var(--keeco-width-reading);
     padding-top: var(--keeco-space-4);
   }
-  .plugin-record[data-account-page]:has(.feishu-features, .feishu-permission-section)
+  .plugin-record[data-account-page]:not([data-overview]):has(
+      .feishu-features,
+      .feishu-permission-section
+    )
     .plugin-detail-header {
     border-bottom: 1px solid var(--keeco-color-split);
   }
-  .plugin-record[data-account-page]:has(.feishu-features, .feishu-permission-section)
+  .plugin-record[data-account-page]:not([data-overview]):has(
+      .feishu-features,
+      .feishu-permission-section
+    )
     .plugin-detail-icon {
     padding: var(--keeco-space-4);
     border: 1px solid var(--keeco-color-split);
     border-radius: var(--keeco-radius-lg);
+  }
+}
+
+.capabilities-workspace[data-category='plugins']
+  .plugin-record[data-overview]:has(.feishu-permission-section[data-mcp='true']) {
+  > .plugin-overview-controls,
+  .plugin-detail-document > :is(.plugin-feature-overview, .plugin-detail-reading) {
+    display: none;
   }
 }
 

@@ -252,6 +252,54 @@ export function MobileTaskSettings({
             </small>
           </span>
         </div>
+        {task.updatedAt !== task.createdAt && (
+          <div className="mobile-automation-field">
+            <span>
+              <img src={plan} alt="" />
+            </span>
+            <span>
+              {/* The store bumps updatedAt on every write; the desktop detail
+                  surfaces 更新于, so the phone settings must not drop it. */}
+              <strong>{copy('更新于')}</strong>
+              <small>
+                <time dateTime={task.updatedAt}>{occurrenceTime(task.updatedAt)}</time>
+              </small>
+            </span>
+          </div>
+        )}
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            {/* The desktop detail names 来源; the phone settings must not drop
+                how the task came to exist. */}
+            <strong>{copy('来源')}</strong>
+            <small>
+              {copy(
+                {
+                  manual: '手动创建',
+                  conversation: '对话内创建',
+                  agent_authored: '智能体创建'
+                }[task.source]
+              )}
+            </small>
+          </span>
+        </div>
+        {task.creationSession && (
+          <Link to={'/session/' + encodeURIComponent(task.creationSession.id)}>
+            <span>
+              <img src={plan} alt="" />
+            </span>
+            <span>
+              {/* The desktop detail links the conversation that created the
+                  task; the phone settings must not drop that source session. */}
+              <strong>{copy('来源会话')}</strong>
+              <small>{task.creationSession.title.trim() || copy('未命名会话')}</small>
+            </span>
+            <img alt="" src={next} />
+          </Link>
+        )}
         <Link to={historyPath}>
           <span>
             <img src={history} alt="" />
@@ -364,7 +412,17 @@ export function MobileRuns({
               <span>
                 <strong>{run.automationName}</strong>
                 <small>{occurrenceTime(run.scheduledAt)}</small>
-                {run.startedAt && <small>{executionTime(run)}</small>}
+                {(run.startedAt || run.finishedAt) && (
+                  // executionTime renders a finishedAt-only run too; guarding on
+                  // startedAt alone dropped that run's time.
+                  <small>{executionTime(run)}</small>
+                )}
+                {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
+                  // The desktop AutomationResult and compact runs list show the
+                  // reason for a failed/skipped run; the phone list must not
+                  // leave it unexplained.
+                  <small>{run.reason}</small>
+                )}
               </span>
               <RunStatus run={run} />
             </Link>

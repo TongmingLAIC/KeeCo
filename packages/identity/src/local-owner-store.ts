@@ -8,7 +8,12 @@ import { verifyLegacyOwnerCustody } from './local-owner-custody.js';
 import { openSqliteAccountConnections, type AccountConnections } from './account-connections.js';
 import { newEntityId } from '@keeco/ids';
 import type { PrincipalView } from '@keeco/contracts';
-import { sqliteEngine, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
+import {
+  sqliteEngine,
+  type EngineStatement,
+  type EngineValue,
+  type StorageEngine
+} from '@keeco/storage/driver';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 import {
@@ -46,6 +51,19 @@ export interface LocalOwnerStoreOptions {
   readonly now?: () => Date;
   /** Native mobile catalog's historical keychain reference reader. */
   readonly openLegacyProviderSecret?: (reference: string) => string | null;
+}
+
+function activeOwner(row: Record<string, EngineValue>): LocalOwner {
+  if (row['user_status'] !== 'active' || row['tenant_status'] !== 'active')
+    throw new Error('local_owner_inactive');
+  return {
+    kind: 'local-owner',
+    ownerId: String(row['owner_id']),
+    tenantId: String(row['tenant_id']),
+    userId: String(row['owner_user_id']),
+    deviceId: String(row['device_id']),
+    deviceName: String(row['device_name'])
+  };
 }
 
 // 32 bytes, unpadded base64url. The final sextet has two zero padding bits.
@@ -99,17 +117,7 @@ export class LocalOwnerStore {
       FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
       JOIN identity_tenants t ON t.id=h.tenant_id WHERE h.singleton=1`)
     ).rows[0];
-    if (!row) return null;
-    if (row['user_status'] !== 'active' || row['tenant_status'] !== 'active')
-      throw new Error('local_owner_inactive');
-    return {
-      kind: 'local-owner',
-      ownerId: String(row['owner_id']),
-      tenantId: String(row['tenant_id']),
-      userId: String(row['owner_user_id']),
-      deviceId: String(row['device_id']),
-      deviceName: String(row['device_name'])
-    };
+    return row ? activeOwner(row) : null;
   }
 
   /** One atomic ownership decision; no resource key, password or old session is rewritten. */
@@ -253,7 +261,14 @@ export class LocalOwnerStore {
         [owner.deviceId]
       )
     ).rows[0];
-    if (!row) throw new Error('local_owner_device_key_unavailable');
+    await this.verifyDeviceKey(owner, row);
+  }
+
+  private async verifyDeviceKey(
+    owner: LocalOwner,
+    row: Record<string, EngineValue> | undefined
+  ): Promise<void> {
+    if (row?.['sealed_key'] == null) throw new Error('local_owner_device_key_unavailable');
     const key = await this.options.sealer.unseal(
       String(row['sealed_key']),
       new TextEncoder().encode(owner.deviceId)

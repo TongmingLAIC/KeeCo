@@ -36,6 +36,9 @@ export interface CompanionModel {
     decisions: string[];
     actions: { index: number; text: string; owner: string; due: string }[];
     questions: string[];
+    requirements: string[];
+    issues: string[];
+    risks: string[];
   };
 }
 
@@ -104,7 +107,10 @@ export function companionModel(input: {
         owner: point.owner,
         due: point.due
       })),
-      questions: (digest?.questions ?? []).map((point) => point.text)
+      questions: (digest?.questions ?? []).map((point) => point.text),
+      requirements: (digest?.requirements ?? []).map((point) => point.text),
+      issues: (digest?.issues ?? []).map((point) => point.text),
+      risks: (digest?.risks ?? []).map((point) => point.text)
     }
   };
 }

@@ -78,7 +78,7 @@
     height: 44px;
     border-radius: 8px;
   }
-  .ks-url svg {
+  .ks-url .brief-glyph {
     color: var(--ks-muted);
     margin-inline-end: 4px;
   }
@@ -108,7 +108,7 @@
   .ks-preview a {
     gap: 4px;
   }
-  .ks-preview > div > svg,
+  .ks-preview > div > .brief-glyph,
   .ks-preview > div > span {
     color: var(--keeco-color-success);
     flex: none;
@@ -170,9 +170,6 @@
   .ks-row > svg {
     color: var(--ks-muted);
   }
-  .ks-row[aria-pressed='true'] > svg {
-    color: var(--ks-accent);
-  }
   .ks-icon {
     display: grid;
     place-items: center;
@@ -199,13 +196,10 @@
     margin-bottom: auto;
   }
   .ks-note {
+    margin-block-start: auto;
     padding-block: 12px;
     min-height: 68px;
     gap: 12px;
-  }
-  .ks-note svg {
-    flex: none;
-    color: var(--ks-muted);
   }
 }
 @media (max-width: 767px) {

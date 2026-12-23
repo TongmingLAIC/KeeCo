@@ -143,6 +143,15 @@ function ResourceList({
         owners.get(row.ownerAccountId) ?? <Identifier value={row.ownerAccountId} />
     },
     {
+      title: '创建时间',
+      key: 'created',
+      render: (row: Resource) => (
+        <time dateTime={row.createdAt} title={formatFullDateTime(row.createdAt)}>
+          {activityTime(row.createdAt)}
+        </time>
+      )
+    },
+    {
       title: '更新时间',
       key: 'updated',
       render: (row: Resource) => (
@@ -497,6 +506,26 @@ function OpsSnapshot({
                       候选 {lastReap.candidates} · 回收 {lastReap.reaped} · 隔离{' '}
                       {lastReap.quarantined}
                     </dd>
+                    {/* The scan block dates its own run; the reap block must keep
+                        when it ran and which resources it skipped on purpose. */}
+                    {sweep.lastReapAt && (
+                      <>
+                        <dt>回收时间</dt>
+                        <dd>
+                          <time dateTime={sweep.lastReapAt}>
+                            {formatFullDateTime(sweep.lastReapAt)}
+                          </time>
+                        </dd>
+                      </>
+                    )}
+                    {lastReap.skipped.length > 0 && (
+                      <>
+                        <dt>跳过</dt>
+                        <dd>
+                          {lastReap.skipped.map((s) => `${s.resourceId} · ${s.reason}`).join('；')}
+                        </dd>
+                      </>
+                    )}
                   </>
                 )}
               </dl>

@@ -43,3 +43,49 @@ it('shows when the document was last updated, matching the document list', () =>
   const node = window.document.querySelector('time[datetime="2026-12-03T09:30:00Z"]');
   expect(node).not.toBeNull();
 });
+
+it('dates when the document was created, not only when it last changed', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={document}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The drawer dates the last update; the document read also returns createdAt,
+  // which the header must not drop.
+  expect(screen.getByText(/创建于/)).toBeTruthy();
+  expect(window.document.querySelector('time[datetime="2026-11-01T00:00:00Z"]')).not.toBeNull();
+});
+
+it('shows why a failed document failed, matching the document list', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={{ ...document, status: 'failed', error: '解析超时' }}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The document list's status cell shows `status · error`; the drawer must
+  // keep the failure reason instead of leaving only the bare status.
+  expect(screen.getByText(/解析超时/)).toBeTruthy();
+});
+
+it('shows the document size, matching the document list', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={document}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The document list renders sizeBytes as its "size" column; the drawer must
+  // keep the file size instead of dropping it once a document is opened.
+  expect(screen.getByText('1.0 KB')).toBeTruthy();
+});

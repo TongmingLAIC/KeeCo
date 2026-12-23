@@ -93,6 +93,35 @@ it('keeps archived briefs readable and rejects a delivery from another installat
   expect(screen.getByText('正文')).toBeTruthy();
 });
 
+it('counts the brief stories in the masthead, matching the publication layout', () => {
+  render(
+    <MemoryRouter initialEntries={['/session/original']}>
+      <KnowledgeDelivery
+        delivery={delivery}
+        document={{
+          kind: 'brief',
+          title: '本期',
+          items: [
+            { headline: '一', body: '甲', sources: [] },
+            { headline: '二', body: '乙', sources: [] }
+          ],
+          sources: [{ id: 'a', url: 'https://example.org/a' }]
+        }}
+        controls={null}
+        citations="原文入口"
+        downloads="下载"
+      >
+        正文
+      </KnowledgeDelivery>
+    </MemoryRouter>
+  );
+  // DeliveryDocument's publication masthead shows "N 条 · N 个来源"; the brief
+  // masthead must keep the story count too, not only the source count.
+  const name = window.document.querySelector('.brief-name span')!;
+  expect(name.textContent).toContain('2 条');
+  expect(name.textContent).toContain('1 篇原文');
+});
+
 it('checks older pages only within the same visibility revision', async () => {
   const first = { items: [], before: 50, hasMore: true, policyRevision: 2 };
   read

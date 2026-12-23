@@ -116,12 +116,58 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
       </StatusNotice>
       <p className="matter-history-muted">
+        {/* The list names the accountable owner; the detail must not drop who
+            the archived matter belongs to. */}
+        {(() => {
+          const owner = record.data.ownerDisplayName || names.get(record.data.accountableOwner.id);
+          return owner ? (
+            <>
+              {interfaceCopy('负责人：')}
+              <span>{owner}</span>
+              {' · '}
+            </>
+          ) : null;
+        })()}
+        {interfaceCopy('创建于 {{time}}', {
+          time: formatHistoryDate(record.data.createdAt)
+        })}
+        {' · '}
         {interfaceCopy('最近更新 · {{time}}', {
           time: formatHistoryDate(record.data.updatedAt)
         })}
       </p>
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
+      )}
+      {record.data.aggregates && (
+        // The contract carries these display-only counts on both list and detail
+        // reads; the history detail must not drop the open work the list shows.
+        <ul className="matter-history-counts" aria-label={interfaceCopy('事项工作量')}>
+          {record.data.aggregates.discussionCount > 0 && (
+            <li>
+              {interfaceCopy('讨论 {{v0}}', {
+                v0: String(record.data.aggregates.discussionCount)
+              })}
+            </li>
+          )}
+          {record.data.aggregates.openTodoCount > 0 && (
+            <li>
+              {interfaceCopy('待办 {{v0}}', { v0: String(record.data.aggregates.openTodoCount) })}
+            </li>
+          )}
+          {record.data.aggregates.pendingDecisionCount > 0 && (
+            <li>
+              {interfaceCopy('待决定 {{v0}}', {
+                v0: String(record.data.aggregates.pendingDecisionCount)
+              })}
+            </li>
+          )}
+          {record.data.aggregates.memberCount > 0 && (
+            <li>
+              {interfaceCopy('成员 {{v0}}', { v0: String(record.data.aggregates.memberCount) })}
+            </li>
+          )}
+        </ul>
       )}
       {workspace && (
         <dl className="matter-history-workspace">
@@ -200,6 +246,11 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
             <li key={fact.factId} className="matter-history-fact">
               <div className="matter-history-fact-head">
                 <span className="matter-history-fact-summary">{fact.summary || fact.key}</span>
+                {/* The section is titled 事实与决定; name each fact's kind so a
+                    decision reads differently from a constraint or a date. */}
+                {fact.kind ? (
+                  <span className="matter-history-fact-kind">{matterFactKindLabel(fact.kind)}</span>
+                ) : null}
                 {fact.validity ? <MatterFactStatus validity={fact.validity} /> : null}
               </div>
               {fact.validity === 'superseded' && supersededBy.has(fact.factId) && (
@@ -341,6 +392,17 @@ const matterStateLabels: Record<MatterState, string> = {
   completed: '已完成',
   cancelled: '已取消'
 };
+const matterFactKindLabels: Record<string, string> = {
+  date: '日期',
+  text: '文本',
+  number: '数值',
+  decision: '决定',
+  constraint: '约束',
+  todo: '待办'
+};
+function matterFactKindLabel(kind: string) {
+  return interfaceCopy(matterFactKindLabels[kind] ?? kind);
+}
 const memberRoles: Record<MatterMemberView['role'], string> = {
   owner: '负责人',
   contributor: '参与者',

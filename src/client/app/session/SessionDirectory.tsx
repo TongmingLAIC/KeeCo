@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, MessageSquare, Plus } from 'lucide-react';
-import type { ProjectAppearance } from '@keeco/contracts';
+import type { NativeAgentSource, ProjectAppearance } from '@keeco/contracts';
 import {
   SidebarDirectory,
   SidebarItemButton,
@@ -11,6 +11,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { ProjectMark } from './ProjectAppearance';
 import { ScheduledHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
 import { MobileSessionRow } from './MobileSessionList';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { sessionTitle } from './sessionTitle';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
@@ -44,6 +45,8 @@ export interface DirectoryRow {
   liveRun?: unknown;
   readOnly?: boolean;
   active?: boolean;
+  externalAgent?: NativeAgentSource | undefined;
+  lifecycle?: 'active' | 'archived';
 }
 
 export function SessionDirectory({
@@ -105,6 +108,12 @@ export function SessionDirectory({
           </small>
         )}
         {session.readOnly && <small>{interfaceCopy('只读')}</small>}
+        {/* The desktop session rows render the external agent badge and the
+            archive marker; the directory rows must not drop them. */}
+        {session.externalAgent && (
+          <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+        )}
+        {session.lifecycle === 'archived' && <small>{interfaceCopy('归档')}</small>}
         {local ? (
           <SessionActivityIndicator sessionId={session.id} />
         ) : (

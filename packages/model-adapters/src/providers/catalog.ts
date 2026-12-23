@@ -526,6 +526,42 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     nativeClients: []
   },
   {
+    id: 'dashscope.audio-tts.http',
+    role: 'audio',
+    speechCues: 'word-timeline',
+    // Host-only like the Volcengine protocols above: the trusted host reads the
+    // SSE events and assembles them into one MP3.
+    path: '/api/v1/services/audio/tts/SpeechSynthesizer',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: false,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: [],
+    operations: [],
+    nativeClients: []
+  },
+  {
+    id: 'dashscope.tts.http',
+    role: 'audio',
+    speechCues: 'segment-duration',
+    // Host-only as well: the answer is one JSON document naming an audio URL
+    // that the trusted host downloads.
+    path: '/api/v1/services/aigc/multimodal-generation/generation',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: [],
+    operations: [],
+    nativeClients: []
+  },
+  {
     id: 'openai.audio.transcriptions',
     contract: 'model.audio.transcribe',
     role: 'audio',

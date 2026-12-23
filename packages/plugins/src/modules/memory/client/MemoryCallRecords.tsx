@@ -94,6 +94,16 @@ export default function MemoryCallRecords({
                 <time dateTime={record.recordedAt}>{formatDateTime(record.recordedAt)}</time>
               </p>
             )}
+            {record.policy && (
+              // The record names which policy (id + version) selected the
+              // memory; the panel must not drop how it was chosen.
+              <p className="sess-memory-policy">
+                {interfaceCopy('记忆策略 · {{v0}} v{{v1}}', {
+                  v0: record.policy.id,
+                  v1: record.policy.version
+                })}
+              </p>
+            )}
             {record.state === 'entered' && !record.restricted && !record.materials.length ? (
               <p>{interfaceCopy('本次没有载入记忆')}</p>
             ) : null}

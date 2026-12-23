@@ -4,6 +4,17 @@
   min-width: 0;
   max-width: 100%;
 }
+.login-events-list .login-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--keeco-space-1);
+}
+.login-events-list .login-result-reason {
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+}
 @container admin-content (max-width: 767px) {
   .login-events-list .keeco-list-item-button.org-list-row[data-variant='row'] {
     font-size: var(--keeco-font-label);

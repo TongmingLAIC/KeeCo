@@ -1567,7 +1567,8 @@ export function presentOfficeCall(
       characters: interfaceCopy('字符数', {}, language),
       paragraphs: interfaceCopy('段落数', {}, language)
     })) {
-      if (typeof statistics?.[key] === 'number') details[name] = statistics[key];
+      const value = statistics?.[key];
+      if (typeof value === 'number') details[name] = value;
     }
     // File facts and substantive contents are independent: a filename must
     // never suppress the body returned by inspect or another operation.

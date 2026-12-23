@@ -1,6 +1,8 @@
 export { knowledgeConsentCard } from './knowledge-actions.js';
 import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
+import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
+export { knowledgeConsentCard } from './knowledge-actions.js';
 export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';
 import { feishuMessagingApplication } from './messaging.js';
@@ -91,7 +93,6 @@ interface FeishuEvent {
   readonly mentions: readonly FeishuMention[];
 }
 
-/** Legacy Outcome: exactly one of challenge / ignored / message. */
 type FeishuOutcome = Exclude<ChannelDecodeOutcome, { readonly binding: unknown }>;
 
 function asText(value: unknown): string {
@@ -259,6 +260,13 @@ function postText(
           hasText ||= !!text.trim();
           parts.push(mention(asText(node['user_id']), asText(node['user_name'])));
           break;
+        }
+        case 'at': {
+          const label = mention(asText(node['user_id']), asText(node['user_name']));
+          hasText ||= !!label;
+          parts.push(label);
+          break;
+        }
         case 'a': {
           const href = asText(node['href']);
           const link = /^https?:\/\//i.test(href) && URL.canParse(href);
@@ -356,7 +364,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   const message: InboundMessage = {
     provider: 'feishu',
     accountId,
-    providerTenantId: event.tenantKey,
+    providerTenantId: event.tenantKey || event.senderTenantKey,
     // Feishu can redeliver the same message under different event IDs.
     providerEventId: event.messageId || event.eventId,
     providerConversation: event.chatId,
@@ -740,6 +748,15 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
           body,
           new Date()
         );
+        if (
+          outcome.interaction &&
+          outcome.interaction.action !== 'knowledge.off' &&
+          !view.appSecret.trim()
+        )
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Feishu delivery credentials unavailable.'
+          );
         await options.captureInstallation?.(view.tenantId);
         return outcome;
       }

@@ -341,6 +341,113 @@ it('pins an archived snapshot while new analysis arrives and preserves its sourc
   expect(screen.queryByText('调查配置失败')).toBeNull();
 });
 
+it('shows an archived revision transcript coverage and capture interruptions', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    },
+    {
+      revision: 2,
+      at: '2026-10-24T11:00:00Z',
+      callId: 'call-two',
+      modelId: 'model-two',
+      through: 3,
+      final: true,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: [{ captureId: 'capture-two', atMs: 4000, reason: 'speech' }]
+    }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  // The export renders each revision's transcript coverage and interruptions;
+  // the history pane must not drop them for the selected snapshot.
+  expect(await screen.findByText(/转写 1–3/)).toBeTruthy();
+  expect(screen.getByText(/语音服务中断，转写可能缺失/)).toBeTruthy();
+});
+
+it('names the model that produced the archived revision', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    },
+    {
+      revision: 2,
+      at: '2026-10-24T11:00:00Z',
+      callId: 'call-two',
+      modelId: 'model-two',
+      through: 3,
+      final: true,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  // The export names the model behind each revision; the history pane must not
+  // drop which model produced the snapshot the owner is reading.
+  expect(await screen.findByText(/模型 model-two/)).toBeTruthy();
+});
+
+it('names the analysis call behind the archived revision, as the export does', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    },
+    {
+      revision: 2,
+      at: '2026-10-24T11:00:00Z',
+      callId: 'call-two',
+      modelId: 'model-two',
+      through: 3,
+      final: true,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  // The export names each revision's call id ("调用 call-two"); the history pane
+  // must not drop which call produced the snapshot the owner is reading.
+  expect(await screen.findByText(/调用 call-two/)).toBeTruthy();
+});
+
+it('shows how much of the transcript the live notes have organized', async () => {
+  const m = meeting();
+  // Two organized segments of three saved: the export names 已整理 2/3 段, so the
+  // live notes pane must not silently imply the whole transcript is summarized.
+  m.record!.sources = [
+    ...m.record!.sources,
+    { position: 3, elapsedMs: 8000, text: '离线格式以 PDF 和 Markdown 为主。' }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'AI 整理' }));
+  expect(await screen.findByText(/已整理 2\/3 段/)).toBeTruthy();
+});
+
 it('loads history on demand and retries a failed read without claiming an empty archive', async () => {
   const m = meeting();
   const archive = {
@@ -379,6 +486,16 @@ it('loads history on demand and retries a failed read without claiming an empty 
     expect.objectContaining({ query: { history: 1 } })
   );
   read.mockRestore();
+});
+
+it('shows the follow-up research progress beside its toggle', async () => {
+  const m = meeting();
+  m.record!.research = { enabled: true, epoch: 1, status: 'running' };
+  render(<MeetingControls meeting={m} />);
+  fireEvent.click(screen.getByRole('button', { name: '友声设置' }));
+  // The backend projects research.status on every read and ships a label for
+  // it; the settings pane must not reduce follow-up to an on/off switch.
+  expect(await screen.findByText(/正在查证/)).toBeTruthy();
 });
 
 it('retries the ordinary meeting task without duplicating its process or conclusions', async () => {

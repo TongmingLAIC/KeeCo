@@ -868,6 +868,9 @@ function ProjectTreeRow({
                       />
                       <SessionHistoryLabel session={session} />
                       <SessionActivityIndicator sessionId={session.id} />
+                      {session.lifecycle === 'archived' ? (
+                        <small>{interfaceCopy('归档')}</small>
+                      ) : null}
                     </SidebarLink>
                   </BrowserActivityRow>
                 </SessionProjectMenu>

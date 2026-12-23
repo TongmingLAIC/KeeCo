@@ -9,7 +9,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ownerItemDue,
   ownerItemQuietAfter,
@@ -70,6 +70,37 @@ const eventLabels: Record<OwnerItemDetail['events'][number]['kind'], string> = {
   reopened: '重新打开',
   expired: '过期'
 };
+const stateNames: Record<OwnerItem['state'], string> = {
+  candidate: '待确认',
+  open: '进行中',
+  waiting: '等对方',
+  done: '已完成',
+  dropped: '已放弃',
+  dismissed: '没有记下',
+  expired: '没有确认'
+};
+
+/**
+ * The server records why each history event happened; the row's actor and kind
+ * alone would hide whether a reminder was deferred or ignored, and which fields
+ * an edit touched. Render the recorded detail instead of dropping it.
+ */
+function eventDetailText(detail: Record<string, unknown>, time: Intl.DateTimeFormat): string {
+  if (detail.response === 'later') {
+    const until = typeof detail.until === 'string' ? Date.parse(detail.until) : NaN;
+    return Number.isFinite(until)
+      ? copy('稍后再看 · {{time}}', { time: time.format(until) })
+      : copy('稍后再看');
+  }
+  if (detail.response === 'ignore') return copy('不再提醒');
+  if (typeof detail.reason === 'string' && detail.reason.trim()) return detail.reason;
+  if (typeof detail.from === 'string' && typeof detail.to === 'string') {
+    const from = stateNames[detail.from as OwnerItem['state']] ?? detail.from;
+    const to = stateNames[detail.to as OwnerItem['state']] ?? detail.to;
+    return copy('{{from}} → {{to}}', { from, to });
+  }
+  return '';
+}
 
 export function useOwnerItems(scope: unknown[], states: string, enabled: boolean) {
   return useQuery({
@@ -223,18 +254,44 @@ function ItemHistory({ scope, item }: { scope: unknown[]; item: OwnerItem }) {
       </p>
     );
   return (
-    <ol className="kee-item-history" aria-label={copy('经过')}>
-      {detail.data.item.events.map((event) => (
-        <li key={event.seq}>
-          <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
-          <span>
-            {copy(event.actor === 'owner' ? '你' : event.actor === 'keebot' ? 'KeeBot' : '系统')}
-            {' · '}
-            {copy(eventLabels[event.kind])}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      {detail.data.item.links.length > 0 && (
+        <p className="kee-item-links">
+          {detail.data.item.links.map((link) => {
+            // A conversation item carries "sessionId:sourceInputSeq"; only a
+            // conversation has a place to open. Other evidence kinds stay text.
+            const sessionId =
+              link.targetKind === 'session_item' ? link.targetId.split(':')[0] : undefined;
+            return sessionId ? (
+              <Link
+                key={link.targetKind + link.targetId}
+                to={`/session/${encodeURIComponent(sessionId)}`}
+              >
+                {copy('来自会话')}
+              </Link>
+            ) : null;
+          })}
+        </p>
+      )}
+      <ol className="kee-item-history" aria-label={copy('经过')}>
+        {detail.data.item.events.map((event) => {
+          const detailText = eventDetailText(event.detail, time);
+          return (
+            <li key={event.seq}>
+              <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
+              <span>
+                {copy(
+                  event.actor === 'owner' ? '你' : event.actor === 'keebot' ? 'KeeBot' : '系统'
+                )}
+                {' · '}
+                {copy(eventLabels[event.kind])}
+                {detailText ? ` · ${detailText}` : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 

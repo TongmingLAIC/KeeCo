@@ -6,7 +6,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
-import { CalendarDays, Clock, MapPin, Repeat, Folder } from 'lucide-react';
+import { CalendarDays, Clock, MapPin, Repeat, Folder, Hash } from 'lucide-react';
 import type { AgendaEvent, AgendaSource, AgendaSeriesScope } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
 import { reminderLabel, repeatLabel } from './schedule-fields';
@@ -132,6 +132,21 @@ export function ScheduleDetail({
             {mobile && <SpectrumIcon name="calendar" size={36} fitArtwork aria-hidden />}
             {event.title}
           </h2>
+          {event.calendarMissing ? (
+            // The agenda card labels an event whose calendar was removed
+            // 暂不可用; the detail must not read as if it were still reachable.
+            <StatusNotice as="p" tone="warning" role="status">
+              {interfaceCopy('暂不可用')}
+            </StatusNotice>
+          ) : (
+            event.status === 'cancelled' && (
+              // The agenda card and list label a cancelled event 已取消; the
+              // detail must not read as if the event were still scheduled.
+              <StatusNotice as="p" tone="warning" role="status">
+                {interfaceCopy('已取消')}
+              </StatusNotice>
+            )
+          )}
           <div className="keeco-agenda-detail-actions">
             {!mobile && edit}
             {mobile && canAddToPhone && <AddToPhoneCalendar event={event} disabled={locked} />}
@@ -224,12 +239,37 @@ export function ScheduleDetail({
                 ) : null}
               </dd>
             </div>
+            {event.meetingCode && (
+              <div>
+                <dt>
+                  <Hash size={20} strokeWidth={1.75} aria-hidden />
+                  {interfaceCopy('会议号')}
+                </dt>
+                <dd>{event.meetingCode}</dd>
+              </div>
+            )}
             <div>
               <dt>
                 <Folder size={20} strokeWidth={1.75} aria-hidden />
                 {interfaceCopy('来源')}
               </dt>
               <dd>{source ? agendaSourceName(source) : interfaceCopy('来源不可用')}</dd>
+            </div>
+            <div>
+              <dt>
+                <Folder size={20} strokeWidth={1.75} aria-hidden />
+                {interfaceCopy('记录方式')}
+              </dt>
+              <dd>
+                {/* The agenda card labels a hand-entered event 手动整理 and a
+                    notification one 来自通知; the detail must not drop how the
+                    event was captured. */}
+                {event.evidence === 'manual'
+                  ? interfaceCopy('手动整理')
+                  : event.evidence === 'notification'
+                    ? interfaceCopy('来自通知')
+                    : interfaceCopy('日历同步')}
+              </dd>
             </div>
             <div>
               <dt>

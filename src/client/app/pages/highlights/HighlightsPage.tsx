@@ -119,6 +119,8 @@ export default function HighlightsPage() {
                     )}
                     <span>{formatMaterialTime(active.updatedAt)}</span>
                     {active.currentStatus && <span>{active.currentStatus}</span>}
+                    {active.pinnedForMe && <span>{interfaceCopy('已为我置顶')}</span>}
+                    {active.featured && <span>{interfaceCopy('项目精选')}</span>}
                   </>
                 }
               />
@@ -135,6 +137,16 @@ export default function HighlightsPage() {
                       <p className="materials-detail-note">{active.note}</p>
                     )}
                     {!active.excerpt && !active.note && active.reason && <p>{active.reason}</p>}
+                    {Boolean(active.occurrence?.confirmation) && (
+                      // The session list detail distinguishes a proposed decision
+                      // from a human-confirmed one; the favorites detail must not
+                      // read a proposal as settled.
+                      <p>
+                        {active.occurrence?.confirmation === 'human_confirmed'
+                          ? interfaceCopy('确认依据来自人类消息')
+                          : interfaceCopy('系统提议，尚未由人类确认')}
+                      </p>
+                    )}
                     {active.evidence && active.evidence.length > 1 && (
                       <Disclosure>
                         <Disclosure.Summary>

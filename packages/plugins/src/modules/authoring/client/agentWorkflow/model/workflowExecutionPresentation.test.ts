@@ -3,10 +3,12 @@ import {
   buildWorkflowNodeDisplayLabels,
   buildWorkflowNodeRunDisplayLabels,
   buildWorkflowRuntimeSnapshot,
+  presentWorkflowDebugNodes,
   terminalWorkflowNodeCount,
   workflowExecutionStatusPresentation,
   workflowFailurePresentation,
   workflowFieldPolicyLabel,
+  workflowEffectStatusLabel,
   workflowNodeRuntimePresentation,
   workflowObservationLinkageLabel,
   workflowObservationTimelineDetail,
@@ -439,6 +441,77 @@ describe('workflow execution presentation', () => {
       '不可自动重试的外部操作'
     );
     expect(workflowFieldPolicyLabel('digest_only')).toBe('仅显示校验码');
+    expect(workflowEffectStatusLabel('succeeded')).toBe('已执行');
+    expect(workflowEffectStatusLabel('unknown')).toBe('结果不确定');
+    expect(workflowEffectStatusLabel('confirmed_applied')).toBe('已核验发生');
+    expect(workflowEffectStatusLabel('custom_future_code')).toBe('custom_future_code');
+  });
+
+  it('names an execution-kind timeline row by its real ledger type', () => {
+    // Every server-built observation timeline row shares kind:'execution'; only
+    // the real event type tells a start from a success or failure.
+    expect(workflowObservationTimelineKindLabel('execution', 'run.started')).toBe('开始执行');
+    expect(workflowObservationTimelineKindLabel('execution', 'graph.transition')).toBe('推进执行');
+    expect(workflowObservationTimelineKindLabel('execution', 'run.succeeded')).toBe('执行成功');
+    expect(workflowObservationTimelineKindLabel('execution', 'run.failed')).toBe('执行失败');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.succeeded')).toBe(
+      '本次执行已完成'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.failed')).toBe(
+      '本次执行失败'
+    );
+  });
+
+  it('names the remaining run-journal events instead of reading them as a fresh start', () => {
+    // The run journal also records creation, refusal, rewind, cancellation and
+    // a tool-boundary steering event; none may collapse to 已创建本次执行.
+    expect(workflowObservationTimelineKindLabel('execution', 'run.created')).toBe('创建执行');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.created')).toBe(
+      '已记录本次执行'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.canceled')).toBe('执行取消');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.canceled')).toBe(
+      '本次执行已取消'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.refused')).toBe('执行被拒绝');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.refused')).toBe(
+      '本次执行未开始'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'run.rewound')).toBe('回退执行');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.rewound')).toBe(
+      '已回退到保存点'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'input.tool_boundary')).toBe(
+      '工具边界输入'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'input.tool_boundary')).toBe(
+      '已在工具调用边界送达输入'
+    );
+  });
+
+  it('names call-journal events instead of reading them as a fresh start', () => {
+    // The same run journal records call settlement, failure, re-dispatch and an
+    // unknown side effect; the timeline must not collapse them to 已创建本次执行.
+    expect(workflowObservationTimelineKindLabel('execution', 'call.settled')).toBe('调用结束');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.settled')).toBe(
+      '本次调用已结束'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.failed')).toBe('调用失败');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.failed')).toBe(
+      '本次调用失败'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.re-dispatched')).toBe(
+      '重新派发'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.re-dispatched')).toBe(
+      '已重新派发本次调用'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.side-effect-unknown')).toBe(
+      '调用结果不确定'
+    );
+    expect(
+      workflowObservationTimelineDetail('execution', undefined, 'call.side-effect-unknown')
+    ).toBe('本次调用可能已产生外部影响');
   });
 
   it('turns runtime failure codes into a concrete reason and next step', () => {
@@ -487,5 +560,38 @@ describe('workflow execution presentation', () => {
       title: '节点运行失败',
       guidance: '根据失败码检查节点配置；需要更多信息时打开执行详情。'
     });
+  });
+
+  it('carries each node run retry count into the debug trail', () => {
+    const trail = presentWorkflowDebugNodes({
+      nodes: [
+        { id: 'model', label: '调用模型' },
+        { id: 'end', label: '结束' }
+      ],
+      runs: [
+        {
+          id: 'run-model',
+          nodeId: 'model',
+          nodeKind: 'ModelCall',
+          pathId: 'path-model',
+          status: 'succeeded',
+          attemptNumber: 3,
+          version: 3
+        },
+        {
+          id: 'run-end',
+          nodeId: 'end',
+          nodeKind: 'End',
+          pathId: 'path-end',
+          status: 'succeeded',
+          attemptNumber: 1,
+          version: 1
+        }
+      ]
+    });
+    // The canvas names a retried node "第 N 次"; the debug trail must keep that
+    // count so a node that needed three attempts is not read as a first-try pass.
+    expect(trail.find((node) => node.nodeId === 'model')?.attemptNumber).toBe(3);
+    expect(trail.find((node) => node.nodeId === 'end')?.attemptNumber).toBe(1);
   });
 });

@@ -12,6 +12,7 @@ import {
   type GatewayTraceRecord
 } from '@keeco/model-gateway';
 import {
+  GATEWAY_TTS_PROTOCOLS,
   gatewayTtsMediaSynthesis,
   gatewayTtsSynthesizeTimeline,
   gatewayTtsSynthesize,
@@ -93,7 +94,10 @@ it('uses the catalog adapter for each narrated segment, meters it and stops on r
     async () => Response.json({ audio_data: '//s=' }),
     'https://api.mistral.ai/v1'
   );
-  expect(await f.synthesize()).toEqual(new Uint8Array([255, 251]));
+  const speech = await f.synthesize();
+  expect(speech.audio).toEqual(new Uint8Array([255, 251]));
+  // The adapter was asked for MP3 and the answer states no type of its own.
+  expect(speech.mediaType).toBe('audio/mpeg');
   const [url, init] = f.dispatch.mock.calls[0]!;
   expect(url).toBe('https://api.mistral.ai/v1/audio/speech');
   expect(JSON.parse(String(init?.body))).toEqual({
@@ -114,7 +118,10 @@ it('uses the adapter endpoint and authentication for a WAV provider', async () =
       Response.json({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: 'UklGRg==' }] }),
     'https://generativelanguage.googleapis.com/v1beta'
   );
-  expect(await f.synthesize()).toEqual(new Uint8Array([82, 73, 70, 70]));
+  const speech = await f.synthesize();
+  expect(speech.audio).toEqual(new Uint8Array([82, 73, 70, 70]));
+  // Labelled with what the provider said it sent, which is not always MP3.
+  expect(speech.mediaType).toBe('audio/wav');
   const [url, init] = f.dispatch.mock.calls[0]!;
   expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
   expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('short-key');
@@ -271,6 +278,17 @@ describe('transport failure classification', () => {
       'invalid_request_error'
     );
     expect(rejectionReason('<html>502</html>')).toBe('http');
+  });
+
+  it('classifies a refusal that states its code at the top level, as Alibaba Cloud does', () => {
+    expect(rejectionReason('{"code":"InvalidApiKey","message":"x","request_id":"r"}')).toBe(
+      'InvalidApiKey'
+    );
+    // The nested code wins when both are present, and a non-code is not read.
+    expect(rejectionReason('{"code":"outer","error":{"code":"inner","message":"x"}}')).toBe(
+      'inner'
+    );
+    expect(rejectionReason('{"code":"a code with spaces","message":"x"}')).toBe('http');
   });
 });
 
@@ -494,6 +512,13 @@ describe('gateway TTS protocol binding', () => {
     expect(volcengine3?.binding.route.protocol).toBe('volcengine.tts-3.http');
     const openai = await resolveGatewayTts(optionsFor('openai.audio.speech'), modelId);
     expect(openai?.speechCues).toBe('segment-duration');
+    // Qwen-Audio-TTS reports word timestamps; Qwen-TTS reports none.
+    const audioTts = await resolveGatewayTts(optionsFor('dashscope.audio-tts.http'), modelId);
+    expect(audioTts?.speechCues).toBe('word-timeline');
+    expect(audioTts?.binding.route.protocol).toBe('dashscope.audio-tts.http');
+    const tts = await resolveGatewayTts(optionsFor('dashscope.tts.http'), modelId);
+    expect(tts?.speechCues).toBe('segment-duration');
+    expect(tts?.binding.route.protocol).toBe('dashscope.tts.http');
   });
 
   it('is not a synthesis voice when its route speaks another protocol', async () => {
@@ -836,7 +861,12 @@ describe('gateway TTS media synthesis', () => {
   const input = (
     overrides: {
       modelIdentifier?: string;
-      protocol?: 'volcengine.tts.http' | 'volcengine.tts-3.http';
+      protocol?:
+        | 'volcengine.tts.http'
+        | 'volcengine.tts-3.http'
+        | 'dashscope.audio-tts.http'
+        | 'dashscope.tts.http';
+      text?: string;
     } = {}
   ) => ({
     protocol: 'volcengine.tts.http' as const,
@@ -940,7 +970,9 @@ describe('gateway TTS media synthesis', () => {
     const resolved = await resolveGatewayTts(options, 'volcengine:seed-tts-2.0');
     expect(resolved?.speechCues).toBe('word-timeline');
     const bytes = await gatewayTtsMediaSynthesis(options, input());
-    expect([...bytes]).toEqual([0xff, 0xfb]);
+    expect([...bytes.audio]).toEqual([0xff, 0xfb]);
+    // Volcengine answers with the MP3 it was asked for.
+    expect(bytes.mediaType).toBe('audio/mpeg');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     // Exactly one governed request: admission, a started and an ended trace, one metering.
     expect(quota.enforceRequest).toHaveBeenCalledTimes(1);
@@ -1084,7 +1116,7 @@ describe('gateway TTS media synthesis', () => {
       vi.stubGlobal('fetch', fetchMock);
       const { options, traces } = port();
       const bytes = await gatewayTtsMediaSynthesis(options, input(extra));
-      expect([...bytes]).toEqual([0xff, 0xfb]);
+      expect([...bytes.audio]).toEqual([0xff, 0xfb]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       // The resolved model is the person's own 2.0 model, not some other one.
       expect(traces[1]).toMatchObject({
@@ -1346,6 +1378,249 @@ describe('gateway TTS media synthesis', () => {
         await resolveSpeechModelByName(options, named('qwen/qwen-audio-3.0-tts-flash'))
       ).toBeNull();
     });
+  });
+});
+
+// The two Alibaba Cloud protocols through the media port: Qwen-Audio-TTS
+// reports word timestamps and Qwen-TTS does not, so the port must route each
+// by the caption style its descriptor declares rather than by a fixed one.
+describe('gateway TTS media synthesis for Alibaba Cloud', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000046';
+  const routeId = '0196a000-0000-7000-8000-000000000047';
+  const dashscopeProvider = {
+    ...provider,
+    baseUrl: 'https://ws-123.cn-beijing.maas.aliyuncs.com',
+    ownerUserId: null,
+    credentialRef: 'sealed',
+    rpmLimit: null,
+    tpmLimit: null,
+    spendLimitMicros: null
+  };
+  const sse = (payload: object) => `event:result\ndata:${JSON.stringify(payload)}\n\n`;
+  const audioEvent = (bytes: number[]) =>
+    sse({
+      output: {
+        type: 'sentence-synthesis',
+        audio: { data: Buffer.from(bytes).toString('base64') },
+        finish_reason: 'null'
+      },
+      request_id: 'r-1'
+    });
+
+  function port(protocol: 'dashscope.audio-tts.http' | 'dashscope.tts.http', unit: string) {
+    const model = {
+      id: modelId,
+      tenantId: provider.tenantId,
+      ownerUserId: null,
+      status: 'enabled',
+      modelId: 'setup-6f0d:qwen-tts',
+      pricing: { inferencePricing: { [protocol]: { unit } } }
+    };
+    const route = {
+      id: routeId,
+      tenantId: provider.tenantId,
+      modelCatalogId: modelId,
+      providerId: provider.id,
+      upstreamModelId: 'qwen-model',
+      priority: 100,
+      weight: 100,
+      status: 'enabled',
+      protocol
+    };
+    const traces: Record<string, unknown>[] = [];
+    const meter = {
+      reconciliation: { markDispatched: vi.fn(async () => {}) },
+      reserve: vi.fn(async () => true),
+      saveRecoveryReceipt: vi.fn(async () => {}),
+      recordWithPricing: vi.fn(async () => ({
+        outcome: 'recorded',
+        costMicros: 1,
+        currency: 'CNY'
+      })),
+      recordUnbilled: vi.fn(async () => ({ outcome: 'recorded', costMicros: null, currency: null }))
+    };
+    const options = {
+      store: {
+        getModel: async () => model,
+        findModelsByIdentifier: async () => [],
+        listModels: async () => [model],
+        listRoutes: async () => [route],
+        getProvider: async () => dashscopeProvider,
+        getRoute: async () => route,
+        listGrants: async () => [],
+        getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      traceSink: { write: async (record: Record<string, unknown>) => void traces.push(record) },
+      usageMeter: meter
+    } as unknown as GatewayTtsOptions;
+    return { options, traces, meter };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('serves Qwen-Audio-TTS through the word-timeline path and records its tokens', async () => {
+    const fetchMock = vi.fn(
+      async (_input: Parameters<typeof fetch>[0], _init?: Parameters<typeof fetch>[1]) =>
+        new Response(
+          audioEvent([0xff, 0xfb]) +
+            sse({
+              output: { audio: { data: '' }, finish_reason: 'stop' },
+              usage: { input_tokens: 11, output_tokens: 30, total_tokens: 41, characters: 21 },
+              request_id: 'r-1'
+            })
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, traces, meter } = port('dashscope.audio-tts.http', 'token');
+    const bytes = await gatewayTtsMediaSynthesis(options, {
+      protocol: 'dashscope.audio-tts.http',
+      modelIdentifier: '',
+      text: '欢迎使用百炼语音合成。',
+      voice: 'longanhuan_v3.1',
+      signal: new AbortController().signal
+    });
+    expect([...bytes.audio]).toEqual([0xff, 0xfb]);
+    // Qwen-Audio-TTS was asked for MP3 and answers with it.
+    expect(bytes.mediaType).toBe('audio/mpeg');
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      'https://ws-123.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer'
+    );
+    expect(fetchMock.mock.calls[0]![1]!.headers).toMatchObject({
+      Authorization: 'Bearer sk-live-secret-0123456789abcdef',
+      'X-DashScope-SSE': 'enable'
+    });
+    expect(traces).toHaveLength(2);
+    expect(traces[1]).toMatchObject({
+      status: 'succeeded',
+      protocol: 'dashscope.audio-tts.http',
+      responseSummary: {
+        estimatedChars: 11,
+        billedChars: 21,
+        promptTokens: 11,
+        completionTokens: 30,
+        totalTokens: 41
+      }
+    });
+    // The upstream's token counts reach the settlement, alongside its characters.
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        usage: { promptTokens: 11, completionTokens: 30, totalTokens: 41 },
+        measurements: [{ unit: 'character', quantity: '21' }]
+      }),
+      { pricing: { inferencePricing: { 'dashscope.audio-tts.http': { unit: 'token' } } } }
+    );
+    // A token-priced model holds an estimated token count before the request:
+    // 11 characters at 4 tokens each.
+    expect(meter.reserve).toHaveBeenCalledWith(expect.objectContaining({ estimatedTokens: 44 }));
+  });
+
+  it('serves Qwen-TTS through the segment-duration path and refuses an audio URL outside the allow-list', async () => {
+    const { options, traces, meter } = port('dashscope.tts.http', 'input_character');
+    // The answer names a file outside the allow-list, so nothing is downloaded:
+    // this pins the routing and the refusal, not the download itself.
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (init?.method === 'POST')
+        return new Response(
+          JSON.stringify({
+            output: {
+              finish_reason: 'stop',
+              audio: { data: '', url: 'https://cdn.example.test/a.wav' }
+            },
+            usage: { input_tokens: 0, output_tokens: 0, characters: 195 }
+          }),
+          { status: 200 }
+        );
+      throw new Error('unexpected request');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      gatewayTtsMediaSynthesis(options, {
+        protocol: 'dashscope.tts.http',
+        modelIdentifier: '',
+        text: '你好，世界。',
+        voice: 'Cherry',
+        signal: new AbortController().signal
+      })
+    ).rejects.toThrow('app_host_speech_upstream_invalid');
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(String(post[0])).toBe(
+      'https://ws-123.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    );
+    expect(JSON.parse(post[1]!.body as string)).toEqual({
+      model: 'qwen-model',
+      input: { text: '你好，世界。', voice: 'Cherry' }
+    });
+    expect(traces[1]).toMatchObject({ status: 'failed', protocol: 'dashscope.tts.http' });
+    // A failed synthesis is recorded and never billed.
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed' }),
+      expect.anything()
+    );
+  });
+
+  // Qwen-TTS takes no format parameter and answers with wav. The media port
+  // hands that on labelled as what it is, so a conversation keeps a wav file
+  // and nothing on this path needs an FFmpeg.
+  it('hands Qwen-TTS audio to the media tool as wav, with no FFmpeg involved', async () => {
+    const { options, traces } = port('dashscope.tts.http', 'input_character');
+    const wav = [0x52, 0x49, 0x46, 0x46, 0x01, 0x02];
+    const download = vi.fn(
+      async () => new Response(new Uint8Array(wav), { headers: { 'content-type': 'audio/x-wav' } })
+    );
+    options.fetchMedia = download;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              output: {
+                finish_reason: 'stop',
+                audio: { url: 'https://x.oss-cn-beijing.aliyuncs.com/a.wav' }
+              },
+              usage: { characters: 6 }
+            }),
+            { status: 200 }
+          )
+      )
+    );
+    const result = await gatewayTtsMediaSynthesis(options, {
+      protocol: 'dashscope.tts.http',
+      modelIdentifier: '',
+      text: '你好，世界。',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect([...result.audio]).toEqual(wav);
+    expect(result.mediaType).toBe('audio/wav');
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(traces[1]).toMatchObject({ status: 'succeeded', protocol: 'dashscope.tts.http' });
+  });
+
+  it('names the Alibaba Cloud protocols in a refusal, in the person terms', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const { options } = port('dashscope.audio-tts.http', 'token');
+    const error = (await gatewayTtsMediaSynthesis(options, {
+      protocol: 'dashscope.audio-tts.http',
+      modelIdentifier: 'volcengine/seed-tts-2.0',
+      text: '你好',
+      voice: 'longanhuan_v3.1',
+      signal: new AbortController().signal
+    }).catch((cause: unknown) => cause)) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    expect(error.userGuidance).toContain('阿里云 Qwen-Audio-TTS');
+    expect(error.userGuidance).toContain('不要用「连接/模型 ID」的写法');
+  });
+
+  it('lists every synthesis protocol a catalog route may speak', () => {
+    expect(GATEWAY_TTS_PROTOCOLS).toEqual([
+      'openai.audio.speech',
+      'volcengine.tts.http',
+      'volcengine.tts-3.http',
+      'dashscope.audio-tts.http',
+      'dashscope.tts.http'
+    ]);
   });
 });
 

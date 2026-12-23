@@ -293,7 +293,7 @@ export function PersonalWelcomeFlow({
               <img src={check} alt="" />
             </span>
           ) : step === 'choice' ? (
-            <img src={wordmark} alt="KeeCo" />
+            <KeeCoLogo wordmark />
           ) : (
             step === 'enterprise' && (
               <span className="welcome-progress">

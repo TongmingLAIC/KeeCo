@@ -35,6 +35,12 @@ import { MobileCapabilityBanner } from './capabilities/MobileCapabilityBanner';
 import './capabilities/MobileCapabilityWorks.css';
 import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 
+const releaseChannelLabels: Record<string, string> = {
+  stable: '正式版',
+  beta: '测试版',
+  canary: '灰度版'
+};
+
 /** Native drafts/releases and personal installation receipts are independent resources. */
 export function WorkflowLibraryPage() {
   const mobile = useMobileForm();
@@ -190,6 +196,12 @@ export function WorkflowLibraryPage() {
               <dd>{target.name}</dd>
             </div>
             <div>
+              <dt>{copy('发布渠道')}</dt>
+              <dd>
+                {releaseChannelLabels[target.latestRelease.channel] ?? target.latestRelease.channel}
+              </dd>
+            </div>
+            <div>
               <dt>{copy('发布日期')}</dt>
               <dd>{new Date(target.latestRelease.createdAt).toLocaleDateString()}</dd>
             </div>
@@ -300,6 +312,12 @@ export function WorkflowLibraryPage() {
               <dt>{copy('版本')}</dt>
               <dd>{detail.version}</dd>
             </div>
+            {release?.channel && (
+              <div>
+                <dt>{copy('发布渠道')}</dt>
+                <dd>{releaseChannelLabels[release.channel] ?? release.channel}</dd>
+              </div>
+            )}
             {release?.createdAt && (
               <div>
                 <dt>{copy('发布日期')}</dt>

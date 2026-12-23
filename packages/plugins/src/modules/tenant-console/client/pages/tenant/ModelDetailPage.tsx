@@ -67,6 +67,8 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   hasOpenProtocolRoute,
+  modelReferenceContextLengthLabel,
+  modelReferenceStatusLabel,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   protocolRouteStrategyLabel,
@@ -981,7 +983,11 @@ export default function ModelDetailPage({
                             },
                             {
                               label: '发布状态',
-                              value: modelSpec ? modelSpecStatusLabel(modelSpec.status) : ''
+                              value: modelSpec
+                                ? modelSpecStatusLabel(modelSpec.status)
+                                : modelReference
+                                  ? modelReferenceStatusLabel(modelReference.status)
+                                  : ''
                             },
                             {
                               label: '基础模型',
@@ -992,6 +998,17 @@ export default function ModelDetailPage({
                               value: modalityText(
                                 modelSpec?.modalities ?? modelReference?.modalities
                               )
+                            },
+                            {
+                              label: '上下文',
+                              // The asset detail shows 最大输出 from the matched
+                              // spec/reference; it must not drop the context
+                              // window those same sources carry.
+                              value: modelSpec?.contextWindow
+                                ? `${formatTokenWindow(modelSpec.contextWindow)} Token`
+                                : modelReference
+                                  ? `${modelReferenceContextLengthLabel(modelReference)} Token`
+                                  : ''
                             },
                             {
                               label: '最大输出',

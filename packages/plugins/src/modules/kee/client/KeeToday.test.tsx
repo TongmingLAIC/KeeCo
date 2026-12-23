@@ -433,6 +433,94 @@ it('shows the recorded outcome of an item alongside its title', async () => {
   expect(await screen.findByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
 });
 
+it('shows the conversation an item was captured from', async () => {
+  const item = {
+    id: 'opened',
+    kind: 'commitment' as const,
+    title: '等法务确认合同条款',
+    outcome: null,
+    state: 'open' as const,
+    nextActor: 'owner' as const,
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: null,
+    trust: 'owner' as const,
+    createdBy: 'conversation' as const,
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 1,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T01:00:00Z',
+    closedAt: null
+  };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/owner-items'
+      ? { items: [item] }
+      : {
+          item: {
+            ...item,
+            events: [],
+            // A run proposes an item citing the conversation that produced it; the
+            // detail must show that provenance rather than dropping the links.
+            links: [{ targetKind: 'session_item', targetId: 'sess-1:3', role: 'evidence' }]
+          }
+        }
+  );
+  show(<KeeItems scope={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: '等法务确认合同条款' }));
+  const link = await screen.findByRole('link', { name: '来自会话' });
+  expect(link.getAttribute('href')).toBe('/session/sess-1');
+});
+
+it('shows what each history event recorded, not just who and when', async () => {
+  const item = {
+    id: 'opened',
+    kind: 'commitment' as const,
+    title: '等法务确认合同条款',
+    outcome: null,
+    state: 'open' as const,
+    nextActor: 'owner' as const,
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: null,
+    trust: 'owner' as const,
+    createdBy: 'conversation' as const,
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T02:00:00Z',
+    closedAt: null
+  };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/owner-items'
+      ? { items: [item] }
+      : {
+          item: {
+            ...item,
+            links: [],
+            events: [
+              {
+                seq: 2,
+                at: '2026-12-09T02:00:00Z',
+                actor: 'owner' as const,
+                kind: 'responded' as const,
+                runId: null,
+                // The owner answered a reminder; "回应提醒" alone hides whether
+                // they asked to be reminded later or waved it off.
+                detail: { response: 'later', until: '2026-12-09T03:00:00Z' }
+              }
+            ]
+          }
+        }
+  );
+  show(<KeeItems scope={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: '等法务确认合同条款' }));
+  expect(await screen.findByText(/稍后再看/)).toBeTruthy();
+});
+
 it('moves a bundled daily item to the device time zone before enabling it', async () => {
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
     timeZone: 'Asia/Shanghai'
@@ -593,6 +681,49 @@ it('flags a due item in 该看的事 that is waiting for the owner to answer a r
   expect(within(due).getByText('待回应提醒')).toBeTruthy();
 });
 
+it('shows the recorded outcome of a due item in 该看的事, as the items list does', () => {
+  const base: OwnerItem = {
+    id: 'answered',
+    kind: 'commitment',
+    title: '周五前给财务回数字',
+    outcome: '已把季度数字发给了财务，等对方确认。',
+    state: 'open',
+    nextActor: 'owner',
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: '2026-01-01T00:00:00Z',
+    trust: 'owner',
+    createdBy: 'conversation',
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-10T01:00:00Z',
+    closedAt: null
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[base]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The outcome is durable data a run or the owner wrote; the items list shows
+  // it (KeeItems), so the 该看的事 dashboard must not drop it for the same item.
+  const due = screen.getByRole('region', { name: '该看的事' });
+  expect(within(due).getByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
+});
+
 it('dates a running goal on the today panel, as the follow-up page does', () => {
   const goal = {
     id: 'goal',
@@ -621,6 +752,36 @@ it('dates a running goal on the today panel, as the follow-up page does', () => 
   // The follow-up page dates each goal by updatedAt; the today panel must not
   // drop that fact.
   expect(container.querySelector(`time[datetime="${goal.updatedAt}"]`)).not.toBeNull();
+});
+
+it('names the session a running goal belongs to on the today panel, as the follow-up page does', () => {
+  const goal = {
+    id: 'goal',
+    sessionId: 'session',
+    title: '季度规划会议',
+    status: 'active',
+    updatedAt: '2026-12-09T01:00:00Z',
+    objective: '推进季度目标'
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [goal], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The follow-up page names each goal's session (goal.title); the today panel
+  // shows the same goal record and must keep that context instead of dropping it.
+  expect(screen.getByText('季度规划会议')).toBeTruthy();
 });
 
 it('shows who must act next on a live item', async () => {

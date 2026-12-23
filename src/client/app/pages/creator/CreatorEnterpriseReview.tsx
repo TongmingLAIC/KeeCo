@@ -168,7 +168,13 @@ export function CreatorEnterpriseReview({
                 </strong>
                 <CreatorReviewBadge review={review} />
                 <span className="creator-work-detail">
-                  {formatActivityDateTime(review.submittedAt)}
+                  {copy('提交于')} {formatActivityDateTime(review.submittedAt)}
+                  {review.reviewedAt && (
+                    <>
+                      {' '}
+                      · {copy('审核于')} {formatActivityDateTime(review.reviewedAt)}
+                    </>
+                  )}
                 </span>
               </div>
               {review.reason && (

@@ -45,11 +45,18 @@ export interface VolcengineTtsInput {
 
 export interface VolcengineTtsResult {
   audio: Uint8Array;
+  /** The media type the protocol actually produced; a consumer transcodes from it rather than assuming one. */
+  mediaType: string;
   /** Word boundaries relative to the start of `audio`, in seconds. */
   words: TimedWord[];
   /** The upstream's billed-character count; absent when the protocol reports none. */
   billedChars?: number;
+  /** The upstream's token counts; absent unless the protocol reports them. */
+  billedTokens?: { input: number; output: number };
 }
+
+/** What every host speech protocol answers with, whatever vendor spoke it. */
+export type SpeechTtsResult = VolcengineTtsResult;
 
 export type VolcengineTtsResource = (typeof VOLCENGINE_TTS_RESOURCES)[number];
 
@@ -162,6 +169,8 @@ export async function synthesizeVolcengineTts(
   });
   return {
     audio: Buffer.concat(state.audio),
+    // Both protocols ask the upstream for MP3 and label the answer as such.
+    mediaType: 'audio/mpeg',
     words: state.words,
     ...(state.billedChars !== undefined ? { billedChars: state.billedChars } : {})
   };

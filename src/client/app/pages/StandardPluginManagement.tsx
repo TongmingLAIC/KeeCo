@@ -807,6 +807,12 @@ function McpApprovalForm({
             <dd>{approval.connectionInfo.server.version}</dd>
           </div>
           <div>
+            <dt>{interfaceCopy('协商协议版本')}</dt>
+            <dd>
+              <code>{approval.connectionInfo.protocolVersion}</code>
+            </dd>
+          </div>
+          <div>
             <dt>{interfaceCopy('最近成功连接')}</dt>
             <dd>
               <time dateTime={approval.connectionInfo.connectedAt}>

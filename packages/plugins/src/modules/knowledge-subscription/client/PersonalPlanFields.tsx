@@ -1,17 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Clock3 } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import expand from './video/expand.svg';
 import type { SubscriptionPlan } from '@keeco/contracts';
 import { Button, CatalogSelect, MultilineInput, TextInput } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './PersonalPlanFields.css';
 
+export type SchedulePreference = { weekdays: boolean; time: string };
 type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus' | 'days' | 'orientation'>;
 
 export function PersonalPlanFields({
   draft,
   change,
   id,
-  sourceOptions,
+  chooseSources,
+  editing,
   available,
   orientationOptions,
   schedule,
@@ -20,13 +22,14 @@ export function PersonalPlanFields({
   draft: Draft;
   change(value: Draft): void;
   id: string;
-  sourceOptions: ReactNode;
+  chooseSources(): void;
+  editing: boolean;
   available: string[];
   orientationOptions: { value: Draft['orientation']; label: string }[];
-  schedule: boolean;
-  setSchedule(value: boolean): void;
+  schedule: SchedulePreference | undefined;
+  setSchedule(value?: SchedulePreference): void;
 }) {
-  const [choosing, setChoosing] = useState(false);
+  const suffix = <img src={expand} alt="" />;
   return (
     <div className="personal-plan">
       <p>{copy('写下想关注的主题和要求，选择公开来源和回溯天数。')}</p>
@@ -66,13 +69,11 @@ export function PersonalPlanFields({
             onClick={() => setChoosing(!choosing)}
           >
             {copy('管理来源')}
-            {choosing ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <Glyph name="more" />
           </Button>
         </div>
-        <div id={id + '-sources'}>
-          {choosing ? (
-            sourceOptions
-          ) : draft.sources.length ? (
+        <div>
+          {draft.sources.length ? (
             <div className="personal-plan-chips">
               {draft.sources.map((source) => (
                 <span key={source}>
@@ -98,6 +99,7 @@ export function PersonalPlanFields({
           <label htmlFor={id + '-days'}>{copy('最近天数')}</label>
           <CatalogSelect
             className="plan-control"
+            suffixIcon={suffix}
             id={id + '-days'}
             value={draft.days}
             showSearch={{ optionFilterProp: 'label' }}
@@ -112,6 +114,7 @@ export function PersonalPlanFields({
           <label htmlFor={id + '-orientation'}>{copy('输出形式')}</label>
           <CatalogSelect
             className="plan-control"
+            suffixIcon={suffix}
             id={id + '-orientation'}
             value={draft.orientation}
             options={[{ label: copy('视频画幅'), options: orientationOptions }]}

@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   facts: [] as Array<{
     factId: string;
     key: string;
+    kind?: string;
     summary: string;
     sourceRef: string;
     recordedAt: string;
@@ -45,6 +46,11 @@ const mocks = vi.hoisted(() => ({
     payload: { summary?: string };
     occurredAt: string;
   }>,
+  memory: { text: '保留的历史正文' } as {
+    text: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  },
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -178,6 +184,20 @@ it('shows how much open work each matter carries in the list', () => {
   expect(screen.getByText('待决定 1')).toBeTruthy();
 });
 
+it('shows the member count the list aggregates carry', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 4,
+    members: []
+  };
+  // The list already renders discussion, todo and decision counts from the same
+  // aggregates; it must not drop the member count.
+  page('/matters');
+  expect(screen.getByText('成员 4')).toBeTruthy();
+});
+
 it('submits search to the server instead of filtering a limited page locally', async () => {
   page('/matters?cursor=older-page');
   const input = screen.getByRole('searchbox', { name: '搜索事项' });
@@ -189,6 +209,37 @@ it('submits search to the server instead of filtering a limited page locally', a
       expect.anything()
     )
   );
+});
+
+it('keeps the open-work counts on the read-only history detail', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 3,
+    openTodoCount: 2,
+    pendingDecisionCount: 1,
+    memberCount: 4,
+    members: []
+  };
+  // The contract marks these counts as present on both list and detail reads;
+  // the history detail must not drop what the list shows.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('讨论 3')).toBeTruthy();
+  expect(screen.getByText('待办 2')).toBeTruthy();
+  expect(screen.getByText('待决定 1')).toBeTruthy();
+  expect(screen.getByText('成员 4')).toBeTruthy();
+});
+
+it('dates when the archived matter was created, not only when it last changed', () => {
+  // The history page dates the last update; the read also returns createdAt,
+  // which the detail must not drop.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/创建于 2026/)).toBeTruthy();
+});
+
+it('names who owns the archived matter, as the list does', () => {
+  // The list names the accountable owner (ownerDisplayName); the read also
+  // returns it on the detail, which must not drop who the matter belongs to.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('王工')).toBeTruthy();
 });
 
 it('opens read-only history and returns to the original filtered list', () => {
@@ -293,6 +344,26 @@ it('names the fact that replaced a superseded one', () => {
   expect(screen.getByText('已由「交付日期为 9 月 15 日」替代')).toBeTruthy();
 });
 
+it('names each fact’s kind, so a decision reads differently from a constraint', () => {
+  mocks.facts = [
+    {
+      factId: 'fact-1',
+      key: 'release_choice',
+      kind: 'decision',
+      summary: '确定采用方案 A',
+      sourceRef: 'message-3',
+      recordedAt: '2026-09-06T10:00:00Z',
+      occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'effective'
+    }
+  ];
+  // The section is titled 事实与决定; the read returns each fact's kind, which the
+  // detail must show so a decision is distinguishable from a constraint.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('决定')).toBeTruthy();
+});
+
 it('shows a fact’s validity and where and when it was recorded', () => {
   mocks.facts = [
     {
@@ -302,16 +373,28 @@ it('shows a fact’s validity and where and when it was recorded', () => {
       sourceRef: 'message-12',
       recordedAt: '2026-09-06T10:00:00Z',
       occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
       validity: 'pending_verification'
     }
   ];
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [{ id: 'owner', displayName: '王工', role: 'owner' }]
+  };
   page('/matter?matterId=matter-1');
   expect(screen.getByText('交付日期为 9 月 15 日')).toBeTruthy();
   expect(screen.getByText('待核验')).toBeTruthy();
-  // Source and recorded time live behind the disclosure, next to the fact.
+  // Source, recorder and recorded time live behind the disclosure, next to the fact.
   fireEvent.click(screen.getByText('来源与时间'));
   expect(screen.getByText('message-12')).toBeTruthy();
   expect(screen.getByText('delivery_date')).toBeTruthy();
+  expect(screen.getByText('记录人')).toBeTruthy();
+  // 王工 is both the accountable owner (header) and the recorder; assert the
+  // recorder name is present without depending on it being the only match.
+  expect(screen.getAllByText('王工').length).toBeGreaterThan(0);
   expect(screen.getByText('记录时间')).toBeTruthy();
   expect(screen.getByText('发生时间')).toBeTruthy();
 });
@@ -351,7 +434,8 @@ it('shows the matter’s latest progress with actor and time', () => {
   };
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/最近进展：确认交付日期/)).toBeTruthy();
-  expect(screen.getByText(/王工/)).toBeTruthy();
+  // 王工 is both the accountable owner (header) and the latest-progress actor.
+  expect(screen.getAllByText(/王工/).length).toBeGreaterThan(0);
 });
 
 it('shows who triggered each archived history event', () => {
@@ -383,7 +467,8 @@ it('shows who triggered each archived history event', () => {
   };
   page('/matter?matterId=matter-1');
   expect(screen.getByText('新增交付日期')).toBeTruthy();
-  expect(screen.getByText('王工')).toBeTruthy();
+  // 王工 is both the accountable owner (header) and the human actor.
+  expect(screen.getAllByText('王工').length).toBeGreaterThan(0);
   expect(screen.getByText('智能体')).toBeTruthy();
 });
 
@@ -406,6 +491,37 @@ it('shows the archived matter’s priority, stage and due date', () => {
   expect(screen.getByText('复核')).toBeTruthy();
   expect(screen.getByText('截止')).toBeTruthy();
   expect(screen.getByText('质量、追溯')).toBeTruthy();
+});
+
+it('shows a matter’s due date in the list, not only in its detail', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'normal',
+    external: false,
+    tags: [],
+    dueAt: '2026-09-15T10:00:00Z',
+    stages: [],
+    stageKey: 'review'
+  };
+  // The read-only history detail names the due date; the list must surface it too
+  // so a person scanning matters can see which are due without opening each one.
+  page('/matters');
+  expect(screen.getByText(/截止/)).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-09-15T10:00:00Z"]')).not.toBeNull();
+});
+
+it('shows a matter’s priority in the list, not only in its detail', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'urgent',
+    external: false,
+    tags: [],
+    dueAt: null,
+    stages: [],
+    stageKey: 'review'
+  };
+  // The read-only history detail names 优先级; the list must surface it too so a
+  // person can tell an urgent matter from a normal one without opening each.
+  page('/matters');
+  expect(screen.getByText('紧急')).toBeTruthy();
 });
 
 it('opens a direct historical link without starting or editing a workflow', () => {

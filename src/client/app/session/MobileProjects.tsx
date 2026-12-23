@@ -97,11 +97,17 @@ function ProjectBanner({
         {project.description && <span title={project.description}>{project.description}</span>}
         <MobileProjectProgress todos={todos} sessionCount={project.sessionCount} />
         {project.updatedAt && (
-          // The desktop project heading dates the project with updatedAt; the
-          // phone banner must keep when the project last changed.
-          <time className="mobile-project-updated" dateTime={project.updatedAt}>
-            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
-          </time>
+          // The desktop project heading dates the project with 创建于 and 更新于;
+          // the phone banner must keep both.
+          <span className="mobile-project-updated">
+            <time dateTime={project.createdAt}>
+              {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+            </time>
+            {' · '}
+            <time dateTime={project.updatedAt}>
+              {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+            </time>
+          </span>
         )}
       </Link>
       {closeTodos && (
@@ -226,7 +232,13 @@ export function MobileProjectRow({ project, href }: { project: ProjectView; href
                 project.localFolder?.path ||
                 interfaceCopy('{{count}} 个会话', { count: project.sessionCount })}
             </span>
-            <time dateTime={project.updatedAt}>{mobileSessionTime(project.updatedAt)}</time>
+            <time dateTime={project.createdAt}>
+              {interfaceCopy('创建于 {{time}}', { time: mobileSessionTime(project.createdAt) })}
+            </time>
+            {' · '}
+            <time dateTime={project.updatedAt}>
+              {interfaceCopy('更新于 {{time}}', { time: mobileSessionTime(project.updatedAt) })}
+            </time>
           </small>
         </span>
         <img src={nextIcon} alt="" />

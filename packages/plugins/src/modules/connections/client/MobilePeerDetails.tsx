@@ -197,6 +197,11 @@ export function MobilePeerDetails({
               </span>
               <span>
                 {copy('跨网络连接')}
+                {pair.connectionMode && pair.connectionMode !== 'lan-only' && (
+                  <small>
+                    {copy(pair.connectionMode === 'direct-preferred' ? '自动直连' : '通过连接服务')}
+                  </small>
+                )}
                 {pair.networkStopped ? (
                   <small>{copy('已停止跨网络连接。')}</small>
                 ) : pair.networkNegotiating ? (

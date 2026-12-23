@@ -972,6 +972,49 @@ describe('WorkflowCanvas render', () => {
     expect(within(details).getByText(/MODEL_TIMEOUT/)).toBeTruthy();
   });
 
+  it('names a child execution failure on the canvas node when the node has no own failure code', () => {
+    const spec = createGuidedWorkflowSpec({
+      key: 'runtime-child-failure',
+      name: 'runtime-child-failure',
+      goal: 'runtime-child-failure',
+      sandbox: false
+    });
+    const { container } = render(
+      <WorkflowCanvas
+        spec={spec}
+        editor={createDefaultEditorDocument(spec.graph)}
+        issues={[]}
+        runtimeSnapshot={{
+          executionId: 'execution-child',
+          executionStatus: 'failed',
+          nodes: new Map([
+            [
+              'compose-answer',
+              {
+                status: 'failed',
+                attemptNumber: 1,
+                childExecutionId: 'child-execution-1',
+                childFailureCode: 'model_provider_timeout',
+                nodeRunId: 'run-compose-answer',
+                pathId: 'path-compose-answer'
+              }
+            ]
+          ])
+        }}
+        onAddNode={() => undefined}
+        onSelect={() => undefined}
+        onDeleteNodes={() => undefined}
+        onDeleteEdges={() => undefined}
+        onViewportChange={() => undefined}
+      />
+    );
+    const promptForm = container.querySelector<HTMLElement>('[data-flowgram-node-form="Prompt"]');
+    // A sub-workflow node surfaces its child execution's failure through
+    // childFailureCode; the observability, session and debug surfaces fall back
+    // to it, so the canvas node must not read a failed child as healthy.
+    expect(within(promptForm as HTMLElement).getByText('模型调用超时')).toBeTruthy();
+  });
+
   it('keeps an incomplete Prompt editable and locates its empty editor from validation', () => {
     const spec = createInitialWorkflowSpec({
       key: 'prompt-field-validation',

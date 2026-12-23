@@ -458,6 +458,43 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(cell.textContent).not.toContain(status);
   });
 
+  it('opens the enterprise request summary with access to failures and detailed filters', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      userId: 'user-1',
+      userDisplayName: '张三',
+      callerType: 'tl_agent',
+      platformModel: 'model-demo',
+      status: 'failed',
+      statusCode: 429,
+      latencyMs: 500,
+      totalTokens: 1490,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    render(
+      <AntdApp>
+        <ManagementScopeContext.Provider value={{ tenantId: 'Tenant123456' }}>
+          <MemoryRouter initialEntries={['/tenant/traces?tid=Tenant123456']}>
+            <GatewayRequestTracesPage />
+          </MemoryRouter>
+        </ManagementScopeContext.Provider>
+      </AntdApp>
+    );
+    const list = getElement('.gateway-request-list');
+    expect(Array.from(list.querySelectorAll('thead th'), (cell) => cell.textContent)).toEqual([
+      '模型',
+      '用户',
+      '调用方',
+      'Token',
+      '状态'
+    ]);
+    expect(getElement('button[aria-label="查看失败详情 429"]').textContent).toBe('失败');
+    fireEvent.click(getRoleElement(list, 'button', '筛选与明细'));
+    expect(list.querySelector('thead')?.textContent).toContain('时间');
+    expect(screen.getByText('失败 429')).toBeTruthy();
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
@@ -604,6 +641,16 @@ describe('GatewayRequestTracesPage layout', () => {
     fireEvent.click(getRoleElement(spanDetail, 'button', '独立页打开'));
     expect(screen.getByRole('region', { name: '调用关系' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '步骤指标' })).toBeTruthy();
+    // The request-level time grid and the span facts both pair the start with
+    // the end time; the 调用关系 grid must not drop the span's end time.
+    const relation = screen.getByRole('region', { name: '调用关系' });
+    const endedTerm = [...relation.querySelectorAll('dt')].find(
+      (node) => node.textContent === '完成时间'
+    );
+    expect(endedTerm).toBeTruthy();
+    // The selected llm.chat span ends at 2026-07-17T12:00:00.900Z; the grid must
+    // render that end time (local time zone) rather than leaving only the start.
+    expect(endedTerm!.nextElementSibling?.textContent).toContain('2026/7/17');
 
     fireEvent.click(screen.getByRole('button', { name: '返回请求详情' }));
     expect(screen.getByRole('region', { name: '执行链路' })).toBeTruthy();

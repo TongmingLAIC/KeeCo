@@ -8,6 +8,7 @@ import {
   type OfficeInspectResult,
   type OfficeProposalSummary,
   type OfficeSelection,
+  type WordPageStoryParagraph,
   type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
@@ -1296,6 +1297,40 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     result.set('workbook:styles', {
       label: interfaceCopy('工作簿 · 单元格样式'),
       content: `样式：${view.cellStyles.map((style) => style.name).join('、')}`
+    });
+  // A Word document's declared paragraph styles, list definitions and table
+  // styles live in styles.xml/numbering.xml, not in any block, so a change to a
+  // style's format or a list's marker is otherwise invisible.
+  if (!view.partial && view.styles?.length)
+    result.set('word:styles', {
+      label: interfaceCopy('文档 · 段落样式'),
+      content: view.styles
+        .map((style) => {
+          const format = style.format ? describe({ ...style.format }).replace(/\n/g, '、') : '';
+          return `${style.name}${style.default ? '（默认）' : ''}${format ? `：${format}` : ''}`;
+        })
+        .join('\n')
+    });
+  if (!view.partial && view.numbering?.length)
+    result.set('word:numbering', {
+      label: interfaceCopy('文档 · 编号定义'),
+      content: view.numbering
+        .flatMap((list) =>
+          list.levels.map(
+            (level) =>
+              `列表 ${list.numId} · 第 ${level.level + 1} 级：${level.text || '（空）'}${
+                listFormatValues[level.format] ? ` · ${listFormatValues[level.format]}` : ''
+              }`
+          )
+        )
+        .join('\n')
+    });
+  if (!view.partial && view.tableStyles?.length)
+    result.set('word:tableStyles', {
+      label: interfaceCopy('文档 · 表格样式'),
+      content: view.tableStyles
+        .map((style) => `${style.name}${style.note ? `：${style.note}` : ''}`)
+        .join('\n')
     });
   // Page setup, page background, theme and master background describe the
   // whole document rather than one block. They share one review entry so a

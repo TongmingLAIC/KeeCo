@@ -1517,3 +1517,114 @@ final class KeeDeviceRequest {
     }
   }
 }
+
+protocol KeeDeviceExtension: AnyObject {
+  static var actions: [String] { get }
+  init(_ request: KeeDeviceRequest)
+  func start()
+  func cancel()
+}
+
+final class KeeDeviceRequest {
+  private weak var service: KeeDeviceFacilities?
+  private weak var job: KeeDeviceFacilities.Job?
+  private(set) weak var host: UIViewController?
+  let action: String
+  let input: [String: Any]
+  let bytes: Data
+  let fileParts: [KeeIncomingFiles.File]
+  private var approved: Bool
+  let accountScope: String?
+  let publicationRef: String?
+
+  fileprivate init(_ service: KeeDeviceFacilities, _ job: KeeDeviceFacilities.Job, _ host: UIViewController) {
+    self.service = service
+    self.job = job
+    self.host = host
+    action = job.action
+    input = service.locked { job.input }
+    bytes = service.locked { job.bytes }
+    fileParts = service.locked { job.fileParts }
+    approved = job.approved
+    accountScope = job.accountScope
+    publicationRef = job.publicationRef
+  }
+
+  var alive: Bool {
+    guard let job, let service else { return false }
+    return service.locked { job.alive && job.result["status"] as? String == "pending" }
+  }
+
+  var dialer: KeeDeviceDialer.Gateway? {
+    guard let job, let service else { return nil }
+    return service.locked { service.permitsDialer(job) ? service.dialer : nil }
+  }
+
+  var carrierPermit: CarrierPermit? { job?.carrierPermit }
+
+  func selectionOpened() {
+    guard let service, let job, action == "access.select" else { return }
+    service.locked { if alive { job.selectionOpened = true } }
+  }
+
+  // Claim admission and hand off to iOS under the same lease check.
+  @MainActor func withWiFi(_ operation: (KeeDeviceWiFi.Gateway?) -> Void) {
+    guard let service, let job else { return }
+    service.locked {
+      guard KeeDeviceWiFi.actions.contains(action), service.current(job), alive else { return }
+      operation(service.wifiJoin)
+    }
+  }
+
+  func present(_ controller: UIViewController) {
+    guard let service, let job, alive else { return }
+    guard let host, service.presenter() === host else { finish("failed", "foreground_required"); return }
+    service.show(controller, job, host)
+  }
+
+  func confirm(_ title: String, _ review: KeeDeviceReview, _ proceed: @escaping () -> Void) {
+    guard let service, let job, let host, alive else { return }
+    // The host approved starting the action. A later decision about its actual output
+    // (for example, sending a finished screen recording) still belongs to the person.
+    if approved { approved = false; proceed(); return }
+    service.confirm(job, host, title, review) { [weak self] in
+      if self?.alive == true { proceed() }
+    }
+  }
+
+  func finish(_ status: String, _ code: String? = nil) {
+    guard let job, alive else { return }
+    service?.finish(job, status, code)
+  }
+
+  func complete(_ data: [String: Any]) {
+    guard let job, alive else { return }
+    service?.completeData(job, ["status": "completed", "data": data])
+  }
+
+  func created(_ id: UUID) {
+    guard let job, alive, action == "provider.publish", id.uuidString.lowercased() == publicationRef else { return }
+    service?.completeData(job, ["status": "completed", "ref": id.uuidString.lowercased()])
+  }
+
+  func file(_ data: Data, _ mime: String, _ name: String) {
+    guard let service, let job, alive else { return }
+    let expected: String
+    switch action {
+    case "document.scan" where input["format"] as? String == "pdf": expected = "application/pdf"
+    case "camera.capture":
+      expected = input["kind"] as? String == "video" ? (name == "video.mp4" ? "video/mp4" : "video/quicktime") : "image/jpeg"
+    case "screen.record": expected = "video/mp4"
+    case "audio.record": expected = "audio/mp4"
+    default: finish("failed", "invalid_request"); return
+    }
+    guard mime == expected, !data.isEmpty, data.count <= 16 * 1024 * 1024 else {
+      finish("failed", action == "document.scan" ? "invalid_pdf" : "media_unavailable_or_too_large"); return
+    }
+    service.locked {
+      guard job.alive else { return }
+      job.bytes = data
+      service.completeData(job, ["status": "completed", "mediaType": mime, "name": name, "sizeBytes": data.count])
+    }
+  }
+}

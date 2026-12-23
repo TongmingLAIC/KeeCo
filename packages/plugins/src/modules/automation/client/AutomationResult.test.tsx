@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '@keeco/components/basic';
-import { AutomationResult } from './AutomationResult';
+import { AutomationResult, AutomationRunDetail } from './AutomationResult';
 import { AutomationUIHostContext, type AutomationUIHost } from './host';
 import type { AutomationRunRecord } from './automationTaskModel';
 const result = vi.hoisted(() => ({
@@ -50,6 +51,24 @@ it('explains an empty result without displaying null', () => {
   show(null);
   expect(screen.getByText('本次任务没有生成可展示的内容')).toBeTruthy();
   expect(screen.queryByText('null')).toBeNull();
+});
+
+it('names the schedule timezone of a timed run, as the task detail does', () => {
+  const timed: AutomationRunRecord = {
+    ...run,
+    frequency: { kind: 'daily', time: '09:00', timezone: 'America/New_York' }
+  };
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <MemoryRouter>
+        <AutomationRunDetail run={timed} taskPath="/tasks/task" />
+      </MemoryRouter>
+    </ConfigProvider>
+  );
+  // The task detail names 时区 for a timed task; the run detail must not drop the
+  // zone the schedule fired in, leaving only the wall-clock condition.
+  expect(screen.getByText('时区')).toBeTruthy();
+  expect(screen.getByText(/纽约|New_York|America/)).toBeTruthy();
 });
 
 it('opens a saved report in the current window and keeps its download available', async () => {

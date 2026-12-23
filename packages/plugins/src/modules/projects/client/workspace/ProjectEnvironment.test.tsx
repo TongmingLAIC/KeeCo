@@ -123,6 +123,9 @@ it('shows when a failed preparation ended even though it cached no bytes', async
   render(<ProjectEnvironment projectId="p" />);
   await screen.findByText('准备失败');
   expect(document.querySelector('time[datetime="2026-10-22T01:02:03Z"]')).not.toBeNull();
+  // A finished record keeps both ends of the run: the failure shows when it
+  // ended but must not drop when it started.
+  expect(document.querySelector('time[datetime="2026-10-22T00:00:00Z"]')).not.toBeNull();
 });
 
 it('does not display an older preparing observation beside a confirmed ready receipt', async () => {

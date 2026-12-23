@@ -10,6 +10,7 @@ import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
 import {
   ArrowDown,
   ArrowLeft,
+  CalendarClock,
   ChevronRight,
   CircleHelp,
   Layers,
@@ -273,6 +274,39 @@ function MattersPage() {
                             {interfaceCopy('待决定 {{v0}}', {
                               v0: String(item.aggregates.pendingDecisionCount)
                             })}
+                          </span>
+                        )}
+                        {item.aggregates && item.aggregates.memberCount > 0 && (
+                          <span>
+                            <UserRound size={13} aria-hidden />
+                            {interfaceCopy('成员 {{v0}}', {
+                              v0: String(item.aggregates.memberCount)
+                            })}
+                          </span>
+                        )}
+                        {(item.workspace?.priority === 'urgent' ||
+                          item.workspace?.priority === 'high') && (
+                          <span
+                            className="matter-list-priority"
+                            data-priority={item.workspace.priority}
+                          >
+                            {interfaceCopy(
+                              item.workspace.priority === 'urgent' ? '紧急' : '高优先级'
+                            )}
+                          </span>
+                        )}
+                        {item.workspace?.dueAt && (
+                          <span>
+                            <CalendarClock size={13} aria-hidden />
+                            {interfaceCopy('截止')}{' '}
+                            <time dateTime={item.workspace.dueAt}>
+                              {new Date(item.workspace.dueAt).toLocaleString(interfaceLocale(), {
+                                month: 'numeric',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </time>
                           </span>
                         )}
                         <time dateTime={item.updatedAt}>

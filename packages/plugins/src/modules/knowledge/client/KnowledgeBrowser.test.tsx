@@ -38,6 +38,15 @@ it('shows when a knowledge base was last updated, matching the desktop list', ()
   expect(screen.getByText('产品手册')).toBeTruthy();
 });
 
+it('marks a failed knowledge base in the catalog row, as the detail does', () => {
+  render(
+    <KnowledgeEntries items={[{ ...base, status: 'failed' }]} layout="list" onOpen={() => {}} />
+  );
+  // The desktop detail and the compact detail both surface a provisioning/failed
+  // status (配置中/失败); the catalog row must not present a failed base as healthy.
+  expect(screen.getByText(/失败/)).toBeTruthy();
+});
+
 it('keeps the last update time in the compact detail, matching the desktop detail', () => {
   queries.list.mockReturnValue({
     data: [base],
@@ -84,6 +93,54 @@ it('marks a disabled base in the compact detail, matching the desktop detail', (
   // must not read as active by omitting the state.
   fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
   expect(screen.getByText(/已停用/)).toBeTruthy();
+});
+
+it('surfaces a failed base status in the compact detail, matching the desktop header', () => {
+  queries.list.mockReturnValue({
+    data: [{ ...base, status: 'failed' }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop header and mobile cover show a provisioning/failed status tag;
+  // the compact detail must not read a failed base as healthy.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(screen.getByText(/失败/)).toBeTruthy();
+});
+
+it('shows the visibility in the compact detail, matching the desktop detail', () => {
+  queries.list.mockReturnValue({
+    data: [{ ...base, visibility: 'tenant' }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail shows 可见范围 (企业共享/个人私有); the compact detail must
+  // not drop who can see the base.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(screen.getByText(/企业共享/)).toBeTruthy();
 });
 
 it('dates when the base was created in the compact detail, matching the desktop detail', () => {

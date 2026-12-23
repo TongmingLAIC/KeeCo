@@ -75,6 +75,7 @@ import { useUsers } from '@keeco/shared/hooks';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import {
   workflowExecutionStatusPresentation,
+  workflowEffectStatusLabel,
   workflowFailurePresentation
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading';
@@ -354,20 +355,21 @@ function cardTone(status: string) {
   return 'muted';
 }
 
+/** Only non-`none` side effects are journaled; tell a retry-safe write from an unverifiable one. */
+function effectClassLabel(effectClass: string): string {
+  if (effectClass === 'idempotent') return '可重复写入';
+  if (effectClass === 'external-unknown') return '外部影响';
+  return '外部操作';
+}
+
 function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.attestation)
     return effect.attestation.outcome === 'confirmed_applied' ? '已核验发生' : '已核验未发生';
   if (effect.status === 'unknown' || pendingEffect(effect)) return '结果不确定';
-  return effectStatusLabels[effect.status] ?? effect.status;
+  // status can be a resolution outcome (confirmed_applied / confirmed_not_applied)
+  // without an attestation; the shared helper names every ledger code.
+  return workflowEffectStatusLabel(effect.status);
 }
-const effectStatusLabels: Record<string, string> = {
-  succeeded: '已执行',
-  failed: '执行失败',
-  canceled: '已取消',
-  cancelled: '已取消',
-  intended: '待执行',
-  dispatched: '执行中'
-};
 
 function UnknownEffectResolutionModal({
   executionId,
@@ -1328,11 +1330,22 @@ function WorkflowFailureDetail({
               const notStarted = ['pending', 'not_run', 'skipped', 'unrecorded'].includes(
                 node.status
               );
+              // A sub-workflow node reports its child execution's failure through
+              // childFailureCode; the session step list falls back to it, so the
+              // evidence panel must not read a failed child as healthy.
+              const failureCode = node.failureCode ?? node.childFailureCode;
               const fields = [
                 ...(effect?.attestation
                   ? [
                       { label: '核验结论', value: effectLabel(effect) },
-                      { label: '依据', value: effect.attestation.reason }
+                      { label: '依据', value: effect.attestation.reason },
+                      // The standalone (node-less) effect branch also shows who
+                      // recorded the attestation and when; a node-matched effect
+                      // must not drop that same evidence.
+                      {
+                        label: '记录',
+                        value: `${names.user(effect.attestation.decidedBy)} · ${formatFullDateTime(effect.attestation.decidedAt)}`
+                      }
                     ]
                   : []),
                 ...(unknown
@@ -1361,11 +1374,11 @@ function WorkflowFailureDetail({
                         : [])
                     ]
                   : []),
-                ...(node.failureCode && !unknown
+                ...(failureCode && !unknown
                   ? [
                       {
                         label: '失败',
-                        value: workflowFailurePresentation(node.failureCode).title
+                        value: workflowFailurePresentation(failureCode).title
                       }
                     ]
                   : [])
@@ -1378,6 +1391,7 @@ function WorkflowFailureDetail({
                   title={node.title}
                   status={unknown ? '等待核验' : node.statusLabel}
                   meta={[
+                    node.iterationLabel ?? '',
                     node.attemptNumber ? `第 ${node.attemptNumber} 次尝试` : '',
                     node.latencyLabel ?? ''
                   ]
@@ -1393,7 +1407,7 @@ function WorkflowFailureDetail({
                 <WorkflowEvidenceStep
                   key={effect.id}
                   tone={cardTone(pendingEffect(effect) ? 'unknown' : effect.status)}
-                  kind="外部操作"
+                  kind={effectClassLabel(effect.class)}
                   title={operationName(observation.data, effect)}
                   status={pendingEffect(effect) ? '等待核验' : effectLabel(effect)}
                   meta={`第 ${effect.attemptNumber} 次尝试`}
@@ -1426,11 +1440,8 @@ function WorkflowFailureDetail({
               ))}
             {pending.map((effect) => (
               <div className="workflow-execution-fact" key={effect.id}>
-                <span>外部操作</span>
-                <strong>
-                  {effect.class === 'external_write' && '外部写入 · '}
-                  {operationName(observation.data, effect)}
-                </strong>
+                <span>{effectClassLabel(effect.class)}</span>
+                <strong>{operationName(observation.data, effect)}</strong>
               </div>
             ))}
             {pending.length > 0 && (
@@ -1523,6 +1534,14 @@ function WorkflowFailureDetail({
             columns={1}
             items={[
               { label: '最近更新', value: formatFullDateTime(execution.updatedAt) },
+              {
+                label: '截止时间',
+                value: execution.deadline ? (
+                  <time dateTime={execution.deadline}>
+                    {formatFullDateTime(execution.deadline)}
+                  </time>
+                ) : null
+              },
               { label: '执行状态', value: executionStateLabel(execution.status) },
               {
                 label: '取消状态',
@@ -1604,6 +1623,10 @@ function WorkflowTrace({
           {nodes.map((node) => {
             const tone = cardTone(node.status);
             const Icon = tone === 'success' ? Check : tone === 'error' ? CircleX : Activity;
+            // A sub-workflow node surfaces its child execution's failure through
+            // childFailureCode; the session step list falls back to it, so the
+            // trace must not show a failed child as healthy.
+            const failureCode = node.failureCode ?? node.childFailureCode;
             return (
               <li key={node.id} data-tone={tone}>
                 <span className="execution-monitor-marker">
@@ -1613,8 +1636,9 @@ function WorkflowTrace({
                   <strong>{node.title}</strong>
                   <p className="execution-monitor-sub">
                     {node.kindTitle} · {node.statusLabel}
-                    {node.failureCode &&
-                      ' · ' + workflowFailurePresentation(node.failureCode).title}
+                    {node.iterationLabel && ' · ' + node.iterationLabel}
+                    {node.attemptNumber > 1 && ` · 第 ${node.attemptNumber} 次尝试`}
+                    {failureCode && ' · ' + workflowFailurePresentation(failureCode).title}
                   </p>
                 </div>
                 <span className="execution-monitor-sub">{node.latencyLabel}</span>
@@ -1707,6 +1731,9 @@ export default function AgentObservabilityPage() {
       ownerName: item.ownerName,
       ownerEmail: item.ownerEmail,
       round: item.sessionRound,
+      // The workflow rows name a failure from failureCode; a failed session row
+      // carries the same field and must not fall through to 未记录.
+      reason: item.failureCode ? workflowFailurePresentation(item.failureCode).title : undefined,
       attention: item.awaitsAnswer || item.awaitsApproval || status === 'failed',
       awaitsApproval: item.awaitsApproval,
       awaitsAnswer: item.awaitsAnswer

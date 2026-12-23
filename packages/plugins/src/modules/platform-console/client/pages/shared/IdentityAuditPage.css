@@ -30,7 +30,7 @@
   .identity-audit-toolbar {
     display: contents;
   }
-  .identity-audit-toolbar .identity-audit-action-query {
+  .identity-audit-toolbar .tm-search-input.identity-audit-action-query {
     width: 100%;
   }
 }

@@ -109,7 +109,7 @@ export function ArtifactCard({
   const name = description?.name || (failed ? '文件不可读取' : '文件');
   const meta = [
     description ? artifactTypeLabel(kind) : undefined,
-    desktopCard && description && Number.isFinite(description.contentLength)
+    description && Number.isFinite(description.contentLength)
       ? formatFileSize(description.contentLength)
       : undefined,
     payload.state === 'stale' ? '待复核' : undefined

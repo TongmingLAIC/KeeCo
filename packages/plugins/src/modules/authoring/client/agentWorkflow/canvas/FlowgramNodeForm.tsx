@@ -163,8 +163,12 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
     issues.flatMap(({ reason }) => (reason ? [reason] : []))
   );
   const runtimePresentation = runtime ? workflowNodeRuntimePresentation(runtime.status) : undefined;
-  const runtimeFailure = runtime?.failureCode
-    ? workflowFailurePresentation(runtime.failureCode)
+  // A sub-workflow node surfaces its child execution's failure through
+  // childFailureCode; the observability, session and debug surfaces fall back to
+  // it, so the canvas node must not read a failed child as healthy.
+  const runtimeFailureCode = runtime?.failureCode || runtime?.childFailureCode;
+  const runtimeFailure = runtimeFailureCode
+    ? workflowFailurePresentation(runtimeFailureCode)
     : undefined;
   const controlPortCount = Math.max(inputPorts.length, outputPorts.length);
   const compactMinHeight = Math.max(86, controlPortCount * 28 + 30);
@@ -383,7 +387,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               {runtimeFailure ? (
                 <span
                   className="agent-flow-node-runtime-reason"
-                  title={interfaceCopy('失败码：{{v0}}', { v0: runtime.failureCode })}
+                  title={interfaceCopy('失败码：{{v0}}', { v0: runtimeFailureCode })}
                 >
                   {runtimeFailure.title}
                 </span>
@@ -646,9 +650,10 @@ function NodeRuntimeDetails({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const presentation = workflowNodeRuntimePresentation(runtime.status);
-  const failure = runtime.failureCode
-    ? workflowFailurePresentation(runtime.failureCode)
-    : undefined;
+  // A sub-workflow node surfaces its child execution's failure through
+  // childFailureCode; the details must not read a failed child as healthy.
+  const failureCode = runtime.failureCode || runtime.childFailureCode;
+  const failure = failureCode ? workflowFailurePresentation(failureCode) : undefined;
   const output = runtime.output === undefined ? undefined : readableRuntimeOutput(runtime.output);
   return (
     <section
@@ -694,10 +699,12 @@ function NodeRuntimeDetails({
         <StatusNotice tone="error" className="agent-flow-node-runtime-failure">
           <strong>{failure.title}</strong>
           <span>{failure.guidance}</span>
-          <code>
-            {interfaceCopy('失败码：')}
-            {runtime.failureCode}
-          </code>
+          {runtime.failureCode ? (
+            <code>
+              {interfaceCopy('失败码：')}
+              {runtime.failureCode}
+            </code>
+          ) : null}
           {runtime.childFailureCode ? (
             <code>
               {interfaceCopy('子工作流失败码：')}

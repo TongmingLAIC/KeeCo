@@ -26,6 +26,7 @@ import {
 import {
   buildTeamTree,
   formatCost,
+  formatFullDateTime,
   teamAncestors,
   teamSubtreeIds,
   type TeamTreeNode
@@ -1164,6 +1165,13 @@ function TeamDirectory() {
                     : '未设置'
                 },
                 {
+                  key: 'default-tokens',
+                  label: '成员默认 Tokens',
+                  value: team.memberMonthlyTokenLimit
+                    ? tokens(team.memberMonthlyTokenLimit)
+                    : '未设置'
+                },
+                {
                   key: 'default-cost',
                   label: '成员默认费用',
                   value: team.memberMonthlyCostLimitCents
@@ -1277,6 +1285,15 @@ function TeamDirectory() {
                     key: 'api-keys',
                     label: '活跃 API Key',
                     value: `${currentMember.apiKeyCount ?? 0} 个`
+                  },
+                  // The user management list dates a member with 加入时间; the
+                  // teams member drawer must keep when the member joined.
+                  {
+                    key: 'joined',
+                    label: '加入时间',
+                    value: currentMember.createdAt
+                      ? formatFullDateTime(currentMember.createdAt)
+                      : '—'
                   }
                 ]}
               />
