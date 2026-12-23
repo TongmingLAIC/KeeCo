@@ -20,7 +20,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      build-runner: ${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
+      build-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
@@ -39,9 +39,11 @@ jobs:
         timeout-minutes: 1
         uses: actions/github-script@v8
         env:
+          ENABLE_OVERFLOW: ${{ vars.HYGON_OVERFLOW }}
           TRUSTED_MEMBERS: ${{ vars.HYGON_TRUSTED_MEMBERS }}
         with:
           script: |
+            if (process.env.ENABLE_OVERFLOW !== 'true') return false;
             const repo = context.repo;
             const { actions, repos, pulls } = github.rest;
             const { data: { jobs } } = await actions.listJobsForWorkflowRunAttempt({
@@ -63,11 +65,11 @@ jobs:
             }
             if (context.eventName !== 'pull_request') return false;
             const pr = context.payload.pull_request;
-            const author = pr.user.login;
+            const author = pr.user.login.toLowerCase();
             const association = pr.author_association;
             if (pr.user.type !== 'User' || ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR'].includes(association)) return false;
-            if (context.actor === author && pr.head.repo?.id === context.payload.repository.id) {
-              const trusted = (process.env.TRUSTED_MEMBERS || '').split(/[\s,]+/);
+            if (context.actor.toLowerCase() === author && pr.head.repo?.id === context.payload.repository.id) {
+              const trusted = (process.env.TRUSTED_MEMBERS || '').toLowerCase().split(/[\s,]+/);
               if (['MEMBER', 'OWNER'].includes(association) && trusted.includes(author)) return true;
               if (await writer(author)) return true;
             }
@@ -81,9 +83,9 @@ jobs:
             const reviews = await github.paginate(pulls.listReviews, { ...params, per_page: 100 });
             const latest = new Map();
             for (const review of reviews) {
-              if (review.user?.type === 'User' && review.user.login !== author &&
+              if (review.user?.type === 'User' && review.user.login.toLowerCase() !== author &&
                   ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) {
-                latest.set(review.user.login, review);
+                latest.set(review.user.login.toLowerCase(), review);
               }
             }
             let approved = false;

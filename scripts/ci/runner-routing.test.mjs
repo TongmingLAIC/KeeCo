@@ -15,6 +15,7 @@ const approval = {
 };
 
 function route({
+  enabled = 'true',
   wait = 60,
   eventName = 'pull_request',
   ref = 'refs/heads/main',
@@ -74,7 +75,9 @@ function route({
     context,
     github,
     core: { info() {} },
-    process: { env: { GITHUB_RUN_ATTEMPT: '2', TRUSTED_MEMBERS: trusted } }
+    process: {
+      env: { ENABLE_OVERFLOW: enabled, GITHUB_RUN_ATTEMPT: '2', TRUSTED_MEMBERS: trusted }
+    }
   });
 }
 
@@ -82,10 +85,10 @@ test('the current hosted gate measures queue time before checkout and defaults t
   assert.equal(step.id, 'overflow');
   assert.equal(step.if, "github.repository == 'TongmingLAIC/KeeCo'");
   assert.equal(step['continue-on-error'], true);
-  assert.equal(
-    scope.outputs['build-runner'],
-    "${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}"
-  );
+  assert.equal(step.env.ENABLE_OVERFLOW, '${{ vars.HYGON_OVERFLOW }}');
+  for (const enabled of ['', 'false', '1']) {
+    assert.equal(await route({ enabled, wait: 90, online: false }), false);
+  }
   assert.equal(await route({ wait: 59.999 }), false);
   assert.equal(await route(), true);
   assert.equal(await route({ wait: 61 }), true);
@@ -99,7 +102,12 @@ test('trusted branch and membership checks do not extend to arbitrary refs, acto
   assert.equal(await route({ actor: 'other' }), false);
   assert.equal(await route({ permission: 'read', trusted: 'author' }), false);
   assert.equal(
-    await route({ association: 'MEMBER', permission: 'read', trusted: 'other, author' }),
+    await route({
+      association: 'MEMBER',
+      permission: 'read',
+      actor: 'Author',
+      trusted: 'other, AUTHOR'
+    }),
     true
   );
   assert.equal(await route({ association: 'MEMBER', permission: 'read' }), false);
