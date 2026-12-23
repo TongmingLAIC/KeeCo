@@ -145,6 +145,27 @@ it('shows each step’s latency and failure reason, matching the observability p
   expect(container.textContent).toContain('超时');
 });
 
+it('shows a loop node’s iteration, matching the observability page', () => {
+  mocks.execution.data.status = 'running';
+  mocks.observation.data.nodeRuns = [
+    {
+      id: 'graph:node-loop',
+      nodeId: 'node-loop',
+      nodeKind: 'Loop',
+      displayName: '逐条处理',
+      pathId: '',
+      status: 'running',
+      iteration: 2,
+      attemptNumber: 1,
+      version: 1
+    }
+  ];
+  const { container } = show();
+  // The observability page shows a loop node's iteration ("第 N 轮"); the
+  // session step list must not drop it and leave a repeated run unexplained.
+  expect(container.textContent).toContain('第 3 轮');
+});
+
 it('does not create workflow steps when the observation has no node facts', () => {
   show();
   expect(screen.queryByText(/工作流步骤/)).toBeNull();
