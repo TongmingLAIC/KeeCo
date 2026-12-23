@@ -22,7 +22,10 @@ describe('presentMonitorEvent', () => {
     ['context.snapshot', '上下文快照'],
     ['input.source_changed', '输入来源已变更'],
     ['decision.recorded', '决策已记录'],
-    ['memory.used', '使用了记忆']
+    ['memory.used', '使用了记忆'],
+    // The run projection writes this when a task's sealed model route is
+    // applied; the monitor timeline must name it, not print the ledger code.
+    ['model.routing.applied', '自动选用模型']
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });
