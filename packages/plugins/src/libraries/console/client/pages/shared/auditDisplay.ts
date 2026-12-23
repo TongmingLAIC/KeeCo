@@ -442,7 +442,22 @@ export function auditResourceTypeLabel(type: string | undefined) {
     tenantQuota: '企业配额',
     usageExportJob: '用量导出任务',
     usageRecalculationJob: '用量重算任务',
-    user: '成员'
+    user: '成员',
+    management_session: '管理会话',
+    monthly_quota: '月度配额',
+    enterprise_creator_review: '创作审核',
+    gateway_api_key: 'API Key',
+    tenant_role: '企业角色',
+    identity_user: '成员',
+    channel_binding: '渠道绑定',
+    model: '模型',
+    team_space: '团队空间',
+    account: '账号',
+    session: '会话',
+    'local-owner': '本机所有者',
+    pairing_invitation: '配对邀请',
+    outbound_credential: '出站凭据',
+    model_video: '视频任务'
   };
   return labels[type] ?? '关联对象';
 }
