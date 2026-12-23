@@ -74,6 +74,15 @@ describe('execution status helpers', () => {
     expect(workflowNodeRunStatusLabel('compensated')).toBe('已补偿');
     expect(workflowNodeRunStatusLabel('mystery')).toBe('状态未知');
   });
+
+  it('labels the interrupted, unknown and timed-out node run statuses', () => {
+    // The workflow runtime reports these from the driver journal and call
+    // receipts; the observability node list must not read them as 状态未知.
+    expect(workflowNodeRunStatusLabel('interrupted')).toBe('执行已停止');
+    expect(workflowNodeRunStatusLabel('unknown')).toBe('结果待确认');
+    expect(workflowNodeRunStatusLabel('timed_out')).toBe('已超时');
+    expect(workflowNodeRunStatusLabel('not_run')).toBe('未运行');
+  });
 });
 
 describe('presentWorkflowActivity', () => {
