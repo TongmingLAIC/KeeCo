@@ -388,7 +388,6 @@ function GuideModal({
   return (
     <Modal
       open={open}
-      className="plugin-info-modal"
       classNames={{
         container: 'plugin-guide-surface',
         header: 'plugin-guide-heading',

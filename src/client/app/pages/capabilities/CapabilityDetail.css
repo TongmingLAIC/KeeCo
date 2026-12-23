@@ -327,11 +327,6 @@
     line-height: var(--keeco-leading-body);
     border: 1px solid var(--capability-line);
     border-radius: var(--keeco-radius-lg);
-    &:is(button):hover,
-    &:focus-visible {
-      border-color: var(--capability-accent);
-      background: var(--capability-panel);
-    }
     strong {
       display: flex;
       gap: 10px;
