@@ -679,4 +679,50 @@ describe('data: device authorization expiry parsing and H14 rollback checkpoints
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('fails closed on empty expiries and on rotation and status reads of corrupted credentials', async () => {
+    const ctx = await openAuthority();
+    try {
+      // An empty expiry is a corrupt deadline, never "never expires".
+      await ctx.accounts.localDefault(metadata('empty-expiry-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='' WHERE key_hash=?",
+          params: [hashSessionToken('empty-expiry-key')]
+        }
+      ]);
+      for (const store of [ctx.authorization, ctx.trust]) {
+        expect(await store.resolveDevicePrincipal({ deviceKey: 'empty-expiry-key' })).toBeNull();
+        expect(await store.explainDeviceCredential({ deviceKey: 'empty-expiry-key' })).toBe(
+          'credential_expired'
+        );
+      }
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'empty-expiry-key' })
+      ).toMatchObject({ state: 'expired' });
+
+      // Rotation and status reads judge a corrupted deadline as expired.
+      await ctx.accounts.localDefault(metadata('rotate-corrupt-key'));
+      await ctx.db.transaction([
+        {
+          sql: "UPDATE identity_device_credential_generations SET expires_at='not-a-timestamp' WHERE key_hash=?",
+          params: [hashSessionToken('rotate-corrupt-key')]
+        }
+      ]);
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'rotate-corrupt-key' })
+      ).toMatchObject({ state: 'expired' });
+      await expect(
+        ctx.trust.rotateDeviceCredentialWithKey({
+          currentDeviceKey: 'rotate-corrupt-key',
+          nextDeviceKey: 'must-not-be-issued'
+        })
+      ).rejects.toMatchObject({ code: 'DEVICE_CREDENTIAL_EXPIRED', statusCode: 401 });
+      expect(
+        await ctx.trust.deviceCredentialStatus({ deviceKey: 'must-not-be-issued' })
+      ).toBeNull();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
 });

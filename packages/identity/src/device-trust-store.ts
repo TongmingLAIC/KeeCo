@@ -675,7 +675,7 @@ export class DeviceTrustStore
   }): Promise<DeviceCredentialRotated> {
     if (!input.nextDeviceKey) throw new DeviceTrustError('DEVICE_CREDENTIAL_MISSING');
     if (!input.currentDeviceKey) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
-    const effective = await this.effective();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const active = (
       await this.engine.query(
         `SELECT g.device_id,g.generation,g.expires_at,d.account_id
@@ -688,8 +688,10 @@ export class DeviceTrustStore
     ).rows[0];
     if (!active) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
     const expiresAt = isoOrNull(active['expires_at']);
-    if (expiresAt !== null && expiresAt <= effective)
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, trustTime.effective)) {
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       throw new DeviceTrustError('DEVICE_CREDENTIAL_EXPIRED', 401);
+    }
     return this.swapDeviceCredential({
       accountId: String(active['account_id']),
       deviceId: String(active['device_id']),
@@ -760,7 +762,7 @@ export class DeviceTrustStore
   async deviceCredentialStatus(input: {
     deviceKey: string;
   }): Promise<DeviceCredentialStatus | null> {
-    const effective = await this.effective();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const row = (
       await this.engine.query(
         `SELECT g.device_id,g.generation,g.expires_at,d.account_id,d.blocked_at
@@ -776,8 +778,10 @@ export class DeviceTrustStore
     if (row['blocked_at']) return { state: 'blocked', deviceId, accountId };
     const expiresAt = isoOrNull(row['expires_at']);
     const generation = Number(row['generation']);
-    if (expiresAt && expiresAt <= effective)
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, trustTime.effective)) {
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       return { state: 'expired', deviceId, accountId, generation, expiresAt };
+    }
     return { state: 'eligible', deviceId, accountId, generation, expiresAt };
   }
 

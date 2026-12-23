@@ -80,8 +80,11 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
     ).rows[0];
     if (!row) return { state: 'unknown' };
     if (row['blocked_at']) return { state: 'blocked' };
-    const expiresAt = row['expires_at'] ? String(row['expires_at']) : null;
-    if (expiresAt && isExpiredTimestamp(expiresAt, effective))
+    const expiresAt =
+      row['expires_at'] === null || row['expires_at'] === undefined
+        ? null
+        : String(row['expires_at']);
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, effective))
       return { state: 'expired', expiresAt };
     return {
       state: 'valid',
