@@ -85,6 +85,7 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
       chromium.executablePath(),
       [
         '--headless',
+        ...(process.env.KEECO_TEST_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
         '--remote-debugging-port=0',
         `--user-data-dir=${hostDataDir}`,
         '--disable-extensions',
