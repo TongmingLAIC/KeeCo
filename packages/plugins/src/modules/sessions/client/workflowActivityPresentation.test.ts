@@ -45,6 +45,10 @@ describe('workflowNodeKindTitle', () => {
     expect(workflowNodeKindTitle('ModelCall')).toBe('大模型调用');
     expect(workflowNodeKindTitle('MessageReply')).toBe('回复消息');
     expect(workflowNodeKindTitle('IntentDetector')).toBe('意图识别');
+    // The authoring catalog names these; the observability node list must not
+    // degrade a sub-workflow or human-question node to the generic label.
+    expect(workflowNodeKindTitle('SubWorkflow')).toBe('子工作流');
+    expect(workflowNodeKindTitle('Question')).toBe('人机问答');
   });
 
   it('degrades unknown kinds to a generic label', () => {
