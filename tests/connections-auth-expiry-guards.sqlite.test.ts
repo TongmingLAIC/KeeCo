@@ -163,23 +163,28 @@ describe('ConnectionAuthService expiry and lifetime fail-closed guards', () => {
     }
 
     // Positive control: valid positive integer expires_in completes and persists expiresAt.
-    h.setTokenPayload({ access_token: 'tok-valid', scope: 'read', expires_in: 3600 });
-    const okStart = await h.auth.begin({
-      providerId: 'demo-oauth',
-      providerAppId: h.appId,
-      scope: h.scope,
-      principal: h.principal,
-      initiatorKind: 'local-owner',
-      requestedScopes: ['read']
-    });
-    if (okStart.step.kind !== 'open-url') throw new Error('expected open-url step');
-    const okState = new URL(okStart.step.url).searchParams.get('state')!;
-    const completed = await h.auth.continueByState(okState, { code: 'demo-code', state: okState });
-    expect(completed.completed).toBe(true);
-    if (completed.completed) {
-      const conn = await h.core.connectionOf(completed.connection.connectionId);
-      expect(typeof conn?.expiresAt).toBe('string');
-      expect(Number.isFinite(Date.parse(conn!.expiresAt!))).toBe(true);
+    for (const expiresIn of [3600, '3600']) {
+      h.setTokenPayload({ access_token: 'tok-valid', scope: 'read', expires_in: expiresIn });
+      const okStart = await h.auth.begin({
+        providerId: 'demo-oauth',
+        providerAppId: h.appId,
+        scope: h.scope,
+        principal: h.principal,
+        initiatorKind: 'local-owner',
+        requestedScopes: ['read']
+      });
+      if (okStart.step.kind !== 'open-url') throw new Error('expected open-url step');
+      const okState = new URL(okStart.step.url).searchParams.get('state')!;
+      const completed = await h.auth.continueByState(okState, {
+        code: 'demo-code',
+        state: okState
+      });
+      expect(completed.completed).toBe(true);
+      if (completed.completed) {
+        const conn = await h.core.connectionOf(completed.connection.connectionId);
+        expect(typeof conn?.expiresAt).toBe('string');
+        expect(Number.isFinite(Date.parse(conn!.expiresAt!))).toBe(true);
+      }
     }
   });
 

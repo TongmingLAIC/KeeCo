@@ -98,9 +98,16 @@ export function authResultOf(
   const expiresIn = data['expires_in'];
   let expiresAt: string | null = null;
   if (expiresIn !== undefined) {
+    // Some providers send the seconds as a digit string; nothing else is coerced.
+    const seconds =
+      typeof expiresIn === 'number'
+        ? expiresIn
+        : typeof expiresIn === 'string' && /^\d+$/.test(expiresIn)
+          ? Number(expiresIn)
+          : Number.NaN;
     const expiryDate =
-      typeof expiresIn === 'number' && Number.isSafeInteger(expiresIn) && expiresIn > 0
-        ? new Date(now.getTime() + expiresIn * 1000)
+      Number.isSafeInteger(seconds) && seconds > 0
+        ? new Date(now.getTime() + seconds * 1000)
         : null;
     if (!expiryDate || !Number.isFinite(expiryDate.getTime()))
       throw new AuthMethodError('token_exchange_invalid', '令牌端点返回了无效的有效期');
