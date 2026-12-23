@@ -1254,7 +1254,11 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       status: 'completed',
       records: [{ body: '••••', redacted: true }]
     });
-    const started = () => calls.filter((call) => call.operation === 'start').at(-1)!.input;
+    // Changing a scope also starts a collection in the background.
+    const started = () =>
+      calls
+        .filter((call) => call.operation === 'start' && call.input.action !== 'signals.pull')
+        .at(-1)!.input;
     // A domain the person has not set reads within its default; the caller can only narrow it.
     expect(started().input).toMatchObject({ startMs: now - 30 * 86400000, serviceOnly: true });
     const perform = async (action: string, input: unknown) => {
