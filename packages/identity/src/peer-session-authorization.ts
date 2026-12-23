@@ -433,10 +433,24 @@ export class CloudPeerSessionAuthorization {
       if ((await this.connected(proof, input.targetDeviceId)) !== input.pairingId)
         throw new PeerTrustError('peer_resource_denied');
     } else {
-      grant =
-        (await this.visible(proof, input.targetDeviceId)).find(
-          (candidate) => candidate.id === input.grantId
-        ) ?? null;
+      const pairingId = await this.connected(proof, input.targetDeviceId);
+      if (pairingId !== input.pairingId) throw new PeerTrustError('peer_resource_denied');
+      const row = (
+        await this.engine.query(
+          `SELECT * FROM identity_device_session_grants
+           WHERE id=? AND account_id=? AND device_id=? AND pairing_id=? AND resource_id=?
+             AND revoked_at IS NULL AND expires_at>?`,
+          [
+            input.grantId,
+            proof.accountId,
+            proof.deviceId,
+            pairingId,
+            input.targetDeviceId,
+            await this.trustTime()
+          ]
+        )
+      ).rows[0];
+      grant = row ? view(row) : null;
       if (
         !grant ||
         grant.pairingId !== input.pairingId ||
