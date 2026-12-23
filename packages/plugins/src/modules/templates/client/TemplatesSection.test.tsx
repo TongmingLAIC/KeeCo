@@ -590,7 +590,7 @@ it('shows the printed page for its bundled revision and keeps older revisions re
   );
   fireEvent.click(card);
   expect(await screen.findByRole('img', { name: '第 1 页' })).toBeTruthy();
-  const printed = await screen.findByRole('tab', { name: '第 1 页' });
+  const printed = await screen.findByRole('tab', { name: '页面预览' });
   fireEvent.keyDown(printed, { key: 'ArrowRight' });
   expect(screen.getByRole('table', { name: '工作表节选' })).toBeTruthy();
   expect(screen.getByRole('cell', { name: '12,300' })).toBeTruthy();
@@ -600,8 +600,8 @@ it('shows the printed page for its bundled revision and keeps older revisions re
   expect(screen.queryByRole('img', { name: '第 1 页' })).toBeNull();
 });
 
-/** The shipped proposal has eight slides, as its catalog page purposes list. */
-const PITCH_PAGES = 8;
+/** The shipped proposal has twelve slides, as its catalog page purposes list. */
+const PITCH_PAGES = 12;
 
 function packagingTemplate() {
   const bytes = readFileSync(

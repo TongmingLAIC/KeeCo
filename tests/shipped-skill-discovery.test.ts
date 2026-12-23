@@ -27,6 +27,12 @@ const shipped = globSync('*/keeco.yaml', { cwd: modules }).flatMap((file) =>
 const idOf = new Map(shipped.map(({ id, name }) => [name, id]));
 
 it.each([
+  ['帮我写周报', 'work-report'],
+  ['帮我写一下本周的中心周例会汇报', 'work-report'],
+  ['按上周汇报延续，改动部分我再确认', 'work-report'],
+  ['帮我准备明天的经营分析会', 'work-report'],
+  ['Draft the monthly report', 'work-report'],
+  ['write my weekly status update', 'work-report'],
   ['明天开会要决定续不续约，帮我写个简报', 'decision-brief'],
   ['给值班同事写个活动执行安排', 'field-brief'],
   ['帮我写封信告诉客户下周闭店', 'customer-letter'],

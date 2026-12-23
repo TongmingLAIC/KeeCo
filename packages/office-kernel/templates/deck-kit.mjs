@@ -24,14 +24,6 @@ export const lines = (size, count = 1, leading = LEADING) =>
 const color = (hex, alpha) =>
   `<a:srgbClr val="${hex}">${alpha === undefined ? '' : `<a:alpha val="${Math.round(alpha * 100000)}"/>`}</a:srgbClr>`;
 export const solid = (hex, alpha) => `<a:solidFill>${color(hex, alpha)}</a:solidFill>`;
-/** Linear gradient. The angle runs clockwise from a left-to-right run, in degrees.
- * DrawingML keeps the direction on the `a:lin` child, after the stops. */
-export const linear = (stops, angle = 0) =>
-  `<a:gradFill rotWithShape="1"><a:gsLst>${stops
-    .map(([at, hex, alpha]) => `<a:gs pos="${Math.round(at * 1000)}">${color(hex, alpha)}</a:gs>`)
-    .join('')}</a:gsLst><a:lin ang="${Math.round(
-    (((angle % 360) + 360) % 360) * 60000
-  )}" scaled="0"/></a:gradFill>`;
 
 /** One XML part: a slide or a layout. Ids only have to be unique inside a part. */
 export class Part {
@@ -150,7 +142,9 @@ function shapeMarkup(options, part) {
     : `<a:prstGeom prst="${options.prst ?? 'rect'}"><a:avLst>${(options.adj ?? [])
         .map(([key, val]) => `<a:gd name="${key}" fmla="val ${val}"/>`)
         .join('')}</a:avLst></a:prstGeom>`;
-  const placeholder = options.ph ? `<p:ph type="${options.ph}"/>` : '';
+  const placeholder = options.ph
+    ? `<p:ph type="${options.ph}"${options.idx === undefined ? '' : ` idx="${options.idx}"`}/>`
+    : '';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${part.next()}" name="${esc(options.name ?? '形状')}"/><p:cNvSpPr${
     options.text?.length && !options.ph ? ' txBox="1"' : ''
   }/><p:nvPr>${placeholder}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm${transform}><a:off x="${emu(x)}" y="${emu(
@@ -214,77 +208,99 @@ export function connector(part, ends) {
   return xml;
 }
 
-/** A filled wave along the bottom of a `w × h` box; the crest rises to `crest` at about a third.
- * Each `a:lnTo` carries one point: renderers read only the first. */
-export const wave = (w, h, left, right, crest = 0) => {
-  const at = (px, py) => `<a:pt x="${emu(px)}" y="${emu(py)}"/>`;
-  return `<a:moveTo>${at(0, left)}</a:moveTo><a:cubicBezTo>${at(w * 0.34, crest)}${at(
-    w * 0.64,
-    h * 0.7
-  )}${at(w, right)}</a:cubicBezTo><a:lnTo>${at(w, h)}</a:lnTo><a:lnTo>${at(
-    0,
-    h
-  )}</a:lnTo><a:close/>`;
-};
-
-/**
- * Native table with a header row. A cell is a string or a pair of a main line and a small note.
- * `rowHeight` is one number or one per row.
- */
-function tableMarkup(
-  { name, x, y, widths, rows, rowHeight = 50, header, body: cells, line },
-  part
-) {
-  const heights = [rowHeight].flat();
-  const lines = (value, column, index) => {
-    const [main, note] = [value].flat();
-    const lead = index === 0 || column === 0;
-    const style = index === 0 ? header : cells;
-    return [
-      { runs: main, size: style.size, bold: lead && style.bold, color: style.color, line: 108 },
-      ...(note
-        ? [{ runs: note, size: style.noteSize, color: style.noteColor, before: 3, line: 108 }]
-        : [])
-    ]
-      .map((item) => paragraph(item, { latin: header.latin, ea: header.ea }, part))
-      .join('');
-  };
-  const borders = (index) =>
-    ['L', 'R', 'T', 'B']
-      .map(
-        (side) =>
-          `<a:ln${side} w="${emu(line.width)}">${
-            side === 'B' && index > 0 ? solid(line.color) : NO_FILL
-          }</a:ln${side}>`
-      )
-      .join('');
-  const data = rows
-    .map(
-      (row, index) =>
-        `<a:tr h="${emu(heights[index] ?? heights.at(-1))}">${row
-          .map(
-            (value, column) =>
-              `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${lines(value, column, index)}</a:txBody><a:tcPr marL="${emu(
-                14
-              )}" marR="${emu(10)}" marT="${emu(5)}" marB="${emu(5)}" anchor="ctr">${borders(index)}${solid(
-                index === 0 ? header.fill : index % 2 === 1 ? cells.fill : cells.tint
-              )}</a:tcPr></a:tc>`
-          )
-          .join('')}</a:tr>`
-    )
-    .join('');
-  const total = (values) => values.reduce((sum, item) => sum + item, 0);
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${part.next()}" name="${esc(name)}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(
-    x
-  )}" y="${emu(y)}"/><a:ext cx="${emu(total(widths))}" cy="${emu(
-    total(rows.map((_row, index) => heights[index] ?? heights.at(-1)))
-  )}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${widths
-    .map((item) => `<a:gridCol w="${emu(item)}"/>`)
-    .join('')}</a:tblGrid>${data}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+const EDGES = ['L', 'R', 'T', 'B'];
+/** One table cell: a string, or `{ text, bold, color, fill, align, size, span }`. Lines in
+ * `text` become paragraphs. An empty cell keeps a run, so typing into it uses the cell's type. */
+function cellMarkup(value, base, line, part) {
+  const spec = { ...base, ...(typeof value === 'object' && value ? value : { text: value }) };
+  const paragraphs = [spec.text ?? ''].flat().flatMap((item) => String(item).split('\n'));
+  const pen = `<a:solidFill><a:srgbClr val="${line.color}"/></a:solidFill>`;
+  const borders = EDGES.map((edge) =>
+    line.edges.includes(edge)
+      ? `<a:ln${edge} w="${emu(line.width)}" cap="flat" cmpd="sng" algn="ctr">${pen}<a:prstDash val="solid"/></a:ln${edge}>`
+      : `<a:ln${edge} w="0">${NO_FILL}</a:ln${edge}>`
+  ).join('');
+  const inset = spec.inset ?? [7, 6, 4, 4];
+  return `<a:tc${spec.span ? ` gridSpan="${spec.span}"` : ''}${spec.merged ? ' hMerge="1"' : ''}><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphs
+    .map((runs) => paragraph({ runs, align: spec.align, line: spec.leading ?? 118 }, spec, part))
+    .join(
+      ''
+    )}</a:txBody><a:tcPr marL="${emu(inset[0])}" marR="${emu(inset[1])}" marT="${emu(inset[2])}" marB="${emu(inset[3])}" anchor="${spec.anchor ?? 'ctr'}">${borders}${
+    spec.fill ? solid(spec.fill) : NO_FILL
+  }</a:tcPr></a:tc>`;
 }
 
-export function table(part, spec) {
-  const xml = tableMarkup(spec, part);
-  part.add(xml);
-  return xml;
+/**
+ * Native table. `head` styles the first row and is left out for a label/value table;
+ * `columns` holds one style per column on top of `cells`. `line.edges` names the cell
+ * edges that are ruled: all four for a grid, top and bottom for an open table. `total`
+ * marks the last row as the total, which stays last when the table is refilled.
+ */
+export function table(
+  part,
+  { name, x, y, widths, heights, rows, head, cells, columns = [], line, total }
+) {
+  const rule = { width: 0.75, edges: 'LRTB', ...line };
+  const heightOf = (index) => [heights].flat()[index] ?? [heights].flat().at(-1);
+  const sum = (values) => values.reduce((all, item) => all + item, 0);
+  const body = rows
+    .map((row, index) => {
+      const heading = head && index === 0;
+      return `<a:tr h="${emu(heightOf(index))}">${row
+        .map((value, column) =>
+          cellMarkup(
+            value,
+            heading
+              ? {
+                  ...head,
+                  align: head.align ?? columns[column]?.align,
+                  inset: head.inset && [
+                    columns[column]?.inset?.[0] ?? head.inset[0],
+                    ...head.inset.slice(1)
+                  ]
+                }
+              : { ...cells, ...columns[column] },
+            rule,
+            part
+          )
+        )
+        .join('')}</a:tr>`;
+    })
+    .join('');
+  part.add(
+    `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${part.next()}" name="${esc(name)}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(
+      x
+    )}" y="${emu(y)}"/><a:ext cx="${emu(sum(widths))}" cy="${emu(
+      sum(rows.map((_row, index) => heightOf(index)))
+    )}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${
+      head ? ' firstRow="1"' : ''
+    }${total ? ' lastRow="1"' : ''}/><a:tblGrid>${widths.map((item) => `<a:gridCol w="${emu(item)}"/>`).join('')}</a:tblGrid>${body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+  );
+}
+
+/** A blank form: the header, one row of prompts, then empty rows to type into. `given` holds
+ * the leading cells most users keep, one list per row. A leading 序号 column is numbered. */
+export const formRows = (header, prompts, count, given = []) => [
+  header,
+  ...Array.from({ length: count }, (_, row) =>
+    prompts.map((prompt, column) => {
+      if (given[row]?.[column] !== undefined) return given[row][column];
+      if (column === 0 && header[0] === '序号') return String(row + 1);
+      return row === 0 && prompt ? `[${prompt}]` : '';
+    })
+  )
+];
+
+/** The page number, as the placeholder PowerPoint and WPS update on their own. */
+export function pageNumber(part, { x, y, w, h, align = 'right', ...type }) {
+  shape(part, {
+    name: '页码',
+    ph: 'sldNum',
+    x,
+    y,
+    w,
+    h,
+    text: [{ runs: [{ field: 'slidenum', text: '‹#›' }], align }],
+    type
+  });
 }

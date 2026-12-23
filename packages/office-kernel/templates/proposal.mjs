@@ -1,393 +1,553 @@
-/** 方案提案: a cover, contents, five proposal pages and a closing page. */
-import { linear, shape, solid, text, lines } from './deck-kit.mjs';
-import {
-  card,
-  caption,
-  closingPage,
-  contentsPage,
-  coverPage,
-  lightLabelColor,
-  number,
-  pageTitle,
-  radius,
-  standardLayouts,
-  tile
-} from './page-furniture.mjs';
+/** 合作方案提案: the page title sits in a left column and the content fills the rest. */
+import { connector, formRows, lines, pageNumber, shape, solid, table, text } from './deck-kit.mjs';
 
-const WHITE = (alpha) => ({ color: 'FFFFFF', alpha });
-const primary = (deck) => ({ color: deck.palette.primary });
-const STAGES = ['一', '二', '三', '四'];
+const p = {
+  main: '0E86B4',
+  accent: 'F0A04B',
+  ink: '1D2B36',
+  body: '4B5A66',
+  muted: '84919C',
+  rule: 'D7E3EA',
+  gridline: 'E8EFF3',
+  shade: 'F2F8FB',
+  deep: 'C9DEE8',
+  paper: 'FFFFFF'
+};
+const type = { latin: 'Arial', ea: '微软雅黑' };
+const X = 248;
+const W = 672;
 
-export const proposal = {
-  name: '方案提案',
-  kicker: 'PROPOSAL',
-  theme: 'studio',
-  palette: {
-    primary: '5A4BDA',
-    deep: '372AAC',
-    light: '8A7CF0',
-    pale: 'CFC8F7',
-    highlight: 'FF9F2E',
-    secondary: 'B3A8F2',
-    ink: '1F2033',
-    body: '55566E',
-    muted: '8C8DA3',
-    line: 'E6E5F0',
-    paper: 'FFFFFF',
-    card: 'F7F7FB',
-    tint: 'F1EEFF'
+const head = { ...type, size: 12, bold: true, color: p.ink, fill: 'DFF0F7' };
+const cells = { ...type, size: 12, color: p.ink, inset: [8, 8, 5, 5] };
+const line = { color: p.rule, edges: 'TB' };
+const middle = { align: 'center' };
+const figure = { align: 'right' };
+const lead = { bold: true, fill: p.shade };
+
+const layouts = {
+  cover: {
+    placeholders: [
+      { type: 'title', x: 64, y: 176, w: 660, h: lines(40), size: 40 },
+      { type: 'body', idx: 1, x: 64, y: 254, w: 620, h: lines(18) * 2, size: 18 }
+    ],
+    draw(part) {
+      shape(part, { name: '底色', x: 760, y: 0, w: 200, h: 540, fill: solid(p.main) });
+      shape(part, { name: '底色', x: 760, y: 404, w: 200, h: 136, fill: solid(p.accent) });
+      connector(part, { x1: 64, y1: 404, x2: 700, y2: 404, width: 0.75, color: p.rule });
+    }
   },
-  type: { latin: 'Arial', ea: '微软雅黑' },
-  layouts: null,
-  pages: [],
-  chart: {
-    page: 5,
-    x: 54,
-    y: 104,
-    w: 548,
-    h: 304,
-    spec: {
-      categories: ['费用项一', '费用项二', '费用项三'],
-      series: [
-        { name: '方案 A', values: [6, 3, 1] },
-        { name: '方案 B', values: [7, 5, 2] }
-      ]
+  bullets: {
+    placeholders: [
+      { type: 'title', x: 40, y: 36, w: 176, h: 200, size: 24 },
+      { type: 'body', idx: 1, x: X, y: 40, w: W, h: 440, size: 14 }
+    ],
+    draw(part) {
+      connector(part, { x1: 228, y1: 40, x2: 228, y2: 500, width: 0.75, color: p.rule });
     }
   }
 };
 
-const deck = proposal;
-const p = deck.palette;
-const type = deck.type;
-deck.layouts = standardLayouts(deck, { rail: true });
+const frame = (part, title, lede) => {
+  text(part, {
+    name: 'Title',
+    ph: 'title',
+    x: 40,
+    y: 36,
+    w: 176,
+    h: 66,
+    anchor: 't',
+    text: [{ runs: title, bold: true, line: 116 }],
+    type: { ...type, size: 24, color: p.ink }
+  });
+  text(part, {
+    name: 'Body 本页结论',
+    ph: 'body',
+    idx: 30,
+    x: 40,
+    y: 104,
+    w: 176,
+    h: 360,
+    anchor: 't',
+    text: [{ runs: lede, line: 140 }],
+    type: { ...type, size: 14, color: p.body }
+  });
+  pageNumber(part, {
+    x: 40,
+    y: 484,
+    w: 80,
+    h: 18,
+    align: 'left',
+    ...type,
+    size: 10,
+    color: p.muted
+  });
+};
 
-deck.pages = [
-  coverPage(deck, '[方案名称]', '[客户或项目]    ·    [提案人]    ·    [日期]'),
-  contentsPage(deck, ['背景与需求', '方案对比', '费用估算', '实施计划', '结论与下一步']),
+const sheet = (part, options) => {
+  const {
+    name,
+    y = 40,
+    widths,
+    header,
+    prompts,
+    count,
+    given,
+    rowHeight,
+    columns,
+    total
+  } = options;
+  const rows = formRows(header, prompts, count, given);
+  if (total) rows.push(total.map((value) => ({ text: value, bold: true, fill: p.shade })));
+  table(part, {
+    name,
+    x: X,
+    y,
+    widths,
+    heights: [32, rowHeight],
+    rows,
+    head,
+    cells,
+    columns,
+    line,
+    total: Boolean(total)
+  });
+};
+
+const blockTitle = (part, runs, y) =>
+  text(part, {
+    name: `标签 ${runs}`,
+    x: X,
+    y,
+    w: 400,
+    h: 22,
+    text: [{ runs, bold: true }],
+    type: { ...type, size: 13, color: p.ink }
+  });
+
+const MARKS = ['一', '二', '三', '四', '五'];
+
+/** A row of arrow-shaped steps. Each step is its own text box, so the row resizes to its steps. */
+const steps = (part, name, prompts, { y, h, fill, color, border, size = 12.5 }) => {
+  const gap = 6;
+  const w = (W - gap * (prompts.length - 1)) / prompts.length;
+  prompts.forEach((prompt, index) =>
+    shape(part, {
+      name: `Body ${name}${MARKS[index]}`,
+      ph: 'body',
+      idx: 60 + Math.round(y) + index,
+      x: X + index * (w + gap),
+      y,
+      w,
+      h,
+      prst: 'homePlate',
+      adj: [['adj', 16000]],
+      fill: solid(fill),
+      line: border ? { width: 0.75, color: border } : undefined,
+      inset: { l: 12, r: 16, t: 5, b: 5 },
+      text: [prompt].flat().map((runs, row) => ({ runs, bold: row === 0, line: 118 })),
+      type: { ...type, size, color }
+    })
+  );
+};
+
+const pages = [
   {
-    title: '背景与需求',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '背景与需求');
-      caption(
-        part,
-        deck,
-        '现状与问题',
-        { x: 56, y: 102, w: 300 },
-        { size: 13, color: p.ink, spc: 0 }
-      );
-      ['一', '二', '三'].forEach((mark, index) => {
-        const y = 140 + index * 104;
-        shape(part, {
-          name: `装饰 现状${mark}底`,
-          x: 54,
-          y,
-          w: 404,
-          h: 90,
-          prst: 'roundRect',
-          adj: radius(12, 404, 90),
-          fill: solid(p.card),
-          line: { width: 0.75, color: p.line }
-        });
-        number(
-          part,
-          deck,
-          `0${index + 1}`,
-          { x: 74, y: y + 14, w: 34, h: 22 },
-          { size: 15, ...primary(deck) }
-        );
-        text(part, {
-          name: `Body 现状${mark}`,
-          ph: 'body',
-          x: 112,
-          y: y + 12,
-          w: 328,
-          h: 66,
-          anchor: 't',
-          text: [
-            { runs: `[现状问题${mark}]`, size: 15, bold: true, color: p.ink },
-            { runs: '[问题带来的影响]', size: 11.5, color: p.body, before: 6, line: 130 }
-          ],
-          type
-        });
-      });
-      shape(part, {
-        name: '装饰 客户目标底',
-        x: 490,
-        y: 104,
-        w: 416,
-        h: 166,
-        prst: 'roundRect',
-        adj: radius(14, 416, 166),
-        fill: linear(
-          [
-            [0, p.deep],
-            [100, p.primary]
-          ],
-          55
-        ),
-        shadow: { blur: 22, dist: 7, alpha: 0.2, color: p.primary }
-      });
-      caption(
-        part,
-        deck,
-        '客户目标',
-        { x: 514, y: 126, w: 368 },
-        { color: lightLabelColor, spc: 2 }
-      );
+    title: '封面',
+    layout: 'cover',
+    draw(part) {
       text(part, {
-        name: 'Body 客户目标',
+        name: 'Body 客户名称',
         ph: 'body',
-        x: 514,
-        y: 152,
-        w: 368,
-        h: 100,
+        idx: 2,
+        x: 64,
+        y: 56,
+        w: 600,
+        h: lines(16),
+        text: ['致：[客户名称]'],
+        type: { ...type, size: 16, color: p.body }
+      });
+      text(part, {
+        name: 'Title',
+        ph: 'title',
+        x: 64,
+        y: 176,
+        w: 660,
+        h: lines(40),
+        text: [{ runs: '[项目名称]合作方案', bold: true }],
+        type: { ...type, size: 40, color: p.ink }
+      });
+      text(part, {
+        name: 'Body 副题',
+        ph: 'body',
+        idx: 1,
+        x: 64,
+        y: 254,
+        w: 620,
+        h: lines(18) * 2,
         anchor: 't',
-        text: [{ runs: '[客户要达到的目标]', size: 19, bold: true, ...WHITE(1), line: 130 }],
-        type
+        text: [{ runs: '[概括本方案拟解决的主要问题及预期成效]', line: 125 }],
+        type: { ...type, size: 18, color: p.body }
       });
-      card(part, deck, {
-        name: 'Body 约束条件',
-        x: 490,
-        y: 288,
-        w: 200,
-        h: 156,
-        round: 12,
-        label: '约束条件',
-        labelStyle: primary(deck),
-        title: '[时间、预算或其他限制]',
-        titleSize: 14,
-        inset: { l: 18, r: 14, t: 16, b: 12 }
-      });
-      card(part, deck, {
-        name: 'Body 评价标准',
-        x: 706,
-        y: 288,
-        w: 200,
-        h: 156,
-        round: 12,
-        label: '评价标准',
-        labelStyle: primary(deck),
-        title: '[怎样判断方案合适]',
-        titleSize: 14,
-        inset: { l: 18, r: 14, t: 16, b: 12 }
-      });
-    }
-  },
-  {
-    title: '方案对比',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '方案对比');
-      ['A', 'B'].forEach((mark, index) => {
-        const x = 54 + index * 436;
-        const inner = { x: x + 24, w: 368 };
-        shape(part, {
-          name: `装饰 方案 ${mark}底`,
-          x,
-          y: 104,
-          w: 416,
-          h: 340,
-          prst: 'roundRect',
-          adj: radius(14, 416, 340),
-          fill: solid(p.paper),
-          line: { width: 0.75, color: p.line },
-          shadow: { blur: 20, dist: 6, alpha: 0.08 }
-        });
-        caption(
-          part,
-          deck,
-          `方案 ${mark}`,
-          { ...inner, y: 128 },
-          { size: 12, ...primary(deck), spc: 2 }
-        );
+      ['提案单位', '联系人', '版本与日期'].forEach((label, index) => {
+        const x = 64 + index * 216;
         text(part, {
-          name: `Body 方案 ${mark} 要点`,
-          ph: 'body',
-          ...inner,
-          y: 154,
-          h: lines(20, 2),
-          anchor: 't',
-          text: [{ runs: '[方案要点]', size: 20, bold: true, color: p.ink }],
-          type
+          name: `标签 ${label}`,
+          x,
+          y: 420,
+          w: 200,
+          h: 20,
+          text: [label],
+          type: { ...type, size: 12, color: p.muted }
         });
-        for (const [field, top] of [
-          ['优点', 244],
-          ['局限', 338]
-        ]) {
-          caption(part, deck, field, { ...inner, y: top }, { color: p.muted, spc: 1 });
-          text(part, {
-            name: `Body 方案 ${mark} ${field}`,
-            ph: 'body',
-            ...inner,
-            y: top + 20,
-            h: lines(12.5, 2, 140),
-            anchor: 't',
-            text: [{ runs: `[${field}]`, size: 12.5, color: p.body, line: 140 }],
-            type
-          });
-        }
+        text(part, {
+          name: `Body ${label}`,
+          ph: 'body',
+          idx: 3 + index,
+          x,
+          y: 440,
+          w: 206,
+          h: lines(14),
+          text: [['[单位名称]', '[姓名、电话]', '[版本号，日期]'][index]],
+          type: { ...type, size: 14, color: p.ink }
+        });
       });
     }
   },
   {
-    title: '费用估算',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '费用估算');
-      tile(part, deck, {
-        name: 'Body 方案 A 费用',
-        x: 626,
-        y: 104,
-        w: 280,
-        h: 142,
-        label: '方案 A',
-        fixedLabel: true,
-        value: '[金额]',
-        note: '[费用说明]'
+    title: '方案摘要',
+    draw(part) {
+      frame(part, '方案摘要', '[方案核心结论]');
+      table(part, {
+        name: '方案摘要',
+        x: X,
+        y: 40,
+        widths: [132, 540],
+        heights: [74],
+        rows: [
+          ['贵方目标', '[预期成果及完成时间]'],
+          ['我方建议', '[建设内容及实施步骤]'],
+          ['预期效果', '[可检验的指标及改善幅度]'],
+          ['费用与周期', '[总价（注明是否含税）及起止时间]'],
+          ['我方优势', '[与本项目直接相关的业绩和人员]'],
+          ['需要贵方决定', '[决策事项及时限]']
+        ],
+        cells: { ...cells, size: 13 },
+        columns: [lead, {}],
+        line
       });
-      tile(part, deck, {
-        name: 'Body 方案 B 费用',
-        x: 626,
-        y: 266,
-        w: 280,
-        h: 142,
-        label: '方案 B',
-        fixedLabel: true,
-        value: '[金额]',
-        note: '[费用说明]'
+    }
+  },
+  {
+    title: '现状与问题',
+    draw(part) {
+      frame(part, '现状与问题', '[需优先解决的问题及其影响]');
+      sheet(part, {
+        name: '现状与问题',
+        widths: [110, 206, 206, 150],
+        header: ['业务环节', '现状', '存在的问题及影响', '依据'],
+        prompts: ['环节', '现状', '时间、费用或差错', '访谈、数据或现场记录'],
+        count: 5,
+        rowHeight: 80,
+        columns: [lead, {}, {}, { color: p.body }]
       });
-      card(part, deck, {
-        name: 'Body 报价口径',
-        x: 626,
-        y: 428,
-        w: 280,
-        h: 50,
-        title: '[报价口径：是否含税、包含范围]',
-        titleSize: 11.5,
-        round: 12,
-        shadow: null,
-        anchor: 'ctr',
-        inset: { l: 18, r: 14, t: 8, b: 8 }
+    }
+  },
+  {
+    title: '需求与应答',
+    draw(part) {
+      frame(part, '需求与应答', '[需求总数、满足情况及未纳入需求的说明]');
+      sheet(part, {
+        name: '需求与应答',
+        widths: [40, 188, 66, 228, 150],
+        header: ['序号', '贵方需求', '优先级', '我方应答', '验收方式'],
+        prompts: ['', '需求', '高中低', '满足方式；不满足的说明原因', '验收办法'],
+        count: 7,
+        rowHeight: 58,
+        columns: [middle, { bold: true }, middle, {}, {}]
+      });
+    }
+  },
+  {
+    title: '总体架构',
+    draw(part) {
+      frame(part, '总体架构', '[新建部分及沿用贵方现有系统的部分]');
+      [
+        ['使用者', ['[使用部门]', '[使用部门]', '[管理人员]'], 40, 74],
+        ['业务应用', ['[应用]', '[应用]', '[应用]', '[应用]'], 130, 118],
+        ['公共服务', ['[服务]', '[服务]', '[服务]', '[服务]'], 264, 90],
+        ['数据与接口', ['[数据来源]', '[数据来源]', '[现有系统]'], 370, 74]
+      ].forEach(([layer, prompts, y, h], row) => {
+        shape(part, {
+          name: `标签 ${layer}`,
+          x: X,
+          y,
+          w: 108,
+          h,
+          fill: solid(p.main),
+          text: [{ runs: layer, bold: true, align: 'center' }],
+          type: { ...type, size: 14, color: 'FFFFFF' }
+        });
+        shape(part, { name: '层底', x: X + 108, y, w: W - 108, h, fill: solid(p.shade) });
+        const gap = 10;
+        const inner = W - 108 - 20;
+        const w = (inner - gap * (prompts.length - 1)) / prompts.length;
+        prompts.forEach((prompt, index) =>
+          shape(part, {
+            name: `Body ${layer}${MARKS[index]}`,
+            ph: 'body',
+            idx: 60 + row * 10 + index,
+            x: X + 118 + index * (w + gap),
+            y: y + 10,
+            w,
+            h: h - 20,
+            fill: solid(p.paper),
+            line: { width: 0.75, color: p.rule },
+            inset: { l: 6, r: 6, t: 4, b: 4 },
+            text: [{ runs: prompt, bold: true, align: 'center', line: 116 }],
+            type: { ...type, size: 13, color: p.ink }
+          })
+        );
       });
       text(part, {
-        name: 'Body 图表说明',
+        name: 'Body 架构说明',
         ph: 'body',
-        x: 56,
-        y: 414,
-        w: 546,
-        h: lines(11),
-        text: [{ runs: '[费用构成]（图表为占位数据，请替换）', size: 11, color: p.muted }],
-        type
+        idx: 110,
+        x: X,
+        y: 456,
+        w: W,
+        h: 44,
+        anchor: 't',
+        text: [{ runs: '[部署位置、数据归属和安全要求]', line: 130 }],
+        type: { ...type, size: 12, color: p.body }
+      });
+    }
+  },
+  {
+    title: '流程变化',
+    draw(part) {
+      frame(part, '流程变化', '[流程环节及办理用时的变化]');
+      blockTitle(part, '现行流程', 40);
+      steps(
+        part,
+        '现行流程',
+        ['[步骤]', '[步骤]', '[步骤]', '[步骤]', '[步骤]'].map((step) => [step, '[用时]']),
+        {
+          y: 66,
+          h: 74,
+          fill: p.shade,
+          color: p.ink,
+          border: p.deep
+        }
+      );
+      blockTitle(part, '优化后流程', 160);
+      steps(
+        part,
+        '优化后流程',
+        ['[步骤]', '[步骤]', '[步骤]'].map((step) => [step, '[用时]']),
+        {
+          y: 186,
+          h: 74,
+          fill: p.main,
+          color: 'FFFFFF'
+        }
+      );
+      sheet(part, {
+        name: '流程变化',
+        y: 284,
+        widths: [168, 126, 126, 252],
+        header: ['衡量指标', '现状', '实施后', '改进措施'],
+        prompts: ['指标', '数值', '目标值', '取消、合并或自动完成的环节'],
+        count: 4,
+        rowHeight: 45,
+        columns: [lead, middle, middle, {}]
+      });
+    }
+  },
+  {
+    title: '方案比选',
+    draw(part) {
+      frame(part, '方案比选', '[推荐方案及理由]');
+      sheet(part, {
+        name: '方案比选',
+        widths: [108, 188, 188, 188],
+        header: ['比较项', '方案一', '方案二', '方案三'],
+        prompts: ['', '名称', '名称', '名称'],
+        given: [
+          ['方案名称'],
+          ['主要做法'],
+          ['需求满足程度'],
+          ['一次性费用'],
+          ['每年费用'],
+          ['实施周期'],
+          ['主要风险']
+        ],
+        count: 7,
+        rowHeight: 58,
+        columns: [lead, {}, {}, {}]
       });
     }
   },
   {
     title: '实施计划',
-    layout: 'steps',
-    shapes(part) {
-      pageTitle(part, deck, '实施计划');
-      STAGES.forEach((mark, index) =>
-        card(part, deck, {
-          name: `Body 阶段${mark}`,
-          x: 54 + index * 218,
-          y: index % 2 === 0 ? 112 : 330,
-          w: 200,
-          h: 156,
-          round: 12,
-          label: `[阶段${mark}]`,
-          captionInBody: true,
-          labelStyle: primary(deck),
-          title: '[起止时间]',
-          titleSize: 15,
-          note: '[主要工作与交付物]',
-          noteSize: 11,
-          inset: { l: 18, r: 14, t: 16, b: 12 }
-        })
+    draw(part) {
+      frame(part, '实施计划', '[总工期及关键节点]');
+      steps(
+        part,
+        '阶段',
+        ['调研确认', '开发配置', '试点运行', '全面推广', '验收交接'].map((stage) => [
+          stage,
+          '[起止日期]'
+        ]),
+        {
+          y: 40,
+          h: 60,
+          fill: p.main,
+          color: 'FFFFFF'
+        }
       );
+      sheet(part, {
+        name: '实施计划',
+        y: 116,
+        widths: [92, 210, 150, 140, 80],
+        header: ['阶段', '主要工作', '交付物', '需要贵方配合', '完成时间'],
+        prompts: ['阶段', '主要工作', '交付物', '人员、资料或环境', '日期'],
+        given: [['调研确认'], ['开发配置'], ['试点运行'], ['全面推广'], ['验收交接']],
+        count: 5,
+        rowHeight: 68,
+        columns: [lead, {}, {}, {}, middle]
+      });
     }
   },
   {
-    title: '结论与下一步',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '结论与下一步');
-      shape(part, {
-        name: '装饰 建议结论底',
-        x: 54,
-        y: 104,
-        w: 404,
-        h: 340,
-        prst: 'roundRect',
-        adj: radius(14, 404, 340),
-        fill: linear(
-          [
-            [0, p.deep],
-            [100, p.primary]
-          ],
-          55
-        ),
-        shadow: { blur: 24, dist: 8, alpha: 0.22, color: p.primary }
-      });
-      caption(
-        part,
-        deck,
-        '建议结论',
-        { x: 80, y: 130, w: 352 },
-        { color: lightLabelColor, spc: 2 }
-      );
-      text(part, {
-        name: 'Body 建议结论',
-        ph: 'body',
-        x: 80,
-        y: 156,
-        w: 352,
-        h: 264,
-        anchor: 't',
-        text: [
-          { runs: '[建议结论]', size: 24, bold: true, ...WHITE(1) },
-          { runs: '[选择该方案的理由]', size: 12.5, ...WHITE(0.9), before: 14, line: 145 }
+    title: '项目团队',
+    draw(part) {
+      frame(part, '项目团队', '[项目总负责人及双方沟通机制]');
+      sheet(part, {
+        name: '项目团队',
+        widths: [112, 90, 220, 90, 160],
+        header: ['角色', '姓名', '职责', '投入时间', '相关经验'],
+        prompts: ['角色', '姓名', '职责', '人天或比例', '同类项目经验'],
+        given: [
+          ['项目负责人'],
+          ['业务顾问'],
+          ['技术负责人'],
+          ['开发与测试'],
+          ['实施与培训'],
+          ['贵方接口人']
         ],
-        type
+        count: 6,
+        rowHeight: 58,
+        columns: [lead, middle, {}, middle, {}]
       });
-      // Three numbered lines: what to confirm, how, and by when.
-      shape(part, {
-        name: '装饰 下一步底',
-        x: 482,
-        y: 104,
-        w: 424,
-        h: 340,
-        prst: 'roundRect',
-        adj: radius(14, 424, 340),
-        fill: solid(p.card),
-        line: { width: 0.75, color: p.line },
-        shadow: { blur: 18, dist: 5, alpha: 0.08 }
+      text(part, {
+        name: 'Body 沟通机制',
+        ph: 'body',
+        idx: 110,
+        x: X,
+        y: 440,
+        w: W,
+        h: 54,
+        anchor: 't',
+        text: [{ runs: '沟通安排：[例会频次、问题上报流程及双方接口人]', line: 135 }],
+        type: { ...type, size: 12.5, color: p.body }
       });
-      caption(part, deck, '下一步', { x: 506, y: 128, w: 376 }, primary(deck));
-      ['[需客户确认的事项]', '[确认的方式和联系人]', '[时间节点与后续安排]'].forEach(
-        (wording, index) => {
-          const top = 170 + index * 92;
-          number(
-            part,
-            deck,
-            `0${index + 1}`,
-            { x: 506, y: top, w: 36, h: 23 },
-            { size: 16, ...primary(deck) }
-          );
-          text(part, {
-            name: `Body 下一步${STAGES[index]}`,
-            ph: 'body',
-            x: 546,
-            y: top - 2,
-            w: 312,
-            h: lines(16, 2),
-            anchor: 't',
-            text: [{ runs: wording, size: 16, bold: true, color: p.ink }],
-            type
-          });
-        }
-      );
     }
   },
-  closingPage(deck, '[方案名称]    ·    [提案人]    ·    [日期]')
-];
+  {
+    title: '报价明细',
+    draw(part) {
+      frame(part, '报价明细', '[总价、税率及报价有效期]');
+      sheet(part, {
+        name: '报价明细',
+        widths: [40, 150, 216, 50, 50, 82, 84],
+        header: ['序号', '项目', '内容说明', '单位', '数量', '单价（元）', '金额（元）'],
+        prompts: ['', '项目', '范围和规格', '单位', '数量', '金额', '金额'],
+        count: 6,
+        rowHeight: 46,
+        columns: [middle, { bold: true }, {}, middle, middle, figure, figure],
+        total: ['', '合计', '', '', '', '', '[总金额]']
+      });
+      text(part, {
+        name: 'Body 付款与不含内容',
+        ph: 'body',
+        idx: 110,
+        x: X,
+        y: 412,
+        w: W,
+        h: 82,
+        anchor: 't',
+        text: [
+          { runs: '付款方式：[各期比例及支付条件]', line: 135, after: 4 },
+          { runs: '不含内容：[另行计费的工作内容]', line: 135 }
+        ],
+        type: { ...type, size: 12.5, color: p.body }
+      });
+    }
+  },
+  {
+    title: '风险与保障',
+    draw(part) {
+      frame(part, '风险与保障', '[主要风险及预防措施]');
+      sheet(part, {
+        name: '风险与保障',
+        widths: [170, 150, 222, 130],
+        header: ['风险', '触发条件', '预防及应对措施', '责任方'],
+        prompts: ['风险', '触发条件', '措施', '我方或贵方'],
+        given: [
+          ['需求范围扩大'],
+          ['外部系统接口延期'],
+          ['历史数据不完整'],
+          ['使用人员不习惯'],
+          ['关键人员变动']
+        ],
+        count: 5,
+        rowHeight: 80,
+        columns: [lead, {}, {}, middle]
+      });
+    }
+  },
+  {
+    title: '下一步',
+    draw(part) {
+      frame(part, '下一步', '[提请贵方确认的时限及后续安排]');
+      sheet(part, {
+        name: '下一步',
+        widths: [40, 232, 150, 150, 100],
+        header: ['序号', '事项', '贵方', '我方', '完成时间'],
+        prompts: ['', '事项', '姓名或部门', '姓名', '日期'],
+        count: 5,
+        rowHeight: 58,
+        columns: [middle, { bold: true }, middle, middle, middle]
+      });
+      text(part, {
+        name: 'Body 联系方式',
+        ph: 'body',
+        idx: 110,
+        x: X,
+        y: 396,
+        w: W,
+        h: 60,
+        anchor: 't',
+        text: [{ runs: '联系方式：[姓名、职务、电话、邮箱]', line: 135 }],
+        type: { ...type, size: 13, color: p.ink }
+      });
+    }
+  }
+].map((page) => ({ layout: 'bullets', ...page }));
+
+export const proposal = {
+  theme: 'briefing',
+  type,
+  palette: p,
+  scheme: {
+    dk1: p.ink,
+    dk2: p.muted,
+    lt2: p.paper,
+    accent1: p.main,
+    accent2: p.shade,
+    accent3: p.accent,
+    accent4: p.deep
+  },
+  layouts,
+  pages
+};

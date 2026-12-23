@@ -8,6 +8,7 @@ interface TemplateInfo {
   prompt: string;
   colors: [start: string, end: string, ink?: string];
   slides?: readonly number[];
+  portrait?: boolean;
 }
 
 const designs: Record<string, TemplateInfo> = {
@@ -16,7 +17,7 @@ const designs: Record<string, TemplateInfo> = {
     subtitle: '进展汇总与下周计划',
     prompt: '请根据本周的工作记录，整理项目进展、关键指标和下周计划。',
     colors: ['2558D6', '689CF6'],
-    slides: [2, 3, 4]
+    slides: [2, 4, 5]
   },
   'project-minutes.docx': {
     scenes: ['project'],
@@ -34,15 +35,21 @@ const designs: Record<string, TemplateInfo> = {
     scenes: ['project'],
     subtitle: '需求分析与方案比选',
     prompt: '请根据客户需求整理方案、实施计划和报价，标明需要确认的事项。',
-    colors: ['5A4BDA', '9A8FF0'],
-    slides: [3, 4, 5]
+    colors: ['EA5723', 'FDA255'],
+    slides: [4, 5, 7]
+  },
+  'project-schedule.xlsx': {
+    scenes: ['project'],
+    subtitle: '阶段排期与进度跟踪',
+    prompt: '请根据项目计划拆分任务，列出负责人、起止日期和工期。',
+    colors: ['E0F3FB', 'B8E1ED', '117F9C']
   },
   'special-report.pptx': {
     scenes: ['report', 'business'],
     subtitle: '关键指标与季度复盘',
     prompt: '请对比本季度经营数据与目标，分析偏差并列出下季度改进措施。',
-    colors: ['1F4E9C', '6E96D2'],
-    slides: [3, 4, 5]
+    colors: ['0C6854', '539D75'],
+    slides: [2, 3, 5]
   },
   'project-brief.docx': {
     scenes: ['project'],
@@ -56,6 +63,12 @@ const designs: Record<string, TemplateInfo> = {
     prompt: '请整理里程碑完成情况、本周进展、风险与下周计划。',
     colors: ['F6D6BD', 'FFF0DA', '9D5941']
   },
+  'task-ledger.xlsx': {
+    scenes: ['project'],
+    subtitle: '任务分工与状态统计',
+    prompt: '请提取工作任务，按部门、负责人和状态整理台账。',
+    colors: ['6151B4', 'A299E4']
+  },
   'notice.docx': {
     scenes: ['admin'],
     subtitle: '报送要求与时间安排',
@@ -67,6 +80,13 @@ const designs: Record<string, TemplateInfo> = {
     subtitle: '任务分解与人员安排',
     prompt: '请按里程碑拆分任务，安排时间、职责与风险应对措施。',
     colors: ['CEE4FA', 'EBF5FF', '2E68B7']
+  },
+  'expense-claim.xlsx': {
+    scenes: ['admin'],
+    subtitle: '费用明细与合计',
+    prompt: '请按票据日期和费用类型录入报销明细，并核对合计金额。',
+    colors: ['CBE6D7', 'ECF6D7', '427559'],
+    portrait: true
   },
   'project-acceptance.docx': {
     scenes: ['project'],

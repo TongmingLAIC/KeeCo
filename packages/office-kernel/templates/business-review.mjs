@@ -1,480 +1,524 @@
-/** 季度经营复盘: a cover, contents, two chapters of review pages and a closing page. */
-import { linear, shape, solid, table, text, lines } from './deck-kit.mjs';
-import {
-  card,
-  caption,
-  closingPage,
-  contentsPage,
-  coverPage,
-  lightLabelColor,
-  number,
-  pageTitle,
-  radius,
-  sectionPage,
-  standardLayouts,
-  tile
-} from './page-furniture.mjs';
+/** 季度经营分析: statement-style pages. Titles state the finding; tables are ruled, not boxed. */
+import { connector, formRows, lines, pageNumber, shape, solid, table, text } from './deck-kit.mjs';
 
-const WHITE = (alpha) => ({ color: 'FFFFFF', alpha });
-const primary = (deck) => ({ color: deck.palette.primary });
-const MARKS = ['一', '二', '三'];
-const WORKS = ['一', '二', '三', '四'];
-const AMOUNTS = ['[金额]', '[金额]', '[金额]', '[金额]'];
+const p = {
+  main: '17916B',
+  ink: '1F2B2A',
+  body: '4A5756',
+  muted: '83908E',
+  rule: 'DCE5E2',
+  gridline: 'E9EFED',
+  shade: 'EFF8F4',
+  paper: 'FFFFFF',
+  second: '8FD3B9',
+  third: 'D3DBD9'
+};
+const type = { latin: 'Arial', ea: '微软雅黑' };
+const LEFT = 48;
+const WIDTH = 864;
 
-export const businessReview = {
-  name: '季度经营复盘',
-  kicker: 'QUARTERLY BUSINESS REVIEW',
-  theme: 'launch',
-  palette: {
-    primary: '1F4E9C',
-    deep: '0C2A5C',
-    light: '3E77C9',
-    pale: 'B9CDE8',
-    highlight: 'D9A441',
-    secondary: 'E2C275',
-    ink: '14213D',
-    body: '55607A',
-    muted: '8A93A8',
-    line: 'E3E7EF',
-    paper: 'FFFFFF',
-    card: 'F6F8FB',
-    tint: 'EAF0F9'
+const head = { ...type, size: 11.5, bold: true, color: p.ink, anchor: 'b', inset: [6, 6, 4, 6] };
+const cells = { ...type, size: 12, color: p.ink, inset: [6, 6, 4, 4] };
+const line = { color: p.rule, edges: 'B' };
+const figure = { align: 'right' };
+const middle = { align: 'center' };
+/** A text column that follows a right-aligned figure. */
+const after = { inset: [22, 6, 4, 4] };
+
+const layouts = {
+  cover: {
+    placeholders: [
+      { type: 'title', x: 348, y: 176, w: 560, h: lines(42), size: 42 },
+      { type: 'body', idx: 1, x: 348, y: 252, w: 560, h: lines(22), size: 22 }
+    ],
+    draw(part) {
+      shape(part, { name: '底色', x: 0, y: 0, w: 288, h: 540, fill: solid(p.main) });
+    }
   },
-  type: { latin: 'Arial', ea: '微软雅黑' },
-  layouts: null,
-  pages: [],
-  chart: {
-    page: 6,
-    x: 54,
-    y: 104,
-    w: 548,
-    h: 304,
-    spec: {
-      categories: ['业务一', '业务二', '业务三'],
-      series: [
-        { name: '上期', values: [32, 27, 30] },
-        { name: '本期', values: [28, 30, 24] }
-      ]
+  bullets: {
+    placeholders: [
+      { type: 'title', x: LEFT, y: 22, w: WIDTH, h: 62, size: 22 },
+      { type: 'body', idx: 1, x: LEFT, y: 100, w: WIDTH, h: 380, size: 14 }
+    ],
+    draw(part) {
+      connector(part, { x1: LEFT, y1: 506, x2: LEFT + WIDTH, y2: 506, width: 0.75, color: p.rule });
     }
   }
 };
 
-const deck = businessReview;
-const p = deck.palette;
-const type = deck.type;
-const label = { color: p.primary };
-deck.layouts = standardLayouts(deck, { rail: true, section: true });
-
-/** A native table in the deck's style: navy header, alternating pale rows. */
-const sheet = (part, spec) =>
-  table(part, {
-    ...spec,
-    header: { fill: p.primary, color: 'FFFFFF', size: 13, bold: true, ...type },
-    body: {
-      fill: p.paper,
-      tint: p.card,
-      color: p.ink,
-      size: 13,
-      bold: false,
-      noteSize: 10,
-      noteColor: p.muted
-    },
-    line: { color: p.line, width: 0.75 }
-  });
-/** A full-width bar with a fixed caption and one line to fill in. */
-const bar = (part, name, wording, y = 404, height = 58) => {
-  shape(part, {
-    name: `装饰 ${name}底`,
-    x: 54,
-    y,
-    w: 852,
-    h: height,
-    prst: 'roundRect',
-    adj: radius(12, 852, height),
-    fill: linear(
-      [
-        [0, p.deep],
-        [100, p.primary]
-      ],
-      0
-    )
-  });
-  const middle = y + height / 2;
+/** The page's finding over up to two lines, and where its figures come from. */
+const frame = (part, finding, source = '[报表名称、统计口径和截止日期]') => {
   text(part, {
-    name: `标签 ${name}`,
-    x: 78,
-    y: middle - 11,
-    w: 76,
-    h: 22,
-    text: [{ runs: name, size: 15, bold: true, ...WHITE(0.78) }],
-    type
+    name: 'Title',
+    ph: 'title',
+    x: LEFT,
+    y: 22,
+    w: WIDTH,
+    h: 62,
+    anchor: 'ctr',
+    text: [{ runs: finding, bold: true, line: 112 }],
+    type: { ...type, size: 22, color: p.ink }
   });
+  if (source) {
+    text(part, {
+      name: '标签 数据来源',
+      x: LEFT,
+      y: 511,
+      w: 52,
+      h: 16,
+      text: ['数据来源：'],
+      type: { ...type, size: 9.5, color: p.muted }
+    });
+    text(part, {
+      name: 'Body 数据来源',
+      ph: 'body',
+      idx: 30,
+      x: LEFT + 50,
+      y: 506,
+      w: 690,
+      h: 26,
+      text: [source],
+      type: { ...type, size: 9.5, color: p.muted }
+    });
+  }
+  pageNumber(part, { x: 832, y: 510, w: 80, h: 18, ...type, size: 10, color: p.muted });
+};
+
+/** A ruled table under a heavy top rule, the way a financial statement is set. */
+const statement = (part, options) => {
+  const {
+    name,
+    x = LEFT,
+    y,
+    widths,
+    header,
+    prompts,
+    count,
+    given,
+    rowHeight,
+    columns,
+    total
+  } = options;
+  const width = widths.reduce((sum, item) => sum + item, 0);
+  connector(part, { x1: x, y1: y, x2: x + width, y2: y, width: 1.5, color: p.main });
+  const rows = formRows(header, prompts, count, given);
+  if (total) rows.push(total.map((value) => ({ text: value, bold: true, fill: p.shade })));
+  table(part, {
+    name,
+    x,
+    y,
+    widths,
+    heights: [34, rowHeight],
+    rows,
+    head,
+    cells,
+    columns,
+    line,
+    total: Boolean(total)
+  });
+};
+
+const blockTitle = (part, runs, x, y, w) =>
+  text(part, {
+    name: `标签 ${runs}`,
+    x,
+    y,
+    w,
+    h: 22,
+    text: [{ runs, bold: true }],
+    type: { ...type, size: 13, color: p.ink }
+  });
+
+/** Running commentary beside a chart or a table. */
+const commentary = (part, name, { x, y, w, h, idx = 40, prompts }) =>
   text(part, {
     name: `Body ${name}`,
     ph: 'body',
-    x: 166,
-    y: middle - 20,
-    w: 716,
-    h: lines(15),
-    text: [{ runs: wording, size: 15, bold: true, ...WHITE(1) }],
-    type
-  });
-};
-/** A card with a large fixed number: the measure's name, its owner and date, and the effect. */
-const measure = (part, mark, index) => {
-  const x = 54 + index * 290;
-  shape(part, {
-    name: `装饰 措施${mark}底`,
+    idx,
     x,
-    y: 104,
-    w: 272,
-    h: 336,
-    prst: 'roundRect',
-    adj: radius(14, 272, 336),
-    fill: solid(p.paper),
-    line: { width: 0.75, color: p.line },
-    shadow: { blur: 20, dist: 6, alpha: 0.08 }
-  });
-  number(
-    part,
-    deck,
-    `0${index + 1}`,
-    { x: x + 22, y: 126, w: 228, h: 49 },
-    { size: 34, ...primary(deck) }
-  );
-  text(part, {
-    name: `Body 措施${mark}`,
-    ph: 'body',
-    x: x + 22,
-    y: 187,
-    w: 228,
-    h: 234,
+    y,
+    w,
+    h,
     anchor: 't',
-    text: [
-      { runs: `[改进措施${mark}]`, size: 17, bold: true, color: p.ink },
-      { runs: '[负责人]    ·    [完成时间]', size: 11, color: p.body, before: 10 },
-      { runs: '[预期效果]', size: 11, color: p.muted, before: 14 }
-    ],
-    type
+    text: prompts.map((runs) => ({ runs, line: 130, after: 8 })),
+    type: { ...type, size: 13, color: p.body }
   });
-};
 
-deck.pages = [
-  coverPage(deck, '[部门]    ·    [期间]', '[汇报人]    ·    [日期]'),
-  contentsPage(
-    deck,
-    [
-      '总体情况',
-      '收入与毛利',
-      '毛利率变化',
-      '重点项目分析',
-      '问题与原因',
-      '改进措施',
-      '下一步计划',
-      '需协调与决策事项'
-    ],
-    { rows: [96, 190, 284, 378], height: 80 }
-  ),
-  sectionPage(deck, '01', '经营概况', '[本章要点：总体情况、收入与毛利、毛利率变化]'),
+const quarter = ['第一月', '第二月', '第三月'];
+
+const pages = [
   {
-    title: '总体情况',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '总体情况');
-      ['[营业收入]', '[毛利]', '[毛利率]'].forEach((name, index) =>
-        tile(part, deck, {
-          name: `Body 指标${MARKS[index]}`,
-          x: 54 + index * 290,
-          y: 104,
-          w: 272,
-          h: 150,
-          label: name,
-          value: '[本期数值]',
-          note: '[较上期的变化]'
-        })
-      );
-      card(part, deck, {
-        name: 'Body 本期概述',
-        x: 54,
-        y: 278,
-        w: 852,
-        h: 166,
-        label: '本期概述',
-        labelStyle: label,
-        title: '[总体判断]',
-        note: '[概述本期经营的整体情况、主要变化和原因]'
-      });
-    }
-  },
-  {
-    title: '收入与毛利',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '收入与毛利');
-      sheet(part, {
-        name: '收入与毛利',
-        x: 54,
-        y: 108,
-        widths: [212, 160, 160, 160, 160],
-        rowHeight: 46,
-        rows: [
-          ['业务板块', '上期收入', '本期收入', '上期毛利', '本期毛利'],
-          ['[业务一]', ...AMOUNTS],
-          ['[业务二]', ...AMOUNTS],
-          ['[业务三]', ...AMOUNTS],
-          ['合计', ...AMOUNTS]
-        ]
-      });
-      card(part, deck, {
-        name: 'Body 口径说明',
-        x: 54,
-        y: 404,
-        w: 852,
-        h: 54,
-        title: '[金额单位、成本包含范围和统计口径]',
-        titleSize: 12.5,
-        shadow: null,
-        inset: { l: 20, r: 20, t: 8, b: 8 }
-      });
-    }
-  },
-  {
-    title: '毛利率变化',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '毛利率变化');
-      card(part, deck, {
-        name: 'Body 变化最大的业务',
-        x: 626,
-        y: 104,
-        w: 280,
-        h: 196,
-        label: '变化最大的业务',
-        labelStyle: label,
-        title: '[业务名称]',
-        titleSize: 20,
-        note: '[毛利率变动及对整体的影响]'
-      });
-      tile(part, deck, {
-        name: 'Body 其他业务',
-        x: 626,
-        y: 320,
-        w: 280,
-        h: 138,
-        label: '其他业务',
-        fixedLabel: true,
-        value: '[变化幅度]',
-        note: '[其他业务的毛利率变化]'
-      });
+    title: '封面',
+    layout: 'cover',
+    draw(part) {
       text(part, {
-        name: 'Body 图表说明',
+        name: 'Body 单位名称',
         ph: 'body',
-        x: 56,
-        y: 414,
-        w: 546,
-        h: lines(11),
-        text: [{ runs: '[各业务毛利率]（图表为占位数据，请替换）', size: 11, color: p.muted }],
-        type
-      });
-    }
-  },
-  sectionPage(deck, '02', '分析与举措', '[本章要点：重点项目、问题原因、改进措施、下一步安排]'),
-  {
-    title: '重点项目分析',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '重点项目分析');
-      sheet(part, {
-        name: '成本明细',
-        x: 54,
-        y: 108,
-        widths: [180, 104, 104, 134],
-        rowHeight: 46,
-        rows: [
-          ['成本项目', '预算', '实际', '依据'],
-          ['[成本项一]', '[金额]', '[金额]', '[凭证或记录]'],
-          ['[成本项二]', '[金额]', '[金额]', '[凭证或记录]'],
-          ['[成本项三]', '[金额]', '[金额]', '[凭证或记录]'],
-          ['合计', '[金额]', '[金额]', '']
-        ]
-      });
-      tile(part, deck, {
-        name: 'Body 实际毛利',
-        x: 604,
-        y: 108,
-        w: 302,
-        h: 230,
-        label: '实际毛利',
-        fixedLabel: true,
-        value: '[金额]',
-        note: '[与预算毛利的差异及原因]'
-      });
-      card(part, deck, {
-        name: 'Body 项目说明',
-        x: 54,
-        y: 362,
-        w: 852,
-        h: 96,
-        label: '项目说明',
-        labelStyle: label,
-        title: '[项目或订单名称、归属的业务板块和选取理由]',
-        titleSize: 15
-      });
-    }
-  },
-  {
-    title: '问题与原因',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '问题与原因');
-      MARKS.slice(0, 2).forEach((mark, index) =>
-        card(part, deck, {
-          name: `Body 问题${mark}`,
-          x: 54 + index * 436,
-          y: 104,
-          w: 416,
-          h: 340,
-          label: `问题${mark}`,
-          labelStyle: label,
-          title: '[问题及其表现]',
-          titleSize: 19,
-          note: '[相关数据]',
-          lines: [
-            { runs: '[原因分析]', size: 12, color: p.body, before: 12, line: 140 },
-            { runs: '[尚需核实的事项]', size: 11, color: p.muted, before: 16 }
-          ]
-        })
-      );
-    }
-  },
-  {
-    title: '改进措施',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '改进措施');
-      MARKS.forEach((mark, index) => measure(part, mark, index));
-    }
-  },
-  {
-    title: '下一步计划',
-    layout: 'steps',
-    shapes(part) {
-      pageTitle(part, deck, '下一步计划');
-      WORKS.forEach((mark, index) =>
-        card(part, deck, {
-          name: `Body 工作${mark}`,
-          x: 54 + index * 218,
-          y: index % 2 === 0 ? 112 : 330,
-          w: 200,
-          h: 156,
-          round: 12,
-          label: `[工作${mark}]`,
-          captionInBody: true,
-          labelStyle: label,
-          title: '[时间节点]',
-          titleSize: 15,
-          note: '[工作内容和交付物]',
-          noteSize: 11,
-          inset: { l: 18, r: 14, t: 16, b: 12 }
-        })
-      );
-    }
-  },
-  {
-    title: '需协调与决策事项',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '需协调与决策事项');
-      card(part, deck, {
-        name: 'Body 需协调事项',
-        x: 54,
-        y: 104,
-        w: 416,
-        h: 274,
-        label: '需协调事项',
-        labelStyle: label,
-        title: '[需要的支持或资源]',
-        titleSize: 19,
-        note: '[说明原因和期望的解决时间]'
-      });
-      card(part, deck, {
-        name: 'Body 需会议决定',
-        x: 490,
-        y: 104,
-        w: 416,
-        h: 274,
-        label: '需会议决定',
-        labelStyle: label,
-        title: '[需决定的事项]',
-        titleSize: 19,
-        note: '[建议方案及理由]'
-      });
-      bar(part, '会前准备', '[需会前准备的材料]');
-    }
-  },
-  {
-    title: '会议决定',
-    layout: 'bullets',
-    shapes(part) {
-      pageTitle(part, deck, '会议决定');
-      shape(part, {
-        name: '装饰 决定事项底',
-        x: 54,
-        y: 104,
-        w: 852,
-        h: 150,
-        prst: 'roundRect',
-        adj: radius(14, 852, 150),
-        fill: linear(
-          [
-            [0, p.deep],
-            [100, p.primary]
-          ],
-          0
-        ),
-        shadow: { blur: 22, dist: 7, alpha: 0.2, color: p.primary }
-      });
-      caption(
-        part,
-        deck,
-        '会议决定',
-        { x: 82, y: 130, w: 796 },
-        { color: lightLabelColor, spc: 2 }
-      );
-      text(part, {
-        name: 'Body 决定事项',
-        ph: 'body',
-        x: 82,
-        y: 156,
-        w: 796,
-        h: 76,
+        idx: 2,
+        x: 36,
+        y: 40,
+        w: 222,
+        h: 60,
         anchor: 't',
-        text: [{ runs: '[请会议决定的事项]', size: 24, bold: true, ...WHITE(1) }],
-        type
+        text: ['[单位名称]'],
+        type: { ...type, size: 16, color: 'FFFFFF' }
       });
-      card(part, deck, {
-        name: 'Body 会议结论',
-        x: 54,
-        y: 278,
-        w: 416,
-        h: 166,
-        label: '会议结论',
-        labelStyle: label,
-        title: '[决定内容；未定的写明后续安排]',
-        titleSize: 15
+      text(part, {
+        name: 'Title',
+        ph: 'title',
+        x: 348,
+        y: 176,
+        w: 560,
+        h: lines(42),
+        text: [{ runs: '季度经营分析报告', bold: true }],
+        type: { ...type, size: 42, color: p.ink }
       });
-      card(part, deck, {
-        name: 'Body 执行安排',
-        x: 490,
-        y: 278,
-        w: 416,
-        h: 166,
-        label: '执行安排',
-        labelStyle: label,
-        title: '[责任人、时间节点和复核方式]',
-        titleSize: 15
+      text(part, {
+        name: 'Body 报告期',
+        ph: 'body',
+        idx: 1,
+        x: 348,
+        y: 252,
+        w: 560,
+        h: lines(22),
+        text: ['[年份]年第[季度]季度'],
+        type: { ...type, size: 22, color: p.body }
+      });
+      ['编制部门', '汇报人', '报告日期'].forEach((label, index) => {
+        text(part, {
+          name: `标签 ${label}`,
+          x: 36,
+          y: 392 + index * 36,
+          w: 64,
+          h: 24,
+          text: [label],
+          type: { ...type, size: 12, color: 'D5F1E6' }
+        });
+        text(part, {
+          name: `Body ${label}`,
+          ph: 'body',
+          idx: 3 + index,
+          x: 104,
+          y: 387 + index * 36,
+          w: 166,
+          h: lines(12.5),
+          text: [['[部门名称]', '[姓名]', '[日期]'][index]],
+          type: { ...type, size: 12.5, color: 'FFFFFF' }
+        });
       });
     }
   },
-  closingPage(deck, '[部门]    ·    [期间]    ·    [汇报人]')
-];
+  {
+    title: '经营结论',
+    draw(part) {
+      frame(part, '[概括本季度经营成果、主要变化及提请决策的事项]');
+      statement(part, {
+        name: '经营结论',
+        y: 100,
+        widths: [96, 268, 270, 230],
+        header: ['方面', '结论', '依据', '下季度措施'],
+        prompts: ['方面', '结论', '数据及对比口径', '措施、责任人'],
+        given: [['收入'], ['利润'], ['现金流'], ['费用'], ['订单']],
+        count: 5,
+        rowHeight: 70,
+        columns: [{ bold: true }, {}, {}, {}]
+      });
+    }
+  },
+  {
+    title: '主要指标完成情况',
+    draw(part) {
+      frame(part, '[预算指标总体完成情况，未完成指标及差额]');
+      statement(part, {
+        name: '主要指标',
+        y: 100,
+        widths: [164, 60, 96, 96, 84, 96, 84, 96, 88],
+        header: [
+          '指标',
+          '单位',
+          '本季实际',
+          '本季预算',
+          '完成率',
+          '上年同期',
+          '同比',
+          '本年累计',
+          '年度进度'
+        ],
+        prompts: ['指标名称', '单位', '数值', '数值', '%', '数值', '±%', '数值', '%'],
+        given: [
+          ['营业收入', '万元'],
+          ['毛利额', '万元'],
+          ['毛利率', '%'],
+          ['期间费用', '万元'],
+          ['经营利润', '万元'],
+          ['新签合同额', '万元'],
+          ['经营现金净流入', '万元'],
+          ['应收账款余额', '万元'],
+          ['人均收入', '万元']
+        ],
+        count: 9,
+        rowHeight: 40,
+        columns: [
+          { bold: true },
+          middle,
+          { ...figure, bold: true },
+          figure,
+          figure,
+          figure,
+          figure,
+          figure,
+          figure
+        ]
+      });
+    }
+  },
+  {
+    title: '收入完成情况',
+    draw(part) {
+      frame(part, '[收入较预算及上年同期的变动金额和主要原因]');
+      blockTitle(part, '分月收入（万元）', LEFT, 100, 300);
+      blockTitle(part, '变化原因', 640, 100, 260);
+      commentary(part, '变化原因', {
+        x: 640,
+        y: 128,
+        w: 272,
+        h: 360,
+        prompts: [
+          '[首要影响因素、金额及发生月份]',
+          '[其他影响因素及金额]',
+          '[一次性因素及对下季度的影响]'
+        ]
+      });
+    },
+    charts: [
+      {
+        name: '分月收入',
+        type: 'column',
+        x: 48,
+        y: 126,
+        w: 560,
+        h: 366,
+        categories: quarter,
+        series: [
+          { name: '本年实际', values: [5, 5, 5] },
+          { name: '本年预算', values: [5, 5, 5] },
+          { name: '上年同期', values: [4, 4, 4] }
+        ],
+        style: { gap: 60, size: 11 }
+      }
+    ]
+  },
+  {
+    title: '分业务收入与毛利',
+    draw(part) {
+      frame(part, '[收入增长的主要来源，毛利率变动较大的业务]');
+      statement(part, {
+        name: '分业务收入与毛利',
+        y: 100,
+        widths: [180, 98, 98, 88, 98, 98, 100, 104],
+        header: [
+          '业务',
+          '本季收入',
+          '上年同期',
+          '同比',
+          '本季毛利',
+          '上年同期',
+          '本季毛利率',
+          '毛利率变化'
+        ],
+        prompts: ['业务名称', '金额', '金额', '±%', '金额', '金额', '%', '±百分点'],
+        count: 5,
+        rowHeight: 40,
+        columns: [{ bold: true }, figure, figure, figure, figure, figure, figure, figure],
+        total: ['合计', '', '', '', '', '', '', '']
+      });
+      commentary(part, '业务说明', {
+        x: LEFT,
+        y: 390,
+        w: WIDTH,
+        h: 104,
+        prompts: ['[变动较大的业务、原因及对整体毛利率的影响]']
+      });
+    }
+  },
+  {
+    title: '利润变动因素',
+    draw(part) {
+      frame(part, '[利润变动金额，主要影响因素及各自影响金额]');
+      blockTitle(part, '各因素对利润的影响（万元）', LEFT, 100, 400);
+      statement(part, {
+        name: '利润变动因素',
+        x: 520,
+        y: 104,
+        widths: [104, 76, 212],
+        header: ['因素', '影响金额', '说明'],
+        prompts: ['因素', '±金额', '具体情况及持续性'],
+        count: 6,
+        rowHeight: 58,
+        columns: [{ bold: true }, figure, after]
+      });
+    },
+    charts: [
+      {
+        name: '利润变动因素',
+        type: 'bar',
+        x: 48,
+        y: 126,
+        w: 440,
+        h: 366,
+        categories: ['因素一', '因素二', '因素三', '因素四', '因素五', '因素六'],
+        series: [{ name: '影响金额', values: [3, 3, 3, -2, -2, -2] }],
+        style: { gap: 55, size: 11, baseline: false }
+      }
+    ]
+  },
+  {
+    title: '费用执行情况',
+    draw(part) {
+      frame(part, '[费用总体执行情况，超支项目及原因]');
+      statement(part, {
+        name: '费用执行',
+        y: 100,
+        widths: [160, 100, 100, 84, 100, 320],
+        header: ['费用项目', '本季预算', '本季实际', '执行率', '差额', '差异原因及处理'],
+        prompts: ['费用项目', '金额', '金额', '%', '±金额', '原因及处理措施'],
+        given: [
+          ['人工成本'],
+          ['市场费用'],
+          ['研发费用'],
+          ['差旅费'],
+          ['房租物业'],
+          ['折旧摊销'],
+          ['其他费用']
+        ],
+        count: 7,
+        rowHeight: 42,
+        columns: [{ bold: true }, figure, figure, figure, figure, after],
+        total: ['合计', '', '', '', '', '']
+      });
+    }
+  },
+  {
+    title: '现金流与应收账款',
+    draw(part) {
+      frame(part, '[期末现金余额及可支撑月数，逾期应收账款金额及主要客户]');
+      blockTitle(part, '近六个月现金流（万元）', LEFT, 100, 300);
+      blockTitle(part, '应收账款账龄（万元）', 512, 100, 300);
+      statement(part, {
+        name: '应收账龄',
+        x: 512,
+        y: 128,
+        widths: [104, 80, 72, 144],
+        header: ['逾期时间', '金额', '占比', '主要客户及催收安排'],
+        prompts: ['账龄区间', '金额', '%', '客户、责任人'],
+        given: [['未逾期'], ['30天以内'], ['31至90天'], ['91至180天'], ['180天以上']],
+        count: 5,
+        rowHeight: 58,
+        columns: [{ bold: true }, figure, figure, after]
+      });
+    },
+    charts: [
+      {
+        name: '现金流',
+        type: 'column',
+        x: 48,
+        y: 126,
+        w: 430,
+        h: 366,
+        categories: ['1月', '2月', '3月', '4月', '5月', '6月'],
+        series: [
+          { name: '经营流入', values: [5, 5, 5, 5, 5, 5] },
+          { name: '经营流出', values: [4, 4, 4, 4, 4, 4] }
+        ],
+        style: { gap: 60, labels: false }
+      }
+    ]
+  },
+  {
+    title: '上季度决议执行情况',
+    draw(part) {
+      frame(part, '[上季度决议事项总数、完成数量及未完成原因]', '[上季度会议纪要及执行记录]');
+      statement(part, {
+        name: '决议执行',
+        y: 100,
+        widths: [40, 258, 88, 92, 76, 310],
+        header: ['序号', '决议事项', '责任人', '要求完成', '状态', '结果或未完成原因'],
+        prompts: ['', '决议事项', '姓名', '日期', '状态', '结果、原因及调整后时间'],
+        count: 7,
+        rowHeight: 50,
+        columns: [middle, {}, middle, middle, middle, {}]
+      });
+    }
+  },
+  {
+    title: '主要问题与原因',
+    draw(part) {
+      frame(part, '[影响经营成果的主要问题及根本原因]');
+      statement(part, {
+        name: '主要问题',
+        y: 100,
+        widths: [166, 220, 270, 208],
+        header: ['问题', '数据表现', '原因', '影响金额及期限'],
+        prompts: ['问题', '指标、数值及对比', '经核实的原因；待核实的注明', '金额及持续时间'],
+        count: 4,
+        rowHeight: 86,
+        columns: [{ bold: true }, {}, {}, {}]
+      });
+    }
+  },
+  {
+    title: '下季度目标与措施',
+    draw(part) {
+      frame(part, '[下季度经营目标及主要实现措施]', '[年度预算及下季度滚动预测]');
+      statement(part, {
+        name: '目标与措施',
+        y: 100,
+        widths: [140, 92, 92, 312, 100, 128],
+        header: ['目标', '本季实际', '下季目标', '措施', '责任人', '完成时间'],
+        prompts: ['目标名称', '数值', '数值', '具体措施', '姓名', '日期'],
+        count: 6,
+        rowHeight: 58,
+        columns: [{ bold: true }, figure, { ...figure, bold: true }, after, middle, middle]
+      });
+    }
+  },
+  {
+    title: '提请决策事项',
+    draw(part) {
+      frame(part, '[提请本次会议审议的事项及最迟决策时间]', '');
+      statement(part, {
+        name: '决策事项',
+        y: 100,
+        widths: [160, 214, 214, 176, 100],
+        header: ['事项', '方案一', '方案二', '建议及理由', '决策时限'],
+        prompts: [
+          '提请决策的事项',
+          '做法、费用及效果',
+          '做法、费用及效果',
+          '推荐方案及理由',
+          '日期'
+        ],
+        count: 3,
+        rowHeight: 112,
+        columns: [{ bold: true }, {}, {}, {}, middle]
+      });
+    }
+  }
+].map((page) => ({ layout: 'bullets', ...page }));
+
+export const businessReview = {
+  theme: 'briefing',
+  type,
+  palette: p,
+  scheme: {
+    dk1: p.ink,
+    dk2: p.muted,
+    lt2: p.paper,
+    accent1: p.main,
+    accent2: p.shade,
+    accent3: p.second,
+    accent4: p.third
+  },
+  layouts,
+  pages
+};

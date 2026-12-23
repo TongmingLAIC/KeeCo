@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { attr, directChildren, parseXml, parseZip, zipFromParts } from '@keeco/office-kernel';
 import { draftTemplateManifest } from '../../packages/office/src/service.js';
@@ -1543,6 +1544,103 @@ describe('XLSX read computation', () => {
     expect(cellsOf(original)?.find((cell) => cell['cell'] === 'B1')?.['calculationMismatch']).toBe(
       undefined
     );
+  });
+
+  test('writes only the named input area when a workbook declares one', () => {
+    const engine = new XlsxFormatEngine();
+    const form = engine.apply(
+      readFileSync(
+        new URL('../../packages/office-kernel/templates/expense-claim.xlsx', import.meta.url)
+      ),
+      [{ type: 'setDefinedName', name: '输入', refersTo: '费用报销单!$B$6:$G$17' }]
+    ).document;
+    expect(() =>
+      engine.apply(form, [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '科目' }])
+    ).toThrow(/单元格 A1 不在可填写区域「输入」内/);
+    expect(() =>
+      engine.apply(form, [
+        { type: 'setRangeValues', sheetId: 's1', range: 'A6:B6', values: [['成本', 9]] }
+      ])
+    ).toThrow(/单元格 A6 不在可填写区域「输入」内/);
+    const written = engine.apply(form, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'E6:F7',
+        values: [
+          [1, 354.5],
+          [2, 42]
+        ]
+      }
+    ]);
+    expect(engine.inspect(written.document).metadata['styleParts']).toEqual(
+      engine.inspect(form).metadata['styleParts']
+    );
+    expect(written.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'E18', value: '3' }),
+            expect.objectContaining({ cell: 'F18', value: '396.5', displayValue: '396.50' })
+          ])
+        }
+      ]
+    });
+  });
+
+  test('reads each cell rule with its side and colour, and a drawn box as one border', () => {
+    const engine = new XlsxFormatEngine();
+    const { document } = engine.apply(
+      readFileSync(new URL('../../packages/office-kernel/templates/summary.xlsx', import.meta.url)),
+      [{ type: 'setCellStyle', sheetId: 's1', cell: 'B6', border: 'thin' }]
+    );
+    const { sheets } = engine.inspect(document).metadata as {
+      sheets: { cells: { cell: string; format: Record<string, unknown> }[] }[];
+    };
+    const format = (cell: string) => sheets[0]!.cells.find((entry) => entry.cell === cell)!.format;
+    expect(format('B5')).toMatchObject({
+      border: 'thin',
+      borderEdges: { bottom: 'thin #E1E5EA' }
+    });
+    expect(format('B6')['border']).toBe('thin');
+    expect(format('B6')).not.toHaveProperty('borderEdges');
+  });
+
+  test('stores a typed date or percentage as the number its cell format shows', () => {
+    const engine = new XlsxFormatEngine();
+    const { metadata } = engine.apply(
+      readFileSync(
+        new URL('../../packages/office-kernel/templates/project-schedule.xlsx', import.meta.url)
+      ),
+      [
+        { type: 'setTableCell', sheetId: 's1', cell: 'I2', value: '2026-11-16' },
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'B6:E6',
+          values: [['2026-11-16', '', '2026/11/16', '2026年11月27日']]
+        },
+        { type: 'setTableCell', sheetId: 's1', cell: 'G6', value: '50%' },
+        { type: 'setTableCell', sheetId: 's1', cell: 'D7', value: '2026-02-30' }
+      ]
+    );
+    const shown = new Map(
+      (
+        metadata as { sheets: { cells: { cell: string; displayValue: string }[] }[] }
+      ).sheets[0]!.cells.map((cell) => [cell.cell, cell])
+    );
+    for (const [cell, value, displayValue] of [
+      ['I2', '46342', '2026/11/16'],
+      ['B6', '2026-11-16', '2026-11-16'],
+      ['D6', '46342', '2026/11/16'],
+      ['E6', '46353', '2026/11/27'],
+      ['F6', '12', '12'],
+      ['G6', '0.5', '50%'],
+      ['J6', '███', '███'],
+      ['K6', '', ''],
+      ['D7', '2026-02-30', '2026-02-30']
+    ])
+      expect(shown.get(cell!)).toMatchObject({ value, displayValue });
   });
 
   test('edits simple cells and formulas while preserving styles and unknown ZIP records', () => {
