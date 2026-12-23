@@ -121,6 +121,33 @@ describe('session continuous reading', () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it('localizes a model request status instead of leaking the trace code', () => {
+    // request_traces.status is GatewayTraceStatus; the session trace names each
+    // model request from fact.status. started/truncated/refused must not leak.
+    render(
+      <SessionTraceReading
+        events={[
+          {
+            seq: '1',
+            type: 'call.updated',
+            runId: 'run-1',
+            kind: 'model',
+            name: 'Qwen Plus',
+            status: 'succeeded',
+            requests: ['attempt:one'],
+            requestFacts: [
+              { id: 'attempt:one', model: 'Qwen Plus', input: 1, output: 2, status: 'truncated' }
+            ]
+          }
+        ]}
+        contentAccess
+        runOrder={['run-1']}
+      />
+    );
+    expect(screen.queryByText('truncated')).toBeNull();
+    expect(screen.getByText('输出被截断')).toBeTruthy();
+  });
+
   it('opens the tool authorization record from the same reading', () => {
     const open = vi.fn();
     render(<SessionTraceReading events={events} contentAccess onAuthorization={open} />);
