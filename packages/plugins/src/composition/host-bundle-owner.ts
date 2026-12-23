@@ -355,6 +355,9 @@ export async function initializeHostBundle(
     installed &&
     (installed.installation.observedState !== 'tombstoned' || !options.reinstallKey)
   ) {
+    // A reviewed install must not migrate a different release that appeared during review.
+    if (options.reviewBeforeEnable && installed.revision.digest !== bundle.supply.digest)
+      throw new StandardPluginError('conflict', 'Explicit upgrade required');
     const hasManifest = bundle.supply.files.some((file) => file.path === 'keeco.yaml');
     if (
       installed.installation.observedState !== 'tombstoned' &&

@@ -265,6 +265,7 @@ export const shippedResourcePermissions = {
     'status',
     'submitCapability'
   ],
+  mail: ['create-draft', 'list-inbox', 'read-message'],
   agenda: ['agenda.events.create', 'agenda.events.read', 'agenda.events.update'],
   meeting: ['meeting.capture', 'meeting.organize', 'meeting.read', 'meeting.research'],
   'model-routing': ['model.embed', 'model.media'],

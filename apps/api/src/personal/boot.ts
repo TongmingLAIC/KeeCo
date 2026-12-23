@@ -19,7 +19,6 @@ import panels, { type DiagnosticPanel } from '@keeco/plugins/composition/binding
 import { CommunityError } from '@keeco/plugins/composition/libraries/community/client';
 import { BundleSession } from '../bundle-session.js';
 import { LocalPluginCredentialAuthority } from '../plugin-credential-authority.js';
-import { PluginUnavailableError } from '../plugin-errors.js';
 import {
   localResourceSourceBindings,
   type InstalledApplicationSourceAdapter
@@ -490,7 +489,15 @@ export async function composeBoot(d: Entry) {
     return service ? { actor, service } : null;
   };
   const personalPlugins = personalAuthorities(localHostPlugin);
-  const { authority, connectionPlugins, builtinComponentAuthority } = personalPlugins;
+  const { authority, builtinComponentAuthority } = personalPlugins;
+  async function captureConnectionProvider(
+    provider: string,
+    scope: { tenantId: string; userId: string },
+    mode: 'use' | 'installed' = 'installed'
+  ) {
+    if (options.hostProfile !== 'mobile' && pluginPlatform)
+      return personalPlugins.captureConnection(provider, scope, mode);
+  }
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
   let localDataDependencies: ReturnType<typeof dataSourceDependencies> | undefined;
   let pluginContributions: LocalPluginContribution[] = [];
@@ -812,18 +819,12 @@ export async function composeBoot(d: Entry) {
     calendarPlugin: authority('calendar'),
     localHostPlugin,
     feishuPlugin: authority('feishu'),
+    captureConnectionProvider,
     async prepareConnectionProvider(
       scope: { tenantId: string; userId: string },
       providerId: string
     ) {
-      const plugin = connectionPlugins.get(providerId);
-      if (!plugin || options.hostProfile === 'mobile' || !pluginPlatform) return;
-      const binding = await plugin.resolve({
-        tenantId: scope.tenantId,
-        subjectKind: 'user',
-        subjectId: scope.userId
-      });
-      if (!binding) throw new PluginUnavailableError();
+      await captureConnectionProvider(providerId, scope, 'use');
     },
     sessionsPlugin: authority('sessions'),
     projectsPlugin: authority('projects'),

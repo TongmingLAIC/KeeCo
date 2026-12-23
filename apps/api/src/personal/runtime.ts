@@ -691,6 +691,7 @@ export async function composeRuntime(d: BootScope) {
     remote: remoteConnectionTargets,
     enabled: (name) =>
       runtime.compositionProfile.entries.some((entry) => entry.name === name && !entry.disabled),
+    capture: d.captureConnectionProvider,
     legacyOwner: async (accountId, reader) => {
       const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
       const row = (await (reader ?? database).query(sql, [accountId])).rows[0];

@@ -345,6 +345,7 @@ describe('personal-local boot composition (real entry)', () => {
   const optional = [
     'notifications',
     'directory',
+    'mail',
     'tencent-meeting',
     'speech',
     'whiteboard',

@@ -12,6 +12,7 @@ import connections, {
 } from '@keeco/plugins/composition/bindings/personal.connection';
 import repositories from '@keeco/plugins/composition/bindings/repository.provider';
 import type { LocalPluginAuthority } from '../local-plugin-authority.js';
+import { PluginUnavailableError } from '../plugin-errors.js';
 import { pluginPermissionScope } from '../plugin-permission-scope.js';
 
 type PersonalScope = {
@@ -67,7 +68,22 @@ export function personalAuthorities(
   return {
     authority,
     applications: [...domains.values()],
-    connectionPlugins,
+    async captureConnection(
+      provider: string,
+      scope: { tenantId: string; userId: string },
+      mode: 'use' | 'installed'
+    ) {
+      const plugin = connectionPlugins.get(provider);
+      if (!plugin) return;
+      const actor = {
+        tenantId: scope.tenantId,
+        subjectKind: 'user' as const,
+        subjectId: scope.userId
+      };
+      const binding = await plugin.resolve(actor, undefined, mode);
+      if (!binding) throw new PluginUnavailableError();
+      return () => plugin.assert(actor, binding);
+    },
     links: linkOwner?.links,
     linkAuthority: linkOwner ? authority(linkOwner.id) : null,
     builtinComponentAuthority(capability: string) {

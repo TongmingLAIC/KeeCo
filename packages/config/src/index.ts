@@ -6,8 +6,13 @@ import { z } from 'zod';
 import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
 import { evaluationKeys } from './evaluation-keys.generated.js';
 import { PlatformPluginConfiguration } from './plugin-configuration.js';
-import { calendarProductAppsSchema } from './calendar-product-apps.js';
-export { calendarProductAppsSchema, resolveCalendarProductApps } from './calendar-product-apps.js';
+import { calendarProductAppsSchema, mailProductAppsSchema } from './desktop-product-apps.js';
+export {
+  calendarProductAppsSchema,
+  mailProductAppsSchema,
+  resolveCalendarProductApps,
+  resolveMailProductApps
+} from './desktop-product-apps.js';
 export {
   platformPluginConfiguration,
   platformPluginSettings,
@@ -197,6 +202,7 @@ export const configSchema = z.strictObject({
     .optional(),
   /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
   calendarConnections: calendarProductAppsSchema.optional(),
+  mailConnections: mailProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
   evaluation: z.strictObject(evaluationFields).optional(),
   /** Deployment environment for role behavior that must differ in production

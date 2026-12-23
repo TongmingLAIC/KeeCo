@@ -165,9 +165,17 @@ export function createRepositoryHostingApi(
         token,
         ...(signal ? { signal } : {})
       });
-    } catch {
+    } catch (cause) {
       if (signal?.aborted)
         throw new ConnectorInvokeError('repository_canceled', '仓库请求已取消。');
+      if (
+        cause instanceof ConnectorInvokeError &&
+        ['http_request_dns_failed', 'http_request_blocked_host'].includes(cause.code)
+      )
+        throw new ConnectorInvokeError(
+          'repository_dns_failed',
+          '仓库服务的域名未解析到可用的公网地址，请检查网络或 DNS 设置。'
+        );
       throw new ConnectorInvokeError(
         'repository_unavailable',
         '无法连接仓库服务，请检查网络后重试。'

@@ -218,6 +218,9 @@ export interface ConnectorDefinition {
   };
   /** 只允许受信内置包（如 CLI 托管）读取秘密。 */
   readonly needsSecret?: boolean;
+  /** The connector calls markEffectStarted itself before its first external write. Without
+   * this, reading the secret already counts as a possible write. */
+  readonly marksOwnWrites?: boolean;
   /** Only this exact host adapter may use its own web-authorized accounts in a Run. */
   readonly sessionAccountAdapter?: ConnectorAdapter;
   /** Domain implementation owned by an installed application. Never offered as

@@ -264,6 +264,7 @@ export const desktopPluginProfile = [
     disabled: true
   },
   { id: 'keeco-linkee-community', name: '@keeco/plugins/linkee-community', disabled: true },
+  { id: 'keeco-connector-mail', name: '@keeco/plugins/mail', disabled: true },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/agenda', disabled: true },
   { id: 'keeco-meeting', name: '@keeco/plugins/meeting', disabled: true },
   { id: 'keeco-model-routing', name: '@keeco/plugins/model-routing', disabled: true },

@@ -1,4 +1,5 @@
 import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
+import { PluginUnavailableError } from '@keeco/plugins/composition/libraries/unavailable';
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { createHash } from 'node:crypto';
@@ -6,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Context } from '@keeco/cordis';
 import type { Decision, Principal } from '@keeco/contracts';
 import {
+  ConnectorInvokeError,
   ConnectionsHost,
   EgressService,
   openSqliteConnectionCoreStore,
@@ -480,11 +482,15 @@ it('resumes a session with the selected GitHub App account and rechecks its gran
     expiresAt: null,
     obligations: []
   }));
+  const captureProviderUse = vi.fn<NonNullable<ConnectionsNewModelOptions['captureProviderUse']>>(
+    async () => undefined
+  );
   const f = await fixture({
     localOwner: true,
     githubApp: true,
     hostOptions: {
       coreStore: await openSqliteConnectionCoreStore(db),
+      captureProviderUse,
       authorization: { authorize },
       hostFacts: personalHostFacts('desktop')
     }
@@ -513,6 +519,12 @@ it('resumes a session with the selected GitHub App account and rechecks its gran
   const { connectionId } = (await f.command('github', { action: 'complete' })).json().connection;
   const selection = { kind: 'local' as const, connectionId };
   const selected = { ...request, resolveBinding: async () => selection };
+  captureProviderUse.mockRejectedValueOnce(new PluginUnavailableError());
+  expect(await service.prepare(request)).toMatchObject({
+    kind: 'required',
+    requirement: { reason: 'choose', candidates: [{ connectionId, serviceAuthorization: true }] }
+  });
+  expect(captureProviderUse).toHaveBeenCalledWith('github', scope);
   expect(await service.prepare(selected)).toEqual({ kind: 'ready', selection });
   expect(await service.prepare(request)).toEqual({ kind: 'ready', selection });
   await expect(
@@ -536,6 +548,9 @@ it('resumes a session with the selected GitHub App account and rechecks its gran
       call: { runId: principal.runId, callId: newEntityId(), operationVersion: '1.0.0' }
     });
   f.get.mockClear();
+  captureProviderUse.mockRejectedValueOnce(new PluginUnavailableError());
+  await expect(invoke()).rejects.toMatchObject({ code: 'plugin_unavailable' });
+  expect(f.get).not.toHaveBeenCalled();
   authorize.mockResolvedValueOnce({ effect: 'deny', decisionId: newEntityId(), reason: 'denied' });
   await expect(invoke()).rejects.toMatchObject({ code: 'authorization_refused' });
   expect(f.get).not.toHaveBeenCalled();
@@ -574,11 +589,55 @@ it('keeps a failed GitHub installation lookup retryable without redirecting to i
   const callback = await f.callback('github', authorizeUrl);
   expect(callback.headers.location).toBeUndefined();
   expect(callback.body).toContain('暂时无法确认仓库权限');
-  expect((await f.status('github')).phase).toBe('installation');
+  expect(await f.status('github')).toMatchObject({
+    phase: 'installation',
+    error: expect.any(String)
+  });
+  f.get.mockRejectedValueOnce(
+    new ConnectorInvokeError('http_request_blocked_host', 'private address details')
+  );
+  const failed = await f.command('github', { action: 'check-installation' });
+  expect(failed.statusCode).toBe(502);
+  expect(failed.body).not.toContain('private address details');
+  expect(await f.status('github')).toMatchObject({
+    phase: 'installation',
+    error: expect.stringContaining('DNS')
+  });
+  expect((await f.command('github', { action: 'check-installation' })).json()).toEqual({
+    installed: false
+  });
+  expect(await f.status('github')).not.toHaveProperty('error');
   f.install();
   expect((await f.command('github', { action: 'check-installation' })).json()).toEqual({
     installed: true
   });
+  f.get.mockResolvedValueOnce({ status: 429 });
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(502);
+  expect(await f.status('github')).toMatchObject({
+    phase: 'installation',
+    error: expect.stringContaining('额度')
+  });
+  expect((await f.command('github', { action: 'check-installation' })).json()).toEqual({
+    installed: true
+  });
+  expect(await f.status('github')).not.toHaveProperty('error');
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(200);
+  expect(f.exchange).toHaveBeenCalledTimes(1);
+});
+
+it('stops checking installation when GitHub rejects the authorization', async () => {
+  const f = await fixture({ githubApp: true });
+  const { authorizeUrl } = (await f.command('github', { action: 'start' })).json();
+  await f.callback('github', authorizeUrl);
+  f.get.mockResolvedValueOnce({ status: 401 });
+  expect((await f.command('github', { action: 'check-installation' })).statusCode).toBe(409);
+  expect(await f.status('github')).toMatchObject({
+    phase: 'failed',
+    error: expect.stringContaining('重新授权')
+  });
+  f.get.mockClear();
+  expect((await f.command('github', { action: 'check-installation' })).statusCode).toBe(409);
+  expect(f.get).not.toHaveBeenCalled();
 });
 
 it.each(['cancelled', 'expired', 'owner changed'])(

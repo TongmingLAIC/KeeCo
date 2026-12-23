@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.1.2",
+  "private": true,
+  "description": "邮箱",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./mail": { "keeco-source": "./entry.ts", "import": "./dist/plugin.mjs" },
+    "./mail/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "schemas/operations.json", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./mail"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0"
+  },
+  "dependencies": {
+    "imapflow": "2.15.1",
+    "mailparser": "3.15.7",
+    "nodemailer": "10.6.10",
+    "zod": "4.6.6"
+  }
+}

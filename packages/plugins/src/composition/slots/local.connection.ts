@@ -1,6 +1,7 @@
 import type {
   ConnectionsOptions,
   ConnectionCoreStore,
+  ConnectionInvocationOptions,
   HostNetworkPort,
   HttpRemoteIndexOptions
 } from '@keeco/connections';
@@ -20,6 +21,7 @@ export type LocalConnectionProvider = (host: {
   hasCredentials: boolean;
   confidentialAppStorage: boolean;
   remote: Pick<HttpRemoteIndexOptions, 'targetFor' | 'linkIdsFor'>;
+  capture: NonNullable<ConnectionInvocationOptions['captureProviderUse']>;
   legacyOwner: NonNullable<ConnectionsOptions['legacyOwner']>;
   resolveOwnerId: NonNullable<ConnectionsOptions['resolveOwnerId']>;
   enabled(name: string): boolean;

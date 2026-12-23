@@ -59,6 +59,7 @@ const open: LocalConnectionProvider = async (host) => {
     evaluatorPort: context.authorization,
     remoteIndex: createHttpRemoteConnectionIndex(host.remote),
     remoteInvoke: createHttpRemoteInvokeChannel(host.remote),
+    captureProviderUse: host.capture,
     legacyOwner: host.legacyOwner,
     resolveOwnerId: host.resolveOwnerId
   });

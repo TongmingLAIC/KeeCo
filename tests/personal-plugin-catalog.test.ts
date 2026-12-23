@@ -129,6 +129,78 @@ it('refuses personal plugin imports into an enterprise or a different personal c
   }
 });
 
+it('pins the reviewed GitHub bundle without approving its code on first install', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-builtin-review-'));
+  const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
+  const app = Fastify();
+  try {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const account = { kind: 'account' as const, id: newEntityId() };
+    const bundle = await readHostBundle('github');
+    const service = new StandardPluginService(
+      await openSqliteStandardPluginStore(db, async () => account),
+      {
+        artifacts: new ArtifactService(
+          await openSqliteArtifactMetaStore(db),
+          new FsBlobStore(join(directory, 'bytes'))
+        ),
+        authority: { authorize: async () => true }
+      }
+    );
+    let scope: 'tenant' | 'user' = 'tenant';
+    registerStandardPluginRoutes(app, {
+      service,
+      builtins: [{ key: 'github', bundle, scope: async () => scope }],
+      resolveActor: () => actor
+    });
+    const api = '/api/v1/standard-plugins';
+    const install = (targetDigest: string) =>
+      app.inject({
+        method: 'POST',
+        url: api + '/builtins/github/install',
+        payload: { idempotencyKey: 'review', targetDigest }
+      });
+    const { builtins } = (await app.inject(api + '/packages')).json();
+    expect(builtins).toMatchObject([
+      {
+        origin: 'builtin',
+        components: [{ kind: 'bundle-host' }],
+        declaredConnections: [{ id: 'github' }]
+      }
+    ]);
+    expect((await install(builtins[0].digest)).statusCode).toBe(409);
+    scope = 'user';
+    expect((await install('invalid')).statusCode).toBe(400);
+    const stale = await install('sha256:' + '0'.repeat(64));
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ error: { code: 'package_changed' } });
+    expect(await service.listRevisions(actor)).toHaveLength(0);
+    const result = await install(builtins[0].digest);
+    expect(result.statusCode, result.body).toBe(200);
+    const { installations } = (await app.inject(api + '/packages?include=installations')).json();
+    expect(installations).toMatchObject([
+      {
+        installation: {
+          id: result.json().id,
+          scopeKind: 'user',
+          observedState: 'installed_disabled'
+        },
+        revision: { digest: bundle.supply.digest },
+        control: { phase: 'idle' },
+        codeApproved: false
+      }
+    ]);
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('offers an imported update to a preinstalled plugin without transferring its native identity', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-plugin-upgrade-'));
   const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
@@ -173,6 +245,9 @@ it('offers an imported update to a preinstalled plugin without transferring its 
       return response.json();
     };
     const original = await post('/builtins/permission-control/install', {});
+    expect((await app.inject(api + '/installations')).json()).toMatchObject([
+      { codeApproved: true }
+    ]);
     const { revision } = await post('/imports', {
       format: 'bundle',
       idempotencyKey: 'independent',
@@ -293,6 +368,12 @@ it.each([
       expect(packages).toMatchObject([{ packageId: original.packageId, digest: previous.digest }]);
       expect(builtins).toMatchObject([{ key, digest: bundle.supply.digest }]);
       expect(builtins[0].packageId).toBeUndefined();
+      const install = await app.inject({
+        method: 'POST',
+        url: api + '/builtins/' + key + '/install',
+        payload: { targetDigest: bundle.supply.digest }
+      });
+      expect(install.statusCode).toBe(409);
       const upgrade = (
         expectedControlVersion = original.controlVersion,
         targetDigest = bundle.supply.digest,

@@ -280,11 +280,9 @@ export function registerRepositoryAuthorization(
         if (input.data.action === 'check-installation') {
           if (mode !== 'github-app' || previous?.phase !== 'installation' || !previous.tokens)
             throw failure(409, '授权已失效，请重新授权。');
-          const token = previous.tokens.accessToken;
-          const installed = await findGithubRepository(token);
-          await checkLive(previous, 'installation');
-          if (installed) previous.phase = 'ready';
-          return { installed };
+          const result = await checkGithubInstallation(previous, previous.tokens, 'installation');
+          if (result.error) return reply.code(result.statusCode).send({ error: result.error });
+          return result;
         }
         if (input.data.action === 'repository-page') {
           if (mode !== 'gitee-selection' || previous?.phase !== 'selection' || !previous.tokens)
@@ -326,9 +324,16 @@ export function registerRepositoryAuthorization(
         }
         previous.phase = 'saving';
         try {
-          if (mode === 'github-app' && !(await findGithubRepository(previous.tokens.accessToken))) {
-            previous.phase = 'installation';
-            throw failure(409, '请先在 GitHub 为此应用选择仓库。');
+          if (mode === 'github-app') {
+            const result = await checkGithubInstallation(previous, previous.tokens, 'saving');
+            if (result.error) return reply.code(result.statusCode).send({ error: result.error });
+            if (!result.installed)
+              return reply.code(409).send({
+                error: {
+                  code: 'repository_installation_required',
+                  message: '请先在 GitHub 为此应用选择仓库。'
+                }
+              });
           }
           const account = repositoryOAuthAccount(
             { clientId: config.clientId, tokens: previous.tokens, ...(access && { access }) },
@@ -360,11 +365,12 @@ export function registerRepositoryAuthorization(
           previous.candidates?.clear();
           return { connection };
         } catch (error) {
-          if (previous.phase === 'installation') throw error;
           if (
             mode === 'gitee-selection' &&
             error instanceof ConnectorInvokeError &&
-            ['repository_rate_limited', 'repository_unavailable'].includes(error.code)
+            ['repository_rate_limited', 'repository_unavailable', 'repository_dns_failed'].includes(
+              error.code
+            )
           ) {
             previous.phase = 'selection';
             throw failure(502, error.message);
@@ -477,31 +483,36 @@ export function registerRepositoryAuthorization(
               : await exchangeRepositoryOAuth(protocol, config!, input.data.code, attempt.verifier);
             const tokens = typeof result === 'string' ? { accessToken: result } : result;
             await checkLive(attempt, 'exchanging');
-            const installed =
-              mode === 'github-app'
-                ? await findGithubRepository(tokens.accessToken).catch(() => undefined)
-                : true;
-            if (mode === 'github-app') await checkLive(attempt, 'exchanging');
             attempt.tokens = tokens;
-            attempt.phase =
-              mode === 'gitee-selection' ? 'selection' : installed ? 'ready' : 'installation';
-            // Only a verified empty result should move the OAuth tab to GitHub's installation page.
-            if (installed === false && installationUrl) return reply.redirect(installationUrl, 303);
-            const detail =
-              mode === 'gitee-selection'
-                ? '请返回 KeeCo，选择允许访问的 Gitee 仓库。'
-                : installed === undefined
-                  ? '暂时无法确认仓库权限，KeeCo 会自动重试。'
-                  : 'KeeCo 会自动完成连接，你可以关闭此页。';
+            if (mode === 'github-app') {
+              const check = await checkGithubInstallation(attempt, tokens, 'exchanging');
+              if (check.error) {
+                if (check.statusCode === 409)
+                  return resultPage(400, 'error', `${name} 授权未完成`, check.error.message);
+                return resultPage(
+                  200,
+                  'neutral',
+                  `${name} 授权已确认`,
+                  `暂时无法确认仓库权限。${check.error.message} KeeCo 会自动重试。`
+                );
+              }
+              // Only a verified empty result should move the OAuth tab to GitHub's installation page.
+              if (!check.installed && installationUrl) return reply.redirect(installationUrl, 303);
+            } else {
+              attempt.phase = mode === 'gitee-selection' ? 'selection' : 'ready';
+            }
             return resultPage(
               200,
-              installed === undefined ? 'neutral' : 'success',
+              'success',
               `${name} 授权已确认`,
-              detail
+              mode === 'gitee-selection'
+                ? '请返回 KeeCo，选择允许访问的 Gitee 仓库。'
+                : 'KeeCo 会自动完成连接，你可以关闭此页。'
             );
           } catch {
             if (attempts.get(key(attempt.actor, provider)) === attempt) {
               attempt.phase = 'failed';
+              delete attempt.tokens;
               attempt.error = '平台授权未完成，请重新授权。';
             }
             if (input.success && input.data.error === 'access_denied')
@@ -543,15 +554,48 @@ export function registerRepositoryAuthorization(
       }
     }
 
-    async function findGithubRepository(token: string): Promise<boolean> {
-      return readPlatform(async () => {
+    async function checkGithubInstallation(
+      attempt: Attempt,
+      tokens: RepositoryOAuthTokens,
+      phase: 'exchanging' | 'installation' | 'saving'
+    ) {
+      let installed = false;
+      try {
         const signal = AbortSignal.timeout(20_000);
         for await (const _repo of githubInstalledRepositories(protocol, (url) =>
-          providerApi.get(token, url, signal)
-        ))
-          return true;
-        return false;
-      });
+          providerApi.get(tokens.accessToken, url, signal)
+        )) {
+          installed = true;
+          break;
+        }
+      } catch (cause) {
+        await checkLive(attempt, phase);
+        const error = cause instanceof ConnectorInvokeError ? cause : undefined;
+        if (error?.tokenExpired) {
+          attempt.phase = 'failed';
+          delete attempt.tokens;
+          attempt.error = 'GitHub 授权已失效，请重新授权。';
+        } else {
+          attempt.phase = 'installation';
+          attempt.error =
+            error &&
+            [
+              'repository_dns_failed',
+              'repository_rate_limited',
+              'repository_access_denied'
+            ].includes(error.code)
+              ? error.message
+              : '无法连接 GitHub 仓库服务，请稍后重试。';
+        }
+        return {
+          statusCode: error?.tokenExpired ? 409 : 502,
+          error: { code: error?.code ?? 'repository_unavailable', message: attempt.error }
+        };
+      }
+      await checkLive(attempt, phase);
+      delete attempt.error;
+      attempt.phase = installed ? (phase === 'saving' ? 'saving' : 'ready') : 'installation';
+      return { installed };
     }
   }
 }
