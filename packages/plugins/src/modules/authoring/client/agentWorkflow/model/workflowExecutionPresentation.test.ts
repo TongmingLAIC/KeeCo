@@ -489,6 +489,31 @@ describe('workflow execution presentation', () => {
     );
   });
 
+  it('names call-journal events instead of reading them as a fresh start', () => {
+    // The same run journal records call settlement, failure, re-dispatch and an
+    // unknown side effect; the timeline must not collapse them to 已创建本次执行.
+    expect(workflowObservationTimelineKindLabel('execution', 'call.settled')).toBe('调用结束');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.settled')).toBe(
+      '本次调用已结束'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.failed')).toBe('调用失败');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.failed')).toBe(
+      '本次调用失败'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.re-dispatched')).toBe(
+      '重新派发'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'call.re-dispatched')).toBe(
+      '已重新派发本次调用'
+    );
+    expect(workflowObservationTimelineKindLabel('execution', 'call.side-effect-unknown')).toBe(
+      '调用结果不确定'
+    );
+    expect(
+      workflowObservationTimelineDetail('execution', undefined, 'call.side-effect-unknown')
+    ).toBe('本次调用可能已产生外部影响');
+  });
+
   it('turns runtime failure codes into a concrete reason and next step', () => {
     expect(workflowFailurePresentation('child_workflow_failed')).toEqual({
       title: '子工作流执行失败',
