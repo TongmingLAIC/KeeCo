@@ -111,10 +111,17 @@ export default function WorkflowSessionActions({
                 return seconds < 60 ? `${seconds.toFixed(1)}s` : `${(seconds / 60).toFixed(1)}m`;
               })();
               const failureCode = node.failureCode?.trim() || node.childFailureCode?.trim();
+              // The scheduler increments zero-based iterations on loop continuation;
+              // the observability page shows this loop evidence, so must the step list.
+              const iteration =
+                typeof node.iteration === 'number' && node.iteration >= 1
+                  ? node.iteration + 1
+                  : undefined;
               return (
                 <li key={node.id}>
                   {nodeLabels.byRunId.get(node.id)}：
                   {workflowNodeRuntimePresentation(node.status).label}
+                  {iteration ? interfaceCopy('（第 {{v0}} 轮）', { v0: iteration }) : ''}
                   {node.attemptNumber > 1
                     ? interfaceCopy('（第 {{v0}} 次尝试）', { v0: node.attemptNumber })
                     : ''}
