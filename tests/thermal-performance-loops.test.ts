@@ -1132,7 +1132,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     expect(await h.floor()).toBe(route.expiresAt);
   });
 
-  it('checkpoints a grant that expires between credential admission and the guarded insert', async () => {
+  it('bounds a credential by a grant that expires between credential admission and the guarded insert', async () => {
     const h = await openPeerTrustHarness();
     const pair = await h.pairPeer();
     const grant = await h.auth.approve(h.boot.token, {
@@ -1143,14 +1143,20 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       ttlSeconds: 60
     });
     const beforeExpiry = h.getClock();
-    const visible = h.auth.visible.bind(h.auth);
-    vi.spyOn(h.auth, 'visible').mockImplementationOnce(async (...args) => {
-      const grants = await visible(...args);
+    const trustTime = h.trust.trustTime.bind(h.trust);
+    vi.spyOn(h.trust, 'trustTime').mockImplementationOnce(async (...args) => {
+      const sampled = await trustTime(...args);
       h.setClock(Date.parse(grant.expiresAt) + 30_000);
-      return grants;
+      return sampled;
     });
+    // Admission sampled the trust time before the expiry; the credential never outlives the grant.
+    const issued = await h.auth.issue(h.local.deviceId, h.peer, pair.id, grant.id);
+    expect(issued.expiresAt).toBe(grant.expiresAt);
+    expect((await h.db.query('SELECT expires_at FROM identity_peer_use_credentials')).rows).toEqual(
+      [{ expires_at: grant.expiresAt }]
+    );
     await expect(h.auth.issue(h.local.deviceId, h.peer, pair.id, grant.id)).rejects.toThrow(
-      'sqlite_compare_and_swap_failed'
+      'peer_grant_unavailable'
     );
     expect(await h.floor()).toBe(grant.expiresAt);
     h.setClock(beforeExpiry);

@@ -27,6 +27,7 @@ import {
   type IdentityCryptoPort
 } from './platform-crypto.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
+import { isExpiredTimestamp } from './trust-clock.js';
 
 type Reader = Pick<StorageTransaction, 'query'>;
 type Row = Record<string, EngineValue>;
@@ -348,6 +349,7 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
 
   async resolve(token: string): Promise<AccountPrincipal | null> {
     if (!token.startsWith('acs_')) return null;
+    const now = this.now().toISOString();
     const row = (
       await this.engine.query(
         `SELECT c.account_id, c.email, c.display_name, s.id AS session_id, s.device_id, s.created_at, s.expires_at, s.remember_me, s.ip, s.user_agent
@@ -357,10 +359,10 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
          WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
          AND NOT EXISTS (SELECT 1 FROM host_owner_legacy_accounts h WHERE h.account_id = a.id)
          AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id = s.device_id AND d.blocked_at IS NOT NULL)`,
-        [this.crypto.sha256Hex(token), this.now().toISOString()]
+        [this.crypto.sha256Hex(token), now]
       )
     ).rows[0];
-    if (!row) return null;
+    if (!row || isExpiredTimestamp(String(row['expires_at']), now)) return null;
     return {
       authentication: {
         kind: 'account-session',
@@ -471,17 +473,18 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
     db: Reader,
     token: string
   ): Promise<{ accountId: string; deviceId: string } | null> {
+    const now = this.now().toISOString();
     const row = (
       await db.query(
-        `SELECT s.account_id, s.device_id FROM identity_account_sessions s
+        `SELECT s.account_id, s.device_id, s.expires_at FROM identity_account_sessions s
          JOIN identity_accounts a ON a.id = s.account_id AND a.status = 'active'
          JOIN identity_account_credentials c ON c.account_id = a.id AND c.version = s.credential_version
          JOIN identity_login_devices d ON d.id = s.device_id AND d.account_id = a.id AND d.blocked_at IS NULL
          WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
-        [this.crypto.sha256Hex(token), this.now().toISOString()]
+        [this.crypto.sha256Hex(token), now]
       )
     ).rows[0];
-    return row
+    return row && !isExpiredTimestamp(String(row['expires_at']), now)
       ? { accountId: String(row['account_id']), deviceId: String(row['device_id']) }
       : null;
   }

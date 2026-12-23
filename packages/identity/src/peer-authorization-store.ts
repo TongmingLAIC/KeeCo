@@ -7,7 +7,7 @@ import {
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { PeerTrustError, type PeerCertificate, type PeerGrant } from './peer-trust.js';
-import { checkpointObservedExpiries, trustFloorBump } from './trust-clock.js';
+import { checkpointObservedExpiries, isExpiredTimestamp, trustFloorBump } from './trust-clock.js';
 import { isCompareAndSwapFailed, type PeerTrustStore } from './peer-trust-store.js';
 
 /** Device-resource authorization extension in the identity owner, not in the connection plugin. */
@@ -41,7 +41,8 @@ export class PeerAuthorizationStore {
     };
   }
 
-  private async grantById(pairingId: string, grantId: string): Promise<PeerGrant | null> {
+  /** Reads one grant by id; unlike `grants()` this is not limited to the newest rows. */
+  async grantById(pairingId: string, grantId: string): Promise<PeerGrant | null> {
     const row = (
       await this.trust.engine.query(
         'SELECT * FROM identity_peer_grants WHERE id=? AND pairing_id=?',
@@ -262,7 +263,7 @@ export class PeerAuthorizationStore {
       )
         return false;
       const trustTime = await this.trust.trustTime();
-      if (grant.expiresAt <= trustTime.effective) {
+      if (isExpiredTimestamp(grant.expiresAt, trustTime.effective)) {
         await checkpointObservedExpiries(this.trust.engine, trustTime, [grant.expiresAt]);
         return false;
       }
@@ -312,7 +313,7 @@ export class PeerAuthorizationStore {
     const trustTime = await this.trust.trustTime();
     const grant = await this.grantById(pairingId, grantId);
     if (!grant || grant.revoked) throw new PeerTrustError('peer_grant_unavailable');
-    if (grant.expiresAt <= trustTime.effective) {
+    if (isExpiredTimestamp(grant.expiresAt, trustTime.effective)) {
       await checkpointObservedExpiries(this.trust.engine, trustTime, [grant.expiresAt]);
       throw new PeerTrustError('peer_grant_unavailable');
     }
@@ -415,7 +416,7 @@ export class PeerAuthorizationStore {
     const grant = await this.grantById(String(rows[0]!.pairing_id), String(rows[0]!.id));
     if (!grant || grant.revoked) throw new PeerTrustError('peer_resource_denied');
     const postAuditTime = await this.trust.trustTime();
-    if (grant.expiresAt <= postAuditTime.effective) {
+    if (isExpiredTimestamp(grant.expiresAt, postAuditTime.effective)) {
       await checkpointObservedExpiries(this.trust.engine, postAuditTime, [grant.expiresAt]);
       throw new PeerTrustError('peer_resource_denied');
     }

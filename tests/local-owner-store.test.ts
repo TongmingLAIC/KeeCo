@@ -323,6 +323,14 @@ describe('local owner authority (isolated SQLite)', () => {
     expect((await db.query('SELECT * FROM host_owners')).rows).toHaveLength(1);
   });
 
+  it('does not resume a session whose stored expiry cannot be parsed', async () => {
+    const store = await openSqliteLocalOwnerStore(db, options());
+    const login = await store.bootstrap({ ip: null, userAgent: null });
+    expect(await store.resolve(login.token)).not.toBeNull();
+    await db.query("UPDATE host_access_sessions SET expires_at='not-a-timestamp'");
+    expect(await store.resolve(login.token)).toBeNull();
+  });
+
   it('revalidates the live owner and device key on each session read', async () => {
     const store = await openSqliteLocalOwnerStore(db, options());
     const login = await store.bootstrap({ ip: null, userAgent: null });
@@ -1013,5 +1021,40 @@ describe('local owner authority (isolated SQLite)', () => {
     nowMs = t0 + 10_000;
     const reopened = await openSqliteHostManagementSessions(db, { now });
     expect(await reopened.find({ tokenHash }, source)).toBeNull();
+  });
+
+  it('refuses management sessions whose host session expiry cannot be parsed', async () => {
+    const ownerStore = await openSqliteLocalOwnerStore(db, options());
+    const host = await ownerStore.bootstrap({ ip: null, userAgent: null });
+    const management = await openSqliteHostManagementSessions(db);
+    const source = {
+      sessionId: host.session.id,
+      ownerId: host.owner.ownerId,
+      userId: host.owner.userId,
+      tenantId: host.owner.tenantId,
+      sourceTokenHash: sha256Hex(host.token)
+    };
+    const tokenHash = sha256Hex('management-token');
+    await management.create({
+      id: 'management-session',
+      source,
+      credentialVersion: 'host-session',
+      scope: {
+        userId: host.owner.userId,
+        tenantId: host.owner.tenantId,
+        name: 'Owner',
+        roles: ['tenant_admin']
+      },
+      tokenHash,
+      expiresAt: new Date(Date.now() + 30_000).toISOString()
+    });
+    expect(await management.credential(source)).toEqual({
+      version: 'host-session',
+      passwordHash: null
+    });
+    expect(await management.find({ tokenHash }, source)).not.toBeNull();
+    await db.query("UPDATE host_access_sessions SET expires_at='not-a-timestamp'");
+    expect(await management.credential(source)).toBeNull();
+    expect(await management.find({ tokenHash }, source)).toBeNull();
   });
 });

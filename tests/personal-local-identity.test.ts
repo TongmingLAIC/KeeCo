@@ -158,6 +158,23 @@ describe('data: personal local identity default actor', () => {
   });
 });
 
+describe('data: personal local identity session expiry parsing', () => {
+  it('refuses a session whose stored expiry cannot be parsed', async () => {
+    const ctx = await openAuthority();
+    try {
+      const issued = await ctx.accounts.localDefault(metadata());
+      expect(await ctx.accounts.resolve(issued.login.token)).not.toBeNull();
+      await ctx.db.query(
+        "UPDATE identity_account_sessions SET expires_at='not-a-timestamp' WHERE id=?",
+        [issued.login.principal.authentication.sessionId]
+      );
+      expect(await ctx.accounts.resolve(issued.login.token)).toBeNull();
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
 describe('data: personal local identity store', () => {
   it('creates users with canonicalized bindings and rejects duplicate emails', async () => {
     const ctx = await openAuthority();

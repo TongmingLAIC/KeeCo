@@ -642,9 +642,7 @@ export class PeerFiles implements PeerFilePort {
     const assert = async () => {
       await this.assertExecution(execution);
       const pair = await this.options.peer.trust.ownedByOwner(execution.actor.ownerId, pairingId);
-      const grant = (await this.options.peer.authorization.grants(pairingId)).find(
-        (g) => g.id === grantId
-      );
+      const grant = await this.options.peer.authorization.grantById(pairingId, grantId);
       if (
         pair.state !== 'paired' ||
         !grant ||

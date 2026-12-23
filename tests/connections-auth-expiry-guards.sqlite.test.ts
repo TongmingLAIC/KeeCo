@@ -66,7 +66,7 @@ async function createAuthHarness() {
     appTypes: ['personal'],
     clientTypes: ['public'],
     authMethods: ['oauth-pkce'],
-    scopes: { read: { title: 'Read', description: 'Read' } },
+    scopes: { read: { title: 'Read', dataClasses: [] } },
     hooks: {
       accountInfo: async (fetch) => {
         const res = await fetch(`${origin}/userinfo`);
@@ -98,21 +98,14 @@ async function createAuthHarness() {
     scope,
     proof: { kind: 'loopback', channel: 'loopback', verifiedAt: new Date().toISOString() }
   };
-  const appId = newEntityId();
-  const nowIso = new Date().toISOString();
-  await core.saveApp({
-    appId,
+  const app = await core.saveApp({
     providerId: 'demo-oauth',
     appType: 'personal',
     clientType: 'public',
     tenantId: scope.tenantId,
-    ownerUserId: scope.userId,
     owner: { kind: 'local-owner', id: principal.ownerId },
     clientId: 'demo-client',
-    redirectUris: ['http://127.0.0.1:4321/callback'],
-    status: 'active',
-    createdAt: nowIso,
-    updatedAt: nowIso
+    redirectUris: ['http://127.0.0.1:4321/callback']
   });
 
   const auth = new ConnectionAuthService({
@@ -130,7 +123,7 @@ async function createAuthHarness() {
     auth,
     scope,
     principal,
-    appId,
+    appId: app.appId,
     setTokenPayload(payload: Record<string, unknown>) {
       nextTokenPayload = payload;
     }
@@ -145,7 +138,7 @@ describe('ConnectionAuthService expiry and lifetime fail-closed guards', () => {
       h.setTokenPayload({ access_token: 'tok-bad', scope: 'read', expires_in: badExpiresIn });
       const started = await h.auth.begin({
         providerId: 'demo-oauth',
-        providerAppId: h.appId,
+        appId: h.appId,
         scope: h.scope,
         principal: h.principal,
         initiatorKind: 'local-owner',
@@ -163,23 +156,28 @@ describe('ConnectionAuthService expiry and lifetime fail-closed guards', () => {
     }
 
     // Positive control: valid positive integer expires_in completes and persists expiresAt.
-    h.setTokenPayload({ access_token: 'tok-valid', scope: 'read', expires_in: 3600 });
-    const okStart = await h.auth.begin({
-      providerId: 'demo-oauth',
-      providerAppId: h.appId,
-      scope: h.scope,
-      principal: h.principal,
-      initiatorKind: 'local-owner',
-      requestedScopes: ['read']
-    });
-    if (okStart.step.kind !== 'open-url') throw new Error('expected open-url step');
-    const okState = new URL(okStart.step.url).searchParams.get('state')!;
-    const completed = await h.auth.continueByState(okState, { code: 'demo-code', state: okState });
-    expect(completed.completed).toBe(true);
-    if (completed.completed) {
-      const conn = await h.core.connectionOf(completed.connection.connectionId);
-      expect(typeof conn?.expiresAt).toBe('string');
-      expect(Number.isFinite(Date.parse(conn!.expiresAt!))).toBe(true);
+    for (const expiresIn of [3600, '3600']) {
+      h.setTokenPayload({ access_token: 'tok-valid', scope: 'read', expires_in: expiresIn });
+      const okStart = await h.auth.begin({
+        providerId: 'demo-oauth',
+        appId: h.appId,
+        scope: h.scope,
+        principal: h.principal,
+        initiatorKind: 'local-owner',
+        requestedScopes: ['read']
+      });
+      if (okStart.step.kind !== 'open-url') throw new Error('expected open-url step');
+      const okState = new URL(okStart.step.url).searchParams.get('state')!;
+      const completed = await h.auth.continueByState(okState, {
+        code: 'demo-code',
+        state: okState
+      });
+      expect(completed.completed).toBe(true);
+      if (completed.completed) {
+        const conn = await h.core.connectionOf(completed.connection.connectionId);
+        expect(typeof conn?.expiresAt).toBe('string');
+        expect(Number.isFinite(Date.parse(conn!.expiresAt!))).toBe(true);
+      }
     }
   });
 
@@ -188,7 +186,7 @@ describe('ConnectionAuthService expiry and lifetime fail-closed guards', () => {
     for (const corrupted of ['not-a-timestamp', '']) {
       const started = await h.auth.begin({
         providerId: 'demo-oauth',
-        providerAppId: h.appId,
+        appId: h.appId,
         scope: h.scope,
         principal: h.principal,
         initiatorKind: 'local-owner',

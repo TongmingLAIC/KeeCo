@@ -18,6 +18,12 @@ it('keeps an omitted lifetime unset', () => {
   });
 });
 
+it('records a digit-string token lifetime', () => {
+  expect(authResultOf(attempt, { access_token: 'canonical', expires_in: '60' }, now)).toMatchObject(
+    { kind: 'completed', expiresAt: '2026-11-30T00:01:00.000Z' }
+  );
+});
+
 it.each([
   0,
   -1,
@@ -28,7 +34,10 @@ it.each([
   Number.MAX_SAFE_INTEGER,
   null,
   '',
-  '3600',
+  '3e3',
+  '3600.5',
+  ' 3600 ',
+  '+3600',
   'invalid',
   false,
   {}
