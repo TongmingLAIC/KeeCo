@@ -41,7 +41,10 @@ function englishTags(labels: string[]): Pick<CatalogCopy, 'englishTags'> | undef
 /** Shipped Bundles keep their copy in the sealed release, so the catalog never
  * reads a source manifest that could differ from what a host installed. */
 export const bundleEntryCatalog = new Map<string, CatalogCopy>();
+/** The package that ships each Bundle entry. */
+export const bundleEntryPackages = new Map<string, string>();
 for (const { supply, entries } of Object.values(hostBundles)) {
+  for (const entry of entries) bundleEntryPackages.set(String(entry.id), supply.packageKey);
   const display = pluginDeclarationDisplay(supply);
   if (!display) continue;
   const english = (display.i18n?.translations as Translations)?.en;

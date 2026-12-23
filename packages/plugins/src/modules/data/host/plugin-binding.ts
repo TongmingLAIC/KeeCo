@@ -1,17 +1,15 @@
 import type { BoundSessionPlugin } from '@keeco/agent-runtime';
 import type { StandardActor } from '@keeco/plugin-platform';
 import { DATA_SESSION_INSTRUCTIONS, type DataSettings } from '@keeco/plugins/data';
-import {
-  dataPluginBindingSchema,
-  isDataSelection,
-  type DataPluginBinding,
-  type DataPluginPort
-} from '../../../libraries/analysis/binding.js';
-export {
-  dataPluginBindingSchema,
-  type DataPluginBinding,
-  type DataPluginPort
-} from '../../../libraries/analysis/binding.js';
+import { z } from 'zod';
+import { pluginComponentBindingSchema } from '@keeco/contracts';
+import { isDataSelection } from '../chat.js';
+import type { DataPluginBinding, DataPluginPort } from '../../../libraries/analysis/binding.js';
+export type { DataPluginBinding, DataPluginPort } from '../../../libraries/analysis/binding.js';
+export const dataPluginBindingSchema = pluginComponentBindingSchema.extend({
+  packageKey: z.literal('@keeco/plugins/data'),
+  componentId: z.literal('host')
+});
 export function dataPluginEntry(
   binding: DataPluginBinding,
   operations: string[],

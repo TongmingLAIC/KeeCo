@@ -131,9 +131,6 @@ function runRecord(overrides: {
 
 // ---- whitelist projection ----
 
-const liveSessions = (host: { provider: unknown }) =>
-  (host.provider as { sessionCount(): number }).sessionCount();
-
 describe('computerNativeToolSpecs / computerCapabilityIds', () => {
   it('projects the whole whitelist with the side-effect vocabulary mapping', () => {
     const specs = computerNativeToolSpecs();
@@ -716,6 +713,7 @@ lines.on('line', line => {
           )
         );
       const verifyStop = async (id: string) => {
+        expect(host!.provider.activeResourceIds()).toEqual([id]);
         const revoked = vi.fn(async () => {});
         const remove = host!.onRevoked(revoked);
         if (platform === 'macos') {
@@ -729,7 +727,7 @@ lines.on('line', line => {
         } else await stop();
         expect(revoked).toHaveBeenCalledWith(id);
         remove();
-        expect(liveSessions(host!)).toBe(0);
+        expect(host!.provider.activeResourceIds()).toEqual([]);
         expect((await store.getResource(id))?.status).toBe('closed');
         expect(host!.activeResources.resourceIdFor(sessionId)).toBeUndefined();
         expect(await store.listActiveLeases()).toHaveLength(0);
@@ -777,6 +775,7 @@ lines.on('line', line => {
         observation: { targetRef: 'win:42:99', parts: [{ mode: 'ax' }] }
       });
       const resourceId = String(opened.resourceId);
+      expect(host!.provider.activeResourceIds()).toEqual([resourceId]);
       const { observationId, revision: observed } = opened.observation as {
         observationId: string;
         revision: number;
@@ -843,12 +842,13 @@ lines.on('line', line => {
         parts: [{ nodes: [{ valuePreview: 'written' }] }]
       });
       await host!.setting.set(ownerId, false, 1);
-      expect(liveSessions(host!)).toBe(0);
+      expect(host!.provider.activeResourceIds()).toEqual([]);
       await expect(call('observe')).rejects.toThrow(/启用/);
       await host!.setting.set(ownerId, true, 2);
       const connected = await connect();
       expect(connected.desktop).toBe(true);
       const id = connected.resourceId;
+      expect(host!.provider.activeResourceIds()).toEqual([id]);
       host!.activeResources.set(sessionId, id);
       await expect(call('observe')).rejects.toThrow(/控制权/);
       const controller = (await store.listResourceLeases(id)).find((l) => l.status === 'active')!;
@@ -972,7 +972,7 @@ lines.on('line', line => {
       runs.set(run.id, run);
       expect(await call('observe')).toMatchObject({ desktopMode: 'background' });
       await call('close');
-      expect(liveSessions(host!)).toBe(0);
+      expect(host!.provider.activeResourceIds()).toEqual([]);
       expect(operations).toEqual(new Set(computerCapabilityIds));
       const standalone = await call('open', { appRef: 'test.fixture' });
       await verifyStop(String(standalone.resourceId));

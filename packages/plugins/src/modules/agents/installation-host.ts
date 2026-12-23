@@ -77,7 +77,7 @@ export class AgentInstallationHost {
     private readonly catalog: AppStoreCatalog,
     private readonly installations: AppStoreInstallations,
     private readonly source: AgentPublicationSource,
-    private readonly skillSource: SkillDependencySource,
+    private readonly skillSource: SkillDependencySource | undefined,
     readonly host: NativeAgentHost
   ) {}
 
@@ -121,6 +121,7 @@ export class AgentInstallationHost {
     if (facts.release.tenantId !== this.host.tenantId)
       throw new AppStoreError('app_store_forbidden');
     for (const binding of facts.dependencyBindings) {
+      if (!this.skillSource) throw new AppStoreError('app_store_host_unavailable');
       const skill = await this.skillSource.resolvePublished(
         owner,
         binding.itemId,
@@ -161,6 +162,7 @@ export class AgentInstallationHost {
       if (node === root) continue;
       if (dependencies.get(node.itemId) !== node.versionId)
         throw new AppStoreError('app_store_admission_denied');
+      if (!this.skillSource) throw new AppStoreError('app_store_host_unavailable');
       const facts = await this.skillSource[published ? 'resolvePublished' : 'resolveInstalled'](
         this.host.owner,
         node.itemId,

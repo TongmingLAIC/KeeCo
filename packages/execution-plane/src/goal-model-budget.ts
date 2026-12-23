@@ -13,6 +13,8 @@ import { inferenceCostBound } from './provider-budget.js';
 
 type RootBudget = Pick<RunBudget, 'maxModelCalls' | 'maxModelTokens' | 'modelSpend'> & {
   runId: string;
+  /** The user's latest retry in this task. Calls count from there. */
+  callsRunId?: string;
   child?: true;
 };
 
@@ -136,6 +138,7 @@ export async function revalidateInferenceGrant(
     live.modelSpend?.currency !== grant.modelSpend?.currency ||
     live.modelSpend?.maxMicros !== grant.modelSpend?.maxMicros ||
     live.root?.runId !== grant.root?.runId ||
+    live.root?.callsRunId !== grant.root?.callsRunId ||
     live.root?.child !== grant.root?.child ||
     live.root?.maxModelCalls !== grant.root?.maxModelCalls ||
     live.root?.maxModelTokens !== grant.root?.maxModelTokens ||
@@ -232,7 +235,7 @@ export async function reserveInference(
   try {
     if (root?.maxModelCalls !== undefined)
       await reserveCalls(
-        `run:${root.runId}:calls`,
+        `run:${root.callsRunId ?? root.runId}:calls`,
         root.maxModelCalls,
         'run_model_calls_exhausted'
       );
@@ -422,6 +425,7 @@ export function createGoalModelBudgetResolver(options: {
     let sessionId = invocation.sessionId;
     let owner: string | undefined;
     let child = false;
+    let retry: { callsRunId: string; maxModelCalls: number } | undefined;
     let goalGrant: GoalGrant | null = null;
     while (runId) {
       if (visited.has(runId) || visited.size >= 64)
@@ -462,6 +466,15 @@ export function createGoalModelBudgetResolver(options: {
         );
         if (!input || input.inputSeq !== seq)
           throw new GoalModelBudgetError('goal_token_budget_invalid');
+        // The call limit stops one runaway attempt. Token and spend limits cover the whole task.
+        if (
+          input.actorType === 'human' &&
+          run.budget?.maxModelCalls !== undefined &&
+          context.continuationRunId &&
+          (input.authorityCeiling as { recoveryRunId?: unknown } | null)?.recoveryRunId ===
+            context.continuationRunId
+        )
+          retry ??= { callsRunId: run.id, maxModelCalls: run.budget.maxModelCalls };
         if (input.actorType === 'service' && input.actorId === 'goal-continuation') {
           const fence = (
             input.authorityCeiling as { goalContinuation?: { goalId?: unknown } } | null
@@ -550,6 +563,7 @@ export function createGoalModelBudgetResolver(options: {
             runId: run.id,
             ...(child ? { child: true } : {}),
             maxModelCalls,
+            ...retry,
             maxModelTokens,
             modelSpend
           }

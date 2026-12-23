@@ -552,19 +552,22 @@ describe('personal-local boot composition (real entry)', () => {
     'browser',
     'computer',
     'memory'
-  ])('boots after withdrawing all server contributions of %s', async (owner) => {
+  ])('boots after withdrawing desktop contributions of %s', async (owner) => {
     vi.resetModules();
     const restore: (() => void)[] = [];
     try {
-      const directory = new URL(
+      const contributionsDir = new URL(
         '../packages/plugins/src/modules/' + owner + '/contributions/',
         import.meta.url
       );
-      for (const file of await readdir(directory)) {
-        if (!file.endsWith('.ts')) continue;
+      for (const file of await readdir(contributionsDir)) {
+        // Importing a mobile-only binding installs the mobile async runtime in Node.
+        if (!file.endsWith('.ts') || file.startsWith('mobile.')) continue;
         const key = file.slice(0, -3);
-        const { default: entries } = await import('@keeco/plugins/composition/bindings/' + key);
-        const { default: entry } = await import(
+        const { default: entries }: { default: unknown[] } = await import(
+          '@keeco/plugins/composition/bindings/' + key
+        );
+        const { default: entry }: { default: { value: unknown } } = await import(
           '../packages/plugins/dist/modules/' + owner + '/contributions/' + key + '.js'
         );
         const at = entries.indexOf(entry.value);
@@ -578,10 +581,7 @@ describe('personal-local boot composition (real entry)', () => {
         entry.startPersonalLocal(
           {
             ...config,
-            personal: {
-              ...config.personal!,
-              dataRoot: join(config.personal!.dataRoot, 'without-' + owner)
-            }
+            personal: { ...config.personal!, dataRoot: join(directory, 'without', owner) }
           },
           opts
         )
@@ -595,7 +595,10 @@ describe('personal-local boot composition (real entry)', () => {
       if (owner === 'agents') expect(context.pluginResources.attachAgentSource).toBeUndefined();
       if (owner === 'model-routing')
         expect(context.pluginResources.attachModelSource).toBeUndefined();
-      if (owner === 'skills') expect(context.pluginResources.attachSkillSource).toBeUndefined();
+      if (owner === 'skills') {
+        expect(context.pluginResources.attachSkillSource).toBeUndefined();
+        expect(context.pluginResources.agentHost).toBeDefined();
+      }
       if (owner === 'linkee-community') expect(context.get('linkeeCommunity')).toBeFalsy();
       if (owner === 'websearch') expect(context.get('websearch')).toBeFalsy();
     } finally {

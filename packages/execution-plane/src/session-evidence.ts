@@ -16,13 +16,12 @@ import {
   sessionToolEvidence,
   runHistorySource,
   runHistorySourceFields,
-  historyContentDigest,
   type RunToolEvidence,
   type RunHistorySource,
   type SessionToolEvidence,
   type SessionSummarySource
 } from '@keeco/agent-runtime/portable';
-import { evidencePage } from '@keeco/plugins/composition/evidence-page';
+import { runEvidencePage } from '@keeco/plugins/composition/evidence-page';
 import { type ContextRunPort } from '@keeco/session';
 import {
   contentSourceInputSeq,
@@ -94,28 +93,6 @@ function snapshotSourceRun(requested: RunHistorySource) {
         throw new Error('session_evidence_context_changed');
     }
   };
-}
-
-function formatHistoricalCallResult(
-  input: Record<string, unknown>,
-  source: { sourceRunId: string; evidence: RunToolEvidence }
-): Record<string, unknown> {
-  const part = input.part ?? 'result';
-  const material = part === 'result' ? source.evidence.result : source.evidence.arguments;
-  if (!material) throw new Error('tool_arguments_unavailable');
-  const contentDigest = historyContentDigest(material.content);
-  if (input.expectedDigest !== undefined && input.expectedDigest !== contentDigest)
-    throw new Error('tool_evidence_digest_mismatch');
-  return evidencePage(material.content, input, undefined, {
-    callId: source.evidence.callId,
-    tool: source.evidence.tool,
-    part,
-    sourceRunId: source.sourceRunId,
-    historical: true,
-    contentDigest,
-    encoding: material.encoding,
-    rangeUnit: 'utf16-code-units'
-  });
 }
 
 /** No cross-call cache: membership, receipt and source authority are re-read. */
@@ -211,7 +188,7 @@ export class SessionEvidenceReader {
       throw new Error('tool_result_part_unsupported');
     const source = await this.readCall(run, input.callId, signal, accessRun);
     if (!source) return null;
-    return formatHistoricalCallResult(input, source);
+    return runEvidencePage(source.evidence, input, { sourceRunId: source.sourceRunId });
   }
 
   /** Null denotes an unsupported source policy; denial or drift fails the whole batch. */
@@ -318,15 +295,16 @@ export class SessionEvidenceReader {
     const result = JSON.stringify(receipt.result);
     if (receipt.outcome !== 'succeeded' || result === undefined)
       throw new Error('tool_result_not_successful');
-    return formatHistoricalCallResult(input, {
-      sourceRunId: verified.runId,
-      evidence: {
+    return runEvidencePage(
+      {
         callId: verified.callId,
         tool: verified.tool,
         arguments: { content: source.arguments, encoding: 'stored-json' },
         result: { content: result, encoding: 'stored-json' }
-      }
-    });
+      },
+      input,
+      { sourceRunId: verified.runId }
+    );
   }
 
   /** Authenticate original summary records before following their original resource receipts. */

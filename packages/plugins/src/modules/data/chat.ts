@@ -117,7 +117,7 @@ if (
   )
 )
   throw Error('Missing Data session capability implementation');
-export { isDataSelection } from '../../libraries/analysis/binding.js';
+export { isRecordedDataSelection as isDataSelection } from '../../libraries/analysis/binding.js';
 export function dataChatEntry(
   context: StandardResourceContext,
   operations: string[],

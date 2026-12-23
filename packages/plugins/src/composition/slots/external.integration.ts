@@ -45,7 +45,7 @@ type DirectoryEntry = Pick<
   | 'references'
 >;
 /** Read the reviewed releases shipped with this host. The native provider key is a protocol alias. */
-export interface Release {
+export interface ExternalAgentRelease {
   definition: DirectoryEntry;
   entry: import('@keeco/cordis-plugin-loader').EntryOptions;
   executable: boolean;
@@ -56,7 +56,7 @@ export interface Release {
 }
 
 export interface ExternalIntegration {
-  releases: readonly Release[];
+  releases: readonly ExternalAgentRelease[];
   supportsNativeSessionResume(provider: string): boolean;
   externalAgentConnectionAvailability(
     agent: ExternalAgentAvailability,
@@ -111,7 +111,7 @@ export interface ExternalIntegration {
     projectGrants: ExternalProjectGrants;
     store: ExternalAgentStore;
     connect(
-      release: Release,
+      release: ExternalAgentRelease,
       runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
       authority: ExternalAgentAuthority
     ): Promise<Plugin.Object & { sessionTools(ctx: Context): BuiltinToolContribution[] }>;

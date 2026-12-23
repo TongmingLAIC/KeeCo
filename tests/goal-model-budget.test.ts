@@ -491,6 +491,51 @@ it('atomically shares inference count across children and leaves one request to 
   expect(f.bodies).toHaveLength(3);
 });
 
+it('counts calls again from a retry the user starts but keeps the token limit of the task', async () => {
+  const root = newEntityId(),
+    retry = newEntityId(),
+    resumed = newEntityId();
+  const budget = { maxModelCalls: 1, maxModelTokens: 1000 };
+  const run = (id: string, ancestry: object) =>
+    ({
+      id,
+      tenantId: 'tenant',
+      workspaceId: 'workspace',
+      binding: null,
+      input: { sessionContext: { sessionId: 'session', ...ancestry } },
+      budget
+    }) as unknown as RunRecord;
+  const runs = new Map([
+    [root, run(root, {})],
+    [retry, run(retry, { continuationRunId: root, answeringInputSeq: 2 })],
+    [resumed, run(resumed, { continuationRunId: root, answeringInputSeq: 3 })]
+  ]);
+  const inputs = [
+    { inputSeq: 2, actorType: 'human', authorityCeiling: { recoveryRunId: root } },
+    { inputSeq: 3, actorType: 'service', authorityCeiling: { recoveryRunId: root } }
+  ];
+  const resolve = createGoalModelBudgetResolver({
+    runs: { getRun: async (id) => runs.get(id) ?? null },
+    admission: {
+      listInputs: async (_scope: unknown, _session: string, query: { afterSeq?: number }) =>
+        inputs.filter((input) => input.inputSeq === query.afterSeq! + 1)
+    } as never,
+    goals: new InMemorySessionStore(createMemorySessionCore())
+  });
+  const reservations = new MemoryBudgetReservations();
+  const f = await upstream();
+  const client = withGoalModelBudget(f.client, binding, { resolve, reservations });
+  await client.generate(request(invocation(root)));
+  const refused = { code: 'run_model_calls_exhausted' };
+  await expect(client.generate(request(invocation(resumed)))).rejects.toMatchObject(refused);
+  await client.generate(request(invocation(retry)));
+  await expect(client.generate(request(invocation(retry)))).rejects.toMatchObject(refused);
+  expect(await reservations.usage('tenant', `run:${root}:tokens`)).toEqual({
+    charged: 80,
+    reserved: 0
+  });
+});
+
 it('does not retain a run reservation when the concurrent goal ceiling refuses dispatch', async () => {
   const f = await upstream();
   const reservations = new MemoryBudgetReservations();

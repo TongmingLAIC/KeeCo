@@ -351,6 +351,13 @@ export function createAgentRunSessionExecutionPort(options: {
       | { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] }
     )[]
   >;
+  /** The skills that ship with the plugins a user selected for a message. */
+  pluginSkills?: (
+    principal: ExecutionPrincipal,
+    plugins: readonly SessionPluginSelection[]
+  ) => Promise<
+    { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] }[]
+  >;
   namedSkill?: (
     principal: ExecutionPrincipal,
     reference: string
@@ -1257,12 +1264,7 @@ export function createAgentRunSessionExecutionPort(options: {
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
       const namedSkill = /^\s*\/([\p{L}\p{N}_.-]+)(?=\s|$)/u.exec(input.prompt)?.[1];
-      if (
-        (options.defaultSessionPlugins || options.namedSkill || options.catalogDelegates) &&
-        !plugins.length &&
-        !skills?.length &&
-        !input.connectors?.length &&
-        !input.agents?.length &&
+      const sessionRequest =
         !commandBinding &&
         principal.subject.kind === 'user' &&
         !externalAgent &&
@@ -1272,7 +1274,24 @@ export function createAgentRunSessionExecutionPort(options: {
         (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !documentReferences.length &&
-        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities);
+      const pinned = (rows: readonly import('@keeco/agent-runtime').SessionCatalogDelegate[]) =>
+        rows.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          digest: catalogDelegateDigest(item)
+        }));
+      if (sessionRequest && plugins.length && !principal.delegatedBy)
+        candidates = pinned(
+          (await options.pluginSkills?.(principal, plugins).catch(() => [])) ?? []
+        );
+      if (
+        sessionRequest &&
+        (options.defaultSessionPlugins || options.namedSkill || options.catalogDelegates) &&
+        !plugins.length &&
+        !skills?.length &&
+        !input.connectors?.length &&
+        !input.agents?.length
       ) {
         if (namedSkill && options.namedSkill) {
           try {
@@ -1285,11 +1304,7 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         if (!skills?.length && !principal.delegatedBy && options.catalogDelegates) {
-          candidates = (await options.catalogDelegates(principal)).map((item) => ({
-            id: item.id,
-            kind: item.kind,
-            digest: catalogDelegateDigest(item)
-          }));
+          candidates = pinned(await options.catalogDelegates(principal));
         }
         if (!skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
           automaticPlugins = await options
@@ -1497,9 +1512,10 @@ export function createAgentRunSessionExecutionPort(options: {
                 ? buildExecutionBinding({
                     ...binding,
                     ...(directExecution ? { sessionGuidanceVersion: 4 as const } : {}),
-                    ...(candidates
-                      ? { workspaceSkillDiscovery: true as const, catalogCandidates: candidates }
-                      : {})
+                    ...(candidates && !plugins.length
+                      ? { workspaceSkillDiscovery: true as const }
+                      : {}),
+                    ...(candidates ? { catalogCandidates: candidates } : {})
                   })
                 : binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),

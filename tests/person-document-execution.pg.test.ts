@@ -28,7 +28,7 @@ import {
 import { composeExecutionWorker, createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
-import { type OfficeHost } from '@keeco/plugins/documents';
+import type { OfficeHost } from '@keeco/plugins/composition/libraries/documents/runtime';
 import { buildApp } from '../apps/api/src/app.js';
 import { permissionControl } from './helpers/permission-policy.js';
 

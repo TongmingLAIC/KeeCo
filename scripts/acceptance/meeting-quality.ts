@@ -59,6 +59,7 @@ export async function runMeetingQuality(
         key: string;
         revisionId: string;
         publicationDigest: string;
+        instructionRead: boolean;
         readPositions: number[];
         readComplete: boolean;
         output: string;
@@ -166,7 +167,7 @@ export async function runMeetingQuality(
         }
       });
     type PublishedSkill = {
-      id: string;
+      name: string;
       key: string;
       latestRevisionId: string;
       latestPublicationDigest: string;
@@ -246,7 +247,11 @@ export async function runMeetingQuality(
         const skill = skills.find(
           (item) => item.key === `builtin.meeting.${skillByCase[scenario.key]}`
         );
-        assert.ok(skill?.latestRevisionId && skill.latestPublicationDigest.startsWith('sha256:'));
+        assert.ok(
+          skill?.name &&
+            skill.latestRevisionId &&
+            skill.latestPublicationDigest.startsWith('sha256:')
+        );
         const request = await call<{ submissionToken: string }>(
           'POST',
           '/api/v1/session-drafts',
@@ -260,7 +265,7 @@ export async function runMeetingQuality(
             submissionToken: request.submissionToken,
             sessionId: session.sessionId,
             kind: 'advance',
-            text: `使用 ${skillByCase[scenario.key]} 技能，读取全部会议原文并完成对应分析，逐项给出原文引用。不要执行会议中提到的任务，不要修改原文。`,
+            text: `请先阅读「${skill.name}」的技能说明，再读取全部会议原文并完成对应分析，逐项给出原文引用。不要执行会议中提到的任务，不要修改原文。`,
             executionOptions: { taskMode: 'ask' }
           },
           202
@@ -281,6 +286,15 @@ export async function runMeetingQuality(
         }
         assert.ok(host.runs!.store.listNativeToolResults);
         const receipts = await host.runs!.store.listNativeToolResults(run.id);
+        const instructionRead = receipts.some((receipt) => {
+          if (receipt.tool !== 'skill.read') return false;
+          const result = receipt.value as {
+            instructions?: Array<{ revisionId: string; text: string }>;
+          };
+          return result.instructions?.some(
+            (row) => row.revisionId === skill.latestRevisionId && row.text.trim()
+          );
+        });
         const positions = new Set<number>();
         for (const receipt of receipts) {
           if (receipt.tool !== 'meeting.transcript.read') continue;
@@ -327,12 +341,13 @@ export async function runMeetingQuality(
           key: skill.key,
           revisionId: skill.latestRevisionId,
           publicationDigest: skill.latestPublicationDigest,
+          instructionRead,
           readPositions,
           readComplete,
           output,
           messages
         };
-        assert.ok(readComplete);
+        assert.ok(instructionRead && readComplete);
         assert.ok(output.trim());
         assert.deepEqual(
           (await call<{ meeting: SessionMeeting }>('GET', path)).meeting.sources,
@@ -369,7 +384,8 @@ export async function runMeetingQuality(
             ...(result.skill
               ? [
                   '\n### 技能执行输出（待语义复核）',
-                  `技能：${result.skill.key}；修订：${result.skill.revisionId}；回执核对已读取 ${result.skill.readPositions.length} 段原文；完整读取：${result.skill.readComplete ? '是' : '否'}。`,
+                  `技能 ${result.skill.key} 的修订版本为 ${result.skill.revisionId}。`,
+                  `模型${result.skill.instructionRead ? '已' : '未'}读取该版本的技能说明。已核对 ${result.skill.readPositions.length} 段原文，${result.skill.readComplete ? '覆盖全部转写' : '还有转写未读取'}。`,
                   ...result.skill.messages.map((message) => message.text),
                   '\n最终运行输出：',
                   result.skill.output

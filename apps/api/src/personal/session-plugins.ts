@@ -25,7 +25,7 @@ import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { sessionPluginContextIdentity } from '../session-plugin-context.js';
 import type { Principal, SessionPluginSelection } from '@keeco/contracts';
 import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
-import { isDataSelection } from '@keeco/plugins/composition/libraries/analysis/binding';
+import { isDataSelection } from '../personal-analysis.js';
 import { SessionPreviewHub } from '@keeco/session';
 import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';

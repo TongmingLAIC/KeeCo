@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { AppConfig } from '@keeco/config';
 import type { HostNetworkResolver } from '@keeco/contracts';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { Inject } from '@keeco/cordis';
 import type { ProjectDependencyRuntimePort } from '@keeco/plugins/composition/libraries/workspace/sandbox';
 import {
@@ -14,12 +15,16 @@ import workspaces, {
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 
 export function resolveWorkspaceProfile(providers: readonly PersonalWorkspace[]) {
-  const single = <T>(items: T[]) => {
-    if (items.length > 1) throw new Error('Duplicate workspace service provider');
-    return items[0];
-  };
-  const folders = single(providers.flatMap((entry) => entry.folders ?? []));
-  const repositories = folders && single(providers.flatMap((entry) => entry.repositories ?? []));
+  const folders = optionalProvider(
+    providers.flatMap((entry) => entry.folders ?? []),
+    'workspace folders'
+  );
+  const repositories =
+    folders &&
+    optionalProvider(
+      providers.flatMap((entry) => entry.repositories ?? []),
+      'workspace repositories'
+    );
   const peers = providers.flatMap((entry) => entry.peers ?? []);
   return { providers, folders, repositories, peers };
 }

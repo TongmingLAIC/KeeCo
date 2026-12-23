@@ -1,6 +1,20 @@
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
-import { NO_RESULT_EVIDENCE } from '@keeco/contracts';
+import { NO_RESULT_EVIDENCE } from '@keeco/contracts/operation-result';
 import type { RunToolEvidence, SessionToolEvidence } from '@keeco/agent-runtime/portable';
+import type { ToolExecutionSuccess } from '@keeco/harness/runtime/tools';
+
+// New execution fields must be classified before they can enter read history.
+const nativeReadFields = {
+  isError: true,
+  value: true,
+  content: true,
+  observation: true,
+  error: false,
+  meta: false,
+  additionalContexts: false,
+  concludesTurn: false,
+  verification: false
+} satisfies Record<keyof ToolExecutionSuccess, boolean>;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -32,12 +46,13 @@ export function memoryHistoryValue(content: string): Record<string, unknown> {
     result.isError !== false ||
     !record(result.value) ||
     Object.keys(result).some(
-      (key) => !['isError', 'value', 'content', 'observation'].includes(key)
+      (key) =>
+        !Object.hasOwn(nativeReadFields, key) ||
+        !nativeReadFields[key as keyof ToolExecutionSuccess]
     ) ||
-    // A read fingerprint is a digest or an empty marker; anything longer would be unverified material.
     ('observation' in result &&
       result.observation !== NO_RESULT_EVIDENCE &&
-      !(typeof result.observation === 'string' && /^[a-f0-9]{64}$/.test(result.observation))) ||
+      (typeof result.observation !== 'string' || !/^[a-f0-9]{64}$/.test(result.observation))) ||
     !record(block) ||
     block.type !== 'text' ||
     Object.keys(block).some((key) => !['type', 'text'].includes(key)) ||

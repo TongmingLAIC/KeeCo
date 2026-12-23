@@ -13,19 +13,16 @@
  * registrar — never a second registry or parallel runtime.
  */
 
-import type { BrowserDriverProvider } from '@keeco/interaction-runtime';
 import { InteractionAuthority } from '@keeco/interaction-runtime';
-import {
-  BrowserUseService,
-  ProviderRouter,
-  type ProviderRegistry,
-  type ScreencastCapableProvider
-} from '@keeco/browser-use';
+import { BrowserUseService, ProviderRouter, type ProviderRegistry } from '@keeco/browser-use';
 import { BROWSER_TOOL_WHITELIST, createBrowserUseToolAccess } from './tools.js';
 
 export const BROWSER_USE_PLUGIN_ID = 'browser-use';
 
-import type { BrowserUsePluginDeps } from '../../composition/slots/browser.integration.js';
+import type {
+  BrowserUsePluginDeps,
+  BrowserDriver
+} from '../../composition/slots/browser.integration.js';
 export type { BrowserUsePluginDeps };
 export interface BrowserUsePlugin {
   readonly id: string;
@@ -37,12 +34,7 @@ export interface BrowserUsePlugin {
    * BrowserFrameSource on it, so it must carry the screencast surface too
    * (PlaywrightProvider satisfies both).
    */
-  readonly provider: BrowserDriverProvider &
-    ScreencastCapableProvider &
-    Pick<
-      import('@keeco/browser-use-playwright').PlaywrightProvider,
-      'borrowApplicationPage' | 'nativePresentation' | 'inhibitNative'
-    >;
+  readonly provider: BrowserDriver;
   /**
    * The routing seam over the local driver (WP11 remote-provider slice):
    * remote-node providers register here under their pairing aliases as their

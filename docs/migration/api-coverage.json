@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-23T15:53:32.455Z",
+  "updatedAt": "2026-12-23T17:15:38.962Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -17781,6 +17781,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/mobile-private-files.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/interaction/optional-integrations.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -32804,7 +32808,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-authoring.ts:562",
+        "locator": "apps/api/src/local-authoring.ts:572",
         "route": "GET /api/v1/sessions/:sessionId/authoring-tool-approvals"
       },
       "evidence": [

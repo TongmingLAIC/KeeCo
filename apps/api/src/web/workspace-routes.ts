@@ -53,7 +53,7 @@ import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { RunningAgents } from '../running-agents.js';
 import { sessionActivityIsSettled } from '../session-activity-read.js';
-import { catalogActor, readySessionSelections } from '../session-catalog.js';
+import { catalogActor, readySessionSelections, selectedPluginSkills } from '../session-catalog.js';
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
 import { createSessionDocumentChangePort } from '../session-document-changes.js';
 import { sessionMeetings, recordProvider } from '../session-meetings.js';
@@ -684,6 +684,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         return notices;
       },
       catalogDelegates: sessionDelegates,
+      pluginSkills: selectedPluginSkills((actor) => sessionSkills.list(actor)),
       namedSkill: async (principal, reference) =>
         (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
           ?.selections ?? [],

@@ -63,7 +63,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture(withSkill = false) {
+async function fixture(withSkill = false, skillsAvailable = true) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agent-host-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -219,35 +219,41 @@ async function fixture(withSkill = false) {
   let active = true,
     incarnation = newEntityId();
   const listeners = new Set<() => void>();
-  const host = new AgentInstallationHost(catalog, installations, source, skillSource, {
-    owner,
-    target,
-    tenantId: scope.tenantId,
-    authorize: async (p) =>
-      p.subject.kind === 'user' &&
-      p.subject.id === scope.userId &&
-      !p.accountAuthentication &&
-      !p.peerAccess,
-    probe: async () => {
-      if (!active) throw new Error('host_closed');
-      return { service, incarnation };
-    },
-    withRuntime: (lifecycleScope, task) =>
-      db.withLifecycleCommitGuard(
-        {
-          get active() {
-            return active;
+  const host = new AgentInstallationHost(
+    catalog,
+    installations,
+    source,
+    skillsAvailable ? skillSource : undefined,
+    {
+      owner,
+      target,
+      tenantId: scope.tenantId,
+      authorize: async (p) =>
+        p.subject.kind === 'user' &&
+        p.subject.id === scope.userId &&
+        !p.accountAuthentication &&
+        !p.peerAccess,
+      probe: async () => {
+        if (!active) throw new Error('host_closed');
+        return { service, incarnation };
+      },
+      withRuntime: (lifecycleScope, task) =>
+        db.withLifecycleCommitGuard(
+          {
+            get active() {
+              return active;
+            },
+            onDispose(callback) {
+              listeners.add(callback);
+              return () => {
+                listeners.delete(callback);
+              };
+            }
           },
-          onDispose(callback) {
-            listeners.add(callback);
-            return () => {
-              listeners.delete(callback);
-            };
-          }
-        },
-        () => db.withLifecycleCommitGuard(lifecycleScope, task)
-      )
-  });
+          () => db.withLifecycleCommitGuard(lifecycleScope, task)
+        )
+    }
+  );
   cleanup.push(() => host.dispose());
   const first = await publish();
   const prepare = async (publication = first, installationId?: string | null) => {
@@ -300,6 +306,13 @@ async function fixture(withSkill = false) {
     }
   };
 }
+
+it('requires a skill provider only for installations that bind skills', async () => {
+  const independent = await fixture(false, false);
+  await independent.prepare();
+  const dependent = await fixture(true, false);
+  await expect(dependent.prepare()).rejects.toMatchObject({ code: 'app_store_host_unavailable' });
+});
 
 async function executionFixture() {
   const w = await fixture(true);

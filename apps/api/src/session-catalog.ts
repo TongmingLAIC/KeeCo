@@ -36,6 +36,7 @@ import type { LinkeeCommunity } from '@keeco/plugins/composition/libraries/commu
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { AgentReleaseAccess } from './agent-center.js';
 import { agentItems, publishedAgentItems, externalAgentItems } from './session-catalog/agents.js';
+import { bundledProductPackages } from './bundled-plugin-metadata.js';
 import { productItems, readyDocument } from './session-catalog/products.js';
 import { skillItems } from './session-catalog/skills.js';
 import { skillSearchKeywords } from './session-skill-search.js';
@@ -147,6 +148,48 @@ export type CatalogDelegate = {
   | { kind: 'skill'; id: string; skills: CatalogSkillPin[] }
   | { kind: 'agent'; id: string; agent: AgentSubmissionReference }
 );
+
+function skillDelegates(entries: SessionSkillCatalog['data']) {
+  return entries.flatMap((entry) => {
+    const pins = entry.versions[0]?.selections;
+    return entry.invocation?.model !== false && pins?.length
+      ? [
+          {
+            kind: 'skill' as const,
+            id: installedSkillId(entry),
+            skills: pins,
+            name: entry.invocationName ?? entry.name,
+            description: localizedAssetField(entry, 'description'),
+            keywords: skillSearchKeywords(entry)
+          }
+        ]
+      : [];
+  });
+}
+
+export function selectedPluginSkills(skills: CatalogSources['skills']) {
+  return async (principal: ExecutionPrincipal, plugins: readonly SessionPluginSelection[]) => {
+    const catalog = await skills(catalogActor(principal));
+    const installations = new Set<string>();
+    const packages = new Set<string>();
+    for (const plugin of plugins) {
+      if ('installationId' in plugin) installations.add(plugin.installationId);
+      else {
+        const { sourceNamespace, packageKey } = plugin.cordis;
+        const shipped = sourceNamespace === 'bundled' && bundledProductPackages.get(packageKey);
+        packages.add(shipped || packageKey);
+      }
+    }
+    return skillDelegates(
+      catalog.data.filter(
+        ({ source }) =>
+          (source.kind === 'standard' && installations.has(source.installationId)) ||
+          ((source.kind === 'standard' || source.kind === 'builtin') &&
+            packages.has(source.packageKey))
+      )
+    );
+  };
+}
 
 type ReadDelegates = (
   principal: ExecutionPrincipal,
@@ -308,24 +351,11 @@ export function registeredSessionDelegates(
       scope === 'agent'
         ? []
         : skills(catalogActor(principal)).then((catalog) =>
-            catalog.data.flatMap((entry) => {
-              const id = installedSkillId(entry),
-                pins = entry.versions[0]?.selections;
-              return entry.invocation?.model !== false &&
-                (!wanted || wanted.id === id) &&
-                pins?.length
-                ? [
-                    {
-                      kind: 'skill' as const,
-                      id,
-                      skills: pins,
-                      name: entry.invocationName ?? entry.name,
-                      description: localizedAssetField(entry, 'description'),
-                      keywords: skillSearchKeywords(entry)
-                    }
-                  ]
-                : [];
-            })
+            skillDelegates(
+              wanted
+                ? catalog.data.filter((entry) => installedSkillId(entry) === wanted.id)
+                : catalog.data
+            )
           ),
       scope === 'skill' ? [] : registry.list(principal, wanted, model)
     ]);

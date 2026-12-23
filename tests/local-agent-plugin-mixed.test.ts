@@ -372,6 +372,9 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
     );
     await run({ text: readPrompt });
     expect(JSON.stringify(seen)).toContain(instruction);
+    seen.length = 0;
+    await run({ text: readPrompt, plugins: [selection] });
+    expect(JSON.stringify(seen)).toContain(instruction);
     const sessionId = await run();
     const runtimeRoot = join(root, 'data', 'plugin-runtime');
     const installationDirectory = join(runtimeRoot, (await readdir(runtimeRoot))[0]!);

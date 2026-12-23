@@ -4,7 +4,6 @@ import {
   hostedMemoryDeclaration,
   isLinkeeMemRegistration,
   linkeeMemConnection,
-  type LibraryAccess,
   type MemoryLibraryRegistration,
   type MemoryServerStatus
 } from '../public.js';
@@ -30,13 +29,8 @@ export function ownedMemoryLibraryComponent(
     );
 }
 
-export interface MemoryLibraryBinding {
-  packageDigest: string;
-  controlVersion: number;
-  toolCount: number;
-  access: LibraryAccess;
-}
-
+import type { MemoryLibraryBinding } from '../../../composition/slots/memory.host.js';
+export type { MemoryLibraryBinding };
 export type BrowsableMemoryLibraries = (
   actor: StandardActor
 ) => Promise<ReadonlyMap<string, MemoryLibraryBinding>>;

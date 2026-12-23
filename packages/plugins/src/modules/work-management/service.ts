@@ -25,7 +25,7 @@ import {
 } from '@keeco/session';
 import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import { postgresEngine } from '@keeco/storage';
-import { boundedWorkContent } from './work-content.js';
+import { readWorkMessages, type MessageHydrator } from './work-content.js';
 import { workManagementSpecs } from './specs.js';
 import { SqlWorkManagementReader } from './reader.js';
 
@@ -52,6 +52,7 @@ export interface WorkManagementOptions {
   documents?: WorkManagementDocumentsPort;
   documentAccess?: import('@keeco/document').DocumentConsumerGuard;
   reconcileMessages: (scope: { tenantId: string }, sessionId: string) => Promise<void>;
+  hydrateMessages?: MessageHydrator;
 }
 
 export interface WorkManagementReader {
@@ -470,12 +471,22 @@ export class WorkManagement {
       } else if (operation === 'session.messages.read') {
         await this.options.reconcileMessages(scope, sessionId);
         await new SessionItemProjection({ store: this.sessions }).advance(scope, sessionId);
+        // Tool activity can fill a timeline page. Apply the requested limit to messages only.
         const page = await new SessionEventReader({ store: this.sessions }).items(
           scope,
           sessionId,
           position,
           this.sessions,
-          { afterSeq: input.afterSeq as number, limit }
+          { afterSeq: input.afterSeq as number, limit: 200 }
+        );
+        const { items, resumeAfter } = await readWorkMessages(
+          scope,
+          sessionId,
+          position,
+          page.items,
+          this.sessions,
+          limit,
+          this.options.hydrateMessages
         );
         const current = await resolveSession(sessionId);
         if (
@@ -483,23 +494,12 @@ export class WorkManagement {
           JSON.stringify(current.position) !== JSON.stringify(position)
         )
           throw new Error('会话可见范围已变化，请重新读取。');
-        // Return visible semantic records only; never raw tool arguments/results.
         result = {
-          items: page.items
-            .filter((i) => ['user_message', 'agent_message'].includes(i.kind))
-            .map((i) => {
-              const text = JSON.stringify(i.payload);
-              return {
-                itemId: i.itemId,
-                kind: i.kind,
-                throughCursor: i.throughCursor,
-                content: boundedWorkContent(text),
-                truncated: text.length > 16000
-              };
-            }),
-          hasMore: page.hasMore,
-          nextAfterSeq: page.hasMore ? page.through : null,
-          coverage: '已提交且当前可见的消息；不包含工具原始参数或尚未保存的流式输出。'
+          items,
+          hasMore: resumeAfter !== null || page.hasMore,
+          nextAfterSeq: resumeAfter ?? (page.hasMore ? page.through : null),
+          coverage:
+            '当前可见的用户消息和助手正式回复。若本页无正文且 hasMore 为真，请使用 nextAfterSeq 继续读取。'
         };
       } else if (operation === 'session.status') {
         const live = await this.admission.liveRootRun(scope, sessionId);

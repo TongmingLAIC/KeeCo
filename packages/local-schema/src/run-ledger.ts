@@ -58,6 +58,22 @@ export async function applyMonitorTimingSchema(
   ]);
 }
 
+/**
+ * The messages and tool declarations of a run's model inputs, stored once per content.
+ * Successive inputs of one run repeat almost all of them.
+ */
+export const modelInputPartsTable = defineTable({
+  name: 'agent_model_input_parts',
+  columns: {
+    run_id: { type: 'text' },
+    digest: { type: 'text' },
+    content: { type: 'text' }
+  },
+  indexes: [
+    { name: 'agent_model_input_parts_content', columns: ['run_id', 'digest'], unique: true }
+  ]
+});
+
 const jsonScalar = (path: string) =>
   `CASE WHEN json_valid(intent) THEN CAST(json_extract(intent, '${path}') AS TEXT) END`;
 
@@ -76,6 +92,10 @@ export async function applyRunLedgerSchema(
     {
       version: 1,
       statements: [{ sql: CORRELATION_REQUEST_COLUMNS_SQL, script: true }]
+    },
+    {
+      version: 2,
+      statements: createTableSql(modelInputPartsTable, () => 'TEXT').map((sql) => ({ sql }))
     }
   ]);
 }
