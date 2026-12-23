@@ -155,6 +155,26 @@ describe('Computer Use authorization', () => {
     expect(screen.getByText(/cua-driver TCC gate/)).toBeDefined();
   });
 
+  it('names every surface kind and semantic action instead of leaking raw codes', async () => {
+    // surfaceKindSchema: web/document/native-window/mobile-screen;
+    // semanticActionKindSchema: switch_page/respond_dialog/activate/set_text/...
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      capabilities: {
+        ...grantedStatus.capabilities!,
+        surfaceKinds: ['web', 'mobile-screen'],
+        actions: ['switch_page', 'respond_dialog', 'activate']
+      }
+    });
+    mount();
+    await screen.findByText('已通过');
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('web');
+    expect(text).not.toContain('mobile-screen');
+    expect(text).not.toContain('switch_page');
+    expect(text).not.toContain('respond_dialog');
+  });
+
   it('returns to the checks when the driver confirms the missing permission', async () => {
     statusApi.status
       .mockResolvedValueOnce({
