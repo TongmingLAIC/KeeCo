@@ -1,3 +1,7 @@
+import { lazy } from 'react';
+import { discoverContributions, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
+import type { WorkspaceResourceContribution } from '@keeco/shared/pluginUI/workspaceResource';
+
 /** Built-in resource providers register trusted renderers separately from persisted descriptors. */
 export interface WorkspaceResourceTab {
   key: string;
@@ -7,28 +11,23 @@ export interface WorkspaceResourceTab {
   title: string;
   version: 1;
 }
-export interface WorkspaceResourcePolicy {
-  id: string;
-  validateId: (id: string) => boolean;
-  close: (id: string) => Promise<void>;
-  rename?: (id: string, title: string) => Promise<void>;
-}
-const policies = new Map<string, WorkspaceResourcePolicy>();
-export function registerWorkspaceResource(policy: WorkspaceResourcePolicy) {
-  if (policies.has(policy.id)) throw new Error(`Duplicate workspace provider: ${policy.id}`);
-  policies.set(policy.id, policy);
-  return () => {
-    if (policies.get(policy.id) === policy) policies.delete(policy.id);
-  };
-}
+
+export const workspaceResources = discoverContributions<WorkspaceResourceContribution>(
+  'workspace.resource',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.resource.ts',
+    { eager: true, import: 'default' }
+  )
+).map((item) => ({ ...item, View: lazy(item.load) }));
+const policies = uniqueEntries(
+  'workspace.resource',
+  workspaceResources.map((item) => [item.id, item] as const)
+);
+
 export function workspaceResourcePolicy(id: string) {
   return policies.get(id);
 }
-export function resourceTab(
-  provider: string,
-  resourceId: string,
-  title: string
-): WorkspaceResourceTab {
+function resourceTab(provider: string, resourceId: string, title: string): WorkspaceResourceTab {
   return {
     key: `resource:${provider}:${resourceId}`,
     kind: 'resource',

@@ -44,7 +44,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import type { AuthorizedModelAuthoringView, TenantSkillView } from '@keeco/shared/api';
 import type { AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { DEFAULT_AGENT_AVATARS } from '@keeco/components/advanced';
@@ -1033,7 +1033,10 @@ export function ConversationalConfigPanel({
                 ) : null}
                 {hideSystemPrompt ? null : (
                   <Form.Item
-                    label={labelWithBadge(consoleMode ? '智能体指令' : '系统提示词', 'systemPrompt')}
+                    label={labelWithBadge(
+                      consoleMode ? '智能体指令' : '系统提示词',
+                      'systemPrompt'
+                    )}
                     name="systemPrompt"
                     className="agent-conversation-prompt"
                   >

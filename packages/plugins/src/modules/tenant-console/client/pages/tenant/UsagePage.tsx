@@ -16,12 +16,12 @@ import {
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { Button, ContentState, PickerPopover, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
-import { EnterpriseUsageTable } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTable';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
+import { EnterpriseUsageTable } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTable';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import { usageMetricIcons } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import {
   DetailSection,
   FieldGrid,

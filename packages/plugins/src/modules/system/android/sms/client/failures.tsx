@@ -1,5 +1,5 @@
 import type { DeviceFailures } from '@keeco/shared/pluginUI/deviceFailures';
-import common from '../../../../system-shared/client/failures/sms';
+import common from '../../../../../libraries/devices/sms/client/failures';
 
 export default {
   ...common,

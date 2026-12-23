@@ -9,7 +9,7 @@ import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContex
 import { availableInSpace } from '../applications';
 import { buildTenantNavigation } from '../navigation';
 import { resolveAdminActiveKey } from '@keeco/shared/menu/consoleNavigation';
-import { AdminConsoleLayout } from '@keeco/plugins/console-ui/client/shells/AdminConsoleLayout';
+import { AdminConsoleLayout } from '@keeco/plugins/libraries/console/client/shells/AdminConsoleLayout';
 import '../pages/tenant/EndpointsPage.css';
 import '../pages/tenant/AgentGovernancePages.css';
 import './EnterpriseConsole.css';

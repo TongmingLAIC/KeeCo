@@ -2,15 +2,18 @@ import { apiErrorFromResponse, apiQuery, apiRequest, apiResponse } from './clien
 import type { AgentAttachmentTextWindow, AgentAttachmentView } from './types';
 import type { FileEntry } from './types/files';
 
-export function uploadAgentAttachment(file: File): Promise<AgentAttachmentView> {
+export function uploadAgentAttachment(
+  file: File,
+  signal?: AbortSignal
+): Promise<AgentAttachmentView> {
   const form = new FormData();
   form.append('file', file, file.name);
   return apiRequest<AgentAttachmentView>('/api/self/v1/agent-attachments', {
-    rawBody: form
+    rawBody: form,
+    signal
   });
 }
 
-/** Meeting identity is a request claim; the trusted host validates it before publication. */
 export function uploadMeetingAudio(
   file: File,
   sessionId: string,

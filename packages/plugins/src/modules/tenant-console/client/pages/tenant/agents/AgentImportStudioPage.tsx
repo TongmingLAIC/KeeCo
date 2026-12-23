@@ -1,3 +1,5 @@
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -8,26 +10,18 @@ import { useContext, useId, useState } from 'react';
 import { FileCode2 } from 'lucide-react';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
+
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import type {
   AgentConstructionSource,
   ConstructionRun,
   ConstructionRunStatus
 } from '@keeco/shared/api/types/agentLifecycle';
-import {
-  useAgent,
-  useAgentConstructionRun,
-  useAgentConstructionRuns,
-  useCreateAgent,
-  useStartAgentConstruction
-} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { buildAgentKey } from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
+
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
-import { createInitialAgentSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
-import { presentCatalogRelease } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
+
 import './agentImportStudio.css';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 
@@ -64,6 +58,8 @@ const TERMINAL = new Set<ConstructionRunStatus>([
 ]);
 
 function createGitAgentSpec(name: string, repositoryUrl: string) {
+  if (!agentAuthoring) throw new Error('智能体创建功能暂不可用');
+  const { createInitialAgentSpec, buildAgentKey } = agentAuthoring;
   return createInitialAgentSpec({
     key: buildAgentKey(name),
     name,
@@ -109,6 +105,9 @@ export function GitImportOverlay({
   onStarted: (agentId: string, runId: string) => void;
   onCancel: () => void;
 }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { useCreateAgent, useStartAgentConstruction, agentLifecycleApi } = agentAuthoring;
+
   const { message } = App.useApp();
   const formId = useId();
   const tenantName = useContext(ManagementToolbarContext)?.name;
@@ -344,6 +343,10 @@ function GitImportRecord({
   runId?: string;
   onStarted: (agentId: string, runId: string) => void;
 }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { useAgent, useAgentConstructionRun, useAgentConstructionRuns, presentCatalogRelease } =
+    agentAuthoring;
+
   const { tid: tenantId } = useAdminRouteQuery();
   const { pathname } = useLocation();
   const navigate = useNavigate();

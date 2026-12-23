@@ -1,11 +1,22 @@
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { i18n } from '../../shared/i18n';
 import SessionMessageText from './SessionMessageText';
 import { automationSignalSourceLabels } from '@keeco/contracts';
+import * as api from '../../shared/api/client';
+import * as attachments from '../../shared/api/agentAttachments';
+import * as sessionAccess from './SessionAccess';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
+
+const workspaceImage = vi.hoisted(() => vi.fn());
+vi.mock('../plugins/sessionProjects', () => ({
+  sessionProjects: { readProjectFileBlob: workspaceImage }
+}));
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 function expectStreamingParity(
@@ -38,6 +49,96 @@ function expectStreamingParity(
 }
 
 describe('session answer formatting', () => {
+  it('opens an inline catalog path in the same window and preserves the installation and return route', async () => {
+    const search =
+      '?plugin=%40keeco%2Fplugins%2Ffeishu&installation=019bd00f-13e0-7565-93a8-93b6663fd25a';
+    const href = '/market/plugins' + search;
+    const router = createMemoryRouter(
+      [
+        { path: '/session/s1', element: <SessionMessageText text={`入口是 \`${href}\`。`} /> },
+        { path: '/market/plugins', element: <div>Market</div> }
+      ],
+      { initialEntries: ['/session/s1?tab=chat'] }
+    );
+    const view = render(<RouterProvider router={router} />);
+    expect(view.container.textContent).toBe('入口是 飞书 · 插件详情。');
+    const link = screen.getByRole('link', { name: '飞书 · 插件详情' });
+    expect(link.getAttribute('href')).toBe(href);
+    expect(link.hasAttribute('target')).toBe(false);
+    fireEvent.click(link);
+    await screen.findByText('Market');
+    expect(router.state.location).toMatchObject({
+      pathname: '/market/plugins',
+      search,
+      state: { marketReturnTo: { pathname: '/session/s1', search: '?tab=chat' } }
+    });
+    router.dispose();
+  });
+
+  it('shortens bare catalog paths in prose and keeps authored link labels and punctuation', () => {
+    const href = '/market/plugins?plugin=feishu';
+    const view = render(<SessionMessageText text={`入口是${href}。`} streaming />);
+    expect(view.container.textContent).toBe('入口是飞书 · 插件详情。');
+    expect(screen.getByRole('link').getAttribute('href')).toBe(href);
+    view.rerender(
+      <SessionMessageText text={`[打开飞书插件](${href})，或查看 /market/skills?plugin=notes。`} />
+    );
+    expect(screen.getByRole('link', { name: '打开飞书插件' }).getAttribute('href')).toBe(href);
+    expect(screen.getByRole('link', { name: '技能详情' }).getAttribute('href')).toBe(
+      '/market/skills?plugin=notes'
+    );
+  });
+
+  it('keeps examples literal and never opens a remote catalog entry against this device', () => {
+    const href = '/market/plugins?plugin=office';
+    const view = render(
+      <SessionMessageText
+        text={`\`curl ${href}\` ${href}&redirect=https%3A%2F%2Fexample.org\n\n\`\`\`text\n${href}\n\`\`\``}
+      />
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(view.container.querySelector('pre code')?.textContent).toContain(href);
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue({} as never);
+    view.rerender(<SessionMessageText text={`[办公插件](${href}) \`${href}\``} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(view.container.textContent).toContain('办公插件');
+  });
+
+  it('opens local file links only in their own catalog and never as a historical attachment', async () => {
+    const id = '019bd00f-13e0-7565-93a8-93b6663fd25a';
+    const href = '/api/v1/files/local-content?id=' + id;
+    const text = '[原件](' + href + ') [无效链接](' + href + '&other=1)';
+    const entry = { kind: 'attachment', id, name: 'notes.txt', localFile: true };
+    const read = vi
+      .spyOn(api, 'apiQuery')
+      .mockResolvedValueOnce({ ...entry, localFile: false })
+      .mockResolvedValue(entry);
+    const open = vi.fn(() => true);
+    const page = (
+      <FileOpenProvider openFile={open}>
+        <SessionMessageText text={text} />
+      </FileOpenProvider>
+    );
+    const view = render(page);
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: '无效链接' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '原件' }));
+    await screen.findByText('来源返回的文件不匹配');
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '原件' }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(entry));
+    expect(read).toHaveBeenCalledWith('/api/v1/files/entry', {
+      query: { id, kind: 'attachment' },
+      signal: expect.any(AbortSignal)
+    });
+    view.unmount();
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue({} as never);
+    render(page);
+    expect(screen.queryByRole('button', { name: '原件' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '原件' })).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('displays registered signal names only in scheduled prose and keeps link targets and code intact', () => {
     const id = 'sessions.waiting@1';
     const url = '/session/fixture?source=' + id;
@@ -98,6 +199,13 @@ describe('session answer formatting', () => {
     expect(screen.getByRole('dialog', { name: '客流' })).toBe(dialog);
   });
 
+  it('keeps a standalone link in a reply as the authored text', () => {
+    render(<SessionMessageText text="[验收清单](https://example.org/checklist)" />);
+    const link = screen.getByRole('link', { name: '验收清单' });
+    expect(link.getAttribute('href')).toBe('https://example.org/checklist');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
   it('only opens a citation when both its label and URL match the source entry', () => {
     render(
       <SessionMessageText
@@ -136,6 +244,89 @@ describe('session answer formatting', () => {
     );
   });
 
+  it('reads a local image from its file entry without importing a session copy', async () => {
+    const id = '019f0000-0000-7000-8000-000000000003';
+    const entry = {
+      id,
+      kind: 'attachment',
+      mediaType: 'image/png',
+      name: '松柏.png',
+      localFile: true,
+      version: null
+    } as const;
+    const get = vi.spyOn(api, 'apiQuery').mockResolvedValue(entry);
+    const read = vi
+      .spyOn(attachments, 'readCatalogAttachmentBlob')
+      .mockResolvedValue(new Blob(['photo']));
+    const upload = vi.spyOn(attachments, 'uploadAgentAttachment');
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:catalog';
+        static override revokeObjectURL = vi.fn();
+      }
+    );
+    const text = `![松柏](/api/v1/files/local-content?id=${id})`;
+    const view = render(<SessionMessageText text={text} />);
+    expect((await screen.findByRole('img', { name: '松柏' })).getAttribute('src')).toBe(
+      'blob:catalog'
+    );
+    expect(read).toHaveBeenCalledWith(entry, expect.any(AbortSignal), 30 * 1024 * 1024);
+    expect(upload).not.toHaveBeenCalled();
+    view.unmount();
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue({} as never);
+    render(<SessionMessageText text={text} />);
+    expect(screen.getByText('附件无法打开')).toBeTruthy();
+    expect(get).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes a workspace image through the bound session and never on a paired device', async () => {
+    const project = '019f0000-0000-7000-8000-000000000003';
+    const session = '019f0000-0000-7000-8000-000000000004';
+    const digest = '0'.repeat(64);
+    const src = `/api/v1/projects/${project}/files/content?path=%E5%9B%BE%2Fa%20%281%29.png&expectedVersion=3&expectedDigest=${digest}&sessionId=${session}`;
+    workspaceImage.mockResolvedValue(new Blob(['photo']));
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = (blob: Blob) => 'blob:workspace-' + blob.size;
+        static override revokeObjectURL = vi.fn();
+      }
+    );
+    const view = render(
+      <SessionMessageText text={`![本地图片](${src})\n\n![无版本](${src.split('&')[0]})`} />
+    );
+    await screen.findByRole('img', { name: '本地图片' });
+    expect(screen.queryByRole('img', { name: '无版本' })).toBeNull();
+    expect(workspaceImage).toHaveBeenCalledWith(
+      project,
+      '图/a (1).png',
+      3,
+      expect.any(AbortSignal),
+      digest,
+      session
+    );
+    workspaceImage.mockResolvedValue(new Blob(['edited']));
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: '本地图片' }).getAttribute('src')).toBe(
+        'blob:workspace-6'
+      )
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:workspace-5');
+    view.unmount();
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue({} as never);
+    render(
+      <SessionMessageText
+        text={`![本地图片](${src})\n\n![相册](#photo/24f95f87-71c9-4e27-97ac-069971949f2a)`}
+      />
+    );
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /相册/ })).toBeNull();
+    expect(workspaceImage).toHaveBeenCalledTimes(2);
+  });
+
   it('links the files delivered in this run to KeeCo when the answer invents a download host', () => {
     const id = '019f0000-0000-7000-8000-000000000004';
     const path = '/api/v1/agent-attachments/download?attachmentId=' + id;
@@ -143,10 +334,11 @@ describe('session answer formatting', () => {
     render(
       <SessionMessageText
         deliveredFileIds={[id]}
-        text={`[简报](https://internal-api.keeco.cn${path})\n\n[其他附件](${elsewhere}) 和 [原文](https://news.example/story)`}
+        text={`[简报](https://internal-api.keeco.cn${path})\n\n![配图](https://internal-api.keeco.cn${path})\n\n[其他附件](${elsewhere}) 和 [原文](https://news.example/story)`}
       />
     );
     expect(screen.getByRole('link', { name: '简报' }).getAttribute('href')).toBe(path);
+    expect(screen.getByRole('img', { name: '配图' }).getAttribute('src')).toBe(path);
     expect(screen.getByRole('link', { name: '其他附件' }).getAttribute('href')).toBe(elsewhere);
     expect(screen.getByRole('link', { name: '原文' }).getAttribute('href')).toBe(
       'https://news.example/story'
@@ -239,6 +431,23 @@ describe('session answer formatting', () => {
     expect(screen.getAllByRole('table')).toHaveLength(1);
     expect(container.querySelector('table strong')?.textContent).toBe('甲');
     expect(container.querySelector('pre')?.textContent).toContain('A|B');
+  });
+  it('copies visible table cells as tab-separated rows and opens the same table in a dialog', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(
+      <SessionMessageText
+        text={'| 项目 | 结果 |\n|---|---|\n| **材料** | [通过](https://example.org) |\n| 复核 | |'}
+      />
+    );
+    const tools = within(screen.getByRole('group', { name: '表格' }));
+    fireEvent.click(tools.getByRole('button', { name: '复制表格' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('项目\t结果\n材料\t通过\n复核\t'));
+    fireEvent.click(tools.getByRole('button', { name: '放大' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '表格' }));
+    expect(dialog.queryByRole('button', { name: '复制表格' })).toBeNull();
+    expect(dialog.getByRole('table').querySelector('strong')?.textContent).toBe('材料');
+    expect(dialog.getByRole('link', { name: '通过' })).toBeTruthy();
   });
   it('copies exact fenced code and displays a scrollable table', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

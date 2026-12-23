@@ -6,6 +6,10 @@
 .skill-install-changelog {
   white-space: pre-wrap;
 }
+.skill-install-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .skill-install-search {
   display: grid;

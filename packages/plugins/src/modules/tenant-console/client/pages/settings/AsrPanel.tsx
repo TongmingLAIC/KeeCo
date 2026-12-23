@@ -1,3 +1,5 @@
+import { speechAdmin } from '@keeco/shared/pluginUI/speechAdmin';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { Mic } from 'lucide-react';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -10,13 +12,12 @@ import { modelResourceConfirmation } from '../tenant/modelResourceConfirmation';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { asrProviderFields, asrProviderKeys } from '@keeco/plugins/speech/client/api/asrSettings';
+
 import {
   type AsrProviderKey,
   type AsrSettings,
   type UpdateAsrSettingsRequest
 } from '@keeco/shared/api/types/asrSettings';
-import { useAsrSettings, useUpdateAsrSettings } from '@keeco/plugins/speech/client/hooks/settings';
 import { formatActivityDateTime } from '@keeco/shared/domain';
 
 const OPTIONAL_MARK = /(?:（可[选選]）|\(optional\)|（任意）|\(선택\))$/i;
@@ -59,6 +60,9 @@ export function AsrPanel({
   onDisableDismissed?: (reason: 'cancel' | 'invalid') => void;
   toggleOnOpen?: boolean;
 }) {
+  if (!speechAdmin) return <UnavailableSurface />;
+  const { useAsrSettings, useUpdateAsrSettings } = speechAdmin;
+
   const { t } = useTranslation();
   const { message } = App.useApp();
   const compact = useMobileForm();
@@ -156,6 +160,9 @@ function AsrSettingsForm({
   pending: boolean;
   onSave: (body: UpdateAsrSettingsRequest) => Promise<void>;
 }) {
+  if (!speechAdmin) return <UnavailableSurface />;
+  const { asrProviderFields, asrProviderKeys } = speechAdmin;
+
   const { t } = useTranslation();
   const [draft, setDraft] = useState<{
     provider: AsrSettings['provider'];

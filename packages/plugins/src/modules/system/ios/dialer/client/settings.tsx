@@ -7,12 +7,12 @@ import {
   Note,
   type Controls,
   type Value
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 import { useState, useRef } from 'react';
-import { Time, digits } from '../../../../system-shared/client/Phone';
+import { Time, digits } from '../../../../../libraries/devices/communication/client/Phone';
 import { mobileDeviceActions, mobileDeviceValues } from '@keeco/contracts/mobile-device';
 import { Input, Select } from '@keeco/components/basic';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 const calls = {
   connected: '已接通',
   missed: '未接',

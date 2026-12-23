@@ -24,5 +24,10 @@ export type AttachmentPicker = {
   kind: 'picker';
   sources: Partial<Record<AttachmentSource, Record<string, unknown>>>;
 };
-export type DeviceAttachment = AttachmentPicker | AttachmentBatch | AttachmentInbox;
+export type AttachmentSave = {
+  kind: 'save';
+  destination: 'download' | 'savePhoto';
+};
+export type DeviceAttachment =
+  AttachmentPicker | AttachmentBatch | AttachmentInbox | AttachmentSave;
 export type DeviceAttachments = Partial<Record<MobileDeviceAction, DeviceAttachment>>;

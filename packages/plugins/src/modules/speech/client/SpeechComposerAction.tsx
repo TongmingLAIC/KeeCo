@@ -13,13 +13,13 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { MobileComposerPrimaryActionContext } from '@keeco/components/mobile/MobileHomeComposerContext';
 import audioLines from '@keeco/shared/assets/mobile/composer/audioLines.svg';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
-import { useStreamingSpeechInput } from './useStreamingSpeechInput';
-import { useMeetingCaptureActive } from '../../meeting/client/resident';
-import { useMeetingUIBinding } from '../../meeting/client/runtime';
+import { useStreamingSpeechInput, type SpeechCaptureBinding } from './useStreamingSpeechInput';
 import { streamingSpeechCaptureUnsupportedMessage } from './streamingSpeechCapture';
 import './SpeechComposerAction.css';
 
 export function SpeechComposerAction({
+  binding,
+  microphoneBusy,
   value,
   onValueChange,
   disabled,
@@ -27,12 +27,13 @@ export function SpeechComposerAction({
   actions,
   menuLabel = interfaceCopy('语音与录制'),
   onConfigure
-}: ComposerActionsOwner) {
-  const meetingCapturing = useMeetingCaptureActive();
-  const binding = useMeetingUIBinding();
+}: ComposerActionsOwner & {
+  binding: SpeechCaptureBinding | undefined;
+  microphoneBusy: boolean;
+}) {
   const disabledReason = !binding
     ? interfaceCopy('语音与录制插件暂不可用')
-    : meetingCapturing
+    : microphoneBusy
       ? interfaceCopy('会议正在使用麦克风，暂停录音后可使用语音输入')
       : hostDisabledReason;
   const draft = useRef(value);
@@ -65,7 +66,7 @@ export function SpeechComposerAction({
     },
     [onValueChange]
   );
-  const voice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
+  const voice = useStreamingSpeechInput({ binding, onTranscriptChange: handleVoiceTranscript });
   const asrAvailable = useHostFeature('asr');
   const voiceUnsupportedReason = !asrAvailable
     ? 'service'

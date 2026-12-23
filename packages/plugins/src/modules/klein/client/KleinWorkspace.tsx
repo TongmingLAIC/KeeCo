@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { FolderGit2, GitBranch, Globe, PackageCheck, ScrollText } from 'lucide-react';
 import { Button, Select } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { CatalogWorkspace } from '@keeco/plugins/catalog/client';
+import type { CatalogWorkspace } from '@keeco/shared/pluginUI/catalogWorkspaces';
 import {
   WorkspaceHome,
   SessionTabs,
@@ -28,19 +28,10 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import WorkflowSteps from './WorkflowSteps';
 import { cardModel, type CardNode } from './workflowCardModel';
+import { operationLabels as names } from './contributions/catalog.displayDefaults';
 import './workflowSteps.css';
 import './KleinWorkspace.css';
 
-const names: Record<string, string> = {
-  'klein.inspect': '查看项目',
-  'klein.draft': '任务图草稿',
-  'klein.observe': '采集页面证据',
-  'klein.validate': '校验任务图',
-  'klein.compile': '编译插件',
-  'klein.rehearse': '演练',
-  'klein.install': '安装插件',
-  run_workflow: '正式运行'
-};
 const stages: Record<string, string> = {
   graph: '任务图草稿',
   compile: '校验与编译',

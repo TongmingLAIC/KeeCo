@@ -1,5 +1,7 @@
 import type { Plugin } from '@keeco/cordis';
 import type { SurfaceProps } from '@keeco/shared/pluginUI/index';
+import { connectionRequestSurface } from './useConnectionRequests';
+export { connectionRequestSurface, useConnectionRequests } from './useConnectionRequests';
 
 export function createConnectionsUIPlugin(): Plugin.Object {
   return {
@@ -7,9 +9,7 @@ export function createConnectionsUIPlugin(): Plugin.Object {
     inject: ['uiSurfaces'],
     apply(ctx) {
       ctx.uiSurfaces.register(ctx, {
-        id: 'connections.required',
-        slot: 'session.connection-required',
-        pluginKey: 'keeco.connections',
+        ...connectionRequestSurface,
         version: '0.1.0',
         contractVersion: 1,
         load: async () => {

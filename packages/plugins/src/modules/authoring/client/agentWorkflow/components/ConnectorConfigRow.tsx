@@ -5,7 +5,7 @@ import {
   ConnectServiceForm,
   type ServiceProvider,
   type ServiceCredentialTarget
-} from '@keeco/plugins/connections/client/ConnectServiceForm';
+} from '@keeco/shared/pluginUI/workspaceConnections';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
@@ -22,8 +22,8 @@ import {
 import { Compass, X } from 'lucide-react';
 import { apiGet } from '@keeco/shared/api';
 import { isRepositoryProvider } from '@keeco/shared/repositoryProviders';
-import { RepositoryAuthorization } from '@keeco/plugins/projects/client/RepositoryAuthorization';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import { RepositoryAuthorization } from '@keeco/shared/pluginUI/repositoryViews';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 
 interface Account {
   kind: 'service' | 'device';

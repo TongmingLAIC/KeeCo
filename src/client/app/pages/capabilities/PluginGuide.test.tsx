@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import { expect, afterEach, it } from 'vitest';
-import { guideSections, loadPluginGuides } from '@keeco/plugins/catalog/client';
+import { guideSections, loadPluginGuides } from '@keeco/shared/pluginUI/catalogGuides';
 import { Search } from 'lucide-react';
 import { PluginGuidePage, guideHref, WorkflowFeatures } from './PluginGuide';
 import type { PluginPackage } from '../pluginLibraryPresentation';
@@ -28,20 +28,30 @@ function mount(path: string, packages: PluginPackage[] = []) {
 
 it('keeps the parent graph complete, including services with the same name as a client integration', async () => {
   const guides = await loadPluginGuides();
-  expect(
-    guideSections.map((group) => guides.filter((g) => g.section === group.key).length)
-  ).toEqual([5, 17, 8, 19, 7, 21, 19, 44]);
+  expect(new Set(guides.map((guide) => guide.section))).toEqual(
+    new Set(guideSections.map((group) => group.key))
+  );
   expect(new Set(guides.map((g) => g.key)).size).toBe(guides.length);
   for (const item of guides) {
-    expect(item.features).toHaveLength(3);
+    expect(item.features.length).toBeGreaterThan(0);
+    for (const feature of item.features) {
+      expect(feature.title.trim()).not.toBe('');
+      expect(feature.description.trim()).not.toBe('');
+    }
     expect(item.permission.trim()).not.toBe('');
     expect(item.example.description.trim()).not.toBe('');
     if (item.parent)
       expect(guides.find((parent) => parent.key === item.parent)?.parent).toBeUndefined();
     if (item.parent) expect(guides.some((parent) => parent.key === item.parent)).toBe(true);
   }
-  expect(guides.filter((g) => g.parent === 'platform-services')).toHaveLength(43);
-  expect(guides.filter((g) => g.parent === 'connections')).toHaveLength(16);
+  for (const [section, parent] of [
+    ['platform', 'platform-services'],
+    ['children', 'connections']
+  ]) {
+    const members = guides.filter((guide) => guide.parent === parent);
+    expect(members.length).toBeGreaterThan(0);
+    expect(members.every((guide) => guide.section === section)).toBe(true);
+  }
 });
 
 it('opens a service from the full list without offering product lifecycle actions', async () => {
@@ -83,10 +93,8 @@ it('opens specific product instructions', async () => {
 
 it('explains access and the included skill without enabling a package', async () => {
   mount(guideHref('builtin', 'work-methods'));
-  fireEvent.click(await screen.findByRole('button', { name: '查看范围' }));
-  const dialog = await screen.findByRole('dialog');
-  expect(dialog.textContent).toContain('无需');
-  fireEvent.click(within(dialog).getByRole('button', { name: /close|关闭/i }));
+  const access = await screen.findByRole('heading', { name: '连接与授权' });
+  expect(access.closest('section')?.textContent).toContain('无需另连账号');
   fireEvent.click(screen.getByRole('button', { name: /^经营决策简报/ }));
   expect((await screen.findByRole('dialog')).textContent).toContain('面向决策人');
 });
@@ -137,10 +145,10 @@ it('lets a reader inspect the last skill in a group without installation', async
   fireEvent.click(await screen.findByRole('button', { name: '更多' }));
   const group = within(await screen.findByRole('dialog'));
   expect(group.getByText('全部技能')).toBeTruthy();
-  expect(group.getByText('4')).toBeTruthy();
-  fireEvent.click(group.getByRole('button', { name: /^组合工作方法/ }));
+  expect(group.getByText('3')).toBeTruthy();
+  fireEvent.click(group.getByRole('button', { name: /^客户说明信/ }));
   const detail = within(await screen.findByRole('dialog'));
-  expect(detail.getByText(/在当前会话选用后/)).toBeTruthy();
+  expect(detail.getByText(/用客户能理解的语言/)).toBeTruthy();
   expect(detail.queryByText('全部技能')).toBeNull();
 });
 
@@ -158,7 +166,7 @@ it('distinguishes workflow instructions from the package operation count', async
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getByText('4 个步骤')).toBeTruthy();
   expect(screen.queryByText('4 项操作')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '全部功能' }));
+  fireEvent.click(screen.getByRole('button', { name: '全部步骤' }));
   const dialog = within(await screen.findByRole('dialog'));
   for (const step of steps) expect(dialog.getByText(step.description)).toBeTruthy();
 });

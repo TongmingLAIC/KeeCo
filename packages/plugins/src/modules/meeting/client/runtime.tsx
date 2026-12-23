@@ -1,12 +1,11 @@
 import { createContext, useContext, useSyncExternalStore, lazy } from 'react';
-const VoiceSettings = lazy(async () => ({
-  default: (await import('../../speech/client/VoiceInputSettings')).VoiceInputSettings
-}));
 import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import { MeetingUIRegistry, createMeetingUIPlugin } from './registry';
-import { MeetingRuntimeProvider, MeetingRuntimeScopes } from './resident';
+import type { ComposerActionsOwner } from '@keeco/client-ui';
+import { MeetingRuntimeProvider, MeetingRuntimeScopes, useMeetingCaptureActive } from './resident';
 import { SpeechServicesContext } from '@keeco/shared/pluginUI/speech';
-import { speechServices } from '../../speech/client/services';
+import { meetingSpeech } from '@keeco/shared/pluginUI/meetingSpeech';
+
 import { registerPluginDeactivation } from '@keeco/shared/pluginUI/deactivation';
 
 export const MeetingUIContext = createContext<MeetingUIRegistry | null>(null);
@@ -66,33 +65,47 @@ export function bundledMeetingUIPlugin() {
           </MeetingUIContext.Provider>
         );
       });
-      ctx.slots.register({ name: 'composer.actions', id: 'keeco.recording' }, async () => {
-        const { SpeechComposerAction } = await import('../../speech/client/SpeechComposerAction');
-        return (owner) => (
-          <MeetingUIContext.Provider value={registry}>
-            <SpeechServicesContext.Provider value={speechServices}>
-              <MeetingRuntimeProvider runtime={runtime} resident={false}>
-                <SpeechComposerAction
-                  {...owner}
-                  actions={owner.actions.filter(
-                    (action) => (action.contributionKey ?? action.id) === 'keeco.meeting'
-                  )}
-                />
-              </MeetingRuntimeProvider>
-            </SpeechServicesContext.Provider>
-          </MeetingUIContext.Provider>
+      if (meetingSpeech) {
+        const speech = meetingSpeech;
+        const VoiceSettings = lazy(async () => ({ default: await speech.settings() }));
+        ctx.slots.register({ name: 'composer.actions', id: 'keeco.recording' }, async () => {
+          const SpeechComposerAction = await speech.composer();
+          function Dictation(owner: ComposerActionsOwner) {
+            const binding = useMeetingUIBinding();
+            const microphoneBusy = useMeetingCaptureActive();
+            return (
+              <SpeechComposerAction
+                {...owner}
+                binding={binding}
+                microphoneBusy={microphoneBusy}
+                actions={owner.actions.filter(
+                  (action) => (action.contributionKey ?? action.id) === 'keeco.meeting'
+                )}
+              />
+            );
+          }
+          return (owner) => (
+            <MeetingUIContext.Provider value={registry}>
+              <SpeechServicesContext.Provider value={speech.speechServices}>
+                <MeetingRuntimeProvider runtime={runtime} resident={false}>
+                  <Dictation {...owner} />
+                </MeetingRuntimeProvider>
+              </SpeechServicesContext.Provider>
+            </MeetingUIContext.Provider>
+          );
+        });
+        ctx.slots.register(
+          { name: 'plugin.settings', key: 'speech' },
+          async () =>
+            ({ purpose }) => (
+              <VoiceSettings
+                purpose={purpose === 'meeting' ? 'meeting' : 'dictation'}
+                showIntro={false}
+              />
+            )
         );
-      });
-      ctx.slots.register({ name: 'plugin.settings', key: 'speech' }, async () => ({ purpose }) => (
-        <VoiceSettings
-          purpose={purpose === 'meeting' ? 'meeting' : 'dictation'}
-          showIntro={false}
-        />
-      ));
-      ctx.slots.register(
-        { name: 'plugin.model', key: 'speech-transcription' },
-        async () => (await import('../../speech/client/SpeechModelSlot')).SpeechModelSlot
-      );
+        ctx.slots.register({ name: 'plugin.model', key: 'speech-transcription' }, speech.selector);
+      }
       ctx.slots.register(
         { name: 'recording.controls', key: 'meeting' },
         async () => (await import('./surfaces')).MeetingControls

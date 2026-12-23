@@ -20,17 +20,17 @@ import {
   HomeUsageFeedback,
   formatHomeTokens,
   homeUsageFigures
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis';
 import {
   activeUserCallVolumeRanking,
   rankBreakdown
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import {
   isRecentDays,
   matchTimePreset,
   type AnalysisRangeValue,
   type AnalysisSpecialPeriod
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisTimeRange';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisTimeRange';
 import { buildTenantNavigation } from '../../navigation';
 
 /** Compact homepage projection of the existing usage authority. */

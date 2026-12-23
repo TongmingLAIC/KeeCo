@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { knowledgePlanSelection, type SubscriptionPlan } from '@keeco/contracts';
+import { scheduling } from './scheduling';
 import { KnowledgeWorkspace } from './KnowledgeWorkspace';
 
 const speech = vi.hoisted(() => vi.fn());
@@ -16,14 +17,17 @@ vi.mock('@keeco/shared/api/client', async (original) => ({
       ? speech()
       : Promise.resolve({ provider: 'macos-speech', macSupported: true })
 }));
-const tasks = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), runs: vi.fn() }));
-vi.mock('@keeco/plugins/automation/client/hooks', () => ({
-  useAutomationTasks: tasks.list,
-  useAutomationRuns: tasks.runs,
-  useCreateAutomationTask: () => ({ mutate: tasks.create })
-}));
-vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
-  useAgentExecutionResult: () => ({ data: { payload: { answer: '本期技术简报' } } })
+const tasks = { create: vi.fn(), list: vi.fn(), runs: vi.fn() };
+if (!scheduling) throw new Error('Expected scheduling in this integration test');
+vi.spyOn(scheduling, 'useTasks').mockImplementation(tasks.list);
+vi.spyOn(scheduling, 'useRuns').mockImplementation(tasks.runs);
+vi.spyOn(scheduling, 'useCreate').mockImplementation(
+  vi.fn().mockReturnValue({ mutate: tasks.create })
+);
+vi.mock('@keeco/shared/pluginUI/sessionExecutions', () => ({
+  SessionExecutions: {
+    useAgentExecutionResult: () => ({ data: { payload: { answer: '本期技术简报' } } })
+  }
 }));
 const plan: SubscriptionPlan = {
   id: '0199d532-379c-70a3-8a57-189226e1391a',

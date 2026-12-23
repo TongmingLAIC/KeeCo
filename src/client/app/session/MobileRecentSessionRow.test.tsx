@@ -1,3 +1,4 @@
+import { SessionDirectoryProvider } from '../plugins/SessionDirectoryProvider';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -28,7 +29,7 @@ function Recent({ waiting = false }: { waiting?: boolean }) {
   return (
     <MobileSessionListContext value={list}>
       <MobileRecentSessionRow session={row} onClick={guard} activity={waiting ? 'waiting' : null} />
-      {list.dialogs}
+      <SessionDirectoryProvider>{list.dialogs}</SessionDirectoryProvider>
       <output>{location.state?.sessionReturnTo}</output>
     </MobileSessionListContext>
   );
@@ -78,7 +79,7 @@ it('names the external agent and marks an archived session on the flat recent ro
   const archived: SessionSummary = {
     ...row,
     lifecycle: 'archived',
-    externalAgent: { provider: 'claude-code' }
+    externalAgent: { provider: 'claude-code', projectPath: null }
   };
   function Archived() {
     const list = useMobileSessionList({ sessions: [archived], scope: 'test', active: true });

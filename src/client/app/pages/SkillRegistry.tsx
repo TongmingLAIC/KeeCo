@@ -1,12 +1,9 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { ConfirmActionButton } from '@keeco/components/basic';
-import { skillHubApi } from '@keeco/plugins/skills/client/api/skillHub';
-import { useSkillHubInstalled } from '@keeco/plugins/skills/client/hooks/skillHub';
-import { installedSkillCatalogKey, queryKeys } from '@keeco/shared/hooks/queryKeys';
-import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { localizedAssetField } from '@keeco/contracts';
-import { ArrowUpRight, Trash2 } from 'lucide-react';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { ComponentType } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { isUserInvocableSkill, localizedAssetField } from '@keeco/contracts';
+import { ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
 import { CopyableText, Disclosure, Radio } from '@keeco/components/basic';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
@@ -29,6 +26,16 @@ import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { InstalledSkillDocument } from './InstalledSkillDocument';
 import './SkillRegistry.css';
+
+const SkillUninstall = optionalContribution<
+  ComponentType<{ skillId: string; name: string; onBack: () => void }>
+>(
+  'catalog.skillUninstall',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.skillUninstall.ts',
+    { eager: true, import: 'default' }
+  )
+);
 
 export function installedSkillRow(entry: InstalledSkillEntry, language: string) {
   const { source } = entry;
@@ -106,7 +113,7 @@ export function installedSkillRow(entry: InstalledSkillEntry, language: string) 
     installation: native || market ? source.installationId : null,
     name: localizedAssetField(entry, 'name', language),
     nativeSelection:
-      native && entry.invocation?.user !== false && entry.versions[0]?.selections.length === 1
+      native && isUserInvocableSkill(entry) && entry.versions[0]?.selections.length === 1
         ? entry.versions[0].selections[0]
         : undefined,
     description: localizedAssetField(entry, 'description', language)
@@ -227,18 +234,6 @@ export function InstalledSkillSection({
     </CapabilityList>
   );
 }
-/** Hub codes only; process output and remote messages are never rendered. */
-function describeUninstallError(error: unknown) {
-  if (error instanceof ApiError) {
-    const code = apiProblemCode(error);
-    if (code === 'hub_not_found' || code === 'skill_not_found')
-      return copy('此技能的采集安装记录不存在，可能已被卸载。');
-    if (code === 'skill_unauthorized' || code === 'skill_forbidden')
-      return copy('当前账号没有卸载此技能的权限。');
-  }
-  return copy('卸载未完成，请检查网络后重试。');
-}
-
 export function InstalledSkillRecord({
   row,
   onBack,
@@ -251,24 +246,7 @@ export function InstalledSkillRecord({
   onEnable?: (row: InstalledSkillRow, enabled: boolean) => void;
 }) {
   const [revisionId, setRevisionId] = useState<string>();
-  const queryClient = useQueryClient();
-  const canUninstall = row.hubSource && Boolean(row.skillId);
-  const hubInstalled = useSkillHubInstalled({ enabled: canUninstall });
-  // The hub list corroborates the row; when it is unavailable the row evidence stands.
-  const showUninstall =
-    canUninstall &&
-    (!hubInstalled.data || hubInstalled.data.some((item) => item.skill?.id === row.skillId));
-  const uninstall = useMutation({
-    mutationFn: async () => {
-      await skillHubApi.uninstall(row.skillId!);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: installedSkillCatalogKey }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.skillHub.installed }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills })
-      ]);
-    },
-    onSuccess: onBack
-  });
+  const showUninstall = SkillUninstall && row.hubSource && row.skillId;
   const version =
     row.versions.find(({ selections }) => selections[0]?.revisionId === revisionId) ??
     row.versions[0];
@@ -334,22 +312,8 @@ export function InstalledSkillRecord({
                   onChange={(enabled) => onEnable(row, enabled)}
                 />
               )}
-              {showUninstall && (
-                <ConfirmActionButton
-                  type="default"
-                  icon={<Trash2 size={15} aria-hidden />}
-                  disabled={uninstall.isPending}
-                  confirmationTone="danger"
-                  confirmTitle={copy('卸载「{{name}}」？', { name: row.name })}
-                  confirmLabel={copy('卸载')}
-                  confirmContent={
-                    <p>{copy('将移除本机安装的该技能及其采集记录，社区端的原技能不受影响。')}</p>
-                  }
-                  describeError={describeUninstallError}
-                  onConfirm={() => uninstall.mutateAsync()}
-                >
-                  {uninstall.isPending ? copy('卸载中…') : copy('卸载')}
-                </ConfirmActionButton>
+              {showUninstall && SkillUninstall && (
+                <SkillUninstall skillId={showUninstall} name={row.name} onBack={onBack} />
               )}
             </>
           ) : undefined

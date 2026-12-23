@@ -1,5 +1,6 @@
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { withPluginDeactivation } from '@keeco/shared/pluginUI/deactivation';
+import type { ManagedPluginSnapshot } from '@keeco/shared/pluginUI/catalogManagement';
 import {
   confirmModelServiceRemoval,
   reviewModelServiceEndpoints
@@ -24,6 +25,10 @@ export type PluginInstallControl = {
 
 export function pluginInstallActive(state: string) {
   return state === 'active' || state === 'partially_active';
+}
+
+export function pluginControlFailed(phase?: string) {
+  return phase === 'activation_failed' || phase === 'release_failed';
 }
 
 /** One row per package: the running installation, otherwise the one that can be enabled. */
@@ -54,7 +59,9 @@ export function canTogglePlugin(row: PluginInstallControl) {
 }
 
 export async function loadStandardInstall(id: string) {
-  const rows = await apiGet<PluginInstallControl[]>('/api/v1/standard-plugins/installations');
+  const rows = await apiGet<(ManagedPluginSnapshot & PluginInstallControl)[]>(
+    '/api/v1/standard-plugins/installations'
+  );
   return rows.find((row) => row.installation.id === id);
 }
 

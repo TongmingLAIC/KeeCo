@@ -59,10 +59,12 @@ function Draft({ draft, ready = false }: { draft: string | undefined; ready?: bo
 export function MobileWelcomeChoices({
   step,
   draft,
+  enterpriseName,
   go
 }: {
   step: keyof typeof options;
   draft: string | undefined;
+  enterpriseName?: string;
   go(step: 'personal' | 'model' | 'device' | 'enterprise'): void;
 }) {
   return (
@@ -78,7 +80,13 @@ export function MobileWelcomeChoices({
             <SpectrumIcon name={item.icon} fitArtwork size={28} />
             <span className="welcome-option">
               <strong>{interfaceCopy(item.label)}</strong>
-              <small>{interfaceCopy(item.detail)}</small>
+              <small>
+                {item.step === 'enterprise' && enterpriseName ? (
+                  <bdi>{enterpriseName}</bdi>
+                ) : (
+                  interfaceCopy(item.detail)
+                )}
+              </small>
               {'hint' in item && <small>{interfaceCopy(item.hint)}</small>}
             </span>
             <img src={chevron} alt="" />

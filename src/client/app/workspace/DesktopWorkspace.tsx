@@ -15,7 +15,7 @@ import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowC
 import { useAuth } from '@keeco/shared/auth';
 import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
-import { isDesktopHome } from '../desktop/isDesktopHome';
+import { isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { menuAccountKey, rememberLastPage } from './menu/preferences';
 import { registryForScopes, type MenuRegistry } from './menu/registry';
 import {
@@ -31,7 +31,7 @@ import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { MaterialsMobileHead, MaterialsNavigation, MaterialHistory } from './MaterialsNavigation';
-import { fileSections, materialSection } from './materialSections';
+import { filePanel, fileSections, materialSection } from './materialSections';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
@@ -245,7 +245,9 @@ function SurfacePanel({
   const home = surface.id === 'home';
   const section = area && materialSection(surface.location.pathname, surface.location.search);
   const fileChrome =
-    area === 'files' && !compactViewport && fileSections.some((item) => item.key === section);
+    area === 'files' &&
+    !compactViewport &&
+    fileSections.some((item) => item.key === section && !filePanel(item.key)?.navigationGroups);
   const showing = active || visible;
   const [overlay, setOverlay] = useState({ showing, generation: 0 });
   if (overlay.showing !== showing) {

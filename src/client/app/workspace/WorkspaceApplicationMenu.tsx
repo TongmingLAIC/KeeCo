@@ -1,14 +1,6 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { Button, KeeCoLogo, Modal } from '@keeco/components/basic';
-import {
-  ArrowDownToLine,
-  ChevronRight,
-  LayoutGrid,
-  Monitor,
-  Smartphone,
-  TriangleAlert
-} from 'lucide-react';
+import { ArrowDownToLine, ChevronRight, LayoutGrid, Monitor, Smartphone } from 'lucide-react';
 import { MobileDownloadCode } from '../components/MobileDownloadCode';
 import {
   SidebarMenuButton,
@@ -16,12 +8,11 @@ import {
 } from '@keeco/components/advanced/SidebarNavigation';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { installerKey, type DesktopDownload } from '../../shared/host/desktopDownloads';
 import {
-  mobileInstallerUrl,
-  installerKey,
-  type DesktopDownload
-} from '../../shared/host/desktopDownloads';
-import type { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
+  useApplicationDownloads,
+  type ApplicationDownloads
+} from '../../shared/host/useApplicationDownloads';
 import {
   downloadArchLabel,
   DownloadPlatformIcon,
@@ -30,21 +21,18 @@ import {
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { AccountSubmenu } from './AccountSubmenu';
 
-type Catalog = ReturnType<typeof useApplicationDownloads>;
 type Selection = DesktopDownload | { platform: 'android' | 'ios'; url: string };
 
 export function WorkspaceApplicationMenu({
-  catalog,
-  onPreview,
   onShow
 }: {
-  catalog: Catalog;
-  onPreview: () => void;
-  onShow: () => void;
+  onShow?: (catalog: ApplicationDownloads) => void;
 }) {
   useInterfaceLanguage();
   const compact = useMobileForm();
   const [open, setOpen] = useState(false);
+  const catalog = useApplicationDownloads();
+  if (!catalog) return null;
   return (
     <AccountSubmenu
       label={interfaceCopy('应用程序')}
@@ -56,11 +44,8 @@ export function WorkspaceApplicationMenu({
         )
       }
       open={open}
-      onActivate={compact ? undefined : onShow}
-      onOpenChange={(next) => {
-        if (next) onPreview();
-        setOpen(next);
-      }}
+      onActivate={compact || !onShow ? undefined : () => onShow(catalog)}
+      onOpenChange={setOpen}
     >
       <PlatformMenu catalog={catalog} />
     </AccountSubmenu>
@@ -71,13 +56,12 @@ export function ApplicationDownloadDialog({
   catalog,
   onClose
 }: {
-  catalog: Catalog;
+  catalog: ApplicationDownloads;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
   const [selected, setSelected] = useState<Selection | null>(null);
   const restoreTarget = useRef<string | null>(null);
-  const unavailable = catalog.failed && !catalog.publisher;
   const title = !selected
     ? interfaceCopy('应用程序')
     : 'arch' in selected
@@ -87,23 +71,13 @@ export function ApplicationDownloadDialog({
     <Modal
       open
       centered
-      overlaySize={unavailable || selected ? 'compact' : 'navigation'}
+      overlaySize={selected ? 'compact' : 'navigation'}
       title={title}
-      headerHidden={unavailable}
-      className={unavailable ? 'workspace-download-error' : 'workspace-download-dialog'}
+      className="workspace-download-dialog"
       footer={null}
       onCancel={onClose}
     >
-      {unavailable ? (
-        <div role="alert">
-          <TriangleAlert aria-hidden size={20} />
-          <h2>{interfaceCopy('无法获取下载链接')}</h2>
-          <p>{interfaceCopy('请确认网络连接后重试。')}</p>
-          <Button type="primary" onClick={catalog.retry}>
-            {interfaceCopy('重试')}
-          </Button>
-        </div>
-      ) : selected ? (
+      {selected ? (
         <div className="workspace-download-details">
           <p>
             {'arch' in selected
@@ -164,43 +138,18 @@ function PlatformMenu({
   catalog,
   onSelect
 }: {
-  catalog: Catalog;
+  catalog: ApplicationDownloads;
   onSelect?: (item: Selection) => void;
 }) {
-  const { publisher, downloads, loading, failed, retry } = catalog;
+  const { downloads, mobile } = catalog;
   const [active, setActive] = useState<'android' | 'ios' | null>(null);
   return (
     <>
-      {loading && (
-        <StatusNotice as="p" tone="loading" className="workspace-download-status" role="status">
-          {interfaceCopy('正在获取可用版本…')}
-        </StatusNotice>
-      )}
-      {failed && (
-        <>
-          <StatusNotice as="p" tone="warning" className="workspace-download-status" role="alert">
-            {interfaceCopy('暂时无法获取下载链接。')}
-          </StatusNotice>
-          <SidebarMenuButton
-            role="menuitem"
-            onClick={(event) => {
-              event.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus();
-              retry();
-            }}
-          >
-            {interfaceCopy('重试')}
-          </SidebarMenuButton>
-        </>
-      )}
       {(onSelect
         ? (['darwin', 'win32', 'linux'] as const)
         : (['win32', 'darwin', 'linux'] as const)
       ).map((platform) => {
         const packages = downloads.filter((item) => item.platform === platform);
-        if (!packages.length && !loading && !failed)
-          return (
-            <UnavailablePlatform key={platform} platform={platform} dialog={Boolean(onSelect)} />
-          );
         return packages.map((item) => {
           const name = `${downloadPlatformNames[platform]} ${downloadArchLabel(item)}`;
           return (
@@ -236,11 +185,8 @@ function PlatformMenu({
       })}
       {(onSelect ? (['ios', 'android'] as const) : (['android', 'ios'] as const)).map(
         (platform) => {
-          const url = publisher && mobileInstallerUrl(publisher, platform);
-          if (!url)
-            return !publisher && (loading || failed) ? null : (
-              <UnavailablePlatform key={platform} platform={platform} dialog={Boolean(onSelect)} />
-            );
+          const url = mobile[platform];
+          if (!url) return null;
           return (
             <AccountSubmenu
               key={platform}
@@ -268,26 +214,5 @@ function PlatformMenu({
         }
       )}
     </>
-  );
-}
-
-function UnavailablePlatform({
-  platform,
-  dialog
-}: {
-  platform: keyof typeof downloadPlatformNames;
-  dialog: boolean;
-}) {
-  const Icon = platform === 'android' || platform === 'ios' ? Smartphone : Monitor;
-  return (
-    <SidebarMenuButton role="menuitem" disabled>
-      {dialog ? (
-        <Icon size={18} aria-hidden />
-      ) : (
-        <DownloadPlatformIcon platform={platform} className="workspace-download-platform-icon" />
-      )}
-      <span>{downloadPlatformNames[platform]}</span>
-      <small className="workspace-download-unavailable">{interfaceCopy('暂未提供')}</small>
-    </SidebarMenuButton>
   );
 }

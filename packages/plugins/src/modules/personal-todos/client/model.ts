@@ -83,7 +83,7 @@ export function todoWhen(details: TodoDetails, now = new Date()) {
   return [prefix, clock].filter(Boolean).join(' ');
 }
 const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-export function todoRepeatLabel(details: TodoDetails) {
+export function todoRepeatLabel(details: Pick<TodoDetails, 'recurrence'>) {
   const rule = details.recurrence;
   if (!rule) return '';
   const weekday =

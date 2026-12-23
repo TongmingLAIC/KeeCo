@@ -156,3 +156,76 @@ it('opens a diagnostic at the specified root step even when a child has the same
   expect(info.getByText('deadline_exceeded')).toBeTruthy();
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
+
+it('combines module and failure filters and distinguishes a requested revision from completion', async () => {
+  const page: MonitorTimeline = {
+    runId,
+    sessionId,
+    createdAt: startedAt,
+    steps: [
+      { id: 'before', phase: 'model', startedAt, runId, status: 'succeeded' },
+      {
+        id: 'review',
+        phase: 'decision',
+        startedAt,
+        runId,
+        harness: {
+          version: 1,
+          domain: 'verification',
+          outcome: 'blocked',
+          guidance: 'revise-report'
+        },
+        decision: {
+          point: 'goal.completion.review',
+          provider: 'llm',
+          status: 'applied',
+          disposition: 'adopted',
+          verdict: 'revise'
+        }
+      },
+      {
+        id: 'memory',
+        phase: 'tool',
+        startedAt,
+        runId,
+        name: 'memory.write',
+        status: 'failed',
+        errorCode: 'memory_conflict',
+        harness: { version: 1, domain: 'memory', outcome: 'blocked', guidance: 'reread-memory' }
+      }
+    ]
+  };
+  vi.mocked(apiQuery).mockResolvedValueOnce(page);
+  function ReviewTrace() {
+    return (
+      <TimelineBody
+        scopeKey="owner"
+        runId={runId}
+        sessionId={sessionId}
+        timeline={useMonitorTimeline('owner', runId, false)}
+      />
+    );
+  }
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewTrace />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  const info = within(await screen.findByRole('complementary'));
+  fireEvent.click(screen.getByRole('button', { name: '异常' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: '全部模块' }));
+  fireEvent.click(await screen.findByText('目标验收 · 1 步'));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(info.getByText('第 2 步')).toBeTruthy();
+  expect(info.getByText('目标独立复核')).toBeTruthy();
+  expect(info.getByText('复核结论')).toBeTruthy();
+  expect(info.getByText('需要修正')).toBeTruthy();
+  expect(info.getByText('决策状态').nextElementSibling?.textContent).toBe('已应用');
+  expect(info.getByText(/对照原目标和证据修正结果/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '工具' }));
+  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+});

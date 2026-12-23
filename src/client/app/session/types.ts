@@ -1,3 +1,5 @@
+import type { SessionLifecycle } from '@keeco/shared/pluginUI/sessionHistory';
+export type { SessionLifecycle, SessionSummary } from '@keeco/shared/pluginUI/sessionHistory';
 /**
  * 统一 Session — browser-side wire types.
  *
@@ -10,28 +12,6 @@
  */
 
 // ---- Session lifecycle ------------------------------------------------------------
-
-export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
-
-export interface SessionSummary {
-  preview?: string;
-  inputPreview?: string;
-  scheduledTask?: boolean;
-  scheduledAt?: string;
-  scheduledTaskId?: string;
-  scheduledTaskName?: string;
-  liveRun?: { runId: string; status: string } | null;
-  externalAgent?: import('@keeco/contracts').NativeAgentSource;
-  externalHistoryOnly?: boolean;
-  projectId?: string | null;
-  id: string;
-  title: string;
-  lifecycle: SessionLifecycle;
-  revision: number;
-  mainRunId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface SessionGoalView {
   attention?: import('@keeco/contracts').SessionGoalAttention | null;
@@ -259,41 +239,7 @@ export type SessionStreamEnvelope =
 
 // ---- Surfaces (GenUI, contracts sessionSurfaceSchema) ------------------------------
 
-export type SurfaceComponent =
-  | { component: 'intent_suggestion'; suggestionId: string }
-  | { component: 'web_search'; engine: 'baidu'; query: string }
-  | { component: 'a2ui'; jsonl: string }
-  | { component: 'text'; text: string }
-  | { component: 'table'; columns: string[]; rows: unknown[][] }
-  | { component: 'metric'; label: string; value: string | number | boolean; unit?: string }
-  | {
-      component: 'chart';
-      chartKind: 'line' | 'bar' | 'pie';
-      series: { name: string; points: { x: number; y: number }[] }[];
-    }
-  | {
-      component: 'form';
-      fields: {
-        key: string;
-        label: string;
-        i18n?: import('@keeco/contracts').AssetI18n;
-        input: 'text' | 'textarea' | 'number' | 'select' | 'multiselect';
-        required?: boolean;
-        placeholder?: string;
-        help?: string;
-        options?: (
-          string | { value: string; label: string; i18n?: import('@keeco/contracts').AssetI18n }
-        )[];
-        initialValue?: unknown;
-      }[];
-    }
-  | {
-      component: 'version_compare';
-      resourceId?: string;
-      baseVersionRef: string;
-      headVersionRef: string;
-    }
-  | { component: 'unknown'; raw: Record<string, unknown> };
+export type SurfaceComponent = import('@keeco/contracts').SurfaceComponent;
 
 export interface SurfaceAdmittedAction {
   actionKey: string;
@@ -346,15 +292,7 @@ export interface SessionAttachmentRef {
  * 持久化；这里持有的条目等待随下一次补充（steer）进入模型——那是标注
  * 到模型的唯一路径。targetName 仅供本地展示，不进线。
  */
-export interface SessionTargetAnnotationMark {
-  resourceId: string;
-  targetRef: string;
-  observationId: string;
-  revision: number;
-  transformRevision?: number;
-  note?: string;
-  targetName?: string;
-}
+export type { SessionTargetAnnotationMark } from '@keeco/shared/pluginUI/sessionTarget';
 
 export type { SessionPluginSelection } from '@keeco/contracts';
 

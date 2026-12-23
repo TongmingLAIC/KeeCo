@@ -1,3 +1,5 @@
+import { skillEditors } from '@keeco/shared/pluginUI/skillEditors';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { ChevronRight, TriangleAlert, Zap } from 'lucide-react';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
@@ -15,13 +17,7 @@ import {
 } from '@keeco/components/basic';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
-import { tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
-import {
-  useRevokeTenantSkillRevision,
-  useTenantSkillRevision
-} from '@keeco/plugins/skills/client/hooks/skills';
-import { SkillProfileEditor } from '@keeco/plugins/skills/client/SkillProfileEditor';
-import { SkillRevisionEditorModal } from '@keeco/plugins/skills/client/SkillRevisionEditorModal';
+
 import {
   type ApiError,
   type SkillManifestView,
@@ -46,6 +42,9 @@ import {
 } from './skillCatalog';
 
 export default function SkillDetail({ skillId, onBack }: { skillId: string; onBack: () => void }) {
+  if (!skillEditors) return <UnavailableSurface />;
+  const { tenantSkillsApi } = skillEditors;
+
   const display = useAssetDisplay();
   const query = useQuery<TenantSkillView, ApiError>({
     queryKey: [...queryKeys.tenantSkills.skills, 'detail', skillId],
@@ -87,6 +86,15 @@ export default function SkillDetail({ skillId, onBack }: { skillId: string; onBa
 }
 
 function SkillContent({ skill, onBack }: { skill: TenantSkillView; onBack: () => void }) {
+  if (!skillEditors) return <UnavailableSurface />;
+  const {
+    useRevokeTenantSkillRevision,
+    tenantSkillsApi,
+    useTenantSkillRevision,
+    SkillRevisionEditorModal,
+    SkillProfileEditor
+  } = skillEditors;
+
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -472,6 +480,9 @@ function SkillReader({
   filePath: string | null;
   selectFile: (path: string) => void;
 }) {
+  if (!skillEditors) return <UnavailableSurface />;
+  const { tenantSkillsApi } = skillEditors;
+
   const files = skillFiles(manifest);
   const selected = filePath === null ? files[0] : files.find((f) => f.path === filePath);
   const digest = selected?.digest;

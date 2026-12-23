@@ -193,7 +193,7 @@ export function LocalFilesBrowser() {
         emptyText={
           host
             ? interfaceCopy('选择此电脑上的文件夹以浏览其中的文件。')
-            : interfaceCopy('请在 Mac 或 Windows 桌面版中打开本机文件。')
+            : interfaceCopy('请在桌面版中打开本机文件。')
         }
         emptyActions={
           host &&
@@ -301,6 +301,12 @@ export function LocalFilesBrowser() {
             compare(left, right)
         )
     : entries;
+  const systemAction = (name: string) =>
+    folder.trusted &&
+    host.supportsDocumentOpen !== false &&
+    entries.some((entry) => entry.name === name && entry.kind === 'document')
+      ? interfaceCopy('在系统中打开')
+      : interfaceCopy('在系统中定位文件');
   const openSystem = (name: string) =>
     void run(async () => {
       const result = await host.open(folder.token, [...folder.parts, name]);
@@ -408,9 +414,14 @@ export function LocalFilesBrowser() {
                   onBack={closePreview}
                   meta={[folder.name, ...visiblePreview.parts].join(' / ')}
                   actions={
-                    <Button onClick={() => openSystem(visiblePreview.name)}>
-                      {interfaceCopy('在系统中打开')}
-                    </Button>
+                    <>
+                      <Button onClick={() => previewFile(visiblePreview.name)}>
+                        {interfaceCopy('重新读取文件')}
+                      </Button>
+                      <Button disabled={busy} onClick={() => openSystem(visiblePreview.name)}>
+                        {systemAction(visiblePreview.name)}
+                      </Button>
+                    </>
                   }
                 />
                 {resultNotice}
@@ -504,7 +515,7 @@ export function LocalFilesBrowser() {
             return [
               {
                 key: 'system-open',
-                label: interfaceCopy('在系统中打开'),
+                label: systemAction(item.name),
                 disabled: busy,
                 onClick: () => openSystem(item.name)
               }
@@ -583,7 +594,11 @@ export function LocalFilesBrowser() {
           if (!busy && trustRequest === folder.token && !folder.trusted) changeTrust(true);
         }}
       >
-        <p>{interfaceCopy('仅浏览可查看文件名和定位文件。信任后可打开原文件。')}</p>
+        <p>
+          {interfaceCopy(
+            '仅浏览可预览和定位文件。信任后，还可用默认应用打开原文件，并在确认后新建文件夹。'
+          )}
+        </p>
         <p>
           {interfaceCopy('所选目录')}{' '}
           <strong>{[folder.parentName, folder.name].filter(Boolean).join(' / ')}</strong>

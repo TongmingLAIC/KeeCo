@@ -1,5 +1,7 @@
+import { officeVersion, savedRevision } from './officeVersions';
 import { App } from '@keeco/components/basic';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { officeTypingDraft, editingSheetCell, type Draft } from './officeTypingDraft';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -16,10 +18,11 @@ import {
   type OfficeOperation,
   type OfficeProposalSummary
 } from '@keeco/shared/api/types/office';
-import { useEditorDraft } from './editorDraftStorage';
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
 import { officeFailureMessage } from './officeFailureMessage';
 import { stageWordCommands, wordSegmentCommand } from './officeWordEditing';
+import { useOfficeWriter } from './OfficeWritingFeedback';
 import {
   sheetCellInputValue,
   sheetColumnName,
@@ -34,12 +37,6 @@ export interface OfficeSource {
   name: string;
 }
 type Pending = { operation: OfficeOperation; input: Record<string, unknown>; key: string };
-type Draft = {
-  staged: Record<string, OfficeCommand[]>;
-  values: Record<string, string>;
-  formulaClears?: string[];
-};
-
 function cascadeNoticeText(
   entries: NonNullable<NonNullable<OfficeDocument['result']>['sheetDeletionCascade']>
 ): string {
@@ -90,6 +87,8 @@ function canStageDuringSave(
     if (key.startsWith('range-format:')) return types(['setRangeStyle']);
     if (key.startsWith('paste:')) return types(['setRangeValues']);
   }
+  if (format === 'pptx' && key.startsWith('text:'))
+    return types(['replaceTextRange', 'setTextBody']);
   if (isSourceDocumentFormat(format) && key === 'source-window' && !partialSource)
     return types(['patchSourceRange']);
   return false;
@@ -336,8 +335,7 @@ function cellValueCommands(
   ];
 }
 
-/** Shared human/agent edit session. Only the native plugin commits bytes;
- * drafts stay attached to the inspected baseline until explicitly saved. */
+/** Only the native plugin commits bytes. */
 export function useOfficeSession(source: OfficeSource) {
   const { modal } = App.useApp();
   const { store, error: recoveryError } = useEditorDraft<RecoveryDraft>();
@@ -349,6 +347,17 @@ export function useOfficeSession(source: OfficeSource) {
   >(undefined);
   const recoverySourceWindow = useRef<OfficeDocument | undefined>(undefined);
   const [document, setDocument] = useState<OfficeDocument>();
+  const activeWriter = useOfficeWriter(document?.documentId);
+  const writer =
+    activeWriter?.format && activeWriter.format !== document?.format ? undefined : activeWriter;
+  const activeRun = useRef(writer?.runId);
+  activeRun.current = writer?.runId;
+  const [autoSave, setAutoSave] = useState(true);
+  const typingRun = useRef<{ id: string; lastTyped: number; blocked?: boolean } | undefined>(
+    undefined
+  );
+  const [composing, setComposing] = useState(false);
+  const composition = useRef<{ refresh: boolean } | undefined>(undefined);
   const [staged, setStaged] = useState<Record<string, OfficeCommand[]>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [formulaClears, setFormulaClears] = useState<string[] | undefined>(undefined);
@@ -503,6 +512,7 @@ export function useOfficeSession(source: OfficeSource) {
       };
       current.current = view;
       dirtyRef.current = Object.values(resumed.staged).some((commands) => commands.length > 0);
+      if (!dirtyRef.current) typingRun.current = undefined;
       setDocument(view);
       setStaged(resumed.staged);
       setValues(resumed.values);
@@ -557,6 +567,24 @@ export function useOfficeSession(source: OfficeSource) {
       return;
     }
     const requestGeneration = ++generation.current;
+    if (openIdentity.current.id && openIdentity.current.id !== id) {
+      persistDraft();
+      current.current = undefined;
+      draft.current = { staged: {}, values: {} };
+      dirtyRef.current = false;
+      pending.current = undefined;
+      acknowledged.current = undefined;
+      inFlightEdits.current = { staged: {}, values: {} };
+      committingCommands.current = undefined;
+      requestLock.current = false;
+      activeOperation.current = undefined;
+      setDocument(undefined);
+      setStaged({});
+      setValues({});
+      setProposals([]);
+      setBusy('');
+    }
+    typingRun.current = undefined;
     refreshOwner.current = undefined;
     setRefreshing(false);
     setRefreshError('');
@@ -583,6 +611,7 @@ export function useOfficeSession(source: OfficeSource) {
       // that receipt as the current editable model after a save or a reopen.
       const view = await invokeOffice('inspect', { documentId: opened.documentId });
       if (!active || generation.current !== requestGeneration) return;
+      if (view.documentId !== opened.documentId) throw new Error('office_document_changed');
       const recoveredDraft = store.read(`office:${view.documentId}`);
       if (recoveredDraft) {
         const { baseline, draft: savedDraft } = recoveredDraft;
@@ -646,9 +675,82 @@ export function useOfficeSession(source: OfficeSource) {
     };
   }, [source.attachmentId, source.documentId, retry, accept, store, persistDraft]);
 
+  const rebaseDraft = useCallback(
+    (baseline: OfficeDocument, view: OfficeDocument) => {
+      if (typingRun.current?.blocked) return;
+      const next =
+        typingRun.current &&
+        typingRun.current.id === activeRun.current &&
+        view.version > baseline.version
+          ? officeTypingDraft(baseline, draft.current, view)
+          : undefined;
+      if (next && !next.conflict) {
+        accept(view, next.draft);
+        if (dirtyRef.current) draftPast.current = [{ staged: {}, values: {} }];
+        return;
+      }
+      if (typingRun.current) typingRun.current.blocked = true;
+      setConflict(true);
+      setError(next?.conflict ?? '服务器内容已有更新，本地草稿和原始版本已保留，请核对后继续。');
+    },
+    [accept]
+  );
+
+  const acceptSaved = useCallback(
+    async (receipt: OfficeDocument, latest: OfficeDocument) => {
+      if (
+        latest.documentId !== receipt.documentId ||
+        latest.version < receipt.version ||
+        (latest.version === receipt.version && latest.digest !== receipt.digest)
+      )
+        throw new Error('刚保存的内容尚未载入，请稍后重试。');
+      let view = latest;
+      // Keystrokes entered during a save belong to the acknowledged version. A newer
+      // agent revision must pass the same checks as an ordinary refresh.
+      if (
+        (latest.format === 'docx' || typingRun.current) &&
+        latest.version > receipt.version &&
+        Object.keys(inFlightEdits.current.staged).length
+      ) {
+        view = await invokeOffice('inspect', {
+          documentId: receipt.documentId,
+          targetVersion: receipt.version
+        });
+        if (
+          view.documentId !== receipt.documentId ||
+          view.version !== receipt.version ||
+          view.digest !== receipt.digest
+        )
+          throw new Error('刚保存的内容尚未载入，请稍后重试。');
+      }
+      if (!mounted.current || acknowledged.current !== receipt) return;
+      let resumed = inFlightEdits.current;
+      if (view.format === 'pptx' && typingRun.current && Object.keys(resumed.staged).length) {
+        // The next range and expected text refer to the acknowledged shape, not
+        // the pre-save version still on screen as the user continued typing.
+        const rebound = officeTypingDraft(view, resumed);
+        if (!rebound || rebound.missing) throw new Error('无法确认文本框位置，草稿已保留。');
+        resumed = rebound.draft;
+      }
+      inFlightEdits.current = { staged: {}, values: {} };
+      accept(view, resumed);
+      if (view !== latest) {
+        if (dirtyRef.current) rebaseDraft(view, latest);
+        else accept(latest);
+      }
+    },
+    [accept, rebaseDraft]
+  );
+
   const refresh = useCallback(async () => {
     const baseline = current.current;
     if (!baseline || requestLock.current || pending.current) return;
+    const deferForComposition = () => {
+      if (!composition.current) return false;
+      composition.current.refresh = true;
+      return true;
+    };
+    if (deferForComposition()) return;
     const requestGeneration = generation.current;
     const owner = {};
     refreshOwner.current = owner;
@@ -659,26 +761,22 @@ export function useOfficeSession(source: OfficeSource) {
         !mounted.current ||
         generation.current !== requestGeneration ||
         refreshOwner.current !== owner ||
+        current.current?.documentId !== baseline.documentId ||
         current.current?.version !== baseline.version ||
         requestLock.current
       )
         return;
+      if (view.documentId !== baseline.documentId) throw new Error('office_document_changed');
       setRefreshError('');
+      if (deferForComposition()) return;
       if (acknowledged.current) {
-        if (view.version < acknowledged.current.version) {
-          throw new Error('刚保存的内容尚未载入，请稍后重试。');
-        }
-        const resumed = inFlightEdits.current;
-        inFlightEdits.current = { staged: {}, values: {} };
-        accept(view, resumed);
+        await acceptSaved(acknowledged.current, view);
         return;
       }
       if (view.version < baseline.version) return;
       if (view.version !== baseline.version || view.digest !== baseline.digest) {
-        if (dirtyRef.current) {
-          setConflict(true);
-          setError('服务器内容已有更新，本地草稿和原始版本已保留，请核对后继续。');
-        } else accept(view);
+        if (dirtyRef.current) rebaseDraft(baseline, view);
+        else accept(view);
       }
     } catch (reason) {
       if (
@@ -696,9 +794,10 @@ export function useOfficeSession(source: OfficeSource) {
       )
         setRefreshing(false);
     }
-  }, [accept]);
+  }, [accept, acceptSaved, rebaseDraft]);
 
   // Proposals are discovered while an agent is working; no reopen required.
+  const pollVersion = writer ? undefined : document?.version;
   useEffect(() => {
     if (!document) return;
     let active = true,
@@ -742,7 +841,7 @@ export function useOfficeSession(source: OfficeSource) {
       window.document.removeEventListener('visibilitychange', poll);
       window.removeEventListener('office-document-updated', onDocumentUpdated);
     };
-  }, [document?.documentId, document?.version, refresh]);
+  }, [document?.documentId, pollVersion, refresh]);
 
   const stage = (
     key: string,
@@ -822,6 +921,10 @@ export function useOfficeSession(source: OfficeSource) {
     };
     const next = applyStage(draft.current);
     const nextDirty = Object.values(next.staged).some((items) => items.length > 0);
+    if (!wasDirty)
+      typingRun.current = writer ? { id: writer.runId, lastTyped: Date.now() } : undefined;
+    if (!nextDirty && !editingDuringSave) typingRun.current = undefined;
+    if (typingRun.current) typingRun.current.lastTyped = Date.now();
     if (isSourceDocumentFormat(current.current?.format)) {
       if (!wasDirty && nextDirty && current.current)
         stagedSourceBaseline.current = {
@@ -916,6 +1019,20 @@ export function useOfficeSession(source: OfficeSource) {
         pending.current)
     )
       return Promise.resolve(false);
+    if (writer && baseline.format === 'pptx' && !expected) {
+      if (
+        key.startsWith('text:') &&
+        typeof value === 'string' &&
+        canStageDuringSave('pptx', key, commands, false)
+      ) {
+        stage(key, commands, value);
+        return;
+      }
+      if (dirtyRef.current) {
+        if (requestLock.current || pending.current) return Promise.resolve(false);
+        return run('transact', { commands });
+      }
+    }
     draft.current = {
       staged: { ...draft.current.staged, [key]: commands },
       values: { ...draft.current.values, ...(value === undefined ? {} : { [key]: value }) }
@@ -942,6 +1059,7 @@ export function useOfficeSession(source: OfficeSource) {
         },
         key: createClientCorrelationToken()
       });
+      if (current.current?.documentId !== baseline.documentId) return false;
       if (!saved && !pending.current) {
         setStaged((previous) => ({ ...previous, [key]: commands }));
         dirtyRef.current = true;
@@ -963,7 +1081,12 @@ export function useOfficeSession(source: OfficeSource) {
 
   const execute = async (request: Pending): Promise<boolean> => {
     if (requestLock.current) return false;
-    const priorVersion = current.current?.version;
+    const baseline = current.current;
+    if (!baseline || request.input.documentId !== baseline.documentId) return false;
+    const requestGeneration = generation.current;
+    let priorVersion = baseline?.version;
+    let editConflict: string | undefined;
+    const submitted = typingRun.current ? Object.values(draft.current.staged).flat() : [];
     const resumingPending = pending.current?.key === request.key;
     requestLock.current = true;
     activeOperation.current = request.operation;
@@ -986,19 +1109,84 @@ export function useOfficeSession(source: OfficeSource) {
     setError('');
     setLayoutNotice('');
     try {
+      const submit = async () => {
+        try {
+          return await invokeOffice(request.operation, request.input, request.key);
+        } catch (reason) {
+          const unknown =
+            !isDefinitiveStorageLimit(reason) &&
+            (!(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500);
+          if (!unknown || requestGeneration !== generation.current) throw reason;
+          // The same persisted receipt resolves a lost response without duplicating the edit.
+          return invokeOffice(request.operation, request.input, request.key);
+        }
+      };
       let result: OfficeDocument;
       try {
-        result = await invokeOffice(request.operation, request.input, request.key);
+        result = await submit();
       } catch (reason) {
-        const unknown =
-          !isDefinitiveStorageLimit(reason) &&
-          (!(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500);
-        if (!unknown) throw reason;
-        // The same persisted receipt resolves a lost response without duplicating the edit.
-        result = await invokeOffice(request.operation, request.input, request.key);
+        if (
+          !(reason instanceof ApiError) ||
+          reason.status !== 409 ||
+          apiProblemCode(reason) !== 'version_conflict' ||
+          !typingRun.current ||
+          typingRun.current.blocked ||
+          typingRun.current.id !== activeRun.current ||
+          request.operation !== 'transact' ||
+          !Array.isArray(request.input.commands) ||
+          request.input.commands.length !== submitted.length ||
+          !request.input.commands.every((command, index) => command === submitted[index])
+        )
+          throw reason;
+        const latest = await invokeOffice('inspect', { documentId: baseline.documentId }).catch(
+          () => undefined
+        );
+        if (
+          !latest ||
+          latest.version <= baseline.version ||
+          typingRun.current?.id !== activeRun.current ||
+          !mounted.current ||
+          requestGeneration !== generation.current ||
+          baseline !== current.current
+        )
+          throw reason;
+        const next = officeTypingDraft(baseline, draft.current, latest);
+        editConflict = next?.conflict;
+        if (!next || next.conflict) throw reason;
+        // A rejected transaction committed nothing. Rebase the draft including
+        // any keystrokes entered during the first attempt, exactly once.
+        const commands = Object.values(next.draft.staged).flat();
+        inFlightEdits.current = { staged: {}, values: {} };
+        if (!commands.length) {
+          pending.current = undefined;
+          accept(latest);
+          return true;
+        }
+        priorVersion = latest.version;
+        request = {
+          operation: 'transact',
+          input: {
+            ...request.input,
+            commands,
+            baseVersion: latest.version,
+            baseDigest: latest.digest
+          },
+          key: createClientCorrelationToken()
+        };
+        pending.current = request;
+        committingCommands.current = commands;
+        current.current = latest;
+        setDocument(latest);
+        draftPast.current = [{ staged: {}, values: {} }];
+        draftFuture.current = [];
+        restoreDraft(next.draft);
+        result = await submit();
       }
       // Once acknowledged, never retry the mutation merely because a later
       // inspect/download failed. It already has an immutable receipt.
+      if (generation.current !== requestGeneration) return false;
+      if (result.documentId !== request.input.documentId)
+        throw new Error('office_document_changed');
       pending.current = undefined;
       if (request.operation === 'export') {
         if (!result.attachmentId) throw new Error('导出未返回可下载附件。');
@@ -1009,7 +1197,9 @@ export function useOfficeSession(source: OfficeSource) {
           result.version > priorVersion &&
           ['transact', 'compose', 'confirm', 'updateoutline'].includes(request.operation)
         ) {
-          undoVersions.current = [...undoVersions.current.slice(-49), priorVersion];
+          const previous = savedRevision(result, officeVersion(result) - 1);
+          if (previous > 0 && undoVersions.current.at(-1) !== previous)
+            undoVersions.current = [...undoVersions.current.slice(-49), previous];
           redoVersions.current = [];
           localHistoryHead.current = result.version;
           redoHistoryHead.current = undefined;
@@ -1020,18 +1210,9 @@ export function useOfficeSession(source: OfficeSource) {
         // the full slide/block/sheet model. Never mount that partial view as the
         // editable document: it can leave the PPT canvas loading indefinitely.
         const view = await invokeOffice('inspect', { documentId: result.documentId });
-        if (
-          view.documentId !== result.documentId ||
-          view.version < result.version ||
-          (view.version === result.version && view.digest !== result.digest)
-        ) {
-          throw new Error('刚保存的内容尚未载入，请稍后重试。');
-        }
-        const resumed = inFlightEdits.current;
-        inFlightEdits.current = { staged: {}, values: {} };
-        if (mounted.current) accept(view, resumed);
+        await acceptSaved(result, view);
       }
-      if (mounted.current) {
+      if (mounted.current && generation.current === requestGeneration) {
         const stayed = result.result?.allocatedIds?.unmatched
           ?.split('\n')
           .map((name) => name.trim())
@@ -1051,7 +1232,7 @@ export function useOfficeSession(source: OfficeSource) {
       }
       return true;
     } catch (reason) {
-      if (!mounted.current) return false;
+      if (!mounted.current || generation.current !== requestGeneration) return false;
       if (acknowledged.current) {
         // The plugin already committed the edit. Keep the visible draft but
         // freeze its baseline; recovering this state performs reads only.
@@ -1066,22 +1247,25 @@ export function useOfficeSession(source: OfficeSource) {
         !isDefinitiveStorageLimit(reason) &&
         (!(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500);
       if (!ambiguous) pending.current = undefined;
+      if (isConflict && typingRun.current) typingRun.current.blocked = true;
       setConflict(isConflict);
       setUncertain(ambiguous);
       setError(
         isConflict
-          ? '这处内容存在相互冲突的修改，草稿已保留。请核对这处内容。'
+          ? (editConflict ?? '这处内容存在相互冲突的修改，草稿已保留。请核对这处内容。')
           : ambiguous
             ? '暂未能确认保存结果，修改已保留。恢复连接后可继续确认。'
             : `${officeFailureMessage(reason)}；未保存草稿已保留。`
       );
       return false;
     } finally {
-      requestLock.current = false;
-      activeOperation.current = undefined;
-      committingCommands.current = undefined;
-      persistDraft();
-      if (mounted.current) setBusy('');
+      if (generation.current === requestGeneration) {
+        requestLock.current = false;
+        activeOperation.current = undefined;
+        committingCommands.current = undefined;
+        persistDraft();
+        if (mounted.current) setBusy('');
+      }
     }
   };
 
@@ -1143,13 +1327,130 @@ export function useOfficeSession(source: OfficeSource) {
       key: createClientCorrelationToken()
     });
   };
+
+  useEffect(() => {
+    if (!writer?.documentId) return;
+    const start = (event: Event) => {
+      if (
+        !(event.target instanceof Element) ||
+        event.target
+          .closest('[data-office-document-id]')
+          ?.getAttribute('data-office-document-id') !== writer.documentId
+      )
+        return;
+      composition.current = { refresh: false };
+      setComposing(true);
+    };
+    const end = () => {
+      if (!composition.current) return;
+      const pendingRefresh = composition.current.refresh;
+      composition.current = undefined;
+      if (typingRun.current) typingRun.current.lastTyped = Date.now();
+      setComposing(false);
+      if (pendingRefresh) void refresh().catch(() => undefined);
+    };
+    window.document.addEventListener('compositionstart', start, true);
+    window.document.addEventListener('compositionend', end, true);
+    return () => {
+      window.document.removeEventListener('compositionstart', start, true);
+      window.document.removeEventListener('compositionend', end, true);
+      composition.current = undefined;
+      setComposing(false);
+    };
+  }, [writer?.documentId, refresh]);
+  const saveTyping = useEffectEvent(() => {
+    const view = current.current;
+    if (
+      !view ||
+      writer?.documentId !== view.documentId ||
+      typingRun.current?.id !== writer.runId ||
+      typingRun.current.blocked ||
+      !autoSave ||
+      !dirtyRef.current ||
+      composing ||
+      pending.current ||
+      requestLock.current ||
+      (view.format === 'xlsx' && editingSheetCell(window.document.activeElement, view.documentId))
+    )
+      return;
+    const next = officeTypingDraft(view, draft.current);
+    if (!next || next.conflict) return;
+    void run('transact');
+  });
+  useEffect(() => {
+    if (
+      !typingRun.current ||
+      !autoSave ||
+      writer?.runId !== typingRun.current.id ||
+      typingRun.current.blocked ||
+      !dirty ||
+      composing ||
+      busy ||
+      loading ||
+      error ||
+      conflict ||
+      uncertain ||
+      awaitingRefresh ||
+      recovered
+    )
+      return;
+    // Incoming revisions may refresh staged data faster than the typing delay.
+    const delay = Math.max(0, typingRun.current.lastTyped + 800 - Date.now());
+    let timer = window.setTimeout(() => saveTyping(), delay);
+    const onBlur = (event: FocusEvent) => {
+      if (!(event.target instanceof Element) || !editingSheetCell(event.target, writer?.documentId))
+        return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => saveTyping(), 100);
+    };
+    if (document?.format === 'xlsx') window.document.addEventListener('focusout', onBlur);
+    return () => {
+      window.clearTimeout(timer);
+      window.document.removeEventListener('focusout', onBlur);
+    };
+  }, [
+    autoSave,
+    document?.format,
+    writer?.runId,
+    writer?.documentId,
+    staged,
+    dirty,
+    composing,
+    busy,
+    loading,
+    error,
+    conflict,
+    uncertain,
+    awaitingRefresh,
+    recovered
+  ]);
+
   const keepDraft = async () => {
     if (!document || requestLock.current || pending.current) return;
     setLoading(true);
     try {
       const view = await invokeOffice('inspect', { documentId: document.documentId });
-      current.current = view;
-      setDocument(view);
+      if (
+        current.current?.documentId !== document.documentId ||
+        view.documentId !== document.documentId ||
+        view.version < document.version ||
+        (document.format === 'docx' && !view.result?.inspect?.blocks)
+      )
+        throw new Error('office_document_changed');
+      const next =
+        document.format === 'docx' || typingRun.current || writer
+          ? officeTypingDraft(document, draft.current, view)
+          : undefined;
+      if (next?.missing) {
+        setError(next.conflict + '请先复制草稿，再载入最新版。');
+        return;
+      }
+      typingRun.current = undefined;
+      if (next) accept(view, next.draft);
+      else {
+        current.current = view;
+        setDocument(view);
+      }
       const rebase =
         isSourceDocumentFormat(view.format) && Boolean(draft.current.staged['source-window']);
       sourceRebasePendingRef.current = rebase;
@@ -1158,7 +1459,14 @@ export function useOfficeSession(source: OfficeSource) {
       recoverySourceWindow.current = undefined;
       persistDraft();
       setConflict(false);
-      setError('已载入当前内容，你的修改已保留，可以继续编辑并保存。');
+      setError(
+        next?.conflict
+          ? next.conflict +
+              '手动保存会用草稿替换' +
+              (document.format === 'docx' ? '该段' : '上述内容') +
+              '，请先核对。'
+          : '已载入当前内容，你的修改已保留，可以继续编辑并保存。'
+      );
     } catch {
       setError('当前内容暂时无法载入，修改已保留。');
     } finally {
@@ -1181,9 +1489,13 @@ export function useOfficeSession(source: OfficeSource) {
     try {
       if (document) {
         const view = await invokeOffice('inspect', { documentId: document.documentId });
-        if (acknowledged.current && view.version < acknowledged.current.version)
-          throw new Error('尚未读到保存版本');
-        accept(view);
+        if (
+          current.current?.documentId !== document.documentId ||
+          view.documentId !== document.documentId
+        )
+          throw new Error('office_document_changed');
+        if (acknowledged.current) await acceptSaved(acknowledged.current, view);
+        else accept(view);
       }
     } catch {
       setError(
@@ -1213,11 +1525,13 @@ export function useOfficeSession(source: OfficeSource) {
       return true;
     }
     const before = current.current;
-    if (!before || before.version < 2) return false;
+    if (!before || officeVersion(before) < 2) return false;
     // A newer Agent/other-client revision is the latest operation. Never
     // jump back across it using an older local undo stack.
     const ownHead = localHistoryHead.current === before.version;
-    const target = ownHead ? undoVersions.current.at(-1) : before.version - 1;
+    const target = ownHead
+      ? undoVersions.current.at(-1)
+      : savedRevision(before, officeVersion(before) - 1);
     // An empty local stack means the previous undo already reached the oldest
     // local edit. Falling through to an untargeted undo would "undo the undo"
     // and look like a redo, so refuse instead.
@@ -1263,6 +1577,9 @@ export function useOfficeSession(source: OfficeSource) {
 
   return {
     document,
+    autoSave,
+    setAutoSave,
+    coediting: Boolean(writer),
     staged,
     values,
     dirty,
@@ -1292,7 +1609,7 @@ export function useOfficeSession(source: OfficeSource) {
       draftPast.current.length > 0 ||
       (localHistoryHead.current === document?.version
         ? undoVersions.current.length > 0
-        : Boolean(document && document.version >= 2)),
+        : Boolean(document && officeVersion(document) >= 2)),
     canRedo:
       draftFuture.current.length > 0 ||
       (redoVersions.current.length > 0 && redoHistoryHead.current === document?.version),

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
-import AutomationPage from './AutomationPage';
+import AutomationPage from '../../../../packages/plugins/src/modules/automation/client/AutomationRoute';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
 import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
 import attentionSkill from '../../../../packages/plugins/src/modules/kee/skills/attention/SKILL.md?raw';
@@ -38,7 +38,9 @@ const tenant = {
 };
 
 const peerDirectory = vi.hoisted(() => vi.fn());
-vi.mock('../session/useRemoteSessionGroups', () => ({ useRemoteSessionGroups: peerDirectory }));
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: peerDirectory
+}));
 const refetchTasks = vi.fn();
 const projectId = '01942255-7ab1-7112-8d38-8fbdb6c46512';
 vi.mock('@keeco/shared/auth', () => ({

@@ -6,7 +6,7 @@ import { Checkbox, Tabs } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import CodeEditor from '@keeco/components/advanced/CodeEditor';
 import { Check, FilePenLine, RefreshCw } from 'lucide-react';
-import { officeCodeLanguage } from '@keeco/plugins/documents/client/OfficeCodeEditor';
+import { sourceLanguage } from '@keeco/shared/domain/sourceLanguage';
 import {
   getProjectGitConflict,
   resolveProjectGitConflict
@@ -34,7 +34,7 @@ function Version({
         <div className="project-conflict-code">
           <CodeEditor
             value={value.text ?? ''}
-            language={officeCodeLanguage(path)}
+            language={sourceLanguage(path)}
             options={{
               ariaLabel: title,
               readOnly: true,

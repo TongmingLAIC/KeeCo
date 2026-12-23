@@ -8,11 +8,18 @@ import {
 import type {
   AttachmentBatch,
   AttachmentInbox,
+  AttachmentSave,
   AttachmentSource,
   DeviceAttachment,
   DeviceAttachments
 } from '@keeco/shared/pluginUI/deviceAttachments';
-import { devicePresentations } from './devicePresentations';
+import { devicePresentations } from '@keeco/shared/pluginUI/devicePresentations';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import {
+  mobileDeviceCapabilities,
+  performMobileDeviceAction
+} from '@keeco/shared/api/mobileDevice';
 
 type Picker = { kind: 'picker'; action: MobileDeviceAction; input: Record<string, unknown> };
 type Inbox = AttachmentInbox & { action: MobileDeviceAction; input?: never };
@@ -27,6 +34,7 @@ type Attachments = {
   sources: Partial<Record<AttachmentSource, Picker>>;
   inbox?: Inbox;
   batches: Partial<Record<Batch['destination'], Batch>>;
+  saves: Partial<Record<AttachmentSave['destination'], MobileDeviceAction>>;
 };
 
 const plugins = import.meta.glob<DeviceAttachments>(
@@ -38,11 +46,15 @@ const fileActions = new Set<MobileDeviceAction>(mobileDeviceFiles);
 const fileScopes: Partial<Record<MobileDeviceAction, string>> = mobileFileOperationScopes;
 
 function resolve(platform: keyof typeof deviceOwners) {
-  const result: Attachments = { sources: {}, batches: {} };
+  const result: Attachments = { sources: {}, batches: {}, saves: {} };
   for (const action of Object.keys(deviceOwners[platform]) as MobileDeviceAction[]) {
     const entry = contribution(action, platform);
     if (!entry) continue;
-    if (entry.kind === 'batch') {
+    if (entry.kind === 'save') {
+      if (result.saves[entry.destination])
+        throw new Error('Duplicate attachment destination: ' + entry.destination);
+      result.saves[entry.destination] = action;
+    } else if (entry.kind === 'batch') {
       if (fileScopes[action] !== 'attachment')
         throw new Error('Invalid attachment destination: ' + action);
       if (result.batches[entry.destination])
@@ -68,3 +80,22 @@ function resolve(platform: keyof typeof deviceOwners) {
 }
 
 export const deviceAttachments = { android: resolve('android'), ios: resolve('ios') };
+export const currentDeviceAttachments = () =>
+  androidPresentation() ? deviceAttachments.android : deviceAttachments.ios;
+
+export async function canSaveDeviceAttachment(
+  destination: AttachmentSave['destination'],
+  signal: AbortSignal
+) {
+  const action = currentDeviceAttachments().saves[destination];
+  return !!action && (await mobileDeviceCapabilities(signal)).includes(action);
+}
+
+export function saveDeviceAttachment(
+  destination: AttachmentSave['destination'],
+  attachmentId: string
+) {
+  const action = currentDeviceAttachments().saves[destination];
+  if (!action) throw new Error(interfaceCopy('手机功能不可用。'));
+  return performMobileDeviceAction(action, { attachmentId });
+}

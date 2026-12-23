@@ -21,7 +21,7 @@ import type {
   AgentSpec,
   DependencyRequirement,
   PluginBinding
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { type TenantSkillView } from '@keeco/shared/api';

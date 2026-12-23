@@ -1,3 +1,5 @@
+import { communityReview } from '@keeco/shared/pluginUI/communityReview';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
@@ -10,11 +12,7 @@ import {
   Select,
   StatusNotice
 } from '@keeco/components/basic';
-import {
-  CommunityPublishConsent,
-  canContribute,
-  useCommunityTime
-} from '@keeco/plugins/linkee-community/client';
+
 import { apiGet, apiRequest } from '@keeco/shared/api/client';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
@@ -76,6 +74,9 @@ function EnterpriseCommunityPanel({
   kind: CreatorReviewKind;
   work?: CreatorReviewDetail | undefined;
 }) {
+  if (!communityReview) return <UnavailableSurface />;
+  const { useCommunityTime, canContribute, CommunityPublishConsent } = communityReview;
+
   const { user } = useAuth();
   const now = useCommunityTime();
   const cache = useQueryClient();

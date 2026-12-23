@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { callFile, callOutputText } from './callFilePresentation';
-import { officeArtifactReceipt, officeDocumentName, presentCall } from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
+import { presentCall } from './callPresentation';
 import type { SessionItemView } from './types';
 const item = (payload: unknown): SessionItemView => ({
   itemId: 'call',
@@ -79,13 +80,18 @@ describe('file targets from call receipts', () => {
       documentId: 'saved-document',
       name: '验收清单.docx'
     });
-    expect(officeArtifactReceipt(saved)).toEqual({
+    expect(recordedTools.fileVersion(saved)).toEqual({
       resourceId: 'document:saved-document',
       versionRef: 'v1',
-      digest: 'sha256:' + 'a'.repeat(64)
+      digest: 'sha256:' + 'a'.repeat(64),
+      localFile: { documentId: 'saved-document', name: '验收清单.docx' }
     });
-    expect(officeDocumentName('saved-document', 'session', [saved])).toBe('验收清单.docx');
-    expect(officeDocumentName('saved-document', 'another-session', [saved])).toBeUndefined();
+    const edit = item({
+      tool: 'office.transact',
+      receipt: { parameters: { documentId: 'saved-document' } }
+    });
+    expect(callFile(edit, [saved])?.name).toBe('验收清单.docx');
+    expect(callFile({ ...edit, sessionId: 'another-session' }, [saved])).toBeUndefined();
     const failed = item({
       tool: 'office.create',
       status: 'succeeded',
@@ -101,7 +107,7 @@ describe('file targets from call receipts', () => {
         }
       }
     });
-    expect(officeArtifactReceipt(failed)).toBeUndefined();
+    expect(recordedTools.fileVersion(failed)).toBeUndefined();
     expect(callFile(failed, [])).toBeUndefined();
   });
   it('does not turn paths in arbitrary tool output into file links', () => {

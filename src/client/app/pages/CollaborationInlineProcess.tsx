@@ -1,3 +1,4 @@
+import { invocationDetails } from '../plugins/invocations';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -9,10 +10,7 @@ import {
   buildCollaborationProcessStream,
   type CollaborationProcessEntry
 } from './collaborationInvocationGroups';
-import {
-  CollaborationRunInvocationTrace,
-  officeGenerationActivities
-} from './CollaborationRunInvocationTrace';
+import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
 import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
 import './CollaborationInlineProcess.css';
 import { useCollaborationTypewriter } from './useCollaborationTypewriter';
@@ -100,7 +98,7 @@ export function CollaborationInlineProcess({
             <Disclosure
               key={entry.id}
               className="collaboration-tool-group"
-              open={officeGenerationActivities(entry.calls).size > 0 || undefined}
+              open={invocationDetails(entry.calls).size > 0 || undefined}
             >
               <Disclosure.Summary>
                 <Wrench size={14} aria-hidden />

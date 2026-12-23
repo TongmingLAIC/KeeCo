@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
+import { FileBytesPreviewContext } from '@keeco/shared/pluginUI/filePreviews';
+import { fileBytesPreviewFor } from '../plugins/filePreviews';
 import { ApiError } from '@keeco/shared/api/errors';
 import { SessionFileReader } from './SessionFileReader';
 import type { ArtifactReference } from './ArtifactPane';
@@ -13,7 +14,7 @@ const api = vi.hoisted(() => ({
   describeSessionResource: vi.fn(),
   readSessionResourceBlob: vi.fn(),
   readSessionResourceText: vi.fn(),
-  readSessionOfficeSnapshot: vi.fn(),
+  readSessionResourceSnapshot: vi.fn(),
   downloadSessionResource: vi.fn()
 }));
 const { openOfficePreview, useRemoteSession } = vi.hoisted(() => ({
@@ -25,8 +26,13 @@ vi.mock('./SessionAccess', async (original) => ({
   useSessionApi: () => api,
   useRemoteSession
 }));
-vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
-  useOfficePreview: () => ({ officeWorkspaceAvailable: true, openOfficePreview })
+vi.mock('@keeco/shared/pluginUI/sessionDocuments', () => ({
+  useSessionDocuments: () => ({ available: true, open: openOfficePreview })
+}));
+vi.mock('@keeco/plugins/documents/client/OfficeBytesPreview', () => ({
+  OfficeBytesPreview: ({ bytes, format }: { bytes: Uint8Array; format: string }) => (
+    <output aria-label="文档字节">{format + ':' + bytes.join(',')}</output>
+  )
 }));
 const target: RemoteSessionTarget = {
   sessionId: '019a1234-0000-7000-8000-000000000004',
@@ -55,13 +61,9 @@ function show(initial?: ArtifactReference) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <OfficePreviewContext.Provider
-        value={({ bytes, format }) => (
-          <output aria-label="文档字节">{format + ':' + bytes.join(',')}</output>
-        )}
-      >
+      <FileBytesPreviewContext.Provider value={fileBytesPreviewFor}>
         <Browse initial={initial} />
-      </OfficePreviewContext.Provider>
+      </FileBytesPreviewContext.Provider>
     </QueryClientProvider>
   );
   return client;
@@ -146,7 +148,7 @@ it('opens a versioned document listed by the paired device with no artifact in t
   );
   fireEvent.click(row);
   expect((await screen.findByLabelText('文档字节')).textContent).toBe('docx:80,75,3');
-  expect(api.readSessionOfficeSnapshot).not.toHaveBeenCalled();
+  expect(api.readSessionResourceSnapshot).not.toHaveBeenCalled();
   expect(openOfficePreview).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: '在文档区打开' })).toBeNull();
   expect(screen.queryByRole('button', { name: '继续修改' })).toBeNull();

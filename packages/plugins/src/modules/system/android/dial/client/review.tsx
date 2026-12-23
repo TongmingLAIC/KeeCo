@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/dial';
+export { default } from '../../../../../libraries/devices/dial/client/review';

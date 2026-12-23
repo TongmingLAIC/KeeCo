@@ -1,6 +1,6 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { type Reviews, plain } from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/bluetooth';
+import { type Reviews, plain } from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/bluetooth/client/review';
 export default {
   ...common,
   'bluetooth.read': {

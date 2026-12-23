@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/bluetooth';
+export { default } from '../../../../../libraries/devices/bluetooth/client/failures';

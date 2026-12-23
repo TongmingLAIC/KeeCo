@@ -1,5 +1,5 @@
-import { toModelMessageRole } from '@keeco/plugins/sessions/client/messageRole';
-import type { ValueSchema } from '@keeco/plugins/agents/client/lifecycle';
+import { toModelMessageRole } from '@keeco/shared/messageRole';
+import type { ValueSchema } from '@keeco/contracts/graph-definition';
 import type { PlatformJsonValue, WorkflowExecutionResultOutputView } from '@keeco/shared/api';
 
 const PROMPT_FIELD_CANDIDATES = [

@@ -7,10 +7,10 @@ import {
   Note,
   type Controls,
   type Value
-} from '../../../../system-shared/client/DeviceControls';
-import { Time } from '../../../../system-shared/client/Phone';
+} from '../../../../../libraries/devices/client/DeviceControls';
+import { Time } from '../../../../../libraries/devices/communication/client/Phone';
 import { mobileDeviceValues } from '@keeco/contracts/mobile-device';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 const installedStates = {
   queued: '等待系统处理',
   completed: '已安装',

@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import {
+  sheetCellBorder,
   sheetFormatPatch,
+  sheetGridBorder,
   sheetNumberFormat,
   sheetSplitValues,
   sheetDedupeRows,
@@ -977,4 +979,18 @@ it('maps Excel-only horizontal alignments to a CSS text-align value', () => {
   // fill has no CSS equivalent; undefined leaves the cell on its default.
   expect(sheetCellTextAlign('fill')).toBeUndefined();
   expect(sheetCellTextAlign(undefined)).toBeUndefined();
+});
+
+it('draws stored cell rules on their own sides and keeps the active ring beside them', () => {
+  const ruled = { border: 'thin', borderEdges: { bottom: 'thin #E1E5EA', left: 'dashed' } };
+  expect(sheetCellBorder(ruled)).toEqual({
+    borderBottom: '1px solid #E1E5EA',
+    borderLeft: '1px dashed currentColor'
+  });
+  expect(sheetCellBorder({ border: 'double' }, '#000')).toEqual({ border: '3px double #000' });
+  expect(sheetGridBorder(ruled, true, (color) => color.toLowerCase())).toEqual({
+    borderLeft: '1px dashed currentColor',
+    boxShadow: 'var(--office-active-cell-ring), inset 0px -1px 0 0 #e1e5ea'
+  });
+  expect(sheetFormatPatch(ruled)).toEqual({});
 });

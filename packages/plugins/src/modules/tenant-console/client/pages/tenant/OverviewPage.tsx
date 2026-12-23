@@ -7,14 +7,14 @@ import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { useTenantUsage, useUsersTable } from '@keeco/shared/hooks';
 import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { AnalysisRangeToolbar } from '@keeco/plugins/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar';
+import { AnalysisRangeToolbar } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar';
 import { TenantHomeAnalysis } from './TenantHomeAnalysis';
-import { HomeStaleNotice } from '@keeco/plugins/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis';
+import { HomeStaleNotice } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis';
 import {
   billingPeriodRange,
   toUsageQueryParams
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisTimeRange';
-import { useHomeRange } from '@keeco/plugins/console-ui/client/pages/shared/analysis/useHomeRange';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisTimeRange';
+import { useHomeRange } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/useHomeRange';
 
 const title = '企业总览';
 const description = '查看本企业的模型调用、Token 与成本概况。';

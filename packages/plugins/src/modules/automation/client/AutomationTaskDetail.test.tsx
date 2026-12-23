@@ -173,7 +173,7 @@ it('shows why a recent run failed, matching the desktop run table', () => {
 it('shows when a change-triggered task last checked its source', () => {
   const checkedAt = '2026-12-20T01:30:00.000Z';
   const { container } = show({
-    frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+    frequency: { kind: 'change', source: 'feishu', time: '09:00', timezone: 'Asia/Shanghai' },
     observation: { status: 'waiting', checkedAt }
   });
   // A change task's "下次执行" only says it is waiting on the source; the engine

@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/MessageReceipt';
+export { default } from '../../../../../libraries/devices/sms/client/MessageReceipt';

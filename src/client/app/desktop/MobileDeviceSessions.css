@@ -11,15 +11,18 @@
 .mobile-peer-project .sess-project-trigger > span {
   white-space: normal;
 }
-.mobile-device-sessions .mobile-peer-projects {
+.mobile-peer-project .mobile-peer-projects {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   color: var(--keeco-mobile-accent);
   text-decoration: none;
 }
-.mobile-session-home:has(> .mobile-remote-list) {
-  background: var(--keeco-mobile-canvas);
+.mobile-home-recents > header .mobile-directory-open {
+  margin-inline-start: auto;
+}
+.mobile-home-recents > header .mobile-directory-open + .mobile-home-select {
+  margin-inline-start: 0;
 }
 .mobile-home-list.mobile-remote-list {
   padding-top: 10px;
@@ -28,13 +31,14 @@
 .mobile-session-home:has(> .mobile-peer-navigation, > .mobile-home-composer) > .mobile-remote-list {
   padding-bottom: var(--keeco-space-3);
 }
+.mobile-remote-list .mobile-home-overview,
 .mobile-remote-list .mobile-device-sessions {
   min-height: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-3);
 }
-.mobile-device-sessions .mobile-peer-summary {
+.mobile-peer-summary {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);

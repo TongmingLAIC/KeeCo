@@ -238,10 +238,11 @@ export async function readProjectFileBlob(
   path: string,
   expectedVersion: number,
   signal: AbortSignal,
-  expectedDigest?: string
+  expectedDigest?: string,
+  sessionId?: string
 ) {
   const response = await apiResponse(`/api/v1/projects/${encodeURIComponent(id)}/files/content`, {
-    query: { path, expectedVersion, expectedDigest },
+    query: { path, expectedVersion, expectedDigest, sessionId },
     signal
   });
   if (!response.ok) throw await apiErrorFromResponse(response);

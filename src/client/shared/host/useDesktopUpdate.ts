@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { readHostBridge, type DesktopUpdateState } from './hostBridge';
+import { useSkippedVersion } from './useSkippedVersion';
 
-export function useDesktopUpdate() {
-  const bridge = readHostBridge();
+function useDesktopUpdateController(enabled: boolean) {
+  const bridge = enabled ? readHostBridge() : null;
   const [state, setState] = useState<DesktopUpdateState | null>(null);
   const [requestError, setRequestError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -49,5 +50,28 @@ export function useDesktopUpdate() {
     },
     [bridge, pending]
   );
-  return { state, act, pending, requestError, desktop: bridge !== null };
+  const canSkip = state?.phase === 'available' && state.percent !== 100 && !!state.version;
+  const [skipped, setSkipped] = useSkippedVersion('desktop', canSkip ? state.version : null);
+  const available = !skipped && (state?.phase === 'available' || state?.phase === 'downloaded');
+  return {
+    state,
+    act,
+    pending,
+    requestError,
+    desktop: bridge !== null,
+    canSkip,
+    skipped,
+    setSkipped,
+    available
+  };
+}
+
+export const DesktopUpdateContext = createContext<ReturnType<
+  typeof useDesktopUpdateController
+> | null>(null);
+
+export function useDesktopUpdate() {
+  const shared = useContext(DesktopUpdateContext);
+  const local = useDesktopUpdateController(!shared);
+  return shared ?? local;
 }

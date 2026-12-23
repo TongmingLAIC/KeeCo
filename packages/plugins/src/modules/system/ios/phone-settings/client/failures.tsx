@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/phone-settings';
+export { default } from '../../../../../libraries/devices/phone-settings/client/failures';

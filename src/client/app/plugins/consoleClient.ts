@@ -1,5 +1,6 @@
+import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
 import { pluginClientModuleSchema, type PluginClientModule } from '@keeco/contracts';
-import { lazy, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { consoleMounts } from './consoleMounts';
 import { ClientModuleLoader } from './clientModules';
@@ -81,62 +82,6 @@ const sdk: Record<string, () => Promise<unknown>> = {
     import('@keeco/components/basic/UnifiedSearchInput'),
   '@keeco/components/basic/ViewTabs': () => import('@keeco/components/basic/ViewTabs'),
   '@keeco/components/basic/copyText': () => import('@keeco/components/basic/copyText'),
-  '@keeco/plugins/agents/client/hooks/catalog': () =>
-    import('@keeco/plugins/agents/client/hooks/catalog'),
-  '@keeco/plugins/authoring/client/agentWorkflow': async () => ({
-    ...(await import('@keeco/plugins/authoring/client/agentWorkflow/workbenchKind')),
-    AgentWorkflowAuthoring: lazy(async () => ({
-      default: (await import('@keeco/plugins/authoring/client/agentWorkflow'))
-        .AgentWorkflowAuthoring
-    }))
-  }),
-  '@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl'),
-  '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity'),
-  '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal'),
-  '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation'),
-  '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory'),
-  '@keeco/plugins/authoring/client/agentWorkflow/model/agentStudioAccess': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/model/agentStudioAccess'),
-  '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation'),
-  '@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation'),
-  '@keeco/plugins/authoring/client/api/agentLifecycle': () =>
-    import('@keeco/plugins/authoring/client/api/agentLifecycle'),
-  '@keeco/plugins/authoring/client/hooks/agentLifecycle': () =>
-    import('@keeco/plugins/authoring/client/hooks/agentLifecycle'),
-  '@keeco/plugins/authoring/client/workflowImport': () =>
-    import('@keeco/plugins/authoring/client/workflowImport'),
-  '@keeco/plugins/connections/client/EnterpriseInviteDialog': () =>
-    import('@keeco/plugins/connections/client/EnterpriseInviteDialog'),
-  '@keeco/plugins/feishu/client': async () => ({
-    FeishuChannelPermissions: (await import('@keeco/plugins/feishu/client'))
-      .FeishuChannelPermissions
-  }),
-  '@keeco/plugins/linkee-community/client': () => import('@keeco/plugins/linkee-community/client'),
-  '@keeco/plugins/sessions/client/workflowActivityPresentation': () =>
-    import('@keeco/plugins/sessions/client/workflowActivityPresentation'),
-  '@keeco/plugins/skills/client/OpenSkillImportDrawer': () =>
-    import('@keeco/plugins/skills/client/OpenSkillImportDrawer'),
-  '@keeco/plugins/skills/client/SkillProfileEditor': () =>
-    import('@keeco/plugins/skills/client/SkillProfileEditor'),
-  '@keeco/plugins/skills/client/SkillRevisionEditorModal': () =>
-    import('@keeco/plugins/skills/client/SkillRevisionEditorModal'),
-  '@keeco/plugins/skills/client/api/endpoints': () =>
-    import('@keeco/plugins/skills/client/api/endpoints'),
-  '@keeco/plugins/skills/client/hooks/skills': () =>
-    import('@keeco/plugins/skills/client/hooks/skills'),
-  '@keeco/plugins/skills/client/skillRevisionDraft': () =>
-    import('@keeco/plugins/skills/client/skillRevisionDraft'),
-  '@keeco/plugins/speech/client/api/asrSettings': () =>
-    import('@keeco/plugins/speech/client/api/asrSettings'),
-  '@keeco/plugins/speech/client/hooks/settings': () =>
-    import('@keeco/plugins/speech/client/hooks/settings'),
   '@keeco/shared/api': () => import('@keeco/shared/api'),
   '@keeco/shared/api/client': () => import('@keeco/shared/api/client'),
   '@keeco/shared/api/enterpriseCreatorReviews': () =>
@@ -187,7 +132,23 @@ const sdk: Record<string, () => Promise<unknown>> = {
   '@keeco/shared/modelPricing': () => import('@keeco/shared/modelPricing'),
   '@keeco/shared/modelReadiness': () => import('@keeco/shared/modelReadiness'),
   '@keeco/shared/modelServicePresentation': () => import('@keeco/shared/modelServicePresentation'),
+  '@keeco/shared/pluginUI/agentAuthoring': () => import('@keeco/shared/pluginUI/agentAuthoring'),
   '@keeco/shared/pluginUI/agentDebug': () => import('@keeco/shared/pluginUI/agentDebug'),
+  '@keeco/shared/pluginUI/agentGrants': () => import('@keeco/shared/pluginUI/agentGrants'),
+  '@keeco/shared/pluginUI/agentWorkbench': () => import('@keeco/shared/pluginUI/agentWorkbench'),
+  '@keeco/shared/pluginUI/communityReview': () => import('@keeco/shared/pluginUI/communityReview'),
+  '@keeco/shared/pluginUI/integrationPermissions': () =>
+    import('@keeco/shared/pluginUI/integrationPermissions'),
+  '@keeco/shared/pluginUI/optionalSurface': () => import('@keeco/shared/pluginUI/optionalSurface'),
+  '@keeco/shared/pluginUI/skillEditors': () => import('@keeco/shared/pluginUI/skillEditors'),
+  '@keeco/shared/pluginUI/skillInventory': () => import('@keeco/shared/pluginUI/skillInventory'),
+  '@keeco/shared/pluginUI/speechAdmin': () => import('@keeco/shared/pluginUI/speechAdmin'),
+  '@keeco/shared/pluginUI/workflowActivity': () =>
+    import('@keeco/shared/pluginUI/workflowActivity'),
+  '@keeco/shared/pluginUI/workflowLibrary': () => import('@keeco/shared/pluginUI/workflowLibrary'),
+  '@keeco/shared/pluginUI/workflowRuns': () => import('@keeco/shared/pluginUI/workflowRuns'),
+  '@keeco/shared/pluginUI/workspaceConnections': () =>
+    import('@keeco/shared/pluginUI/workspaceConnections'),
   '@keeco/shared/theme': () => import('@keeco/shared/theme'),
   '@tanstack/react-query': () => import('@tanstack/react-query'),
   react: () => import('react'),
@@ -197,6 +158,33 @@ const sdk: Record<string, () => Promise<unknown>> = {
   'react/jsx-runtime': () => import('react/jsx-runtime')
 };
 
+for (const [path, load] of Object.entries(
+  import.meta.glob('../../../../packages/plugins/src/modules/**/client/capabilities/console.*.ts')
+)) {
+  const name = '@keeco/capabilities/' + path.slice(path.lastIndexOf('/') + 1, -3);
+  if (Object.hasOwn(sdk, name)) throw new Error('Duplicate console capability: ' + name);
+  sdk[name] = load;
+}
+
+for (const { owner, value } of contributionEntries<typeof sdk>(
+  'console.imports',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/console.imports.ts',
+    { eager: true, import: 'default' }
+  )
+)) {
+  for (const [name, load] of Object.entries(value)) {
+    const prefix = '@keeco/plugins/' + owner + '/client';
+    if (
+      (name !== prefix && !name.startsWith(prefix + '/')) ||
+      name.split('/').includes('..') ||
+      Object.hasOwn(sdk, name) ||
+      typeof load !== 'function'
+    )
+      throw new Error('Invalid console import: ' + name);
+    sdk[name] = load;
+  }
+}
 export async function loadConsoleClient(
   descriptor: PluginClientModule,
   signal: AbortSignal

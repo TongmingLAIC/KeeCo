@@ -1,8 +1,15 @@
+import { OfficeComposerIntegrationProvider } from '@keeco/plugins/documents/client/OfficeComposerIntegration';
+import { templateSessionState } from '@keeco/plugins/documents/client/materialDraft';
+import * as office from '@keeco/plugins/documents/client/api/office';
+import { SessionComposerIntegrationProvider } from '@keeco/shared/pluginUI/sessionComposerIntegration';
+import {
+  OfficeWritingFeedbackProvider,
+  useOfficeRevisionRequest,
+  usePublishOfficeWriters
+} from '@keeco/plugins/documents/client/OfficeWritingFeedback';
 import { updateUserTaskDefaults } from '../pages/userTaskDefaults';
-import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
-import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import '../plugins/permissionSlots';
 
-setPermissionSlotViews(registerPermissionViews);
 import { ConfigProvider } from 'antd';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**
@@ -35,6 +42,7 @@ import {
   useOfficePreview
 } from '@keeco/plugins/documents/client/OfficePreview';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
+import { ApiError } from '@keeco/shared/api/errors';
 import { OfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -43,7 +51,6 @@ import SessionComposerAdapter from './SessionComposerAdapter';
 import { MobileDraftEntryContext } from '../useMobileDraftEntry';
 import { HomeSelectionContext } from '../homeSelection';
 import { setMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
-import { homeRecentScope } from '../../shared/systemAppearance/homeRecentUsage';
 import type { SessionDraftScope } from './sessionDraft';
 import { initialSessionViewState } from './sessionReducer';
 import type { UseSessionViewResult } from './useSessionView';
@@ -165,8 +172,10 @@ const skillPin = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api/pluginResources', () => ({
   pluginResourcesApi: { sessionSelection: skillPin }
 }));
-vi.mock('./useSessionSkills', () => ({
-  useInstalledSessionAgents: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
+vi.mock('@keeco/plugins/agents/client/useInstalledSessionAgents', () => ({
+  useInstalledSessionAgents: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() })
+}));
+vi.mock('@keeco/plugins/skills/client/useSessionSkills', () => ({
   useSessionSkills: () => ({
     data: skills.current,
     unavailable: skills.unavailable,
@@ -1459,9 +1468,8 @@ function renderWithProps(
     agentInstallationRevisionId?: string;
     onAgentChange?: React.ComponentProps<typeof SessionComposerAdapter>['onAgentChange'];
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
-    onCreatorHumanInput?: React.ComponentProps<
-      typeof SessionComposerAdapter
-    >['onCreatorHumanInput'];
+    composerPolicy?: React.ComponentProps<typeof SessionComposerAdapter>['composerPolicy'];
+    onPluginHumanInput?: React.ComponentProps<typeof SessionComposerAdapter>['onPluginHumanInput'];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
     queueEditRequest?: import('react').ComponentProps<
       typeof SessionComposerAdapter
@@ -1494,7 +1502,8 @@ function renderWithProps(
             onAgentChange={props.onAgentChange}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
-            onCreatorHumanInput={props.onCreatorHumanInput}
+            composerPolicy={props.composerPolicy}
+            onPluginHumanInput={props.onPluginHumanInput}
             {...(props.prefill ? { prefill: props.prefill } : {})}
             queueEditRequest={props.queueEditRequest}
             onQueueEditSettled={props.onQueueEditSettled}
@@ -1528,7 +1537,8 @@ function renderWithProps(
                 onAgentChange={next.onAgentChange}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
-                onCreatorHumanInput={next.onCreatorHumanInput}
+                composerPolicy={next.composerPolicy}
+                onPluginHumanInput={next.onPluginHumanInput}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
                 queueEditRequest={next.queueEditRequest}
                 onQueueEditSettled={next.onQueueEditSettled}
@@ -1543,6 +1553,32 @@ function renderWithProps(
 
 const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
 const openSessionState = (id = 's1') => ({ session: { id, lifecycle: 'open' } });
+
+it.each([
+  ['已发送的内容', ''],
+  ['新草稿', '新草稿']
+])('clears only the confirmed message from the restored draft "%s"', async (text, expected) => {
+  const { saveSessionDraft, loadSessionDraft } = await import('./sessionDraft');
+  const scope = 'session:restored';
+  saveSessionDraft('user', scope, text);
+  const key = `keeco.session.submission.user:${scope}`;
+  sessionStorage.setItem(
+    key,
+    JSON.stringify({
+      token: 'server-issued-submission-token',
+      recoveredSessionId: 'restored',
+      body: JSON.stringify({ kind: 'advance', sessionId: 'restored', text: '已发送的内容' })
+    })
+  );
+  const session = hookWith(okSubmit(), openSessionState('restored'));
+  renderWithProps(session, { scope });
+  expect(session.refresh).toHaveBeenCalledOnce();
+  expect(session.submit).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(screen.queryByRole('status', { name: '发送恢复' })).toBeNull();
+  expect(screen.getByLabelText('message')).toHaveProperty('value', expected);
+  expect(loadSessionDraft('user', scope)).toBe(expected);
+});
 
 it('keeps an existing draft editable until the first read determines how to send it', async () => {
   const submit = okSubmit();
@@ -1593,6 +1629,27 @@ it('requests bottom-follow only after a successful send, including queued messag
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
 });
+it('applies the active panel mode to the next send and releases the controls when it closes', async () => {
+  const submit = okSubmit();
+  const view = renderWithProps(hookWith(submit), {
+    composerPolicy: {
+      taskMode: 'ask',
+      placeholder: '输入草稿修改要求…',
+      taskModeReason: '草稿建议使用问答模式',
+      modelUnavailable: '请选择已授权的可用模型后发送。'
+    }
+  });
+  const input = screen.getByPlaceholderText('输入草稿修改要求…');
+  expect(screen.getByTestId('task-mode').textContent).toBe('ask');
+  expect(screen.getByText('plan-task').hasAttribute('disabled')).toBe(true);
+  fireEvent.change(input, { target: { value: '请补充一段介绍。' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0].executionOptions?.taskMode).toBe('ask');
+  view.rerenderWith({});
+  expect(screen.getByText('plan-task').hasAttribute('disabled')).toBe(false);
+});
+
 it('selects and removes visible skills without changing the draft', async () => {
   skills.current = [sealableSkill];
   const submit = okSubmit();
@@ -1710,6 +1767,7 @@ it('preserves attached materials and selected skills after a failed send', async
 
 /** One active ready skill plus two unsealable ones (never offered). */
 const sealableSkill = {
+  userInvocable: true,
   storeInstallationId: '019f0000-0000-7000-8000-000000000003',
   id: '019f0000-0000-7000-8000-000000000001',
   name: 'Word processor',
@@ -1790,6 +1848,7 @@ describe('unified session composer', () => {
         {
           id: 'office',
           name: 'Office',
+          at: true,
           selectable: true,
           selection: {
             cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
@@ -1804,13 +1863,6 @@ describe('unified session composer', () => {
     });
     const submit = okSubmit();
     const view = renderWithProps(hookWith(submit), {});
-    const usageScope = homeRecentScope({
-      id: 'user',
-      accountId: 'user',
-      name: '',
-      email: '',
-      roles: []
-    })!;
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
     fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
@@ -1818,7 +1870,6 @@ describe('unified session composer', () => {
       expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything())
     );
     await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
-    expect(localStorage.getItem(usageScope)).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '创建 Word 文档' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -1847,12 +1898,6 @@ describe('unified session composer', () => {
           }
         ]
       })
-    );
-    await waitFor(() =>
-      expect(JSON.parse(localStorage.getItem(usageScope) ?? 'null')).toEqual([
-        { kind: 'agent', id: 'published-agent', name: '已发布智能体' },
-        { kind: 'plugin', packageKey: 'office' }
-      ])
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '移除 Office' }));
@@ -1979,7 +2024,14 @@ describe('unified session composer', () => {
       controlVersion: 1,
       operations: ['read']
     };
-    const item = { id: 'tools', name: 'Text tools', abilities: [], selectable: true, selection };
+    const item = {
+      id: 'tools',
+      name: 'Text tools',
+      abilities: [],
+      at: true,
+      selectable: true,
+      selection
+    };
     get.mockResolvedValue({ items: [item] });
     const submit = okSubmit();
     renderComposer(hookWith(submit));
@@ -2000,7 +2052,28 @@ describe('unified session composer', () => {
       )
     );
   });
-  it('can select and submit a published plugin skill while the store is offline', async () => {
+  it('keeps a prefilled plugin skill removable but blocks direct submission', async () => {
+    const skill = { ...sealableSkill, storeInstallationId: undefined, userInvocable: false };
+    skills.current = [skill];
+    const submit = okSubmit();
+    renderWithProps(hookWith(submit), {
+      prefill: {
+        key: 'plugin-skill',
+        text: '处理材料',
+        skillReference: { skillId: skill.id, revisionId: skill.latestRevisionId, name: skill.name }
+      }
+    });
+    expect(await screen.findByText('「Word processor」不能单独使用，请移除后发送。')).toBeTruthy();
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'send' });
+    expect(send.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '移除技能 Word processor' }));
+    fireEvent.click(send);
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0].text).toBe('处理材料');
+    expect(submit.mock.calls[0]![0]).not.toHaveProperty('skills');
+  });
+
+  it('can select and submit a standalone local skill while the store is offline', async () => {
     const skill = { ...sealableSkill, storeInstallationId: undefined };
     skills.current = [skill];
     skills.unavailable = 'published';
@@ -2012,7 +2085,7 @@ describe('unified session composer', () => {
               {
                 name: skill.name,
                 state: 'active',
-                source: { kind: 'standard' },
+                source: { kind: 'standard', packageKey: 'local-skill-' + 'a'.repeat(32) },
                 versions: [
                   {
                     label: '1',
@@ -2028,7 +2101,7 @@ describe('unified session composer', () => {
     renderComposer(hookWith(submit));
     await selectFirstSkill();
     expect(screen.getByText('部分技能加载失败')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用插件技能' } });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用本地技能' } });
     fireEvent.click(screen.getByText('send'));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0].skills).toEqual([
@@ -3456,7 +3529,10 @@ function DocumentLauncher() {
     </button>
   );
 }
-function renderDocumentComposer(session: UseSessionViewResult) {
+function renderDocumentComposer(
+  session: UseSessionViewResult,
+  props: Pick<React.ComponentProps<typeof SessionComposerAdapter>, 'prefill' | 'freshStartKey'> = {}
+) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -3464,15 +3540,181 @@ function renderDocumentComposer(session: UseSessionViewResult) {
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
           <OfficePreviewProvider>
-            <DocumentLauncher />
-            <OfficePreviewDock />
-            <SessionComposerAdapter scope="new" session={session} />
+            <OfficeComposerIntegrationProvider>
+              <DocumentLauncher />
+              <OfficePreviewDock />
+              <SessionComposerAdapter scope="new" session={session} {...props} />
+            </OfficeComposerIntegrationProvider>
           </OfficePreviewProvider>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
   );
 }
+it('runs independent composer integrations in order and rolls back only completed work', async () => {
+  const events: string[] = [];
+  const submit = okSubmit();
+  const stage = vi.fn().mockRejectedValueOnce(new Error('未能保存')).mockResolvedValue(undefined);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <SessionComposerIntegrationProvider
+            integration={({ children, input }) =>
+              children({
+                pluginId: 'first',
+                renderControls: () => (
+                  <button onClick={() => input.current?.append('报告')}>插入标题</button>
+                ),
+                beforeSubmit: async () => {
+                  events.push('prepare');
+                },
+                rollback: () => events.push('rollback'),
+                accepted: () => events.push('done')
+              })
+            }
+          >
+            <SessionComposerIntegrationProvider
+              integration={({ children }) =>
+                children({
+                  pluginId: 'second',
+                  beforeSubmit: stage,
+                  rollback: () => events.push('unexpected')
+                })
+              }
+            >
+              <SessionComposerAdapter scope="new" session={hookWith(submit)} />
+            </SessionComposerIntegrationProvider>
+          </SessionComposerIntegrationProvider>
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByText('插入标题'));
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByText('未能保存');
+  expect(submit).not.toHaveBeenCalled();
+  expect(events).toEqual(['prepare', 'rollback']);
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(events).toEqual(['prepare', 'rollback', 'prepare', 'done']));
+  expect(submit.mock.calls[0]?.[0].text).toBe('报告');
+});
+
+function templatePrefill(name: string, accountId = 'user') {
+  const { pluginDraft, launchPrompt } = templateSessionState(
+    { templateId: 'weekly', revisionId: 'revision-2', name, format: 'docx' },
+    { id: 'membership', accountId, name: '', email: '', roles: [], passwordChangeRequired: false },
+    `请整理${name}。`
+  );
+  return { key: name, oncePerNavigation: true, text: launchPrompt, pluginDraft };
+}
+
+it('replaces only the previous template prompt and removes it without losing the unsent draft', async () => {
+  const submit = okSubmit();
+  localStorage.setItem('keeco.session.draft.user.new', '我写的内容');
+  const view = renderDocumentComposer(hookWith(submit), { prefill: templatePrefill('周报') });
+  expect(await screen.findByText('模板 · 周报')).toBeTruthy();
+  expect(screen.queryByText('修改起草设置')).toBeNull();
+  view.unmount();
+  renderDocumentComposer(hookWith(submit), { prefill: templatePrefill('月报') });
+  expect(await screen.findByText('模板 · 月报')).toBeTruthy();
+  expect(screen.getByLabelText('message')).toHaveProperty('value', '我写的内容\n请整理月报。');
+  fireEvent.change(screen.getByLabelText('message'), {
+    target: { value: '我写的内容\n请整理月报。\n补充说明' }
+  });
+  fireEvent.click(screen.getByLabelText('移除模板'));
+  expect(screen.queryByLabelText('起草文档')).toBeNull();
+  expect(screen.getByLabelText('message')).toHaveProperty('value', '我写的内容\n补充说明');
+  expect(localStorage.getItem('keeco.session.material-draft.user.new')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0]).not.toHaveProperty('documentReferences');
+});
+
+it('starts an ordinary new conversation without replaying the template or its prompt', async () => {
+  const session = hookWith(okSubmit());
+  const prefill = templatePrefill('周报');
+  const first = renderDocumentComposer(session, { prefill });
+  expect(await screen.findByText('模板 · 周报')).toBeTruthy();
+  first.unmount();
+  const fresh = renderDocumentComposer(session, { freshStartKey: 'fresh' });
+  await waitFor(() => expect(screen.queryByLabelText('起草文档')).toBeNull());
+  fresh.unmount();
+  renderDocumentComposer(session, { prefill });
+  expect(screen.queryByLabelText('起草文档')).toBeNull();
+  expect(screen.getByLabelText('message')).toHaveProperty('value', '');
+});
+
+it('refuses a template and its prompt from another account', async () => {
+  renderDocumentComposer(hookWith(okSubmit()), { prefill: templatePrefill('月报', 'other') });
+  await screen.findByText('请重新选择资料和模板。');
+  expect(screen.queryByLabelText('起草文档')).toBeNull();
+  expect(screen.getByLabelText('message')).toHaveProperty('value', '');
+});
+
+it('creates a pinned template only on send and clears it on admission', async () => {
+  const submit = okSubmit();
+  const create = vi.spyOn(office, 'invokeOffice').mockResolvedValue({
+    documentId: 'report',
+    digest: 'a'.repeat(64),
+    version: 1,
+    format: 'docx'
+  });
+  try {
+    renderDocumentComposer(hookWith(submit), { prefill: templatePrefill('周报') });
+    expect(await screen.findByText('模板 · 周报')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '请重点说明进展' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.slice(0, 2)).toEqual([
+      'create',
+      {
+        title: '周报',
+        format: 'docx',
+        template: { templateId: 'weekly', revisionId: 'revision-2' }
+      }
+    ]);
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      text: '请重点说明进展',
+      documentReferences: [{ intent: 'edit', selection: { documentId: 'report' } }]
+    });
+    expect(screen.queryByLabelText('起草文档')).toBeNull();
+    expect(screen.getByLabelText('message')).toHaveProperty('value', '');
+    expect(localStorage.getItem('keeco.session.material-draft.user.new')).toBeNull();
+  } finally {
+    create.mockRestore();
+  }
+});
+
+it.each(['user', 'another'])(
+  'validates the owner of a restored template draft (%s)',
+  async (owner) => {
+    localStorage.setItem(
+      'keeco.session.material-draft.user.new',
+      JSON.stringify({
+        owner,
+        key: 'draft-key',
+        title: '巡检报告',
+        template: { templateId: 'report', revisionId: 'version-2', name: '周报', format: 'docx' },
+        sources: []
+      })
+    );
+    renderDocumentComposer(hookWith(okSubmit()));
+    if (owner !== 'user') {
+      expect(screen.queryByLabelText('起草文档')).toBeNull();
+      return;
+    }
+    await screen.findByLabelText('起草文档');
+    fireEvent.click(screen.getByText('取消起草'));
+    expect(localStorage.getItem('keeco.session.material-draft.user.new')).toBeNull();
+  }
+);
+
 it('submits the actual selected document baseline and preserves it on refused admission', async () => {
   const submit = vi
     .fn()
@@ -4272,6 +4514,58 @@ function renderWithAnnotations(
   );
 }
 
+it.each([
+  ['docx', { blockId: 'p1' }],
+  ['xlsx', { sheetId: 's1', range: 'A1:B2' }],
+  ['pptx', { slideId: 'slide-1', elementId: 'title' }]
+] as const)(
+  'sends a selected %s target with the draft to the active writer, even in queue mode',
+  async (format, locator) => {
+    const submit = okSubmit();
+    const session = hookWith(submit, { ...openSessionState(), liveRun: { runId: 'run-1' } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const file = { runId: 'run-1', documentId: 'doc', name: '报告.' + format, version: 5, format };
+    function Selection() {
+      const publish = usePublishOfficeWriters();
+      useEffect(() => publish?.([file]), [publish]);
+      const revise = useOfficeRevisionRequest('doc');
+      return (
+        <button
+          onClick={() => revise?.([{ ...file, ...locator, digest: 'digest', label: '选中的内容' }])}
+        >
+          引用选区
+        </button>
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <MemoryRouter>
+            <OfficeWritingFeedbackProvider scope="session:s1" runId="run-1">
+              <Selection />
+              <OfficeComposerIntegrationProvider>
+                <SessionComposerAdapter scope="session:s1" session={session} />
+              </OfficeComposerIntegrationProvider>
+            </OfficeWritingFeedbackProvider>
+          </MemoryRouter>
+        </ConfigProvider>
+      </QueryClientProvider>
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '改为案例分析' } });
+    fireEvent.click(screen.getByText('引用选区'));
+    expect(screen.getByText(file.name + ' · 选中的内容')).toBeTruthy();
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'steer',
+      targetRunId: 'run-1',
+      text: expect.stringMatching(/选中的内容[\s\S]*改为案例分析/)
+    });
+    expect(submit.mock.calls[0]?.[0].text).toContain(JSON.stringify(locator));
+    expect(screen.queryByText(file.name + ' · 选中的内容')).toBeNull();
+  }
+);
+
 it('shows pending target annotations as removable chips and rides them on a steer send', async () => {
   const submit = okSubmit();
   const onRemoveAnnotation = vi.fn();
@@ -5031,70 +5325,304 @@ it('composer contribution ignores a late creation after leaving and returning to
   );
 });
 
-it('opens a review in the originating session and submits the confirmed version on the next turn', async () => {
-  const receiptId = '019f0000-0000-7000-8000-000000000024';
-  const sessionId = '019f0000-0000-7000-8000-000000000025';
-  const { id: skillId, latestRevisionId: revisionId } = sealableSkill;
-  const review = {
-    id: receiptId,
-    status: 'previewed',
-    installable: true,
-    sourceKey: 'public.https',
-    remoteAssetId: 'https://publisher.example/skill.zip#skills%2Fguide%2FSKILL.md',
-    actualVersion: 'v1',
-    findings: [{ code: 'skill_metadata', details: { name: 'release-guide' } }]
-  };
+const linkeeAssetId = '01a1e91c-84a8-7043-ae13-4ea6693db1e3';
+const skillPackageUrl = `https://linkee.ac.cn/api/skills/package?id=${linkeeAssetId}&version=1.0.2`;
+const skillPreviewPath = '/api/v1/skills/hub/public/preview';
+const hubInstalledPath = '/api/v1/skills/hub/installed';
+const hubInstallation = {
+  acquisitionId: '019f0000-0000-7000-8000-000000000024',
+  sourceKey: 'community',
+  skillName: 'ai-research-radar',
+  version: '1.0.2',
+  revisionId: sealableSkill.latestRevisionId,
+  skill: {
+    ...sealableSkill,
+    storeInstallationId: undefined,
+    name: 'AI Research Radar',
+    i18n: {
+      defaultLocale: 'en-US',
+      translations: { 'zh-CN': { name: 'AI 每日研究简报' } }
+    }
+  }
+};
+
+function mockHubInstallations(rows: (typeof hubInstallation)[]) {
   get.mockImplementation(async (path: string) =>
-    path.endsWith('/' + receiptId) ? { data: review } : { items: [] }
+    path === hubInstalledPath ? { data: rows } : { items: [] }
   );
-  command.mockImplementation(async (path: string) => {
-    if (!path.endsWith('/skills/hub/acquisitions')) throw Error('unexpected confirmation');
-    skills.current = [
-      { ...sealableSkill, storeInstallationId: undefined, availableRevisionIds: [revisionId] }
-    ];
-    return {
-      data: [
-        {
-          ...review,
-          status: 'installed',
-          localSkillId: skillId,
-          localRevisionId: revisionId,
-          publicationDigest: 'digest'
-        }
-      ]
+}
+
+it.each(['receipt', 'instruction'])(
+  'reviews a skill %s and uses the confirmed version on the next turn',
+  async (source) => {
+    const receiptId = '019f0000-0000-7000-8000-000000000024';
+    const sessionId = '019f0000-0000-7000-8000-000000000025';
+    const { id: skillId, latestRevisionId: revisionId } = sealableSkill;
+    const review = {
+      id: receiptId,
+      status: 'previewed',
+      installable: true,
+      sourceKey: source === 'instruction' ? 'community' : 'public.https',
+      remoteAssetId:
+        source === 'instruction'
+          ? linkeeAssetId
+          : 'https://publisher.example/skill.zip#skills%2Fguide%2FSKILL.md',
+      actualVersion: '1.0.2',
+      findings: [{ code: 'skill_metadata', details: { name: 'AI 每日研究简报' } }]
     };
-  });
-  act(() => setMessageAppendMode('immediate', 'user'));
-  const submit = okSubmit();
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <MemoryRouter initialEntries={['/session/' + sessionId + '?skillAcquisition=' + receiptId]}>
-          <SessionComposerAdapter
-            session={hookWith(submit, { session: { id: sessionId }, liveRun: { id: 'running' } })}
-            scope={`session:${sessionId}`}
-          />
-        </MemoryRouter>
-      </ConfigProvider>
-    </QueryClientProvider>
+    get.mockImplementation(async (path: string) =>
+      path.endsWith('/' + receiptId) ? { data: review } : { items: [] }
+    );
+    command.mockImplementation(async (path: string) => {
+      if (path === skillPreviewPath)
+        return {
+          data: [
+            {
+              ...review,
+              findings: [
+                ...review.findings,
+                {
+                  code: 'instructions_only',
+                  details: { current: 'macOS', supported: 'Linux / Windows' }
+                }
+              ],
+              entryHead: '生成每日研究简报前请先配置订阅源。',
+              files: [{ path: 'SKILL.md' }]
+            }
+          ]
+        };
+      if (!path.endsWith('/skills/hub/acquisitions')) throw Error('unexpected confirmation');
+      skills.current = [
+        { ...sealableSkill, storeInstallationId: undefined, availableRevisionIds: [revisionId] }
+      ];
+      return {
+        data: [
+          {
+            ...review,
+            status: 'installed',
+            localSkillId: skillId,
+            localRevisionId: revisionId,
+            publicationDigest: 'digest'
+          }
+        ]
+      };
+    });
+    act(() => setMessageAppendMode('immediate', 'user'));
+    const submit = okSubmit();
+    if (source === 'instruction') {
+      auth.local = true;
+      renderComposer(hookWith(submit));
+      const text = `请下载并阅读这个技能：AI 每日研究简报（v1.0.2）。
+文件地址：${skillPackageUrl}
+先查看 SKILL.md 与所需依赖，说明适用场景和配置步骤，再协助我在当前 Agent 中安装使用。`;
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+      fireEvent.click(screen.getByText('send'));
+      await screen.findByText('生成每日研究简报前请先配置订阅源。');
+      expect(screen.getByText(/在 macOS 上仅安装 SKILL.md/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '确认安装并在本会话使用' })).toBeNull();
+      expect(command).toHaveBeenCalledWith(
+        skillPreviewPath,
+        { url: skillPackageUrl },
+        expect.objectContaining({ signal: expect.anything() })
+      );
+      expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(text);
+    } else {
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <MemoryRouter
+              initialEntries={['/session/' + sessionId + '?skillAcquisition=' + receiptId]}
+            >
+              <SessionComposerAdapter
+                session={hookWith(submit, {
+                  session: { id: sessionId },
+                  liveRun: { id: 'running' }
+                })}
+                scope={`session:${sessionId}`}
+              />
+            </MemoryRouter>
+          </ConfigProvider>
+        </QueryClientProvider>
+      );
+    }
+    await screen.findByText('AI 每日研究简报');
+    expect(command).not.toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', expect.anything());
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: source === 'instruction' ? '仅安装 SKILL.md 指令' : '确认安装并在本会话使用'
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('');
+    expect(command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
+      acquisitionIds: [receiptId]
+    });
+    if (source === 'instruction') {
+      mockHubInstallations([hubInstallation]);
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: '卸载刚安装的技能' } });
+      fireEvent.click(screen.getByText('send'));
+      await screen.findByText('卸载「AI 每日研究简报」？');
+      fireEvent.click(screen.getByRole('button', { name: '取消' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+        '卸载刚安装的技能'
+      );
+      expect(submit).not.toHaveBeenCalled();
+    }
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '用刚装的技能继续' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'advance', skills: [{ skillId, revisionId }] })
+      )
+    );
+  }
+);
+
+it.each([
+  '请卸载 AI 每日研究简报',
+  '卸载 ai-research-radar',
+  '/AI 每日研究简报 请卸载 AI 每日研究简报。'
+])('uninstalls only the exact Hub skill after confirmation for %s', async (text) => {
+  auth.local = true;
+  const { skill } = hubInstallation;
+  const other = { ...sealableSkill, id: '019f0000-0000-7000-8000-000000000012' };
+  const keep = {
+    skillId: other.id,
+    revisionId: other.latestRevisionId,
+    storeInstallationId: other.storeInstallationId
+  };
+  skills.current = [{ ...skill, name: 'AI 每日研究简报' }, other];
+  const storageKey = 'keeco.session.skills.user.new';
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify([{ skillId: skill.id, revisionId: skill.latestRevisionId }, keep])
   );
-  await screen.findByText('release-guide');
-  expect(command).not.toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', expect.anything());
-  fireEvent.click(screen.getByRole('button', { name: '确认安装并在本会话使用' }));
+  mockHubInstallations([
+    hubInstallation,
+    { ...hubInstallation, skill: { ...skill, id: other.id, status: 'archived' } }
+  ]);
+  command.mockResolvedValue({ data: { uninstalled: true } });
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.click(screen.getByText('send'));
+  const confirm = await screen.findByRole('button', { name: '确认卸载' });
+  expect(input.value).toBe(text);
+  expect(command).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await screen.findByText('已卸载「AI 每日研究简报」。');
+  expect(command).toHaveBeenCalledExactlyOnceWith(
+    hubInstalledPath + '/' + skill.id + '/uninstall',
+    {}
+  );
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([keep]);
+  expect(input.value).toBe('');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['卸载刚安装的技能', /无法确定刚安装的技能/],
+  ['卸载 AI 每日', /未找到名称完全匹配/],
+  ['卸载 ai-research-radar', /有多个同名社区技能/]
+] as const)(
+  'does not offer an ambiguous or unverified skill uninstall for %s',
+  async (text, reason) => {
+    mockHubInstallations([
+      hubInstallation,
+      {
+        ...hubInstallation,
+        acquisitionId: '019f0000-0000-7000-8000-000000000041',
+        skill: { ...hubInstallation.skill, id: '019f0000-0000-7000-8000-000000000042' }
+      }
+    ]);
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+    fireEvent.click(screen.getByText('send'));
+    await screen.findByText(reason);
+    expect(screen.queryByRole('button', { name: '确认卸载' })).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  }
+);
+
+it('sends an uninstall request that names no installed skill on the second attempt', async () => {
+  mockHubInstallations([hubInstallation]);
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '卸载微信' } });
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByText(/未找到名称完全匹配/);
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
-    acquisitionIds: [receiptId]
-  });
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '用刚装的技能继续' } });
-  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('send'));
   await waitFor(() =>
-    expect(submit).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'advance', skills: [{ skillId, revisionId }] })
-    )
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '卸载微信' }))
   );
 });
+
+it.each([
+  ['changed', '技能安装已变化，请刷新后重试。'],
+  ['forbidden', '当前账号没有卸载此技能的权限。']
+])('preserves the draft on a %s Hub uninstall request', async (reason, message) => {
+  mockHubInstallations([hubInstallation]);
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '卸载 ai-research-radar' } });
+  fireEvent.click(screen.getByText('send'));
+  const confirm = await screen.findByRole('button', { name: '确认卸载' });
+  if (reason === 'changed') mockHubInstallations([]);
+  else command.mockRejectedValueOnce(new ApiError(403, 'Forbidden'));
+  fireEvent.click(confirm);
+  await screen.findByText(message);
+  expect(input.value).toBe('卸载 ai-research-radar');
+  expect(command).toHaveBeenCalledTimes(reason === 'changed' ? 0 : 1);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('keeps the skill install request in the draft when package preview fails', async () => {
+  auth.local = true;
+  skills.current = [sealableSkill];
+  const submit = okSubmit();
+  const text = '请安装技能 ' + skillPackageUrl;
+  renderComposer(hookWith(submit));
+  await selectFirstSkill();
+  command.mockRejectedValueOnce(new Error('技能包版本不存在'));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByText(/技能包版本不存在/);
+  expect(command).toHaveBeenCalledWith(
+    skillPreviewPath,
+    { url: skillPackageUrl },
+    expect.objectContaining({ signal: expect.anything() })
+  );
+  expect(submit).not.toHaveBeenCalled();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(text);
+});
+
+it.each([
+  '卸载 AI 每日研究简报会丢失聊天记录吗？',
+  '这个链接里的技能有什么用？' + skillPackageUrl,
+  `请下载并阅读这个技能：周报\n文件地址：${skillPackageUrl}\n先查看 SKILL.md 与所需依赖，暂时不要安装。`
+])(
+  'sends a question about the skill link or a read-only request without installing',
+  async (text) => {
+    auth.local = true;
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text })));
+    expect(command.mock.calls.some(([path]) => path === skillPreviewPath)).toBe(false);
+  }
+);
 
 it.each(['queue', 'immediate'] as const)(
   'queues when waiting to start with no live run under %s append mode',
@@ -5124,17 +5652,17 @@ it.each(['queue', 'immediate'] as const)(
 
 it('still routes typed creator decisions while an unrelated input is waiting to start', async () => {
   const submit = okSubmit();
-  const onCreatorHumanInput = vi.fn(async (text: string) => text.trim() === '确认发布');
+  const onPluginHumanInput = vi.fn(async (text: string) => text.trim() === '确认发布');
   renderWithProps(
     hookWith(submit, {
       liveRun: null,
       inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'accepted' }]
     }),
-    { onCreatorHumanInput }
+    { onPluginHumanInput }
   );
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '确认发布' } });
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
-  await waitFor(() => expect(onCreatorHumanInput).toHaveBeenCalledExactlyOnceWith('确认发布'));
+  await waitFor(() => expect(onPluginHumanInput).toHaveBeenCalledExactlyOnceWith('确认发布'));
   expect(submit).not.toHaveBeenCalled();
 });
 

@@ -103,7 +103,7 @@
   bottom: 0;
 }
 .sess-conversation[data-mobile-detail] .sess-message[data-role='agent'] .sess-message-bubble {
-  color: var(--keeco-mobile-body);
+  color: var(--message-ink, var(--keeco-mobile-body));
   line-height: 1.625;
 }
 .sess-mobile-turn-heading {
@@ -113,8 +113,8 @@
   gap: 10px;
   min-height: 44px;
   margin-bottom: -7px;
-  color: var(--keeco-mobile-ink);
-  font-size: calc(var(--keeco-mobile-section) * 15 / 16);
+  color: var(--message-ink, var(--keeco-mobile-ink));
+  font-size: var(--keeco-font-content);
 }
 .sess-mobile-turn-heading > img {
   flex: none;
@@ -127,65 +127,34 @@
   white-space: nowrap;
 }
 .sess-mobile-turn-heading time {
-  color: var(--keeco-mobile-secondary);
-  font-size: calc(var(--keeco-mobile-section) * 12 / 16);
+  color: var(--message-muted, var(--keeco-mobile-secondary));
+  font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
 .sess-mobile-turn-heading > .keeco-button {
   margin-inline-start: auto;
 }
-.sess-conversation[data-mobile-detail] .sess-plan-head strong {
-  color: var(--keeco-mobile-ink);
-  font-size: calc(var(--keeco-mobile-section) + 1px);
-  font-weight: var(--keeco-weight-strong);
-}
-.sess-conversation[data-mobile-detail] .sess-turn-files {
-  gap: var(--keeco-space-2);
-  border: 0;
-}
-.sess-conversation[data-mobile-detail] .sess-turn-files > li + li {
-  border: 0;
-}
 .sess-conversation[data-mobile-detail] .sess-process > [data-turn-process] {
   min-height: 44px;
   gap: var(--keeco-space-2);
-  color: var(--keeco-mobile-secondary);
-  font-size: var(--keeco-mobile-label);
-}
-.sess-conversation[data-mobile-detail] [data-turn-process] > .lucide-circle-check {
-  color: var(--keeco-color-success);
 }
 .sess-conversation[data-mobile-detail] [data-turn-process] > .lucide-triangle-alert {
   color: var(--keeco-color-warning);
 }
-.sess-conversation[data-mobile-detail] .sess-plan-steps li {
-  padding-block: var(--keeco-space-2);
-  gap: var(--keeco-space-3);
-  line-height: 1.5;
-}
-.sess-conversation[data-mobile-detail] .sess-plan-mark {
-  flex-basis: 22px;
-  height: 22px;
-  margin-top: 1px;
-}
-.sess-conversation[data-mobile-detail] .sess-plan-steps li[data-status='pending'] .sess-plan-mark {
-  background: var(--keeco-mobile-paper);
-  border-color: var(--keeco-color-border);
-}
-.sess-conversation[data-mobile-detail] .sess-turn-files .sess-file-card {
-  border: 1px solid var(--keeco-mobile-split);
-  border-radius: var(--keeco-mobile-compact-radius);
-  background: var(--keeco-mobile-canvas);
+.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) .sess-file-card {
+  border: 1px solid var(--message-line, var(--keeco-mobile-split));
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
   box-shadow: none;
 }
-.sess-conversation[data-mobile-detail] .sess-turn-files .sess-file-card .sess-file-line {
-  min-block-size: 68px;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-3);
+.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) .sess-file-line {
+  min-block-size: 56px;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
 }
 .sess-conversation[data-mobile-detail] .sess-file-line > .file-type-icon {
-  width: 40px;
-  height: 40px;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
 }
 .sess-conversation[data-mobile-detail] .sess-file-card .sess-file-text {
   gap: 2px;
@@ -200,12 +169,12 @@
   font-size: var(--keeco-font-content);
   line-height: 1.4;
   font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-mobile-ink);
+  color: var(--message-ink, var(--keeco-mobile-ink));
 }
 .sess-conversation[data-mobile-detail] .sess-file-meta {
-  font-size: var(--keeco-mobile-label);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-caption);
-  color: var(--keeco-mobile-secondary);
+  color: var(--message-muted, var(--keeco-mobile-secondary));
 }
 .sess-conversation[data-mobile-detail] > .sess-composer-wrap.mobile-home-composer {
   padding: var(--keeco-space-2) max(var(--keeco-space-4), var(--keeco-safe-right))
@@ -305,18 +274,9 @@
     height: var(--keeco-space-4);
   }
 }
-.sess-conversation[data-mobile-detail]
-  .sess-turn
-  > .sess-turn-actions:has(> .keeco-message-action) {
-  margin-block-start: calc(-1 * var(--keeco-space-3));
-  margin-inline-start: calc(-1 * var(--keeco-space-3));
-  .sess-turn-usage {
-    margin-inline-start: var(--keeco-space-1);
-  }
+.sess-conversation[data-mobile-detail] .sess-turn > .sess-turn-actions:has(> .keeco-message-tools) {
+  margin-block-start: 0;
   .sess-live-tokens {
     gap: var(--keeco-space-1);
   }
-}
-.sess-conversation[data-mobile-detail] .sess-message[data-role='user'] > .sess-message-actions {
-  margin-inline-end: calc(-1 * var(--keeco-space-3));
 }

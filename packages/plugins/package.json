@@ -608,10 +608,85 @@
       "browser": "./src/modules/console-ui/client/index.tsx",
       "import": "./src/modules/console-ui/client/index.tsx"
     },
+    "./libraries/console/client/docsNavigation": {
+      "types": "./src/libraries/console/client/docsNavigation.ts",
+      "browser": "./src/libraries/console/client/docsNavigation.ts",
+      "import": "./src/libraries/console/client/docsNavigation.ts"
+    },
+    "./libraries/console/client/pages/ManagementRouteButton": {
+      "types": "./src/libraries/console/client/pages/ManagementRouteButton.tsx",
+      "browser": "./src/libraries/console/client/pages/ManagementRouteButton.tsx",
+      "import": "./src/libraries/console/client/pages/ManagementRouteButton.tsx"
+    },
     "./console-ui/client/pages/forbidden/ForbiddenPage": {
       "types": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx",
       "browser": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx",
       "import": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx"
+    },
+    "./libraries/console/client/pages/shared/UsageInsightHelpers": {
+      "types": "./src/libraries/console/client/pages/shared/UsageInsightHelpers.ts",
+      "browser": "./src/libraries/console/client/pages/shared/UsageInsightHelpers.ts",
+      "import": "./src/libraries/console/client/pages/shared/UsageInsightHelpers.ts"
+    },
+    "./libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
+      "import": "./src/libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar.tsx"
+    },
+    "./libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
+      "import": "./src/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx"
+    },
+    "./libraries/console/client/pages/shared/analysis/EnterpriseUsageTable": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
+      "import": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTable.tsx"
+    },
+    "./libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
+      "import": "./src/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend.tsx"
+    },
+    "./libraries/console/client/pages/shared/analysis/analysisMetrics": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/analysisMetrics.ts",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/analysisMetrics.ts",
+      "import": "./src/libraries/console/client/pages/shared/analysis/analysisMetrics.ts"
+    },
+    "./libraries/console/client/pages/shared/analysis/analysisTimeRange": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/analysisTimeRange.ts",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/analysisTimeRange.ts",
+      "import": "./src/libraries/console/client/pages/shared/analysis/analysisTimeRange.ts"
+    },
+    "./libraries/console/client/pages/shared/analysis/useHomeRange": {
+      "types": "./src/libraries/console/client/pages/shared/analysis/useHomeRange.ts",
+      "browser": "./src/libraries/console/client/pages/shared/analysis/useHomeRange.ts",
+      "import": "./src/libraries/console/client/pages/shared/analysis/useHomeRange.ts"
+    },
+    "./libraries/console/client/pages/shared/auditDisplay": {
+      "types": "./src/libraries/console/client/pages/shared/auditDisplay.ts",
+      "browser": "./src/libraries/console/client/pages/shared/auditDisplay.ts",
+      "import": "./src/libraries/console/client/pages/shared/auditDisplay.ts"
+    },
+    "./libraries/console/client/shells/AdminConsoleLayout": {
+      "types": "./src/libraries/console/client/shells/AdminConsoleLayout.tsx",
+      "browser": "./src/libraries/console/client/shells/AdminConsoleLayout.tsx",
+      "import": "./src/libraries/console/client/shells/AdminConsoleLayout.tsx"
+    },
+    "./libraries/console/client/shells/AdminConsoleMenu": {
+      "types": "./src/libraries/console/client/shells/AdminConsoleMenu.tsx",
+      "browser": "./src/libraries/console/client/shells/AdminConsoleMenu.tsx",
+      "import": "./src/libraries/console/client/shells/AdminConsoleMenu.tsx"
+    },
+    "./libraries/console/client/shells/ManagementDraftBoundary": {
+      "types": "./src/libraries/console/client/shells/ManagementDraftBoundary.tsx",
+      "browser": "./src/libraries/console/client/shells/ManagementDraftBoundary.tsx",
+      "import": "./src/libraries/console/client/shells/ManagementDraftBoundary.tsx"
+    },
+    "./libraries/console/client/styles.css": {
+      "types": "./src/libraries/console/client/styles.css",
+      "browser": "./src/libraries/console/client/styles.css",
+      "import": "./src/libraries/console/client/styles.css"
     },
     "./platform-console/client/routes": {
       "types": "./src/modules/platform-console/client/routes.tsx",
@@ -1041,6 +1116,11 @@
       "browser": "./src/modules/system-shared/client/recordedDevice.tsx",
       "import": "./src/modules/system-shared/client/recordedDevice.tsx"
     },
+    "./libraries/devices/reviews": {
+      "types": "./src/libraries/devices/client/core.tsx",
+      "browser": "./src/libraries/devices/client/core.tsx",
+      "import": "./src/libraries/devices/client/core.tsx"
+    },
     "./composition/system-ui": {
       "keeco-source": "./src/composition/system-ui.generated.ts",
       "browser": "./src/composition/system-ui.generated.ts",
@@ -1117,10 +1197,355 @@
       "browser": "./src/modules/office/client/index.ts",
       "import": "./src/modules/office/client/index.ts"
     },
+    "./skills/client/sessionSkills": {
+      "types": "./src/modules/skills/client/sessionSkills.tsx",
+      "browser": "./src/modules/skills/client/sessionSkills.tsx",
+      "import": "./src/modules/skills/client/sessionSkills.tsx"
+    },
+    "./external-agents/client/sessionAgents": {
+      "types": "./src/modules/external-agents/client/sessionAgents.tsx",
+      "browser": "./src/modules/external-agents/client/sessionAgents.tsx",
+      "import": "./src/modules/external-agents/client/sessionAgents.tsx"
+    },
+    "./agents/client/sessionAgents": {
+      "types": "./src/modules/agents/client/sessionAgents.tsx",
+      "browser": "./src/modules/agents/client/sessionAgents.tsx",
+      "import": "./src/modules/agents/client/sessionAgents.tsx"
+    },
+    "./skills/client/useSessionSkills": {
+      "types": "./src/modules/skills/client/useSessionSkills.ts",
+      "browser": "./src/modules/skills/client/useSessionSkills.ts",
+      "import": "./src/modules/skills/client/useSessionSkills.ts"
+    },
+    "./agents/client/useInstalledSessionAgents": {
+      "types": "./src/modules/agents/client/useInstalledSessionAgents.ts",
+      "browser": "./src/modules/agents/client/useInstalledSessionAgents.ts",
+      "import": "./src/modules/agents/client/useInstalledSessionAgents.ts"
+    },
+    "./external-agents/client/externalAgentPresentation": {
+      "types": "./src/modules/external-agents/client/externalAgentPresentation.ts",
+      "browser": "./src/modules/external-agents/client/externalAgentPresentation.ts",
+      "import": "./src/modules/external-agents/client/externalAgentPresentation.ts"
+    },
+    "./automation/client/sessionTimeline": {
+      "types": "./src/modules/automation/client/sessionTimeline.tsx",
+      "browser": "./src/modules/automation/client/sessionTimeline.tsx",
+      "import": "./src/modules/automation/client/sessionTimeline.tsx"
+    },
+    "./monitor/client/sessionTimeline": {
+      "types": "./src/modules/monitor/client/sessionTimeline.tsx",
+      "browser": "./src/modules/monitor/client/sessionTimeline.tsx",
+      "import": "./src/modules/monitor/client/sessionTimeline.tsx"
+    },
+    "./knowledge-subscription/client/sessionTimeline": {
+      "types": "./src/modules/knowledge-subscription/client/sessionTimeline.tsx",
+      "browser": "./src/modules/knowledge-subscription/client/sessionTimeline.tsx",
+      "import": "./src/modules/knowledge-subscription/client/sessionTimeline.tsx"
+    },
+    "./interactions/client/sessionTimeline": {
+      "types": "./src/modules/interactions/client/sessionTimeline.tsx",
+      "browser": "./src/modules/interactions/client/sessionTimeline.tsx",
+      "import": "./src/modules/interactions/client/sessionTimeline.tsx"
+    },
+    "./model-routing/client/sessionTimeline": {
+      "types": "./src/modules/model-routing/client/sessionTimeline.tsx",
+      "browser": "./src/modules/model-routing/client/sessionTimeline.tsx",
+      "import": "./src/modules/model-routing/client/sessionTimeline.tsx"
+    },
+    "./sessions/client/sessionTimeline": {
+      "types": "./src/modules/sessions/client/sessionTimeline.tsx",
+      "browser": "./src/modules/sessions/client/sessionTimeline.tsx",
+      "import": "./src/modules/sessions/client/sessionTimeline.tsx"
+    },
+    "./system-shared/client/sessionCalls": {
+      "types": "./src/modules/system-shared/client/sessionCalls.ts",
+      "browser": "./src/modules/system-shared/client/sessionCalls.ts",
+      "import": "./src/modules/system-shared/client/sessionCalls.ts"
+    },
+    "./external-agents/client/sessionCalls": {
+      "types": "./src/modules/external-agents/client/sessionCalls.ts",
+      "browser": "./src/modules/external-agents/client/sessionCalls.ts",
+      "import": "./src/modules/external-agents/client/sessionCalls.ts"
+    },
+    "./authoring/client/sessionCalls": {
+      "types": "./src/modules/authoring/client/sessionCalls.ts",
+      "browser": "./src/modules/authoring/client/sessionCalls.ts",
+      "import": "./src/modules/authoring/client/sessionCalls.ts"
+    },
+    "./knowledge-subscription/client/sessionCalls": {
+      "types": "./src/modules/knowledge-subscription/client/sessionCalls.ts",
+      "browser": "./src/modules/knowledge-subscription/client/sessionCalls.ts",
+      "import": "./src/modules/knowledge-subscription/client/sessionCalls.ts"
+    },
+    "./projects/client/session/ProjectAppearance": {
+      "types": "./src/modules/projects/client/session/ProjectAppearance.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectAppearance.tsx",
+      "import": "./src/modules/projects/client/session/ProjectAppearance.tsx"
+    },
+    "./projects/client/session/ProjectControls": {
+      "types": "./src/modules/projects/client/session/ProjectControls.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectControls.tsx",
+      "import": "./src/modules/projects/client/session/ProjectControls.tsx"
+    },
+    "./projects/client/session/ProjectFolderSettings": {
+      "types": "./src/modules/projects/client/session/ProjectFolderSettings.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectFolderSettings.tsx",
+      "import": "./src/modules/projects/client/session/ProjectFolderSettings.tsx"
+    },
+    "./projects/client/session/ProjectDeleteDialog": {
+      "types": "./src/modules/projects/client/session/ProjectDeleteDialog.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectDeleteDialog.tsx",
+      "import": "./src/modules/projects/client/session/ProjectDeleteDialog.tsx"
+    },
+    "./projects/client/session/ProjectSessionEntry": {
+      "types": "./src/modules/projects/client/session/ProjectSessionEntry.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectSessionEntry.tsx",
+      "import": "./src/modules/projects/client/session/ProjectSessionEntry.tsx"
+    },
+    "./projects/client/session/ProjectAuxiliaryFolders": {
+      "types": "./src/modules/projects/client/session/ProjectAuxiliaryFolders.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectAuxiliaryFolders.tsx",
+      "import": "./src/modules/projects/client/session/ProjectAuxiliaryFolders.tsx"
+    },
+    "./projects/client/session/projectNavigationGroups": {
+      "types": "./src/modules/projects/client/session/projectNavigationGroups.ts",
+      "browser": "./src/modules/projects/client/session/projectNavigationGroups.ts",
+      "import": "./src/modules/projects/client/session/projectNavigationGroups.ts"
+    },
+    "./projects/client/session/projectNavigationPreferences": {
+      "types": "./src/modules/projects/client/session/projectNavigationPreferences.ts",
+      "browser": "./src/modules/projects/client/session/projectNavigationPreferences.ts",
+      "import": "./src/modules/projects/client/session/projectNavigationPreferences.ts"
+    },
+    "./projects/client/session/projectSessionQueries": {
+      "types": "./src/modules/projects/client/session/projectSessionQueries.ts",
+      "browser": "./src/modules/projects/client/session/projectSessionQueries.ts",
+      "import": "./src/modules/projects/client/session/projectSessionQueries.ts"
+    },
+    "./projects/client/session/projects.css": {
+      "types": "./src/modules/projects/client/session/projects.css",
+      "browser": "./src/modules/projects/client/session/projects.css",
+      "import": "./src/modules/projects/client/session/projects.css"
+    },
+    "./projects/client/sessionWorkspace": {
+      "types": "./src/modules/projects/client/sessionWorkspace.tsx",
+      "browser": "./src/modules/projects/client/sessionWorkspace.tsx",
+      "import": "./src/modules/projects/client/sessionWorkspace.tsx"
+    },
+    "./whiteboard/client/sessionWorkspace": {
+      "types": "./src/modules/whiteboard/client/sessionWorkspace.tsx",
+      "browser": "./src/modules/whiteboard/client/sessionWorkspace.tsx",
+      "import": "./src/modules/whiteboard/client/sessionWorkspace.tsx"
+    },
+    "./automation/client/sessionOrigin": {
+      "types": "./src/modules/automation/client/sessionOrigin.ts",
+      "browser": "./src/modules/automation/client/sessionOrigin.ts",
+      "import": "./src/modules/automation/client/sessionOrigin.ts"
+    },
+    "./authoring/client/session/useSessionAuthoring": {
+      "types": "./src/modules/authoring/client/session/useSessionAuthoring.tsx",
+      "browser": "./src/modules/authoring/client/session/useSessionAuthoring.tsx",
+      "import": "./src/modules/authoring/client/session/useSessionAuthoring.tsx"
+    },
+    "./todos/client/sessionGoals": {
+      "types": "./src/modules/personal-todos/client/sessionGoals.tsx",
+      "browser": "./src/modules/personal-todos/client/sessionGoals.tsx",
+      "import": "./src/modules/personal-todos/client/sessionGoals.tsx"
+    },
+    "./projects/client/session/ProjectActionsMenu": {
+      "types": "./src/modules/projects/client/session/ProjectActionsMenu.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectActionsMenu.tsx",
+      "import": "./src/modules/projects/client/session/ProjectActionsMenu.tsx"
+    },
+    "./projects/client/session/ProjectRevisionBody": {
+      "types": "./src/modules/projects/client/session/ProjectRevisionBody.tsx",
+      "browser": "./src/modules/projects/client/session/ProjectRevisionBody.tsx",
+      "import": "./src/modules/projects/client/session/ProjectRevisionBody.tsx"
+    },
+    "./monitor/client/monitorDelivery": {
+      "types": "./src/modules/monitor/client/monitorDelivery.ts",
+      "browser": "./src/modules/monitor/client/monitorDelivery.ts",
+      "import": "./src/modules/monitor/client/monitorDelivery.ts"
+    },
+    "./meeting/client/sessionTelemetry": {
+      "types": "./src/modules/meeting/client/sessionTelemetry.ts",
+      "browser": "./src/modules/meeting/client/sessionTelemetry.ts",
+      "import": "./src/modules/meeting/client/sessionTelemetry.ts"
+    },
+    "./connections/client/RemoteSessionNavigation": {
+      "types": "./src/modules/connections/client/RemoteSessionNavigation.tsx",
+      "browser": "./src/modules/connections/client/RemoteSessionNavigation.tsx",
+      "import": "./src/modules/connections/client/RemoteSessionNavigation.tsx"
+    },
+    "./connections/client/MobileRemoteSession": {
+      "types": "./src/modules/connections/client/MobileRemoteSession.tsx",
+      "browser": "./src/modules/connections/client/MobileRemoteSession.tsx",
+      "import": "./src/modules/connections/client/MobileRemoteSession.tsx"
+    },
+    "./projects/client/workspace/repositoryReviewTab": {
+      "types": "./src/modules/projects/client/workspace/repositoryReviewTab.ts",
+      "browser": "./src/modules/projects/client/workspace/repositoryReviewTab.ts",
+      "import": "./src/modules/projects/client/workspace/repositoryReviewTab.ts"
+    },
+    "./projects/client/workspace/repositoryComparisonTab": {
+      "types": "./src/modules/projects/client/workspace/repositoryComparisonTab.ts",
+      "browser": "./src/modules/projects/client/workspace/repositoryComparisonTab.ts",
+      "import": "./src/modules/projects/client/workspace/repositoryComparisonTab.ts"
+    },
+    "./shell/client/sessionCalls": {
+      "types": "./src/modules/shell/client/sessionCalls.ts",
+      "browser": "./src/modules/shell/client/sessionCalls.ts",
+      "import": "./src/modules/shell/client/sessionCalls.ts"
+    },
+    "./workspace-files/client/sessionCalls": {
+      "types": "./src/modules/workspace-files/client/sessionCalls.ts",
+      "browser": "./src/modules/workspace-files/client/sessionCalls.ts",
+      "import": "./src/modules/workspace-files/client/sessionCalls.ts"
+    },
+    "./research/client/sessionCalls": {
+      "types": "./src/modules/research/client/sessionCalls.ts",
+      "browser": "./src/modules/research/client/sessionCalls.ts",
+      "import": "./src/modules/research/client/sessionCalls.ts"
+    },
+    "./data/client/sessionCalls": {
+      "types": "./src/modules/data/client/sessionCalls.ts",
+      "browser": "./src/modules/data/client/sessionCalls.ts",
+      "import": "./src/modules/data/client/sessionCalls.ts"
+    },
+    "./projects/client/sessionOrigin": {
+      "types": "./src/modules/projects/client/sessionOrigin.ts",
+      "browser": "./src/modules/projects/client/sessionOrigin.ts",
+      "import": "./src/modules/projects/client/sessionOrigin.ts"
+    },
+    "./authoring/client/sessionOrigin": {
+      "types": "./src/modules/authoring/client/sessionOrigin.ts",
+      "browser": "./src/modules/authoring/client/sessionOrigin.ts",
+      "import": "./src/modules/authoring/client/sessionOrigin.ts"
+    },
+    "./browser/client/sessionCalls": {
+      "types": "./src/modules/browser/client/sessionCalls.ts",
+      "browser": "./src/modules/browser/client/sessionCalls.ts",
+      "import": "./src/modules/browser/client/sessionCalls.ts"
+    },
+    "./files/client/sessionCalls": {
+      "types": "./src/modules/files/client/sessionCalls.ts",
+      "browser": "./src/modules/files/client/sessionCalls.ts",
+      "import": "./src/modules/files/client/sessionCalls.ts"
+    },
+    "./project-files/client/sessionCalls": {
+      "types": "./src/modules/project-files/client/sessionCalls.ts",
+      "browser": "./src/modules/project-files/client/sessionCalls.ts",
+      "import": "./src/modules/project-files/client/sessionCalls.ts"
+    },
+    "./knowledge/client/sessionCalls": {
+      "types": "./src/modules/knowledge/client/sessionCalls.ts",
+      "browser": "./src/modules/knowledge/client/sessionCalls.ts",
+      "import": "./src/modules/knowledge/client/sessionCalls.ts"
+    },
+    "./websearch/client/sessionCalls": {
+      "types": "./src/modules/websearch/client/sessionCalls.ts",
+      "browser": "./src/modules/websearch/client/sessionCalls.ts",
+      "import": "./src/modules/websearch/client/sessionCalls.ts"
+    },
+    "./memory/client/sessionCalls": {
+      "types": "./src/modules/memory/client/sessionCalls.ts",
+      "browser": "./src/modules/memory/client/sessionCalls.ts",
+      "import": "./src/modules/memory/client/sessionCalls.ts"
+    },
+    "./skills/client/sessionCalls": {
+      "types": "./src/modules/skills/client/sessionCalls.ts",
+      "browser": "./src/modules/skills/client/sessionCalls.ts",
+      "import": "./src/modules/skills/client/sessionCalls.ts"
+    },
+    "./authoring/client/agentWorkflow/sessionDebug": {
+      "types": "./src/modules/authoring/client/agentWorkflow/sessionDebug.tsx",
+      "browser": "./src/modules/authoring/client/agentWorkflow/sessionDebug.tsx",
+      "import": "./src/modules/authoring/client/agentWorkflow/sessionDebug.tsx"
+    },
+    "./interactions/client/session/workspace": {
+      "types": "./src/modules/interactions/client/session/workspace.tsx",
+      "browser": "./src/modules/interactions/client/session/workspace.tsx",
+      "import": "./src/modules/interactions/client/session/workspace.tsx"
+    },
+    "./interactions/client/session/BrowserActivityIndicator": {
+      "types": "./src/modules/interactions/client/session/BrowserActivityIndicator.tsx",
+      "browser": "./src/modules/interactions/client/session/BrowserActivityIndicator.tsx",
+      "import": "./src/modules/interactions/client/session/BrowserActivityIndicator.tsx"
+    },
+    "./interactions/client/session/NativeBrowserPool": {
+      "types": "./src/modules/interactions/client/session/NativeBrowserPool.tsx",
+      "browser": "./src/modules/interactions/client/session/NativeBrowserPool.tsx",
+      "import": "./src/modules/interactions/client/session/NativeBrowserPool.tsx"
+    },
+    "./interactions/client/session/useInteractionTabs": {
+      "types": "./src/modules/interactions/client/session/useInteractionTabs.ts",
+      "browser": "./src/modules/interactions/client/session/useInteractionTabs.ts",
+      "import": "./src/modules/interactions/client/session/useInteractionTabs.ts"
+    },
+    "./whiteboard/client/sessionHome": {
+      "types": "./src/modules/whiteboard/client/sessionHome.tsx",
+      "browser": "./src/modules/whiteboard/client/sessionHome.tsx",
+      "import": "./src/modules/whiteboard/client/sessionHome.tsx"
+    },
+    "./automation/client/sessionHistory": {
+      "types": "./src/modules/automation/client/sessionHistory.ts",
+      "browser": "./src/modules/automation/client/sessionHistory.ts",
+      "import": "./src/modules/automation/client/sessionHistory.ts"
+    },
+    "./projects/client/session/useProjectConversation": {
+      "types": "./src/modules/projects/client/session/useProjectConversation.tsx",
+      "browser": "./src/modules/projects/client/session/useProjectConversation.tsx",
+      "import": "./src/modules/projects/client/session/useProjectConversation.tsx"
+    },
+    "./connections/client/usePeerComposer": {
+      "types": "./src/modules/connections/client/usePeerComposer.ts",
+      "browser": "./src/modules/connections/client/usePeerComposer.ts",
+      "import": "./src/modules/connections/client/usePeerComposer.ts"
+    },
+    "./connections/client/useRemoteComposerOptions": {
+      "types": "./src/modules/connections/client/useRemoteComposerOptions.ts",
+      "browser": "./src/modules/connections/client/useRemoteComposerOptions.ts",
+      "import": "./src/modules/connections/client/useRemoteComposerOptions.ts"
+    },
+    "./connections/client/sessionTransport": {
+      "types": "./src/modules/connections/client/sessionTransport.ts",
+      "browser": "./src/modules/connections/client/sessionTransport.ts",
+      "import": "./src/modules/connections/client/sessionTransport.ts"
+    },
+    "./skills/client/sessionTimeline": {
+      "types": "./src/modules/skills/client/sessionTimeline.tsx",
+      "browser": "./src/modules/skills/client/sessionTimeline.tsx",
+      "import": "./src/modules/skills/client/sessionTimeline.tsx"
+    },
+    "./projects/client/session/TurnProjectFiles": {
+      "types": "./src/modules/projects/client/session/TurnProjectFiles.tsx",
+      "browser": "./src/modules/projects/client/session/TurnProjectFiles.tsx",
+      "import": "./src/modules/projects/client/session/TurnProjectFiles.tsx"
+    },
+    "./documents/client/sessionInteraction": {
+      "types": "./src/modules/office/client/sessionInteraction.tsx",
+      "browser": "./src/modules/office/client/sessionInteraction.tsx",
+      "import": "./src/modules/office/client/sessionInteraction.tsx"
+    },
+    "./documents/client/sessionPresentation": {
+      "types": "./src/modules/office/client/sessionPresentation.ts",
+      "browser": "./src/modules/office/client/sessionPresentation.ts",
+      "import": "./src/modules/office/client/sessionPresentation.ts"
+    },
+    "./documents/client/OfficeComposerIntegration": {
+      "types": "./src/modules/office/client/OfficeComposerIntegration.tsx",
+      "browser": "./src/modules/office/client/OfficeComposerIntegration.tsx",
+      "import": "./src/modules/office/client/OfficeComposerIntegration.tsx"
+    },
     "./documents/client/OfficePreview": {
       "types": "./src/modules/office/client/OfficePreview.tsx",
       "browser": "./src/modules/office/client/OfficePreview.tsx",
       "import": "./src/modules/office/client/OfficePreview.tsx"
+    },
+    "./documents/client/OfficeWritingFeedback": {
+      "types": "./src/modules/office/client/OfficeWritingFeedback.tsx",
+      "browser": "./src/modules/office/client/OfficeWritingFeedback.tsx",
+      "import": "./src/modules/office/client/OfficeWritingFeedback.tsx"
     },
     "./documents/client/OfficeReferenceSettings": {
       "types": "./src/modules/office/client/OfficeReferenceSettings.tsx",
@@ -3311,6 +3736,11 @@
       "browser": "./src/modules/linkee-community/client/catalogDetail.tsx",
       "import": "./src/modules/linkee-community/client/catalogDetail.tsx"
     },
+    "./templates/client/catalogDetail": {
+      "types": "./src/modules/templates/client/catalogDetail.tsx",
+      "browser": "./src/modules/templates/client/catalogDetail.tsx",
+      "import": "./src/modules/templates/client/catalogDetail.tsx"
+    },
     "./knowledge-subscription/client": {
       "types": "./src/modules/knowledge-subscription/client/index.tsx",
       "browser": "./src/modules/knowledge-subscription/client/index.tsx",
@@ -3399,6 +3829,11 @@
       "types": "./src/modules/memory/client/marketRoute.tsx",
       "browser": "./src/modules/memory/client/marketRoute.tsx",
       "import": "./src/modules/memory/client/marketRoute.tsx"
+    },
+    "./templates/client/marketRoute": {
+      "types": "./src/modules/templates/client/marketRoute.tsx",
+      "browser": "./src/modules/templates/client/marketRoute.tsx",
+      "import": "./src/modules/templates/client/marketRoute.tsx"
     },
     "./catalog/client": {
       "types": "./src/modules/catalog/client/index.ts",
@@ -4879,157 +5314,6 @@
       "browser": "./src/libraries/memory-methods.ts",
       "keeco-source": "./src/libraries/memory-methods.ts",
       "import": "./dist/libraries/memory-methods.js"
-    },
-    "./console-ui/client/docsNavigation": {
-      "types": "./src/modules/console-ui/client/docsNavigation.ts",
-      "browser": "./src/modules/console-ui/client/docsNavigation.ts",
-      "import": "./src/modules/console-ui/client/docsNavigation.ts"
-    },
-    "./console-ui/client/pages/ManagementAccessEmptyPage": {
-      "types": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx",
-      "browser": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx",
-      "import": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx"
-    },
-    "./console-ui/client/pages/ManagementRouteButton": {
-      "types": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
-      "browser": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
-      "import": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx"
-    },
-    "./console-ui/client/pages/shared/UsageInsightHelpers": {
-      "types": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts",
-      "browser": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts",
-      "import": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts"
-    },
-    "./console-ui/client/pages/shared/analysis/AnalysisRangeToolbar": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx"
-    },
-    "./console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx"
-    },
-    "./console-ui/client/pages/shared/analysis/EnterpriseUsageTable": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx"
-    },
-    "./console-ui/client/pages/shared/analysis/EnterpriseUsageTrend": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx"
-    },
-    "./console-ui/client/pages/shared/analysis/analysisMetrics": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts"
-    },
-    "./console-ui/client/pages/shared/analysis/analysisTimeRange": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts"
-    },
-    "./console-ui/client/pages/shared/analysis/useHomeRange": {
-      "types": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts",
-      "browser": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts",
-      "import": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts"
-    },
-    "./console-ui/client/pages/shared/auditDisplay": {
-      "types": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts",
-      "browser": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts",
-      "import": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts"
-    },
-    "./console-ui/client/shells/AdminConsoleLayout": {
-      "types": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx",
-      "browser": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx",
-      "import": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx"
-    },
-    "./console-ui/client/shells/AdminConsoleMenu": {
-      "types": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx",
-      "browser": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx",
-      "import": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx"
-    },
-    "./console-ui/client/shells/ManagementDraftBoundary": {
-      "types": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx",
-      "browser": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx",
-      "import": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx"
-    },
-    "./console-ui/client/styles.css": {
-      "types": "./src/modules/console-ui/client/styles.css",
-      "browser": "./src/modules/console-ui/client/styles.css",
-      "import": "./src/modules/console-ui/client/styles.css"
-    },
-    "./work-methods/public": {
-      "types": "./src/modules/work-methods/library/index.ts",
-      "browser": "./src/modules/work-methods/library/index.ts",
-      "import": "./dist/modules/work-methods/library/index.js"
-    },
-    "./system-shared/reviews": {
-      "types": "./src/modules/system-shared/client/reviews/core.tsx",
-      "browser": "./src/modules/system-shared/client/reviews/core.tsx",
-      "import": "./src/modules/system-shared/client/reviews/core.tsx"
-    },
-    "./system-shared/health": {
-      "keeco-source": "./src/modules/system-shared/health.ts",
-      "browser": "./src/modules/system-shared/health.ts",
-      "types": "./dist/modules/system-shared/health.d.ts",
-      "import": "./dist/modules/system-shared/health.js"
-    },
-    "./documents/client/FileTabActions": {
-      "types": "./src/modules/office/client/FileTabActions.tsx",
-      "browser": "./src/modules/office/client/FileTabActions.tsx",
-      "import": "./src/modules/office/client/FileTabActions.tsx"
-    },
-    "./documents/client/DocumentNavigationGuard": {
-      "types": "./src/modules/office/client/DocumentNavigationGuard.tsx",
-      "browser": "./src/modules/office/client/DocumentNavigationGuard.tsx",
-      "import": "./src/modules/office/client/DocumentNavigationGuard.tsx"
-    },
-    "./documents/client/FileEditingState": {
-      "types": "./src/modules/office/client/FileEditingState.tsx",
-      "browser": "./src/modules/office/client/FileEditingState.tsx",
-      "import": "./src/modules/office/client/FileEditingState.tsx"
-    },
-    "./documents/client/editorDraftStorage": {
-      "types": "./src/modules/office/client/editorDraftStorage.tsx",
-      "browser": "./src/modules/office/client/editorDraftStorage.tsx",
-      "import": "./src/modules/office/client/editorDraftStorage.tsx"
-    },
-    "./office/client/catalogDetail": {
-      "types": "./src/modules/office/client/catalogDetail.tsx",
-      "browser": "./src/modules/office/client/catalogDetail.tsx",
-      "import": "./src/modules/office/client/catalogDetail.tsx"
-    },
-    "./office/client/marketRoute": {
-      "types": "./src/modules/office/client/marketRoute.tsx",
-      "browser": "./src/modules/office/client/marketRoute.tsx",
-      "import": "./src/modules/office/client/marketRoute.tsx"
-    },
-    "./builtin/work-methods/public": {
-      "types": "./src/modules/work-methods/library/index.ts",
-      "browser": "./src/modules/work-methods/library/index.ts",
-      "import": "./dist/modules/work-methods/library/index.js"
-    },
-    "./builtin/office/client/FileTabActions": {
-      "types": "./src/modules/office/client/FileTabActions.tsx",
-      "browser": "./src/modules/office/client/FileTabActions.tsx",
-      "import": "./src/modules/office/client/FileTabActions.tsx"
-    },
-    "./builtin/office/client/DocumentNavigationGuard": {
-      "types": "./src/modules/office/client/DocumentNavigationGuard.tsx",
-      "browser": "./src/modules/office/client/DocumentNavigationGuard.tsx",
-      "import": "./src/modules/office/client/DocumentNavigationGuard.tsx"
-    },
-    "./builtin/office/client/FileEditingState": {
-      "types": "./src/modules/office/client/FileEditingState.tsx",
-      "browser": "./src/modules/office/client/FileEditingState.tsx",
-      "import": "./src/modules/office/client/FileEditingState.tsx"
-    },
-    "./builtin/office/client/editorDraftStorage": {
-      "types": "./src/modules/office/client/editorDraftStorage.tsx",
-      "browser": "./src/modules/office/client/editorDraftStorage.tsx",
-      "import": "./src/modules/office/client/editorDraftStorage.tsx"
     }
   },
   "files": [
@@ -5127,41 +5411,7 @@
     "src/modules/skills/keeco.yaml",
     "src/modules/speech/keeco.yaml",
     "src/modules/websearch/keeco.yaml",
-    "src/modules/workflows/keeco.yaml",
-    "src/modules/tencent-meeting/client",
-    "src/modules/meeting/client",
-    "src/modules/meeting-agenda/client",
-    "src/modules/whiteboard/client",
-    "src/modules/kee/client",
-    "src/modules/work-methods/client",
-    "src/modules/work-methods/library",
-    "src/modules/memory/client",
-    "src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
-    "src/modules/model-routing/client",
-    "src/modules/monitor/client",
-    "src/modules/office/client",
-    "src/modules/agents/client",
-    "src/modules/sessions/client",
-    "src/modules/connections/client",
-    "src/modules/projects/client",
-    "src/modules/authoring/client",
-    "src/modules/data/client",
-    "src/modules/personal-todos/client",
-    "src/modules/knowledge/client",
-    "src/modules/workflows/client",
-    "src/modules/skills/client",
-    "src/modules/directory/client",
-    "src/modules/external-agents/client",
-    "src/modules/work-management/client",
-    "src/modules/linkee-community/client",
-    "src/modules/speech/client",
-    "src/modules/conversion/client",
-    "src/modules/automation/client",
-    "src/modules/user-terminal/client",
-    "src/modules/feishu/src/client",
-    "src/modules/interactions/client",
-    "src/modules/klein/client",
-    "src/modules/catalog/client"
+    "src/modules/workflows/keeco.yaml"
   ],
   "dependencies": {
     "@keeco/agent-context": "0.1.0",

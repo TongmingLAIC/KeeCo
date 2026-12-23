@@ -1,9 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ClientUpdateProvider } from './ClientUpdates';
 import { DesktopUpdateButton } from './DesktopUpdateButton';
 import type { DesktopUpdateState } from '../../shared/host/hostBridge';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem('keeco.update.skipped.desktop');
+});
 function setup(phase: DesktopUpdateState['phase'] = 'available') {
   let state: DesktopUpdateState = {
     phase,
@@ -127,5 +131,35 @@ it('shows manual installer updates in the sidebar without offering restart insta
   fireEvent.click(screen.getByRole('button', { name: '下载更新' }));
   await waitFor(() => expect(bridge.downloadUpdate).toHaveBeenCalledOnce());
   expect(bridge.installUpdate).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '重启更新' })).toBeNull();
+});
+
+it('shares one download between the rail and settings, hiding only a skipped release', async () => {
+  const { bridge, emit } = setup();
+  render(
+    <ClientUpdateProvider>
+      <DesktopUpdateButton collapsed />
+      <DesktopUpdateButton details />
+    </ClientUpdateProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '跳过此版本' }));
+  expect(screen.getAllByRole('button', { name: '下载更新' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '恢复提醒' })).toBeTruthy();
+  emit({ version: '0.1.0-beta.4' });
+  expect(screen.getAllByRole('button', { name: '下载更新' })).toHaveLength(2);
+  emit({ phase: 'downloading', percent: 99.8 });
+  expect(screen.getByText('99%')).toBeTruthy();
+  emit({ phase: 'downloaded', percent: 100 });
+  expect(screen.getAllByRole('button', { name: '重启更新' })).toHaveLength(2);
+  expect(bridge.getUpdate).toHaveBeenCalledOnce();
+  expect(bridge.installUpdate).not.toHaveBeenCalled();
+});
+
+it('offers to reveal a saved manual package without offering restart', async () => {
+  const { emit } = setup();
+  render(<DesktopUpdateButton collapsed />);
+  await screen.findByRole('button', { name: '下载更新' });
+  emit({ mode: 'manual', percent: 100 });
+  expect(screen.getByRole('button', { name: '查看安装包' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '重启更新' })).toBeNull();
 });

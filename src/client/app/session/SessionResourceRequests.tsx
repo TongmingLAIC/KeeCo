@@ -34,6 +34,7 @@ import {
   type RequestTarget,
   type SetupLink
 } from './catalogRequests';
+import { SessionPluginSetup } from './SessionPluginSetup';
 import './SessionResourceRequests.css';
 
 const kinds = { Plugin: '插件', Skill: '技能', Mcp: 'MCP', Agent: '智能体' };
@@ -57,11 +58,13 @@ function RequestCard({
   state,
   title,
   summary,
+  keepMounted,
   children
 }: {
   state: keyof typeof icons;
   title: string;
   summary: string;
+  keepMounted?: boolean;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(true);
@@ -95,7 +98,7 @@ function RequestCard({
       }
     >
       <div id={id} hidden={!expanded} className="sess-grant-body">
-        {expanded && children}
+        {(expanded || keepMounted) && children}
       </div>
     </SystemCard>
   );
@@ -142,12 +145,8 @@ function SetupCard({ item }: { item: SetupLink }) {
             ]
     } as const
   )[action];
-  return (
-    <RequestCard
-      state={action}
-      title={interfaceCopy(title, { name })}
-      summary={interfaceCopy(status, { resource })}
-    >
+  const fallback = (
+    <>
       <span className="sess-grant-meta">{interfaceCopy(tip)}</span>
       <div className="sess-grant-actions">
         <Button type="primary" href={url} target="_blank" rel="noopener noreferrer">
@@ -155,6 +154,21 @@ function SetupCard({ item }: { item: SetupLink }) {
           <ArrowUpRight size={16} aria-hidden />
         </Button>
       </div>
+    </>
+  );
+  if (kind === 'plugin' && (action === 'install' || action === 'enable'))
+    return (
+      <RequestCard state={action} title={name} summary={interfaceCopy('插件设置')} keepMounted>
+        <SessionPluginSetup catalogId={item.id} fallback={fallback} />
+      </RequestCard>
+    );
+  return (
+    <RequestCard
+      state={action}
+      title={interfaceCopy(title, { name })}
+      summary={interfaceCopy(status, { resource })}
+    >
+      {fallback}
     </RequestCard>
   );
 }

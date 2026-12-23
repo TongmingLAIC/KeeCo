@@ -23,7 +23,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Plug, Settings2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { catalogConnectionManagementHref } from '../plugins/catalog/managementContributions';
+import {
+  catalogConnectionManagementHref,
+  catalogEmbeddedPackage
+} from '../plugins/catalog/managementContributions';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import './McpRegistry.css';
@@ -55,8 +58,10 @@ export function useMcpRegistry(enabled: boolean) {
 }
 
 function pluginServiceHref(entry: ManagedService) {
-  if (entry.kind === 'embedded')
-    return entry.serviceKey === 'keeco.memory' ? pluginMemberHref('linkeemem', 'sharing') : null;
+  if (entry.kind === 'embedded') {
+    const packageKey = catalogEmbeddedPackage(entry.serviceKey);
+    return packageKey ? pluginMemberHref(packageKey, 'sharing') : null;
+  }
   if (entry.kind === 'connection') {
     const href = catalogConnectionManagementHref(
       entry.packageKey,
@@ -120,13 +125,15 @@ export function McpRegistry({
     <LoadFailure title={copy('无法刷新注册中心。')} onRetry={registry.refetch} />
   );
   if (view === 'discover') {
+    const showClients = !group || group === 'frameworks';
     return (
       <>
         {refreshError}
         {registry.data.local && (
-          <div hidden={!!group && group !== 'frameworks'}>
+          <div hidden={!showClients}>
             <McpFrameworkDiscovery
               key={ownerKey}
+              active={showClients}
               ownerKey={ownerKey}
               search={search}
               pluginClientNames={registry.data.local.pluginClientNames}

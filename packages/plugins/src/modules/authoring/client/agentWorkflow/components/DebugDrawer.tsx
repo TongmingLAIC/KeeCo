@@ -29,13 +29,9 @@ import type {
   ScalarValue,
   ValueSchema,
   WorkflowNodeSpec
-} from '@keeco/plugins/agents/client/lifecycle';
-import {
-  useCancelRuntimeExecution,
-  useRuntimeExecution,
-  useRuntimeExecutionObservation,
-  useRuntimeExecutionResult
-} from '@keeco/plugins/sessions/client/hooks/executions';
+} from '@keeco/contracts/graph-definition';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import {
   useCompileWorkflowDebugRuntimeRevision,
   useTriggerWorkflowDebugRuntimeExecution
@@ -182,7 +178,14 @@ function DebugSurface({
   );
 }
 
-export function DebugDrawer({
+type DebugDrawerViewProps = DebugDrawerProps;
+export const DebugDrawer = optionalSurface<ExecutionHooks, DebugDrawerViewProps>(
+  SessionExecutions,
+  DebugDrawerView
+);
+
+function DebugDrawerView({
+  provided: SessionExecutions,
   open,
   presentation = 'drawer',
   workflowId,
@@ -200,7 +203,7 @@ export function DebugDrawer({
   workflowName,
   onCreateSnapshot,
   onRuntimeSnapshotChange
-}: DebugDrawerProps) {
+}: DebugDrawerViewProps & { provided: ExecutionHooks }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
@@ -251,8 +254,8 @@ export function DebugDrawer({
 
   const compileRevision = useCompileWorkflowDebugRuntimeRevision();
   const triggerExecution = useTriggerWorkflowDebugRuntimeExecution();
-  const cancelExecution = useCancelRuntimeExecution();
-  const runtimeExecutionQuery = useRuntimeExecution(execution?.executionId, {
+  const cancelExecution = SessionExecutions.useCancelRuntimeExecution();
+  const runtimeExecutionQuery = SessionExecutions.useRuntimeExecution(execution?.executionId, {
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       return workflowDebugRefetchInterval(status);
@@ -265,7 +268,7 @@ export function DebugDrawer({
   const restoredScopeMismatch =
     restoredExecution && Boolean(runtimeExecution) && !restoredScopeMatches;
   const executionStatus = restoredScopeMatches ? runtimeExecution?.status : undefined;
-  const executionResultQuery = useRuntimeExecutionResult(execution?.executionId, {
+  const executionResultQuery = SessionExecutions.useRuntimeExecutionResult(execution?.executionId, {
     enabled: restoredScopeMatches && executionStatus === 'succeeded',
     // A terminal execution can become visible before its result transaction
     // commits. Retry only the bounded, expected consistency window.
@@ -276,7 +279,7 @@ export function DebugDrawer({
     retryDelay: (attempt) => Math.min(250 * 2 ** attempt, 2_000)
   });
   const executionResult = executionResultQuery.data;
-  const executionObservationQuery = useRuntimeExecutionObservation(
+  const executionObservationQuery = SessionExecutions.useRuntimeExecutionObservation(
     restoredScopeMatches ? execution?.executionId : undefined,
     {
       refetchInterval: workflowDebugRefetchInterval(executionStatus)

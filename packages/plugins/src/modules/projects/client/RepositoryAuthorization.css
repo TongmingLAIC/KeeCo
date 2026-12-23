@@ -92,25 +92,43 @@
   grid-column: 2;
   justify-self: end;
 }
-.repository-authorization-token {
-  display: grid;
-  gap: var(--keeco-space-2);
-}
-.repository-authorization-token label {
-  color: var(--keeco-color-text-heading);
-  font-weight: var(--keeco-weight-strong);
-}
-.repository-authorization-token-hint,
-.repository-authorization-token-error {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  line-height: var(--keeco-leading-body);
-}
-.repository-authorization-token-error {
-  color: var(--keeco-color-error-on-soft, var(--keeco-color-text-secondary));
-}
 .connection-review .repository-authorization:empty {
   display: none;
+}
+.connection-review:has(.repository-authorization) {
+  container: repository-review / inline-size;
+}
+.connection-review:has(.repository-authorization) footer {
+  margin-block-start: var(--keeco-space-5);
+  padding-block-start: var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.connection-review footer .repository-authorization-actions {
+  flex-wrap: nowrap;
+  gap: var(--keeco-space-2);
+}
+.connection-review footer .repository-authorization-actions [data-button-type='text'] {
+  color: var(--keeco-color-text-secondary);
+}
+.connection-review .repository-authorization > a {
+  justify-self: start;
+  padding-inline: 0;
+}
+@container repository-review (max-width: 340px) {
+  .connection-review footer > span {
+    flex-basis: 100%;
+    justify-content: center;
+    order: 1;
+  }
+  .connection-review footer .repository-authorization-actions {
+    flex: 1 1 100%;
+  }
+  .repository-authorization-actions > :last-child:not(:only-child) {
+    flex: 1;
+    white-space: normal;
+    height: auto;
+    min-height: 40px;
+  }
 }
 .connection-review .repository-authorization-selection {
   border: none;

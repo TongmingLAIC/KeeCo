@@ -5,12 +5,11 @@
   display: grid;
   gap: 0;
   width: min(100%, 42rem);
-  margin: 10px 0;
   overflow: hidden;
-  color: var(--app-text, #334155);
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #e3e7ee);
-  border-radius: 10px;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
 }
 
 .message-file-group-head {
@@ -19,18 +18,13 @@
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  color: var(--app-text-secondary, #667085);
-  font-size: 12px;
-  font-weight: 600;
-  background: color-mix(in srgb, var(--app-primary, #3264d6) 3%, var(--app-surface, #fff));
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ee);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  font-weight: var(--keeco-weight-medium);
+  border-bottom: 1px solid var(--message-line, var(--keeco-color-split));
 }
 
-.message-file-group-head svg {
-  color: var(--app-primary, #3264d6);
-}
-
-.message-file-group-list {
+.message-file-group .message-file-group-list {
   display: grid;
   margin: 0;
   padding: 0;
@@ -48,15 +42,15 @@
 }
 
 .message-file-group-list li + li {
-  border-top: 1px solid var(--app-border-soft, #e8ebf0);
+  border-top: 1px solid var(--message-line, var(--keeco-color-split));
 }
 
-.message-file-group-list strong {
+.message-file-group .message-file-group-list strong {
   min-width: 0;
   overflow: hidden;
-  color: var(--app-heading, #273142);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-body-size, var(--keeco-font-content));
+  font-weight: var(--keeco-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -66,29 +60,9 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  color: var(--keeco-color-text-secondary, #64748b);
-  background: var(--app-surface-soft, #f1f5f9);
-  border-radius: 7px;
-}
-
-.message-file-group-icon.is-pptx {
-  color: var(--app-primary, #3264d6);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.message-file-group-icon.is-docx {
-  color: var(--app-primary, #3264d6);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.message-file-group-icon.is-xlsx {
-  color: var(--app-primary, #3264d6);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.message-file-group-icon.is-pdf {
-  color: var(--app-primary, #3264d6);
-  background: var(--app-primary-soft, #f3e8ff);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
 }
 
 .message-file-group-actions {
@@ -100,9 +74,9 @@
 .message-file-group-error {
   margin: 0;
   padding: 7px 12px;
-  color: var(--app-error, #dc2626);
-  font-size: 12px;
-  border-top: 1px solid var(--app-border-soft, #e8ebf0);
+  color: var(--keeco-color-error);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  border-top: 1px solid var(--message-line, var(--keeco-color-split));
 }
 
 @container message-file-group (max-width: 600px) {

@@ -8,7 +8,19 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
 }));
 const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn(), save: vi.fn() }));
-vi.mock('@keeco/plugins/memory/client/api/scopedMemory', () => ({ scopedMemoryApi: api }));
+vi.mock('@keeco/shared/api/client', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api/client')>()),
+  apiQuery: async (path: string, options: { query?: unknown; signal?: AbortSignal }) => {
+    if (path === '/api/v1/memory/scopes') return { scopes: await api.scopes() };
+    if (path === '/api/v1/memory/document')
+      return api.read(options.query, { signal: options.signal });
+    throw new Error(path);
+  },
+  apiCommand: (path: string, input: unknown) => {
+    if (path !== '/api/v1/memory/document') throw new Error(path);
+    return api.save(input);
+  }
+}));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 
 function page(scope = 'team-scope') {

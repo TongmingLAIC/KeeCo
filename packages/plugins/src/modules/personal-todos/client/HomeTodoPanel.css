@@ -1,0 +1,10 @@
+.home-personal-todos:has(.home-list) + .home-pending-list {
+  border-top: 1px solid var(--sess-border);
+}
+.home-todo-completed {
+  text-decoration: line-through;
+  color: var(--sess-muted);
+}
+.home-add-todo {
+  margin: var(--keeco-space-2) 0;
+}

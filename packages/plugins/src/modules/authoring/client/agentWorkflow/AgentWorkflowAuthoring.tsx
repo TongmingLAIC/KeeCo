@@ -40,14 +40,14 @@ import { localizedAsset } from '@keeco/contracts';
 import {
   AGENT_API_VERSION,
   AGENT_KIND,
-  stableCanonicalWorkflowJSON,
   WORKFLOW_API_VERSION,
   WORKFLOW_KIND,
   type AgentSpec,
   type ConditionBranch,
   type WorkflowNativeNodeKind,
   type WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
+import { stableCanonicalWorkflowJSON } from '@keeco/shared/api/canonicalGraph';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   ApiError,
@@ -58,7 +58,8 @@ import {
   type AuthorizedModelAuthoringView,
   type GatewayModelView
 } from '@keeco/shared/api';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { workflowAuthoring } from '@keeco/shared/pluginUI/workflowAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import {
   type Agent,
   type EditorDocument,
@@ -67,8 +68,8 @@ import {
 } from '@keeco/shared/api/types/agentLifecycle';
 import { queryKeys, useSelfModelsAuthoring } from '@keeco/shared/hooks';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
-import { useSelfSkills, useTenantSkills } from '@keeco/plugins/skills/client/hooks/skills';
+import { agentGrants } from '@keeco/shared/pluginUI/agentGrants';
+import { skillInventory } from '@keeco/shared/pluginUI/skillInventory';
 import {
   useAgent,
   useAgentDraft,
@@ -553,6 +554,7 @@ export default function AgentWorkflowAuthoring({
   DebugConversation,
   ...props
 }: AgentWorkflowAuthoringProps) {
+  if (props.kind === 'workflow' && !workflowAuthoring) return <UnavailableSurface />;
   return (
     <AgentDebugConversationContext.Provider value={DebugConversation}>
       <AuthoringSurface {...props} />
@@ -656,10 +658,10 @@ function AgentCreateStudio({
   const selfPluginsQuery = useSelfAgentPlugins({
     enabled: surface === 'market' && pluginCatalogRequested
   });
-  const tenantSkillsQuery = useTenantSkills({
+  const tenantSkillsQuery = skillInventory?.useTenantSkills({
     enabled: surface === 'admin' && skillCatalogRequested
   });
-  const selfSkillsQuery = useSelfSkills({
+  const selfSkillsQuery = skillInventory?.useSelfSkills({
     enabled: surface === 'market' && skillCatalogRequested
   });
   const pluginsQuery = surface === 'market' ? selfPluginsQuery : tenantPluginsQuery;
@@ -883,9 +885,9 @@ function AgentCreateStudio({
             modelsLoading={modelsQuery.isLoading}
             modelsFailed={modelsQuery.isError}
             plugins={pluginsQuery.data ?? []}
-            skills={skillsQuery.data ?? []}
+            skills={skillsQuery?.data ?? []}
             pluginsLoading={pluginsQuery.isLoading}
-            skillsLoading={skillsQuery.isLoading}
+            skillsLoading={!!skillsQuery?.isLoading}
             avatarUrl={avatarUrl}
             disabled={createAgent.isPending}
             dirty
@@ -1005,7 +1007,7 @@ function AuthoringWorkbench({
   const resourceId = target.kind === 'agent' ? target.agentId : target.workflowId;
   const agentQuery = useAgent(agentId, { enabled: target.kind === 'agent' });
   const consoleAuthoring = surface === 'admin' && target.kind === 'agent';
-  const grantsQuery = useTenantAgentGrants(undefined, { enabled: consoleAuthoring });
+  const grantsQuery = agentGrants?.useTenantAgentGrants(undefined, { enabled: consoleAuthoring });
   const releasesQuery = useAgentReleases(agentId, { enabled: consoleAuthoring });
   const workflowQuery = useWorkflow(workflowId, { enabled: target.kind === 'workflow' });
   const agentDraftQuery = useAgentDraft(agentId, { enabled: target.kind === 'agent' });
@@ -1092,10 +1094,10 @@ function AuthoringWorkbench({
   const selfPluginsQuery = useSelfAgentPlugins({
     enabled: surface === 'market' && (forceCanvas || pluginCatalogRequested || hasConfiguredPlugins)
   });
-  const skillsQuery = useTenantSkills({
+  const skillsQuery = skillInventory?.useTenantSkills({
     enabled: surface === 'admin' && (forceCanvas || skillCatalogRequested || hasConfiguredSkills)
   });
-  const selfSkillsQuery = useSelfSkills({
+  const selfSkillsQuery = skillInventory?.useSelfSkills({
     enabled: surface === 'market' && (forceCanvas || skillCatalogRequested || hasConfiguredSkills)
   });
   const pluginCatalog = surface === 'market' ? selfPluginsQuery : pluginsQuery;
@@ -1468,7 +1470,8 @@ function AuthoringWorkbench({
   ]);
 
   useEffect(() => {
-    if (!forceCanvas || !hasSubWorkflowNodes) {
+    const workflowApi = workflowAuthoring?.workflowApi;
+    if (!workflowApi || !forceCanvas || !hasSubWorkflowNodes) {
       setWorkflowRevisionResources([]);
       setWorkflowRevisionResourcesLoading(false);
       setWorkflowRevisionResourcesError(undefined);
@@ -1795,13 +1798,13 @@ function AuthoringWorkbench({
     models: modelsQuery.refetch,
     members: membersQuery.refetch,
     plugins: () =>
-      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog.refetch()])
+      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog?.refetch()])
   });
   workflowResourceReloadActionsRef.current = {
     models: modelsQuery.refetch,
     members: membersQuery.refetch,
     plugins: () =>
-      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog.refetch()])
+      Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog?.refetch()])
   };
   const fixedModelCatalogIds = useMemo(
     () =>
@@ -2983,12 +2986,12 @@ function AuthoringWorkbench({
     if (!current.pluginBindings.length) return [];
     const [pluginResult, skillResult, mcpTools] = await Promise.all([
       pluginsQuery.refetch(),
-      skillsQuery.refetch(),
+      skillsQuery?.refetch(),
       current.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
         ? agentLifecycleApi.listMcpTools()
         : Promise.resolve([])
     ]);
-    if (pluginResult.error || skillResult.error)
+    if (pluginResult.error || !skillResult || skillResult.error)
       throw new AgentPublishFlowError(
         'plugin_catalog_unavailable',
         '插件配置暂时无法校验，请稍后重试。'
@@ -3034,12 +3037,12 @@ function AuthoringWorkbench({
       input.onProgress({ stage: 'preparing', title: interfaceCopy('正在准备当前配置') });
       const [pluginResult, skillResult, mcpTools] = await Promise.all([
         pluginsQuery.refetch(),
-        skillsQuery.refetch(),
+        skillsQuery?.refetch(),
         savedAgentSpec.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
           ? agentLifecycleApi.listMcpTools()
           : Promise.resolve([])
       ]);
-      if (pluginResult.error || skillResult.error) {
+      if (pluginResult.error || !skillResult || skillResult.error) {
         throw new AgentPublishFlowError(
           'plugin_catalog_unavailable',
           '插件配置暂时无法校验，请稍后重试。'
@@ -3081,12 +3084,12 @@ function AuthoringWorkbench({
     if (savedAgentSpec.pluginBindings.length > 0) {
       const [pluginResult, skillResult, mcpTools] = await Promise.all([
         pluginsQuery.refetch(),
-        skillsQuery.refetch(),
+        skillsQuery?.refetch(),
         savedAgentSpec.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
           ? agentLifecycleApi.listMcpTools()
           : Promise.resolve([])
       ]);
-      if (pluginResult.error || skillResult.error) {
+      if (pluginResult.error || !skillResult || skillResult.error) {
         throw new AgentPublishFlowError(
           'plugin_catalog_unavailable',
           '插件配置暂时无法校验，请稍后重试。'
@@ -3111,6 +3114,8 @@ function AuthoringWorkbench({
   }
 
   async function prepareWorkflowProductionCandidate() {
+    if (!workflowAuthoring) throw new Error('工作流发布功能暂不可用');
+    const { workflowApi } = workflowAuthoring;
     if (target.kind !== 'workflow') throw new Error('当前页面不是工作流工作区。');
     const draft = await saveDraft({ announceSuccess: false });
     const savedSpec = requireWorkflowSpec(draft.spec);
@@ -3121,11 +3126,12 @@ function AuthoringWorkbench({
     if (savedSpec.pluginBindings.length) {
       const [pluginResult, skillResult, mcpResult] = await Promise.all([
         pluginCatalog.refetch(),
-        skillCatalog.refetch(),
+        skillCatalog?.refetch(),
         mcpToolsQuery.refetch()
       ]);
       if (
         pluginResult.error ||
+        !skillResult ||
         skillResult.error ||
         (mcpResult.error &&
           savedSpec.pluginBindings.some(
@@ -3180,11 +3186,12 @@ function AuthoringWorkbench({
     if (!repaired.pluginBindings.length) return debugSnapshot;
     const [pluginResult, skillResult, mcpResult] = await Promise.all([
       pluginCatalog.refetch(),
-      skillCatalog.refetch(),
+      skillCatalog?.refetch(),
       mcpToolsQuery.refetch()
     ]);
     if (
       pluginResult.error ||
+      !skillResult ||
       skillResult.error ||
       (mcpResult.error &&
         repaired.pluginBindings.some(
@@ -3198,6 +3205,8 @@ function AuthoringWorkbench({
       plugins: [...(pluginResult.data ?? []), ...(mcpResult.error ? [] : (mcpResult.data ?? []))],
       skills: skillResult.data ?? []
     });
+    if (!workflowAuthoring) throw new Error('工作流调试功能暂不可用');
+    const { workflowApi } = workflowAuthoring;
     const { candidate, snapshot: candidateSnapshot } = await workflowApi.createProductionCandidate(
       target.workflowId
     );
@@ -3716,9 +3725,9 @@ function AuthoringWorkbench({
                       <AgentConsoleSideCard
                         releases={releasesQuery.data}
                         releasesFailed={releasesQuery.isError}
-                        grantsPending={grantsQuery.isLoading}
-                        grantsFailed={grantsQuery.isError}
-                        grant={findAgentGrant(target.agentId, grantsQuery.data)}
+                        grantsPending={!!grantsQuery?.isLoading}
+                        grantsFailed={!grantsQuery || grantsQuery.isError}
+                        grant={findAgentGrant(target.agentId, grantsQuery?.data)}
                         onShowVersions={openVersions}
                         modelRequestsHref={navigation.modelRequestsHref?.(target.agentId)}
                       />
@@ -3739,9 +3748,9 @@ function AuthoringWorkbench({
                       });
                       await refreshAgentReleases(target.agentId);
                     }}
-                    grantsPending={grantsQuery.isLoading}
-                    grantsFailed={grantsQuery.isError}
-                    grant={findAgentGrant(target.agentId, grantsQuery.data)}
+                    grantsPending={!!grantsQuery?.isLoading}
+                    grantsFailed={!grantsQuery || grantsQuery.isError}
+                    grant={findAgentGrant(target.agentId, grantsQuery?.data)}
                     grantHref={navigation.grantHref?.(target.agentId)}
                   />
                 ) : null
@@ -3760,9 +3769,9 @@ function AuthoringWorkbench({
               modelsLoading={modelsQuery.isLoading}
               modelsFailed={modelsQuery.isError}
               plugins={pluginCatalog.data ?? []}
-              skills={skillCatalog.data ?? []}
+              skills={skillCatalog?.data ?? []}
               pluginsLoading={pluginCatalog.isLoading}
-              skillsLoading={skillCatalog.isLoading}
+              skillsLoading={!!skillCatalog?.isLoading}
               avatarUrl={avatarUrl ?? ''}
               dirty={draftDirty || identityDirty}
               disabled={updateDraftPending}

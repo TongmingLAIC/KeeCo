@@ -1,8 +1,9 @@
-import type { Review } from '../../../../system-shared/client/reviews/core';
-import { clockSummary } from '../../../../system-shared/client/DeviceClockResult';
+import type { Review } from '../../../../../libraries/devices/client/core';
+import clockIcon from '../icon.svg';
+import { clockSummary } from '../../../../../libraries/devices/clock/client/DeviceClockResult';
 const retired: Readonly<Record<string, Review>> = {
   'alarm.set': {
-    summary: clockSummary,
+    summary: clockSummary(clockIcon),
     opened: '已交给时钟，请到“时钟”核对结果',
     completed: '闹钟已设好'
   },

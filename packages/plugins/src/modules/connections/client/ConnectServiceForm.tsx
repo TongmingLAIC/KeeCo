@@ -4,18 +4,22 @@ import type { ManagedConnection } from '@keeco/contracts';
 import { Button, Select } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiGet } from '@keeco/shared/api';
+import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { listConnectionProviders } from './connectionAttempt';
 import { GenericConnectionDialog } from './GenericConnectionDialog';
 import './ConnectServiceForm.css';
 
-export type ServiceProvider = string;
-export type ServiceCredentialTarget = {
-  connectionId: string;
-  provider: string;
-  accountLabel: string;
+import type { ServiceCredentialTarget } from '@keeco/shared/pluginUI/workspaceConnections';
+export type {
+  ServiceCredentialTarget,
+  ServiceProvider
+} from '@keeco/shared/pluginUI/workspaceConnections';
+export type AccountReview = {
+  logo: ReactNode;
+  authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | undefined;
+  onClose(): void;
 };
-export type AccountReview = { logo: ReactNode; onClose(): void };
 export interface ApplicationAuthorizationProps {
   review?: AccountReview | undefined;
   provider: string;
@@ -132,6 +136,7 @@ export function ConnectServiceForm({
         !disabled &&
         (Authorization ? (
           <Authorization
+            key={provider + ':' + (connection?.connectionId ?? '')}
             review={review}
             provider={provider}
             connectionId={connection?.connectionId}

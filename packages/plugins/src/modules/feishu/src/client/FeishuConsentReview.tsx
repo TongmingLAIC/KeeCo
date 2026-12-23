@@ -16,7 +16,7 @@ import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import {
   ConnectionReview,
   ConnectionReviewDialog
-} from '../../../connections/client/ConnectionReview';
+} from '@keeco/shared/pluginUI/connectionAccounts';
 import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 

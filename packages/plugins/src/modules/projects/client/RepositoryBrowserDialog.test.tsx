@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RepositoryBrowserDialog } from './RepositoryBrowserDialog';
-import { ConnectServiceForm } from '@keeco/plugins/connections/client/ConnectServiceForm';
+import { ConnectServiceForm } from '@keeco/shared/pluginUI/workspaceConnections';
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));

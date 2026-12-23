@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ComponentsProvider } from '@keeco/components/basic';
 import { THEME_CHANGE_EVENT } from '@keeco/shared/themeDom';
 import { AgentMessageContent, splitAgentMessageContent } from './AgentMessageContent';
 import {
@@ -36,8 +37,8 @@ describe('AgentMessageContent', () => {
   beforeEach(async () => {
     vi.mocked(getAgentAttachment).mockRejectedValue(new Error('metadata unavailable'));
     const mermaid = await import('mermaid');
-    vi.mocked(mermaid.default.render).mockImplementation(async (_id, source) => ({
-      svg: `<svg data-diagram="${source.split('\n')[0] ?? ''}"></svg>`,
+    vi.mocked(mermaid.default.render).mockImplementation(async (id, source) => ({
+      svg: `<svg id="${id}" data-diagram="${source.split('\n')[0] ?? ''}"></svg>`,
       diagramType: 'flowchart-v2'
     }));
   });
@@ -415,7 +416,7 @@ describe('AgentMessageContent', () => {
     expect(onSubmit).toHaveBeenCalledWith('我已完成“补充偏好”的补充：\n- 偏好：自定义偏好');
   });
 
-  it('visualizes mermaid and flowchart fences with copy and source toggle', async () => {
+  it('previews Mermaid and flowchart fences inline and in a dialog with copy and source toggle', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -423,9 +424,11 @@ describe('AgentMessageContent', () => {
     });
     const mermaid = await import('mermaid');
     render(
-      <AgentMessageContent
-        content={'```mermaid\nflowchart LR\n    A --> B\n```\n\n```flowchart\nX --> Y\n```'}
-      />
+      <ComponentsProvider theme={{ token: { motion: false } }}>
+        <AgentMessageContent
+          content={'```mermaid\nflowchart LR\n    A --> B\n```\n\n```flowchart\nX --> Y\n```'}
+        />
+      </ComponentsProvider>
     );
 
     const mermaidBlock = await screen.findByRole('region', { name: 'MERMAID 图表' });
@@ -450,10 +453,14 @@ describe('AgentMessageContent', () => {
     fireEvent.click(within(mermaidBlock).getByRole('button', { name: '查看图表' }));
     expect(within(mermaidBlock).getByRole('img', { name: 'MERMAID 图表' })).toBeTruthy();
 
-    fireEvent.click(within(mermaidBlock).getByRole('button', { name: '全屏' }));
-    expect(mermaidBlock.classList.contains('is-fullscreen')).toBe(true);
-    fireEvent.click(within(mermaidBlock).getByRole('button', { name: '退出全屏' }));
-    expect(mermaidBlock.classList.contains('is-fullscreen')).toBe(false);
+    fireEvent.click(within(mermaidBlock).getByRole('button', { name: '放大' }));
+    const dialog = await screen.findByRole('dialog');
+    const diagram = await within(dialog).findByRole('img', { name: 'MERMAID 图表' });
+    expect(diagram.querySelector('svg')?.id).not.toBe(
+      mermaidBlock.querySelector('[role="img"] svg')?.id
+    );
+    fireEvent.keyDown(diagram, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('keeps copy and source available when mermaid rendering fails', async () => {

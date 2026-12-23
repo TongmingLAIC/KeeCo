@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,12 +30,17 @@ import {
 import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { createRemoteSessionApi, remoteSessionLink } from '../session/SessionAccess';
-import { createRemoteSessionAttachments } from '../session/remoteSessionAttachments';
+import {
+  createRemoteSessionApi,
+  remoteSessionKey,
+  remoteSessionLink
+} from '../session/SessionAccess';
+import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
+import { createRemoteSessionAttachments } from '../plugins/sessionTransport';
 import { loadSessionAttachmentRefs, saveSessionAttachmentRefs } from '../session/sessionDraft';
 import { useSessionAttachments } from '../session/useSessionAttachments';
 import { useMobileMediaPicker } from '../session/useMobileMediaPicker';
-import { useRemoteComposerOptions } from '../session/useRemoteComposerOptions';
+import { peerDirectory } from '../plugins/sessionPeers';
 import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
 import { AcceptedSessionSubmissionError, createSessionSubmission } from '../session/submission';
 
@@ -90,17 +96,29 @@ interface RemoteHomeComposerProps {
   composer?: PeerSessionComposer | undefined;
   projectId?: string | undefined;
   projectName?: string | undefined;
+  welcome?:
+    | ((surface: Pick<SessionComposerSurface, 'ready' | 'value' | 'preparePrompt'>) => ReactNode)
+    | undefined;
 }
 
 export function RemoteHomeComposer(props: RemoteHomeComposerProps) {
+  if (!peerDirectory) return null;
   const { identity, deviceId, pairingId, projectId } = props;
   const scope = [identity, deviceId, pairingId];
   if (projectId) scope.push(projectId);
   const draftKey = 'keeco.peer-home.' + JSON.stringify(scope);
-  return <RemoteDraft key={draftKey} {...props} draftKey={draftKey} />;
+  return (
+    <RemoteDraft
+      useRemoteComposerOptions={peerDirectory.useRemoteComposerOptions}
+      key={draftKey}
+      {...props}
+      draftKey={draftKey}
+    />
+  );
 }
 
 function RemoteDraft({
+  useRemoteComposerOptions,
   identity,
   deviceId,
   pairingId,
@@ -108,8 +126,10 @@ function RemoteDraft({
   composer,
   projectId,
   projectName,
+  welcome,
   draftKey: key
 }: RemoteHomeComposerProps & {
+  useRemoteComposerOptions: NonNullable<typeof peerDirectory>['useRemoteComposerOptions'];
   draftKey: string;
 }) {
   const draft = useSyncExternalStore(subscribe, () => read(key));
@@ -322,7 +342,7 @@ function RemoteDraft({
         save(key, { ...previous, commandKey, sessionId, deliveredSessionId: sessionId });
         return;
       }
-      if (sameOwner()) options.continueInSession(identity, target(sessionId));
+      if (sameOwner()) options.continueInSession(identity, remoteSessionKey(target(sessionId)));
       saveSessionAttachmentRefs(identity, scope, []);
       if (active.current && sameOwner()) {
         save(key, empty);
@@ -348,7 +368,17 @@ function RemoteDraft({
     }
   }
 
-  return (
+  const intro = welcome?.({
+    ready: !draft.busy,
+    value: draft.text,
+    preparePrompt(text, keepExisting) {
+      const current = read(key);
+      if (!active.current || current.busy || !sameOwner()) return;
+      if (!keepExisting || !current.text.trim()) save(key, { ...current, text, error: '' });
+      input.current?.focus({ preventScroll: true });
+    }
+  });
+  const editor = (
     <div className="mobile-home-composer">
       {draft.deliveredSessionId && (
         <StatusNotice tone="success" role="status">
@@ -362,7 +392,7 @@ function RemoteDraft({
         </StatusNotice>
       )}
       <section
-        className="os-card os-session-compose"
+        className="sess-composer"
         aria-label={interfaceCopy('向 {{name}} 发消息', { name: destination })}
       >
         {media.error && (
@@ -376,9 +406,10 @@ function RemoteDraft({
         {!allowFiles && files.attachments.length > 0 && (
           <StatusNotice tone="warning">{interfaceCopy('此会话尚未授权发送附件。')}</StatusNotice>
         )}
-        <MobileHomeComposerContext value>
+        <MobileHomeComposerContext value="home">
           <AgentInputComposer
             {...options.props}
+            actionLayout="single"
             inputRef={input}
             features={{
               suggestions: false,
@@ -433,5 +464,11 @@ function RemoteDraft({
         )}
       </section>
     </div>
+  );
+  return (
+    <>
+      {intro}
+      {editor}
+    </>
   );
 }

@@ -25,41 +25,44 @@ import {
 import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
 import * as clientUI from '@keeco/client-ui';
-import { linkeeMemConnection, memoryManagement } from '@keeco/plugins/memory/public';
-import { createLinkeeMemLibraryUIPlugin, createMemoryUIPlugin } from '@keeco/plugins/memory/client';
-import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
-import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
-import { createMonitorUIPlugin, monitorProjection } from '@keeco/plugins/monitor/client';
-import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
-import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
-import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
-import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
-import { createCalendarUIPlugin, calendarProjection } from '@keeco/plugins/calendar/client';
-import { createComputerUIPlugin, computerProjection } from '@keeco/plugins/computer/client';
-import { createStarmapUIPlugin, starmapProjection } from '@keeco/plugins/starmap/client';
-import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
-import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
+import { discoverContributions } from '@keeco/shared/pluginUI/discovery';
+import type { RuntimeFactory, RuntimeHost } from '@keeco/shared/pluginUI/runtime';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
 import { pluginClientModuleSchema } from '@keeco/contracts';
-import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
+import { planClients, startsWithHost, type Client } from './clientDependencies';
+import { ClientModuleLoader, type ClientExport } from './clientModules';
 import { deviceSettingsFactories } from './deviceSettings';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
 import {
   ClientActivationContext,
   ComposerClientsContext,
-  compareClientProviders,
-  requestedClients,
   useClientActivation
 } from './clientActivation';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+
+const hostModules = { react: React, 'react/jsx-runtime': jsxRuntime, '@keeco/client-ui': clientUI };
+const factories = new Map<string, Omit<RuntimeFactory, 'pluginKey'>>(deviceSettingsFactories);
+for (const { pluginKey, ...factory } of discoverContributions<RuntimeFactory[]>(
+  'runtime',
+  import.meta.glob('../../../../packages/plugins/src/modules/**/client/contributions/runtime.ts', {
+    eager: true,
+    import: 'default'
+  })
+).flat()) {
+  if (!pluginKey || !factory.versions.length || typeof factory.create !== 'function')
+    throw new Error(`Invalid runtime factory: ${pluginKey}`);
+  if (factories.has(pluginKey)) throw new Error(`Duplicate runtime factory: ${pluginKey}`);
+  factories.set(pluginKey, factory);
+}
 
 const snapshotSchema = z.object({
   bindings: z.array(
     z.object({
-      pluginKey: z.string(),
+      pluginKey: z.string().min(1),
+      installationId: z.string().min(1).optional(),
+      moduleId: z.string().min(1).optional(),
       version: z.string(),
       active: z.boolean(),
       generation: z.string().nullable()
@@ -77,88 +80,74 @@ export function createApplicationUI(
 ) {
   const root = new Context(),
     registry = new UISurfaceRegistry(root);
-  const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
-    ...deviceSettingsFactories,
-    [
-      calendarProjection.key,
-      { versions: [calendarProjection.version], create: createCalendarUIPlugin }
-    ],
-    [
-      computerProjection.key,
-      { versions: [computerProjection.version], create: createComputerUIPlugin }
-    ],
-    ['keeco.creation', { versions: ['0.1.0'], create: createKeeCoCreationUIPlugin }],
-    ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
-    [
-      starmapProjection.key,
-      { versions: [starmapProjection.version], create: createStarmapUIPlugin }
-    ],
-    [
-      memoryManagement.key,
-      {
-        versions: [memoryManagement.version],
-        create: () =>
-          createMemoryUIPlugin({
-            Frame: ResourceExplorer,
-            QueryMessage
-          })
-      }
-    ],
-    [
-      linkeeMemConnection.serverName,
-      { versions: [memoryManagement.version], create: createLinkeeMemLibraryUIPlugin }
-    ],
-    ['keeco.model-routing', { versions: ['0.1.0'], create: createModelRoutingUIPlugin }],
-    [
-      monitorProjection.key,
-      { versions: [monitorProjection.version], create: createMonitorUIPlugin }
-    ],
-    ['keeco.meeting', { versions: ['0.1.0'], create: bundledMeetingUIPlugin }],
-    [
-      'keeco.automation',
-      {
-        versions: ['0.1.0'],
-        create: () =>
-          createAutomationUIPlugin({
-            Frame: ResourceExplorer,
-            QueryMessage,
-            MessageText: SessionMessageText
-          })
-      }
-    ],
-    ['keeco.office', { versions: OFFICE_UI_VERSIONS, create: createOfficeUIPlugin }],
-    ['keeco.klein', { versions: ['0.1.0'], create: createKleinUIPlugin }],
-    [
-      'keeco.permission-control',
-      {
-        versions: ['0.1.0'],
-        create: () =>
-          createPermissionRecordsUIPlugin(
-            async () =>
-              (await import('../permissions/PermissionActivityView')).PermissionActivityView
-          )
-      }
-    ]
-  ]);
+  const host: RuntimeHost = {
+    Frame: ResourceExplorer,
+    QueryMessage,
+    MessageText: SessionMessageText,
+    async loadSessionHistory() {
+      const [{ listSessions, getSessionItems }, { presentCall }] = await Promise.all([
+        import('../session/sessionApi'),
+        import('../session/callPresentation')
+      ]);
+      return { listSessions, getSessionItems, presentCall };
+    }
+  };
   const fibers = new Map<
     string,
     {
       fiber: Fiber;
       generation: string;
-      descriptor?: ClientModuleDescriptor;
-      installationLocal?: boolean;
+      moduleId: string;
+      alias: string | undefined;
+      version: string;
+      exports: unknown;
+      local: boolean;
+      providers: Set<string>;
       disposeModule?: () => void;
     }
   >();
   const failures = new Map<string, string>();
   const memberViews = new Map<string, PluginMemberView>();
   let loader = options.loader;
+  type LoadedClient = { entry?: Plugin.Object; exports: unknown; dispose?: () => void };
+  const load = async (
+    { source, local }: Client,
+    signal: AbortSignal,
+    imports: ReadonlyMap<string, ClientExport>
+  ): Promise<LoadedClient> => {
+    if ('installationId' in source) {
+      loader ??= new ClientModuleLoader(document, hostModules);
+      return loader.load(source, signal, local ? 'installation' : 'shared', imports);
+    }
+    const entry = source.create(
+      host,
+      new Map([...imports].map(([id, value]) => [id, value.exports]))
+    );
+    return { entry, exports: entry.exports };
+  };
   let pending: AbortController | undefined;
   let revision = 0;
   let closed = false;
   let appliedAccount: string | undefined;
   let chain: Promise<void> = Promise.resolve();
-  const reconcile = (snapshot: UIPluginSnapshot, account?: string) => {
+  // Insertion order is topological. Always release consumers before their providers.
+  const retire = async (remove: (key: string) => boolean) => {
+    const retired = new Set<string>();
+    for (const [key, binding] of fibers) {
+      if (remove(key) || [...binding.providers].some((id) => retired.has(id))) retired.add(key);
+    }
+    for (const key of [...retired].reverse()) {
+      const binding = fibers.get(key)!;
+      await binding.fiber.dispose();
+      binding.disposeModule?.();
+      fibers.delete(key);
+    }
+  };
+  const reconcile = (
+    snapshot: UIPluginSnapshot,
+    account?: string,
+    active?: ReadonlySet<string>
+  ) => {
     const requested = ++revision;
     pending?.abort();
     chain = chain
@@ -167,166 +156,88 @@ export function createApplicationUI(
         if (closed || requested !== revision) return;
         const loading = new AbortController();
         pending = loading;
-        const active = new Map(
-          snapshot.bindings
-            .filter((b) => {
-              const module = factories.get(b.pluginKey);
-              return Boolean(
-                b.active && b.generation && module && module.versions.includes(b.version)
-              );
-            })
-            .map((b) => [b.pluginKey, b])
-        );
-        const modules = new Map(
-          (snapshot.modules ?? []).map((module) => [
-            `installation:${module.installationId}`,
-            module
-          ])
-        );
-        // Keep one global dependency name. Additional member clients run in their own Cordis context.
-        const sharedNames = new Set<string>();
-        const installationLocal = new Set<string>();
-        for (const [key, module] of [...modules].sort(([, left], [, right]) =>
-          compareClientProviders(left, right)
-        )) {
-          if (sharedNames.has(module.moduleId) && module.members?.length)
-            installationLocal.add(key);
-          else sharedNames.add(module.moduleId);
-        }
-        const retired = new Set<string>();
-        const changedDependencies = new Set<string>();
-        for (const [key, binding] of fibers)
-          if (
+        const plan = planClients(snapshot, factories, hostModules, active);
+        await retire((key) => {
+          const old = fibers.get(key)!;
+          const next = plan.ordered.get(key);
+          return (
             appliedAccount !== account ||
-            !!binding.installationLocal !== installationLocal.has(key) ||
-            (modules.get(key)?.generation ?? active.get(key)?.generation) !== binding.generation ||
-            (binding.descriptor &&
-              (modules.get(key)?.moduleId !== binding.descriptor.moduleId ||
-                JSON.stringify(modules.get(key)?.dependencies) !==
-                  JSON.stringify(binding.descriptor.dependencies)))
-          ) {
-            retired.add(key);
-            if (binding.descriptor && !binding.installationLocal)
-              changedDependencies.add(binding.descriptor.moduleId);
-          }
-        // Consumers keep the exports they imported. Retire the complete old dependency closure.
-        let expanded = true;
-        while (expanded) {
-          expanded = false;
-          for (const [key, binding] of fibers) {
-            if (
-              retired.has(key) ||
-              !binding.descriptor?.dependencies.some((name) => changedDependencies.has(name))
-            )
-              continue;
-            retired.add(key);
-            if (!binding.installationLocal) changedDependencies.add(binding.descriptor.moduleId);
-            expanded = true;
-          }
-        }
-        // Fibers were installed in dependency order; consumers release before their providers.
-        for (const [key, binding] of [...fibers].reverse())
-          if (retired.has(key)) {
-            await binding.fiber.dispose();
-            binding.disposeModule?.();
-            fibers.delete(key);
-          }
+            !next ||
+            old.local !== next.local ||
+            old.generation !== next.generation ||
+            old.version !== next.version ||
+            old.moduleId !== next.moduleId ||
+            old.alias !== next.alias ||
+            [...old.providers].some((id) => !next.providers.has(id))
+          );
+        });
         appliedAccount = account;
         failures.clear();
-        for (const [key, binding] of active)
-          if (!fibers.has(key)) {
-            let prepared: ReturnType<UISurfaceRegistry['prepare']> | undefined;
-            let fiber: Fiber | undefined;
-            try {
-              prepared = registry.prepare(root, {
-                ...(account ? { account } : {}),
-                bundledPluginKey: key,
-                moduleId: key,
-                version: binding.version,
-                generation: binding.generation!
-              });
-              fiber = prepared.context.plugin(factories.get(key)!.create());
-              await fiber;
-              loading.signal.throwIfAborted();
-              if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
-              prepared.publish();
-              fibers.set(key, { fiber, generation: binding.generation! });
-            } catch (error) {
-              prepared?.dispose();
-              await fiber?.dispose();
-              if (loading.signal.aborted) throw error;
-              failures.set(key, 'client_load_failed');
+        for (const [id, code] of plan.failures) failures.set(id, code);
+        for (const [key, client] of plan.ordered) {
+          if (loading.signal.aborted || closed) break;
+          const { source, moduleId, version, generation, local } = client;
+          const providers = new Set<string>();
+          const imports = new Map<string, ClientExport>();
+          let missing = false;
+          for (const [id, requirement] of client.providers) {
+            const provider = fibers.get(id);
+            if (!provider) {
+              if (!requirement.optional) missing = true;
+              continue;
             }
+            providers.add(id);
+            for (const name of requirement.names)
+              imports.set(name, { version: provider.version, exports: provider.exports });
           }
-        const waiting = new Map(modules);
-        // Dependency order is determined by approved module IDs, never by network timing.
-        while (waiting.size && !loading.signal.aborted && !closed) {
-          let progressed = false;
-          for (const [key, descriptor] of waiting) {
-            if (fibers.has(key)) {
-              waiting.delete(key);
-              progressed = true;
-              continue;
-            }
-            if (
-              descriptor.dependencies.some((name) =>
-                [...waiting.values()].some((entry) => entry.moduleId === name)
-              )
-            )
-              continue;
-            waiting.delete(key);
-            progressed = true;
-            let loaded: Awaited<ReturnType<ClientModuleLoader['load']>> | undefined;
-            let fiber: Fiber | undefined;
-            let prepared: ReturnType<UISurfaceRegistry['prepare']> | undefined;
-            try {
-              loader ??= new ClientModuleLoader(document, {
-                react: React,
-                'react/jsx-runtime': jsxRuntime,
-                '@keeco/client-ui': clientUI
-              });
-              const local = installationLocal.has(key);
-              loaded = await loader.load(
-                descriptor,
-                loading.signal,
-                local ? 'installation' : 'shared'
-              );
-              loading.signal.throwIfAborted();
-              const plugin =
-                descriptor.format === 'dsh-client-v1'
-                  ? dshClientPlugin(loaded.exports, descriptor, registry)
-                  : nativeClientPlugin(loaded.exports, descriptor);
-              const context = local ? new Context() : root;
-              if (local) {
-                new UISurfaceRegistry(context);
-              }
-              prepared = context.uiSurfaces.prepare(context, {
-                ...(account ? { account } : {}),
-                installationId: descriptor.installationId,
-                moduleId: descriptor.moduleId,
-                version: descriptor.version,
-                generation: descriptor.generation
-              });
-              fiber = prepared.context.plugin(plugin);
-              await fiber;
-              loading.signal.throwIfAborted();
-              if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
-              prepared.publish();
-              const registered = new Map<string, PluginMemberView>();
-              const lifetime = new AbortController();
-              const exportedMembers = (
-                loaded.exports as { members?: Record<string, unknown> } | null
-              )?.members;
+          const previous = fibers.get(key);
+          // An optional provider can recover without changing the consumer's generation.
+          if (previous && previous.providers.size !== providers.size)
+            await retire((id) => id === key);
+          if (fibers.has(key)) continue;
+          const descriptor = 'installationId' in source ? source : undefined;
+          if (missing) {
+            failures.set(descriptor?.installationId ?? key, 'client_dependency_unavailable');
+            continue;
+          }
+          let loaded: LoadedClient | undefined;
+          let fiber: Fiber | undefined;
+          let prepared: ReturnType<UISurfaceRegistry['prepare']> | undefined;
+          try {
+            loaded = await load(client, loading.signal, imports);
+            loading.signal.throwIfAborted();
+            const { exports } = loaded;
+            const plugin =
+              descriptor?.format === 'dsh-client-v1'
+                ? dshClientPlugin(exports, descriptor, registry)
+                : nativeClientPlugin(loaded.entry ?? exports, moduleId);
+            const context = local ? new Context() : root;
+            if (local) new UISurfaceRegistry(context);
+            prepared = context.uiSurfaces.prepare(context, {
+              ...(account ? { account } : {}),
+              ...(descriptor
+                ? { installationId: descriptor.installationId }
+                : { bundledPluginKey: key }),
+              moduleId,
+              version,
+              generation
+            });
+            fiber = prepared.context.plugin(plugin);
+            await fiber;
+            loading.signal.throwIfAborted();
+            if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
+            prepared.publish();
+            const registered = new Map<string, PluginMemberView>();
+            const lifetime = new AbortController();
+            if (descriptor?.format === 'keeco-client-v1') {
+              const members = (exports as { members?: Record<string, unknown> } | null)?.members;
               for (const member of descriptor.members ?? []) {
-                const View =
-                  exportedMembers &&
-                  Object.hasOwn(exportedMembers, member.id) &&
-                  exportedMembers[member.id];
-                if (typeof View !== 'function' || descriptor.format !== 'keeco-client-v1') continue;
+                const View = members && Object.hasOwn(members, member.id) && members[member.id];
+                if (typeof View !== 'function') continue;
                 const id = pluginMemberViewKey(
                   descriptor.installationId,
-                  descriptor.generation,
-                  descriptor.moduleId,
+                  generation,
+                  moduleId,
                   member.kind,
                   member.id
                 );
@@ -335,33 +246,30 @@ export function createApplicationUI(
                   signal: lifetime.signal
                 });
               }
-              for (const [id, view] of registered) memberViews.set(id, view);
-              const dispose = loaded.dispose;
-              fibers.set(key, {
-                fiber,
-                generation: descriptor.generation,
-                descriptor,
-                installationLocal: local,
-                disposeModule: () => {
-                  lifetime.abort();
-                  for (const id of registered.keys()) memberViews.delete(id);
-                  dispose();
-                }
-              });
-              // Cancellation belongs to the pending attempt only; mounted ownership is the Fiber.
-              loaded = undefined;
-            } catch {
-              prepared?.dispose();
-              await fiber?.dispose();
-              loaded?.dispose();
-              if (!loading.signal.aborted)
-                failures.set(descriptor.installationId, 'client_load_failed');
             }
-          }
-          if (!progressed) {
-            for (const descriptor of waiting.values())
-              failures.set(descriptor.installationId, 'client_dependency_cycle');
-            break;
+            for (const [id, view] of registered) memberViews.set(id, view);
+            const dispose = loaded.dispose;
+            fibers.set(key, {
+              fiber,
+              moduleId,
+              alias: client.alias,
+              version,
+              generation,
+              exports,
+              providers,
+              local,
+              disposeModule: () => {
+                lifetime.abort();
+                for (const id of registered.keys()) memberViews.delete(id);
+                dispose?.();
+              }
+            });
+          } catch {
+            prepared?.dispose();
+            await fiber?.dispose();
+            loaded?.dispose?.();
+            if (!loading.signal.aborted)
+              failures.set(descriptor?.installationId ?? key, 'client_load_failed');
           }
         }
         if (pending === loading) pending = undefined;
@@ -397,29 +305,26 @@ export function createApplicationUI(
       closed = true;
       pending?.abort();
       await chain.catch(() => {});
-      await Promise.all(
-        [...fibers.values()].map(async (b) => {
-          await b.fiber.dispose();
-          b.disposeModule?.();
-        })
-      );
-      fibers.clear();
+      await retire(() => true);
       loader?.dispose();
     }
   };
 }
-function nativeClientPlugin(value: unknown, descriptor: ClientModuleDescriptor): Plugin.Object {
+function nativeClientPlugin(value: unknown, moduleId: string): Plugin.Object {
   const source = value as { default?: unknown; uiApiVersion?: unknown } | null;
   if (source?.uiApiVersion !== undefined && source.uiApiVersion !== clientUI.CLIENT_UI_API_VERSION)
-    throw new Error(`Client UI API version is unsupported: ${descriptor.moduleId}`);
+    throw new Error(`Client UI API version is unsupported: ${moduleId}`);
   const plugin = (source?.default ?? source) as Plugin.Object | null;
   if (!plugin || typeof plugin.apply !== 'function')
-    throw new Error(`Client plugin has no apply entry: ${descriptor.moduleId}`);
+    throw new Error(`Client plugin has no apply entry: ${moduleId}`);
   return plugin;
 }
 let runtime: ReturnType<typeof createApplicationUI> | undefined;
 function current() {
   return (runtime ??= createApplicationUI());
+}
+function projectionUnavailable(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 function SynchronizedUI({ children }: { children: ReactNode }) {
   const instance = current();
@@ -463,35 +368,34 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     staleTime: 0,
     // Keep the revocation check live while a runtime client or capture is in use.
     refetchInterval: ({ state }) =>
-      state.error instanceof ApiError && [401, 403, 404].includes(state.error.status)
+      projectionUnavailable(state.error)
         ? false
-        : activity?.capturing || (active.size > 0 && focused && activity?.visible !== false)
+        : activity?.capturing ||
+            ((active.size > 0 ||
+              state.data?.modules?.some(startsWithHost) ||
+              state.data?.bindings.some(
+                (binding) =>
+                  binding.active &&
+                  (binding.installationId || factories.get(binding.pluginKey)?.requires?.length)
+              )) &&
+              focused &&
+              activity?.visible !== false)
           ? 2_000
           : false,
     refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
-    queryFn: async ({ signal }) => {
-      const snapshot = snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }));
-      // The native carrier ships this view without a managed installation.
-      if (!hostCapability('managedPlugins'))
-        snapshot.bindings.push({
-          pluginKey: 'keeco.permission-control',
-          version: '0.1.0',
-          active: true,
-          generation: 'native'
-        });
-      return snapshot;
-    }
+    queryFn: async ({ signal }) =>
+      snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }))
   });
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    const snapshot = status === 'authenticated' ? query.data : undefined;
-    const data = snapshot && {
-      bindings: snapshot.bindings,
-      modules: query.isError ? [] : requestedClients(snapshot.modules ?? [], active)
-    };
-    void instance.reconcile(data ?? { bindings: [] }, key).then(
+    const snapshot =
+      status === 'authenticated' && !projectionUnavailable(query.error) ? query.data : undefined;
+    // A transient network error must not tear down an independent bundled capture.
+    const data =
+      snapshot && query.isError ? { bindings: snapshot.bindings, modules: [] } : snapshot;
+    void instance.reconcile(data ?? { bindings: [] }, key, active).then(
       () => {
         if (alive) setApplied(data ? { snapshot: data, account: key } : undefined);
       },
@@ -502,7 +406,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [instance, key, status, query.data, query.isError, active]);
+  }, [instance, key, status, query.data, query.isError, query.error, active]);
   useEffect(
     () => () => {
       void instance.reconcile({ bindings: [] });

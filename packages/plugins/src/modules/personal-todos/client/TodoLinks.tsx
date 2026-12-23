@@ -6,7 +6,10 @@ import { useTodoApi } from './TodoApi';
 import { TodoResourcePicker } from './TodoResourcePicker';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
+import { ApiError } from '@keeco/shared/api/errors';
+import type { FileEntry } from '@keeco/shared/api/types/files';
 import type {
   TodoDetails,
   AgendaSnapshot,
@@ -25,21 +28,41 @@ import {
 type Links = TodoDetails['links'];
 export function TodoLinkList({ links }: { links: Links }) {
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState<string>();
+  const navigate = useNavigate();
   const { remote } = useTodoApi();
+  async function openAttachment(link: Links[number]) {
+    setError('');
+    if (link.attachmentSource === 'upload' || missing === link.target)
+      return downloadAgentAttachment(link.target, link.label);
+    // Older links used a single kind for picked catalog entries and uploaded attachments.
+    const entry = await apiGet<FileEntry>('/api/v1/files/entry', {
+      query: { kind: 'attachment', id: link.target }
+    }).catch((reason) => {
+      if (!(reason instanceof ApiError) || reason.status !== 404) throw reason;
+      setMissing(link.target);
+      setError(interfaceCopy('原文件不可用。若曾上传附件，可单独下载上传时的版本。'));
+    });
+    if (!entry) return;
+    if (entry.kind !== 'attachment' || entry.id !== link.target)
+      throw new Error(interfaceCopy('来源返回的文件不匹配'));
+    await navigate(personalFileHref(entry));
+  }
   return (
     <div className="keeco-todo-links">
       {links.map((link, i) =>
         remote && link.kind !== 'url' ? (
           <span key={i}>{link.label}（需在原账号打开）</span>
+        ) : link.kind === 'attachment' && link.attachmentSource === 'catalog' ? (
+          <Link key={i} to={personalFileHref({ kind: 'attachment', id: link.target })}>
+            {link.label} ↗
+          </Link>
         ) : link.kind === 'attachment' ? (
           <Button
             key={i}
-            onClick={() =>
-              void downloadAgentAttachment(link.target, link.label).catch((e) =>
-                setError(e.message)
-              )
-            }
+            onClick={() => void openAttachment(link).catch((e) => setError(e.message))}
           >
+            {missing === link.target ? interfaceCopy('下载已上传的附件') + ' · ' : ''}
             {link.label}
           </Button>
         ) : link.kind === 'url' ? (
@@ -196,7 +219,12 @@ export function TodoLinksEditor({
             setError('');
             try {
               const saved = await uploadAgentAttachment(file);
-              add({ kind: 'attachment', target: saved.id, label: saved.name });
+              add({
+                kind: 'attachment',
+                attachmentSource: 'upload',
+                target: saved.id,
+                label: saved.name
+              });
             } catch (c) {
               setError(c instanceof Error ? c.message : '附件上传失败。');
             } finally {

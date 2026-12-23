@@ -22,7 +22,7 @@ import { useMembersGovernance } from '@keeco/shared/hooks';
 import {
   auditRecordTitle,
   auditResourceTypeLabel
-} from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+} from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 import { withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import './EnterpriseAuditPage.css';
 

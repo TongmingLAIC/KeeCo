@@ -11,8 +11,8 @@ import { usePlatformUsage, useTenants } from '@keeco/shared/hooks';
 
 import { buildCenterNavigation } from '../../navigation';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import ManagementAccessEmptyPage from '@keeco/plugins/console-ui/client/pages/ManagementAccessEmptyPage';
-import { AnalysisRangeToolbar } from '@keeco/plugins/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar';
+import ManagementAccessEmptyPage from './ManagementAccessEmptyPage';
+import { AnalysisRangeToolbar } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/AnalysisRangeToolbar';
 import {
   HomeLink,
   HomeRankingPanel,
@@ -21,13 +21,13 @@ import {
   HomeTrendPanel,
   HomeUsageFeedback,
   homeUsageFigures
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis';
-import { rankBreakdown } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/ConsoleHomeAnalysis';
+import { rankBreakdown } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import {
   toUsageQueryParams,
   type AnalysisRangeValue
-} from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisTimeRange';
-import { useHomeRange } from '@keeco/plugins/console-ui/client/pages/shared/analysis/useHomeRange';
+} from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisTimeRange';
+import { useHomeRange } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/useHomeRange';
 import { PlatformHomeStatus } from './PlatformHomeStatus';
 import './CenterLandingPage.css';
 

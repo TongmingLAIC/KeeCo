@@ -1,7 +1,6 @@
 import { sessionSseParser } from './sessionSse';
 
-import { loadOfficeRenderPreview } from '@keeco/plugins/documents/client/api/office';
-import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { snapshotViewerFor } from '../plugins/filePreviews';
 
 /**
  * 统一 Session — typed client for the unified session API.
@@ -52,17 +51,6 @@ export interface RunApprovalModeView {
   revision: number;
 }
 
-export interface SessionSkillUpgradeView {
-  id: string;
-  sessionId: string | null;
-  reportId: string;
-  candidateId: string;
-  baseRevisionId: string;
-  status: 'pending' | 'approved' | 'publishing' | 'rejected' | 'published' | 'failed';
-  revisionId: string | null;
-  createdAt: string;
-}
-
 export interface SessionBranchView {
   sessionId: string;
   title: string;
@@ -81,6 +69,7 @@ export interface SessionResourceDescription {
 }
 
 export interface CreateSessionGoalRequest {
+  acceptance?: import('@keeco/contracts').SessionGoalAcceptance;
   calendarWatch?: import('@keeco/contracts').SessionGoalCalendarWatch;
   execution?: import('@keeco/contracts').SessionGoalExecution;
   sourceInput?: import('@keeco/contracts').SessionGoalSource;
@@ -89,7 +78,12 @@ export interface CreateSessionGoalRequest {
   objective: string;
   nextWake?: string;
   /** Omitted for a natural goal, which ends when the objective is achieved. */
-  quota?: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
+  quota?: {
+    maxWakes: number;
+    maxElapsedMs?: number;
+    maxTokens?: number;
+    modelSpend?: import('@keeco/contracts').RunBudget['modelSpend'];
+  };
   continuationPolicy?: { intervalMs: number; maxWakes?: number };
 }
 
@@ -104,6 +98,7 @@ export interface SessionSteerAnnotation {
 }
 
 export interface SessionSubmitInputRequest {
+  budget?: import('@keeco/contracts').SessionModelBudget;
   discussionPolicyRevision?: number;
   discussionReference?: import('@keeco/contracts').SessionDiscussionReference;
   retryRunId?: string;
@@ -305,26 +300,6 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     return apiCommand(replyFeedbackPath(sessionId, itemId), input);
   }
 
-  function getSessionSkillUpgrade(
-    sessionId: string,
-    requestId: string
-  ): Promise<{ upgrade: SessionSkillUpgradeView; canApprove: boolean }> {
-    return apiGet(
-      `${BASE}/sessions/${encodeURIComponent(sessionId)}/skill-upgrades/${encodeURIComponent(requestId)}`
-    );
-  }
-
-  function decideSessionSkillUpgrade(
-    sessionId: string,
-    requestId: string,
-    approved: boolean
-  ): Promise<{ upgrade: SessionSkillUpgradeView | null }> {
-    return apiCommand(
-      `${BASE}/sessions/${encodeURIComponent(sessionId)}/skill-upgrades/${encodeURIComponent(requestId)}/decision`,
-      { approved }
-    );
-  }
-
   /** A fork starts at an explicit boundary, or at one turn whose boundary the server derives. */
   function forkSession(
     sessionId: string,
@@ -384,22 +359,27 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     });
   }
 
-  function readSessionOfficeSnapshot(
+  async function readSessionResourceSnapshot(
     sessionId: string,
     resourceId: string,
     versionRef: string,
-    operation: 'inspect' | 'render',
-    target?: import('@keeco/shared/api/office-snapshot').OfficeSnapshotTarget,
+    kind: string,
+    operation: string,
+    target?: Record<string, unknown>,
     signal?: AbortSignal
-  ): Promise<import('@keeco/shared/api/types/office').OfficeDocument> {
-    return apiRequest<OfficeDocument>(
-      `${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-office-view`,
-      {
-        method: 'POST',
-        body: { resourceId, versionRef, operation, ...target },
-        signal
-      }
-    ).then((view) => (operation === 'render' ? loadOfficeRenderPreview(view) : view));
+  ) {
+    const viewer = snapshotViewerFor(kind);
+    if (!viewer) throw new Error('unsupported_snapshot_viewer');
+    signal?.throwIfAborted();
+    return viewer.read({
+      apiRequest,
+      sessionId,
+      resourceId,
+      versionRef,
+      operation,
+      target,
+      signal
+    });
   }
 
   function listSessionDeliveries(
@@ -940,14 +920,12 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     changeRunRetryModel,
     getReplyFeedback,
     saveReplyFeedback,
-    getSessionSkillUpgrade,
-    decideSessionSkillUpgrade,
     forkSession,
     getSessionForkOrigin,
     listSessionSnapshots,
     listSessionBranches,
     adoptSessionBranch,
-    readSessionOfficeSnapshot,
+    readSessionResourceSnapshot,
     listSessionDeliveries,
     describeSessionResource,
     downloadSessionResource,
@@ -987,14 +965,12 @@ export const {
   changeRunRetryModel,
   getReplyFeedback,
   saveReplyFeedback,
-  getSessionSkillUpgrade,
-  decideSessionSkillUpgrade,
   forkSession,
   getSessionForkOrigin,
   listSessionSnapshots,
   listSessionBranches,
   adoptSessionBranch,
-  readSessionOfficeSnapshot,
+  readSessionResourceSnapshot,
   listSessionDeliveries,
   describeSessionResource,
   downloadSessionResource,

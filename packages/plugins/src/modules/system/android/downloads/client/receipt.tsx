@@ -1,5 +1,5 @@
 import { type DeviceReceipts } from '@keeco/shared/pluginUI/deviceReceipt';
-import { job } from '../../../../system-shared/client/JobReceipt';
+import { job } from '../../../../../libraries/devices/client/JobReceipt';
 
 export default {
   'downloads.start': job,

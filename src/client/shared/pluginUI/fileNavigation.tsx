@@ -61,6 +61,8 @@ export function projectFileTabKey(projectId: string, path: string, revision?: Pr
         JSON.stringify([projectId, path, revision.version, revision.digest])
     : `project-file:${projectId}:${path}`;
 }
-export function fileEntryKey(entry: Pick<FileEntry, 'kind' | 'id'>) {
+export function fileEntryKey(entry: Pick<FileEntry, 'kind' | 'id' | 'localFile'>) {
+  // An immutable publication can have the same ID as its editable original.
+  if (entry.kind === 'attachment' && entry.localFile) return 'local-attachment:' + entry.id;
   return `${entry.kind}:${entry.id}`;
 }

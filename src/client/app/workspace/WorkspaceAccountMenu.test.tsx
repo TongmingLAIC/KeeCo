@@ -49,6 +49,7 @@ function show(beforeNavigate?: () => boolean) {
   );
 }
 beforeEach(() => {
+  vi.stubGlobal('fetch', async () => Response.json({ publisher: null }));
   state.user = {
     kind: 'local-owner',
     ownerId: 'owner-from-host',
@@ -72,7 +73,6 @@ it('offers device and connection entry points without an account or logout actio
     '我的电脑',
     '设置',
     '通知',
-    '应用程序',
     '帮助'
   ]);
   expect(screen.queryByText('退出登录')).toBeNull();
@@ -189,9 +189,10 @@ it.each([
     vi.stubGlobal('fetch', fetcher);
     const guard = vi.fn().mockReturnValue(false);
     show(guard);
-    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
-    const apps = await screen.findByRole('menuitem', { name: '应用程序' });
     expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+    expect(screen.queryByRole('menuitem', { name: '应用程序' })).toBeNull();
+    const apps = await screen.findByRole('menuitem', { name: '应用程序' });
     fireEvent.mouseEnter(apps);
     const installer = await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' });
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
@@ -204,9 +205,7 @@ it.each([
     expect(installer.getAttribute('href')).toBe(url);
     expect(installer.hasAttribute('download')).toBe(true);
     expect(installer.hasAttribute('aria-haspopup')).toBe(false);
-    expect(
-      screen.getByRole('menuitem', { name: /Windows.*暂未提供/ }).hasAttribute('disabled')
-    ).toBe(true);
+    expect(screen.queryByRole('menuitem', { name: /Windows|Linux/ })).toBeNull();
     fireEvent.keyDown(apps, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(installer);
     fireEvent.keyDown(installer, { key: 'ArrowDown' });
@@ -282,15 +281,17 @@ it('rejects installers from another release origin and duplicate catalog targets
   ).toThrow('invalid_download_catalog');
 });
 
-it('keeps mobile QR codes usable when the desktop installer catalog fails', async () => {
+it('hides downloads after a failure and shows only the available QR code on reopening', async () => {
   const origin = 'https://downloads.example.test';
   const androidApkPath = '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk';
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   const fetcher = vi
     .fn()
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
+    .mockResolvedValueOnce(Response.json({ publisher: { origin, channel: 'stable' } }))
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce({ status: 404 })
+    .mockResolvedValueOnce(
+      Response.json({
         publisher: {
           origin,
           channel: 'stable',
@@ -298,12 +299,18 @@ it('keeps mobile QR codes usable when the desktop installer catalog fails', asyn
           androidApkPath
         }
       })
-    })
+    )
     .mockResolvedValueOnce({ ok: false })
     .mockResolvedValue({ status: 404 });
   vi.stubGlobal('fetch', fetcher);
   show();
-  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  const trigger = screen.getByRole('button', { name: '应用菜单' });
+  fireEvent.click(trigger);
+  const menu = await screen.findByRole('menu', { name: '应用菜单' });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole('menuitem', { name: '应用程序' })).toBeNull();
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole('menuitem', { name: '应用程序' }));
   const android = await screen.findByRole('menuitem', { name: 'Android' });
   fireEvent.keyDown(android, { key: 'ArrowRight' });
@@ -314,15 +321,12 @@ it('keeps mobile QR codes usable when the desktop installer catalog fails', asyn
   expect(document.activeElement).toBe(code);
   fireEvent.keyDown(code, { key: 'ArrowLeft' });
   expect(document.activeElement).toBe(android);
-  expect(screen.getByRole('menuitem', { name: /iOS.*暂未提供/ }).hasAttribute('disabled')).toBe(
-    true
-  );
-  expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(5);
-  expect(screen.getByRole('menuitem', { name: '重试' })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|iOS|重试/ })).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(8);
 });
 
-it('reports a request timeout and can retry without AbortSignal.any or timeout', async () => {
+it('aborts pending requests on timeout and close without AbortSignal.any or timeout', async () => {
   vi.useFakeTimers();
   class LegacyAbortSignal extends AbortSignal {}
   Object.defineProperties(LegacyAbortSignal, {
@@ -330,33 +334,31 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
     timeout: { value: undefined }
   });
   vi.stubGlobal('AbortSignal', LegacyAbortSignal);
-  const request = vi
-    .fn<typeof fetch>()
-    .mockImplementationOnce(
-      (_url, options) =>
-        new Promise((_resolve, reject) =>
-          options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
-            once: true
-          })
-        )
-    )
-    .mockResolvedValueOnce(Response.json({ publisher: null }));
+  const request = vi.fn<typeof fetch>().mockImplementation(
+    (_url, options) =>
+      new Promise((_resolve, reject) =>
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+          once: true
+        })
+      )
+  );
   vi.stubGlobal('fetch', request);
   try {
-    const view = renderHook(() => useApplicationDownloads());
+    const view = renderHook((enabled: boolean) => useApplicationDownloads(enabled), {
+      initialProps: true
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000);
     });
-    expect(view.result.current).toMatchObject({ loading: false, failed: true });
-    await act(async () => {
-      view.result.current.retry();
-    });
-    expect(view.result.current).toMatchObject({ loading: false, failed: false });
-    expect(request).toHaveBeenCalledTimes(2);
-    view.unmount();
+    expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(view.result.current).toBeNull();
+    view.rerender(false);
+    view.rerender(true);
+    expect(request.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
+    view.rerender(false);
+    expect(request.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
   } finally {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   }
 });
 
@@ -376,7 +378,7 @@ it('keeps management actions out of the account menu for an authorized user', as
   expect(apiRequest).not.toHaveBeenCalled();
 });
 
-it('uses the published mobile versions for downloads and preserves the fallback on an older site', async () => {
+it('prefers the published mobile versions over fallback links', async () => {
   const origin = 'https://downloads.example.test';
   const path = '/downloads/mobile/android/v1.2.4/KeeCo-1.2.4-android-production.apk';
   const url = 'https://apps.apple.com/cn/app/keeco/id123456789';
@@ -404,7 +406,7 @@ it('uses the published mobile versions for downloads and preserves the fallback 
   });
   vi.stubGlobal('fetch', fetcher);
   const { result } = renderHook(() => useApplicationDownloads());
-  await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current.failed).toBe(false);
-  expect(result.current.publisher).toMatchObject({ androidApkPath: path, iosAppStoreUrl: url });
+  await waitFor(() =>
+    expect(result.current).toEqual({ downloads: [], mobile: { android: origin + path, ios: url } })
+  );
 });

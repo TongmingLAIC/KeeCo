@@ -4,7 +4,7 @@ import { isOutageError, useServiceUnavailable } from '@keeco/shared/api/serviceA
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
+import { EnterpriseConnectionAction } from '../components/EnterpriseConnectionAction';
 import { Check, ChevronRight, MessageSquareText, Plus } from 'lucide-react';
 import { Button, Modal, ContentState, UnifiedSearchInput } from '@keeco/components/basic';
 import type { AuthorizedModel } from '@keeco/shared/api';
@@ -227,13 +227,9 @@ export function DefaultModelSetup({
             }}
           />
           {empty && !brokenDefault && !onReady && !formBusy && (
-            <Link
-              className="default-model-alternative"
-              to={starmapConnectionHref('enterprise')}
-              onClick={onClose}
-            >
+            <EnterpriseConnectionAction className="default-model-alternative" onFinish={onClose}>
               {interfaceCopy('连接企业资源')}
-            </Link>
+            </EnterpriseConnectionAction>
           )}
         </div>
       )}

@@ -1,0 +1,1 @@
+export { RepositoryAuthorization } from '../RepositoryAuthorization';

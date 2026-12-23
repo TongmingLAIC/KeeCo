@@ -1,7 +1,7 @@
 import { projectSessionFixture } from '../../shared/test/session-process';
 import { renderWithQueryClient } from '../../shared/test/renderWithQueryClient';
 import { projectSessionProcess } from '@keeco/session/process-projection';
-import { ConversationAssembler } from '@keeco/session/conversation';
+import { ConversationAssembler } from '@keeco/interaction-view/conversation';
 import { createApplicationUI } from '../plugins/runtime';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 /**
@@ -103,6 +103,13 @@ it('shows a resumed stream as plain text until the missing prefix is recovered',
   const preview = { runId: 'r1', attemptId: 'attempt', streamEpoch: 'epoch' };
   const chunks = { 1: '重新', 2: '连接 [链接](https://example.org/)' };
   const view = render(
+    <SessionTimeline
+      {...props}
+      state={{ ...state, previews: { reply: { ...preview, chunks: { 1: chunks[1] } } } }}
+    />
+  );
+  expect(screen.queryByText('实时预览不完整。')).toBeNull();
+  view.rerender(
     <SessionTimeline {...props} state={{ ...state, previews: { reply: { ...preview, chunks } } }} />
   );
   expect(screen.getByText('…重新连接 [链接](https://example.org/)')).toBeTruthy();
@@ -2863,6 +2870,23 @@ describe('SessionTimeline', () => {
     fireEvent.click(within(files).getByRole('button', { name: '打开文件 周报2.docx' }));
     expect(await screen.findByText('report', { selector: 'output' })).toBeTruthy();
     expect(describeResource).not.toHaveBeenCalled();
+    view.rerender(
+      timeline(
+        stateWith([
+          ...history.slice(0, -2),
+          item('more', 'user_message', { inputSeq: 2, text: '再核对一遍' }),
+          item('checked', 'agent_message', {
+            runId: 'r1',
+            answeringInputSeq: 2,
+            text: '核对完成。'
+          }),
+          history.at(-1)!
+        ])
+      )
+    );
+    expect(
+      within(screen.getByText('核对完成。').closest('article')!).getByText('周报2.docx')
+    ).toBeTruthy();
     view.rerender(timeline({ ...saved, connection: 'revoked' }));
     expect(screen.queryByRole('list', { name: '文件' })).toBeNull();
     view.rerender(timeline({ ...saved, role: 'viewer' }));
@@ -3340,6 +3364,109 @@ describe('SessionTimeline', () => {
       expect(files.hasAttribute('data-list')).toBe(count > 5);
     }
   );
+  it('collects files once after the final reply across steers, keeping queued work separate', async () => {
+    const open = vi.fn();
+    vi.spyOn(sessionApi, 'describeSessionResource').mockImplementation(async (_, id) => ({
+      name: id + '.docx',
+      contentLength: 20,
+      digest: 'sha256:d'
+    }));
+    const link = (
+      id: string,
+      versionRef: string,
+      sourceRef: string,
+      answeringInputSeq: number
+    ) => ({
+      sessionId: 's1',
+      linkId: id + versionRef,
+      resourceId: id,
+      versionRef,
+      sourceRef,
+      answeringInputSeq,
+      relation: 'artifact_delivery' as const,
+      audience: 'members' as const,
+      linkedAt: '2026-12-01T00:00:00.000Z',
+      unlinkedAt: null
+    });
+    const first = link('周报', 'v1', 'call:write1', 1);
+    const extra = link('附录', 'v1', 'call:write1', 1);
+    const updated = link('周报', 'v2', 'document-version:mirror', 1);
+    const next = link('周报', 'v3', 'call:next', 4);
+    const steer = (inputSeq: number, text: string) =>
+      item('input:' + inputSeq, 'user_message', {
+        kind: 'steer',
+        targetRunId: 'r1',
+        inputSeq,
+        text
+      });
+    const write = (answeringInputSeq: number) =>
+      item('call:write' + answeringInputSeq, 'call', {
+        runId: 'r1',
+        answeringInputSeq,
+        tool: 'office.use',
+        status: 'succeeded'
+      });
+    const history = [
+      item('ask', 'user_message', { text: '写周报', inputSeq: 1 }),
+      write(1),
+      item('file', 'artifact_version', first),
+      steer(2, '补充进度')
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn(), onOpenArtifact: open };
+    const live = { liveRun: { runId: 'r1' } };
+    const view = render(
+      <SessionTimeline {...props} state={stateWith(history, live)} deliveries={[first, extra]} />
+    );
+    expect(screen.queryByRole('list', { name: '文件' })).toBeNull();
+    const working = [...history, write(2), steer(3, '再加一节风险'), write(3)];
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={stateWith(working, live)}
+        deliveries={[first, extra, updated]}
+      />
+    );
+    expect(screen.queryByRole('list', { name: '文件' })).toBeNull();
+    const settled = [
+      ...working,
+      item('answer', 'agent_message', {
+        runId: 'r1',
+        answeringInputSeq: 3,
+        text: '周报已整理好。'
+      }),
+      item('end', 'notice', { runId: 'r1', lastEventType: 'run.settled', status: 'succeeded' })
+    ];
+    const deliveries = [first, extra, updated];
+    view.rerender(
+      <SessionTimeline {...props} state={stateWith(settled, live)} deliveries={deliveries} />
+    );
+    expect(screen.getByRole('list', { name: '文件' })).toBeTruthy();
+    const saved = stateWith([
+      ...settled,
+      item('queued', 'user_message', {
+        kind: 'queue',
+        targetRunId: 'r1',
+        inputSeq: 4,
+        text: '修改周报'
+      }),
+      item('next', 'agent_message', { runId: 'r2', answeringInputSeq: 4, text: '修改完成。' })
+    ]);
+    view.rerender(<SessionTimeline {...props} state={saved} deliveries={[...deliveries, next]} />);
+    const answer = screen.getByText('周报已整理好。');
+    const turn = within(answer.closest('article')!);
+    const card = await turn.findByRole('button', { name: /周报\.docx/ });
+    expect(answer.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(turn.getByText('附录.docx')).toBeTruthy();
+    expect(screen.getAllByRole('list', { name: '文件' })).toHaveLength(2);
+    fireEvent.click(card);
+    fireEvent.click(
+      within(screen.getByText('修改完成。').closest('article')!).getByText('周报.docx')
+    );
+    expect(open.mock.calls).toEqual([
+      ['周报', 'v2'],
+      ['周报', 'v3']
+    ]);
+  });
   it('pins an earlier turn’s file card to its own revision', async () => {
     const onOpenArtifact = vi.fn();
     const described = vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -4590,6 +4717,51 @@ describe('SessionTimeline rounds and branching', () => {
         text: '复盘如下。'
       })
     ]);
+
+  it('reveals only the held message or Markdown block on touch and cancels a drag', () => {
+    const media = window.matchMedia;
+    vi.stubGlobal('matchMedia', (query: string) => ({ ...media(query), matches: true }));
+    vi.useFakeTimers();
+    try {
+      const state = stateWith([
+        item('input:i1', 'user_message', { text: '核对清单', inputSeq: 1 }),
+        item('reply', 'agent_message', {
+          runId: 'r1',
+          answeringInputSeq: 1,
+          text: '核对完成。\n\n| 数量 |\n|---|\n| 24 |\n\n```js\nconst n = 24;\n```'
+        })
+      ]);
+      const { container } = render(
+        <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
+      );
+      const visible = () => container.querySelectorAll('[data-press-open]');
+      const touch = (target: Element, type: string, clientY = 120) =>
+        fireEvent(target, new MouseEvent(type, { bubbles: true, clientX: 160, clientY }));
+      const reply = screen.getByText('核对完成。');
+      touch(reply, 'pointerdown');
+      touch(reply, 'pointermove', 140);
+      act(() => vi.advanceTimersByTime(600));
+      expect(visible()).toHaveLength(0);
+      for (const [text, action] of [
+        ['核对清单', '复制消息'],
+        ['核对完成。', '复制回复'],
+        ['24', '复制表格'],
+        ['const n = 24;', '复制代码']
+      ]) {
+        const target = screen.getByText(text);
+        touch(target, 'pointerdown');
+        expect(visible()).toHaveLength(0);
+        act(() => vi.advanceTimersByTime(500));
+        touch(target, 'pointerup');
+        expect(visible()).toHaveLength(1);
+        expect(visible()[0].contains(screen.getByRole('button', { name: action }))).toBe(true);
+      }
+      fireEvent.scroll(container.querySelector('.sess-scroll')!);
+      expect(visible()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('copies and branches from a settled reply, and rewrites its question elsewhere', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

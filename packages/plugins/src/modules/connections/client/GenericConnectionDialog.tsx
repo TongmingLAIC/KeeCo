@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import type { ConnectionDialogProps } from '@keeco/shared/pluginUI/connectionDialog';
 import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -69,48 +69,14 @@ export function GenericConnectionDialog({
   onBusyChange,
   fieldHints,
   allowAppSetup = true,
+  registration,
   onAppMissing,
   autoOpenAuthorization = false,
   authorizationWindow,
   renderBrowserStep,
   renderBrowserAlternative,
   renderBrowserFailure
-}: {
-  open: boolean;
-  onClose(): void;
-  providerId: string;
-  providerTitle?: string;
-  requestedScopes: string[];
-  includeGrantedScopes?: boolean;
-  scopeTitles?: Readonly<Record<string, string>>;
-  /** 显式选择的提供方应用；应用切换时旧尝试作废，不串到新应用。 */
-  appId?: string | null;
-  /** Explicitly selected method; omission preserves server-side default selection. */
-  authMethod?: AuthMethodId;
-  allowedAuthMethods?: readonly AuthMethodId[];
-  /** 重新授权绑定的既有连接（不是新建连接）。 */
-  connectionId?: string | null;
-  /** 授权完成后前端返回的位置（§6 returnTo）；设置页与插件详情按入口填。 */
-  returnToKind?: 'settings' | 'session' | 'plugin-detail';
-  onConnected?: (connection: ConnectionIndexView) => void;
-  /** Embed the same authorization lifecycle inside an existing form dialog. */
-  contentOnly?: boolean;
-  /** Retain the in-memory draft only while switching panels in the same dialog. */
-  preserveDraftOnClose?: boolean;
-  onBusyChange?: (busy: boolean) => void;
-  fieldHints?: Readonly<Record<string, { placeholder?: string; help?: string }>>;
-  /** Product authorization entries use configured apps without exposing developer setup. */
-  allowAppSetup?: boolean;
-  /** A provider with browser registration can complete setup without exposing credentials. */
-  onAppMissing?: () => void;
-  /** Open the provider page once, retaining a manual link for blocked popups. */
-  autoOpenAuthorization?: boolean;
-  authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
-  renderBrowserAlternative?: (url: string) => ReactNode;
-  renderBrowserStep?: (url: string | null, userCode?: string, check?: () => void) => ReactNode;
-  renderBrowserFailure?:
-    ((message: string, retry: () => void, busy: boolean) => ReactNode) | undefined;
-}) {
+}: ConnectionDialogProps) {
   useInterfaceLanguage();
   const fieldId = useId();
   const [appRecovery, setAppRecovery] = useState<number | null>(null);
@@ -471,6 +437,20 @@ export function GenericConnectionDialog({
     ? interfaceCopy('连接 {{v0}}', { v0: providerTitle })
     : interfaceCopy('连接服务');
   const step = attempt?.status === 'pending' ? attempt.step : null;
+  const fixedValue = (field: { name: string; secret: boolean }) =>
+    field.secret ? undefined : fieldHints?.[field.name]?.fixedValue || undefined;
+  const formValues =
+    step?.kind === 'secret-form'
+      ? Object.fromEntries(
+          step.fields.map((field) => {
+            const value = fixedValue(field) ?? values[field.name] ?? '';
+            return [
+              field.name,
+              fieldHints?.[field.name]?.stripSpaces ? value.replace(/\s/g, '') : value
+            ];
+          })
+        )
+      : {};
   const openedAuthorizationRef = useRef<string | null>(null);
   const authorizationUrl =
     step?.kind === 'open-url' ? step.url : step?.kind === 'show-code' ? step.verificationUri : null;
@@ -544,6 +524,7 @@ export function GenericConnectionDialog({
         <ProviderAppRecovery
           {...(allowedAuthMethods && { allowedAuthMethods })}
           allowRegistration={allowAppSetup}
+          registration={registration}
           key={providerId}
           providerId={providerId}
           requestedScopes={requestedScopes}
@@ -714,37 +695,42 @@ export function GenericConnectionDialog({
           className="generic-connection-dialog"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy && step.fields.every((field) => values[field.name]?.trim()))
-              void submitContinue({ kind: 'secrets', values });
+            if (!busy && step.fields.every((field) => formValues[field.name]?.trim()))
+              void submitContinue({ kind: 'secrets', values: formValues });
           }}
         >
-          {step.fields.map((field) => (
-            <label key={field.name} className="generic-connection-field">
-              <span>{field.label}</span>
-              <Input
-                aria-label={field.label}
-                aria-describedby={
-                  fieldHints?.[field.name]?.help ? `${fieldId}-${field.name}-help` : undefined
-                }
-                type={field.secret ? 'password' : 'text'}
-                value={values[field.name] ?? ''}
-                autoComplete={field.secret ? 'new-password' : 'off'}
-                disabled={busy}
-                placeholder={fieldHints?.[field.name]?.placeholder}
-                onChange={(event) => {
-                  setValues((current) => ({ ...current, [field.name]: event.target.value }));
-                }}
-              />
-              {fieldHints?.[field.name]?.help && (
-                <span
-                  id={`${fieldId}-${field.name}-help`}
-                  className="generic-connection-field-help"
-                >
-                  {interfaceCopy(fieldHints[field.name]!.help!)}
-                </span>
-              )}
-            </label>
-          ))}
+          {step.fields.map((field) => {
+            if (fixedValue(field)) return null;
+            const hint = fieldHints?.[field.name];
+            const label = hint?.label || field.label;
+            const id = `${fieldId}-${field.name}`;
+            return (
+              <div key={field.name} className="generic-connection-field">
+                <div className="generic-connection-field-title">
+                  <label htmlFor={id}>{label}</label>
+                  {hint?.link}
+                </div>
+                <Input
+                  id={id}
+                  aria-label={label}
+                  aria-describedby={hint?.help ? `${id}-help` : undefined}
+                  type={field.secret ? 'password' : 'text'}
+                  value={values[field.name] ?? ''}
+                  autoComplete={field.secret ? 'new-password' : 'off'}
+                  disabled={busy}
+                  placeholder={hint?.placeholder}
+                  onChange={(event) => {
+                    setValues((current) => ({ ...current, [field.name]: event.target.value }));
+                  }}
+                />
+                {hint?.help && (
+                  <span id={`${id}-help`} className="generic-connection-field-help">
+                    {hint.help}
+                  </span>
+                )}
+              </div>
+            );
+          })}
           {error ? <Alert type="error" title={error} /> : null}
           <div className="keeco-decision-actions">
             <Button className="keeco-decision-cancel" onClick={onClose}>
@@ -753,7 +739,7 @@ export function GenericConnectionDialog({
             <PrimaryActionButton
               htmlType="submit"
               loading={busy}
-              disabled={busy || step.fields.some((field) => !values[field.name]?.trim())}
+              disabled={busy || step.fields.some((field) => !formValues[field.name]?.trim())}
             >
               {interfaceCopy('连接')}
             </PrimaryActionButton>

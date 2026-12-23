@@ -1,3 +1,5 @@
+import { OfficeWritingStatus } from './OfficeWritingStatus';
+import { useOfficeWriter } from './OfficeWritingFeedback';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
@@ -38,14 +40,14 @@ import {
   X
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { FileTabActions } from './FileTabActions';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import {
   OfficeReferenceSettings,
   useOfficeReferenceCount,
   useOfficeReferencePreview,
   useOfficeReferenceHighlight
 } from './OfficeReferenceSettings';
-import { useFileEditingState } from './FileEditingState';
+import { useFileEditingState } from '@keeco/components/advanced/FileEditingState';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   downloadOfficeAttachment,
@@ -67,6 +69,7 @@ import {
   type OfficeSelection,
   type OfficeSlide
 } from '@keeco/shared/api/types/office';
+import { officeVersion } from './officeVersions';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import { wordDraftText, wordStructuralDraft } from './officeWordEditing';
 import './OfficeEditor.css';
@@ -530,6 +533,9 @@ function EditableOfficeDocument({
   const [exportDocumentId, setExportDocumentId] = useState<string>();
   const [templateDraft, setTemplateDraft] = useState<string | null>(null);
   const [templateSaving, setTemplateSaving] = useState(false);
+  const writer = useOfficeWriter(document?.documentId);
+  const [sheetFollow, setSheetFollow] = useState<Props['focusRequest']>();
+  const followSequence = useRef(0);
   const generationProgress = useRef('');
   // `slide` is a snapshot of the page this preview belongs to: when that page
   // is deleted, the retained stage still has a self-contained pair to show.
@@ -652,6 +658,7 @@ function EditableOfficeDocument({
     if (generationProgress.current === key) return;
     if (dirty || busy) return;
     generationProgress.current = key;
+    if (writer) return;
     const page = latest;
     if (page.slideId) {
       const next = slides.findIndex((slide) => slide.slideId === page.slideId);
@@ -1329,7 +1336,7 @@ function EditableOfficeDocument({
           type="text"
           size="small"
           aria-label={interfaceCopy('查看保存记录')}
-          title={interfaceCopy('查看保存记录 #{{v0}}', { v0: document.version })}
+          title={interfaceCopy('查看保存记录 #{{v0}}', { v0: officeVersion(document) })}
           aria-expanded={historyVisible}
           onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
           icon={<History size={14} />}
@@ -1381,6 +1388,7 @@ function EditableOfficeDocument({
   return (
     <section
       ref={referenceSurface}
+      data-office-document-id={document?.documentId}
       className={`office-preview-surface${docked ? ' is-docked' : ' is-inline'} office-document-editor`}
       aria-label={interfaceCopy('文档预览：{{v0}}', { v0: document?.name ?? source.name })}
       data-format={format}
@@ -1412,7 +1420,7 @@ function EditableOfficeDocument({
                     : interfaceCopy('阅读原件')
                   : interfaceCopy('编辑文档')
                 : meta}
-              {document && !hideVersionInfo ? ` · v${document.version}` : ''}
+              {document && !hideVersionInfo ? ` · v${officeVersion(document)}` : ''}
               {dirty && (!tabHosted || format === 'pdf' || sourceFormat)
                 ? interfaceCopy(' · 未保存')
                 : ''}
@@ -1580,18 +1588,22 @@ function EditableOfficeDocument({
           title={
             hideVersionInfo
               ? interfaceCopy('引用内容已变化，原位置可能已移动。请重新选择文档范围。')
-              : staleFocusedSelection.version === document.version
+              : officeVersion(document, staleFocusedSelection.version) === officeVersion(document)
                 ? interfaceCopy(
                     '引用与当前 v{{v0}} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。',
-                    { v0: document.version }
+                    { v0: officeVersion(document) }
                   )
                 : interfaceCopy(
                     '引用来自 v{{v0}}，当前文档为 v{{v1}}；原位置可能已变化，未在当前版本定位。',
-                    { v0: staleFocusedSelection.version, v1: document.version }
+                    {
+                      v0: officeVersion(document, staleFocusedSelection.version),
+                      v1: officeVersion(document)
+                    }
                   )
           }
           action={
-            !hideVersionInfo && staleFocusedSelection.version < document.version ? (
+            !hideVersionInfo &&
+            officeVersion(document, staleFocusedSelection.version) < officeVersion(document) ? (
               <Button size="small" onClick={() => setHistoryDocumentId(document.documentId)}>
                 {interfaceCopy('比较保存记录')}
               </Button>
@@ -1870,6 +1882,14 @@ function EditableOfficeDocument({
                 onSelection={setSelection}
                 inlineProposal={inlineProposal}
                 {...collaboration}
+                focusRequest={
+                  collaboration.focusRequest ??
+                  (writer &&
+                  sheetFollow?.selection.documentId === document.documentId &&
+                  sheetFollow.selection.version === document.version
+                    ? sheetFollow
+                    : undefined)
+                }
               />
             ) : sourceFormat ? (
               <OfficeSourceSurface
@@ -2115,6 +2135,29 @@ function EditableOfficeDocument({
                 {editingActions}
                 {fileActions}
               </>
+            ) : null}
+            {writer && document ? (
+              <OfficeWritingStatus
+                key={writer.runId + writer.documentId}
+                view={document}
+                surface={referenceSurface}
+                busy={locked || dirty || Boolean(documentPreview)}
+                onFollow={({ slideId, sheetId, cell, label }) => {
+                  if (slideId) {
+                    const index = slides.findIndex((item) => item.slideId === slideId);
+                    if (index >= 0) setSlideIndex(index);
+                  }
+                  if (sheetId && cell) {
+                    const selection = completeTarget({ sheetId, cell, label });
+                    if (selection)
+                      setSheetFollow({
+                        id: `writing:${writer.runId}:${++followSequence.current}`,
+                        selection,
+                        preview: true
+                      });
+                  }
+                }}
+              />
             ) : null}
             <span ref={setStatusActions} className="office-document-status-actions" />
             {document && (format === 'docx' || format === 'xlsx') ? (

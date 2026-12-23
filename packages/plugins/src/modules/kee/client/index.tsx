@@ -24,7 +24,6 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
-import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { KeeActivity } from './KeeActivity';
 import { KeeBadge, KeeLoadFailure } from './KeeCard';
 import { DEFAULT_CONVERSATION_SHARE, KeeConversation } from './KeeConversation';
@@ -46,16 +45,8 @@ import './KeePage.css';
 
 export { keeView } from './workspace';
 
-export type KeeSessionRenderer = (
-  id: string,
-  conversation: {
-    profile: { name: string; avatarUrl: string };
-    greeting: string;
-    onAdmissionBlocked: (blocked: boolean) => void;
-    heading: ReactNode;
-    scrollIntro?: ReactNode;
-  }
-) => ReactNode;
+export type KeeSessionRenderer =
+  import('@keeco/shared/pluginUI/embeddedSession').EmbeddedSessionRenderer;
 
 const bindingPath = '/api/v1/resident-agents/keeco.kee';
 
@@ -113,7 +104,6 @@ export default function KeePage({
     [homeSessionId]
   );
   const id = authenticated && !binding.isError ? binding.data?.installationId : undefined;
-  useRecordHomeWorkspace(user, 'kee', Boolean(id));
   const activity = useInfiniteQuery({
     queryKey: ['kee-activity', ...scope, id],
     queryFn: ({ signal, pageParam }) =>

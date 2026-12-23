@@ -2,12 +2,14 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet, apiRequest, apiResponse } from '@keeco/shared/api/client';
-import * as dialogs from '@keeco/plugins/connections/client/GenericConnectionDialog';
+import type * as dialogs from '@keeco/plugins/connections/client/GenericConnectionDialog';
 import {
   pluginPublicActions,
   releasePluginDeclaration,
+  type ConnectionIndexView,
   type FeishuPermissionReport
 } from '@keeco/contracts';
 import { readHostBundle } from '@keeco/plugins/composition/portable';
@@ -34,18 +36,15 @@ vi.mock('@keeco/shared/api/client', () => ({
   apiResponse: vi.fn(),
   apiErrorFromResponse: vi.fn()
 }));
+const connectionDialog = vi.hoisted(() => ({
+  actual: undefined as typeof dialogs.GenericConnectionDialog | undefined
+}));
 vi.mock('@keeco/plugins/connections/client/GenericConnectionDialog', () => ({
-  GenericConnectionDialog: (props: {
-    connectionId?: string;
-    appId?: string;
-    onAppMissing: () => void;
-    onConnected: (row: { connectionId: string }) => void;
-    onClose: () => void;
-    requestedScopes: string[];
-    includeGrantedScopes?: boolean;
-    autoOpenAuthorization?: boolean;
-    allowAppSetup?: boolean;
-  }) => (
+  GenericConnectionDialog: (props: ComponentProps<typeof dialogs.GenericConnectionDialog>) =>
+    connectionDialog.actual ? <connectionDialog.actual {...props} /> : <DialogProbe {...props} />
+}));
+function DialogProbe(props: ComponentProps<typeof dialogs.GenericConnectionDialog>) {
+  return (
     <>
       <output
         data-app={props.appId}
@@ -55,18 +54,23 @@ vi.mock('@keeco/plugins/connections/client/GenericConnectionDialog', () => ({
       >
         {props.connectionId} {props.requestedScopes.join(' ')}
       </output>
-      <button onClick={() => props.onConnected({ connectionId: 'user-1' })}>模拟飞书确认</button>
+      <button
+        onClick={() => props.onConnected?.({ connectionId: 'user-1' } as ConnectionIndexView)}
+      >
+        模拟飞书确认
+      </button>
       {!props.connectionId && !props.appId && (
         <button onClick={props.onAppMissing}>模拟缺少应用登记</button>
       )}
     </>
-  )
-}));
+  );
+}
 beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue(null);
 });
 afterEach(() => {
   cleanup();
+  connectionDialog.actual = undefined;
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -949,7 +953,7 @@ it('opens the browser from the first switch click and leaves the module off afte
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   const replace = vi.fn();
   vi.mocked(window.open).mockReturnValue({
     location: { replace },
@@ -1008,32 +1012,26 @@ it('keeps a failed browser request compact and retries the same operation on the
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  const dialog = vi
-    .spyOn(dialogs, 'GenericConnectionDialog')
-    .mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   vi.mocked(apiGet).mockResolvedValue(base);
   vi.mocked(apiCommand)
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'))
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'));
-  try {
-    await showManagement();
-    await screen.findByRole('button', { name: '连接另一个账号' });
-    fireEvent.click(screen.getByRole('switch', { name: '电子表格访问权限' }));
-    const card = within(await screen.findByRole('region', { name: '飞书账号' }));
-    await card.findByText('飞书暂时无法连接');
-    expect(card.queryByText('授权范围')).toBeNull();
-    expect(card.queryByText('sheets:spreadsheet:readonly')).toBeNull();
-    fireEvent.click(card.getByRole('button', { name: '重试' }));
-    await waitFor(() => expect(apiCommand).toHaveBeenCalledTimes(2));
-    for (const [, payload] of vi.mocked(apiCommand).mock.calls) {
-      expect(payload).toMatchObject({
-        connectionId: 'user-1',
-        requestedScopes: ['sheets:spreadsheet:readonly', 'offline_access'],
-        includeGrantedScopes: true
-      });
-    }
-  } finally {
-    dialog.mockRestore();
+  await showManagement();
+  await screen.findByRole('button', { name: '连接另一个账号' });
+  fireEvent.click(screen.getByRole('switch', { name: '电子表格访问权限' }));
+  const card = within(await screen.findByRole('region', { name: '飞书账号' }));
+  await card.findByText('飞书暂时无法连接');
+  expect(card.queryByText('授权范围')).toBeNull();
+  expect(card.queryByText('sheets:spreadsheet:readonly')).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(apiCommand).toHaveBeenCalledTimes(2));
+  for (const [, payload] of vi.mocked(apiCommand).mock.calls) {
+    expect(payload).toMatchObject({
+      connectionId: 'user-1',
+      requestedScopes: ['sheets:spreadsheet:readonly', 'offline_access'],
+      includeGrantedScopes: true
+    });
   }
 });
 
@@ -1101,9 +1099,7 @@ it.each(['open-url', 'show-code'] as const)(
     const actual = await vi.importActual<typeof dialogs>(
       '@keeco/plugins/connections/client/GenericConnectionDialog'
     );
-    const dialog = vi
-      .spyOn(dialogs, 'GenericConnectionDialog')
-      .mockImplementation(actual.GenericConnectionDialog);
+    connectionDialog.actual = actual.GenericConnectionDialog;
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
     const userCode = 'test-code-from-response';
@@ -1135,7 +1131,6 @@ it.each(['open-url', 'show-code'] as const)(
       });
       expect(focusWindow).not.toHaveBeenCalled();
     } finally {
-      dialog.mockRestore();
       open.mockRestore();
     }
   }
@@ -1260,9 +1255,7 @@ it('checks an outstanding Feishu browser grant and retries only after an explici
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  const dialog = vi
-    .spyOn(dialogs, 'GenericConnectionDialog')
-    .mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
   const pending = {
     attemptId: 'grant',
@@ -1282,33 +1275,29 @@ it('checks an outstanding Feishu browser grant and retries only after an explici
     .mockResolvedValueOnce(pending)
     .mockResolvedValue({ ...pending, attemptId: 'retry-grant' });
   vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
-  try {
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
-    await confirmReview();
-    const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
-    expect(
-      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
-    ).toBe(url);
-    expect(waiting.getByRole('status').textContent).toContain('code-from-response');
-    fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
-    const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
-    expect(expired.getByRole('alert').textContent).toContain('授权已过期');
-    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
-    expect(apiCommand).toHaveBeenCalledTimes(1);
-    fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
-    const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
-    await retried.findByRole('button', { name: '检查状态' });
-    expect(apiCommand).toHaveBeenCalledTimes(2);
-    fireEvent.click(retried.getByRole('button', { name: '取消' }));
-    await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
-        method: 'DELETE'
-      })
-    );
-  } finally {
-    dialog.mockRestore();
-  }
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  await confirmReview();
+  const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+  expect(
+    (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+  ).toBe(url);
+  expect(waiting.getByRole('status').textContent).toContain('code-from-response');
+  fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+  const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
+  expect(expired.getByRole('alert').textContent).toContain('授权已过期');
+  expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
+  const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+  await retried.findByRole('button', { name: '检查状态' });
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  fireEvent.click(retried.getByRole('button', { name: '取消' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
+      method: 'DELETE'
+    })
+  );
 });
 
 it('reviews a single account in the plugin detail before opening permissions or disconnecting', async () => {
@@ -1370,7 +1359,7 @@ it.each([true, false])(
     const actual = await vi.importActual<typeof dialogs>(
       '@keeco/plugins/connections/client/GenericConnectionDialog'
     );
-    vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+    connectionDialog.actual = actual.GenericConnectionDialog;
     const url = 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=ABC-123';
     const pending = {
       attemptId: 'phone-attempt',

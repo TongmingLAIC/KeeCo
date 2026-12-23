@@ -1,0 +1,96 @@
+.keeco-block-tools {
+  margin-inline-start: auto;
+  flex-wrap: nowrap;
+  padding: 1px;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-container);
+}
+
+.keeco-message-code-block > :is(header, .sess-code-head) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keeco-message-table-block {
+  min-width: 0;
+  position: relative;
+}
+
+@media (min-width: 768px) and (pointer: fine) {
+  .keeco-message-table-block > .keeco-block-tools:has([data-state='failed']) + [role='region'],
+  .keeco-message-code-block > :is(header, .sess-code-head):has([data-state='failed']) + pre {
+    margin-block-start: var(--keeco-space-8);
+  }
+
+  .keeco-message-markdown > :is(h1, h2, h3, h4, h5, h6):has(+ .keeco-message-table-block) {
+    padding-inline-end: calc(2 * var(--keeco-space-8) + var(--keeco-space-2));
+    align-content: center;
+    &:first-child {
+      min-height: var(--keeco-space-8);
+    }
+  }
+
+  .keeco-message-markdown
+    > :is(h1, h2, h3, h4, h5, h6)
+    + .keeco-message-table-block
+    > .keeco-block-tools {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: calc(100% + var(--keeco-space-3));
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 100%;
+      height: var(--keeco-space-3);
+    }
+    &:has([data-state='failed']) + [role='region'] {
+      margin-block-start: 0;
+      padding-block-start: var(--keeco-space-5);
+    }
+  }
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  :is(.keeco-message-table-block, .keeco-message-code-block):not(:hover, :focus-within)
+    .keeco-block-tools:where(:not(:has([data-state='failed']))) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .keeco-message-markdown
+    > :is(h1, h2, h3, h4, h5, h6):hover
+    + .keeco-message-table-block
+    > .keeco-block-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.keeco-block-preview {
+  padding-inline-end: var(--keeco-space-8);
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-color-text-body);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .keeco-block-preview {
+    padding-inline-end: var(--keeco-touch-target);
+  }
+}
+
+.keeco-block-preview table {
+  font-size: inherit;
+}
+
+.keeco-block-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+}
+
+.keeco-block-preview pre code {
+  font-size: inherit;
+}

@@ -87,6 +87,8 @@ export function ConnectionConfirmation({
   onRescan,
   rescanLabel = '重新扫描',
   onAccountConnected,
+  onUseInvitation,
+  enterpriseName,
   remoteService,
   confirmService = false,
   workspace = false,
@@ -97,6 +99,8 @@ export function ConnectionConfirmation({
   onRescan?(): void;
   rescanLabel?: '重新扫描' | '更换连接码';
   onAccountConnected?(): void;
+  onUseInvitation?(): void;
+  enterpriseName?: string;
   remoteService?: PeerNetworkService;
   confirmService?: boolean;
   workspace?: boolean;
@@ -374,13 +378,19 @@ export function ConnectionConfirmation({
       document.removeEventListener('visibilitychange', update);
     };
   }, [preview, parsed.kind]);
-  if (authorize)
+  const authorizationOrigin =
+    authorize?.origin ??
+    (onUseInvitation && parsed.kind === 'service' && !result && !error ? parsed.origin : undefined);
+  if (authorizationOrigin)
     return (
       <LocalDeviceAuthorization
         open={open}
-        autoStart={!confirmService}
-        initialOrigin={authorize.origin}
-        enterpriseCode={authorize.enterpriseCode}
+        checking={!authorize}
+        autoStart={!confirmService && !onUseInvitation}
+        onUseInvitation={onUseInvitation}
+        enterpriseName={enterpriseName}
+        initialOrigin={authorizationOrigin}
+        enterpriseCode={authorize?.enterpriseCode}
         onClose={() => {
           setAuthorize(null);
           if (parsed.kind !== 'device') onClose();
@@ -488,11 +498,20 @@ export function ConnectionConfirmation({
       {interfaceCopy(rescanLabel)}
     </Button>
   );
+  const useInvitation = onUseInvitation && (
+    <Button variant="outlined" onClick={onUseInvitation} disabled={busy}>
+      {interfaceCopy('使用已有邀请')}
+    </Button>
+  );
   return (
     <Modal
       classNames={pluginDialogSlots}
       open={open}
-      title={<span className="connection-flow-title">{interfaceCopy(title)}</span>}
+      title={
+        <span className="connection-flow-title">
+          {interfaceCopy(onUseInvitation ? '连接企业' : title)}
+        </span>
+      }
       overlaySize={mobile ? 'full' : 'compact'}
       footer={null}
       onCancel={() => {
@@ -517,12 +536,12 @@ export function ConnectionConfirmation({
             name={account.displayName}
           />
         )}
-        {(existingInvite || done) &&
+        {(existingInvite || done || onUseInvitation) &&
           (parsed.kind === 'enterprise' || parsed.kind === 'service') && (
             <ConnectionIdentity
-              kind={parsed.kind === 'enterprise' ? 'enterprise' : 'account'}
-              label={interfaceCopy('站点')}
-              name={new URL(parsed.origin).host}
+              kind={parsed.kind === 'enterprise' || onUseInvitation ? 'enterprise' : 'account'}
+              label={interfaceCopy(enterpriseName ? '企业' : '站点')}
+              name={enterpriseName ?? new URL(parsed.origin).host}
             />
           )}
         {done ? (
@@ -535,12 +554,13 @@ export function ConnectionConfirmation({
               {interfaceCopy(result || '设备已配对')}
             </StatusNotice>
             <div className="connection-scan-actions">
+              {useInvitation}
               <Button
                 type={completedDevice && inRouter ? 'default' : 'primary'}
                 mobileAction={
                   mobile ? (completedDevice && inRouter ? 'secondary' : 'primary') : undefined
                 }
-                onClick={onClose}
+                onClick={onUseInvitation && onAccountConnected ? onAccountConnected : onClose}
               >
                 {interfaceCopy('完成')}
               </Button>
@@ -737,6 +757,7 @@ export function ConnectionConfirmation({
             {(preview || !busy || rescan) && (
               <div className="connection-scan-actions">
                 {rescan}
+                {useInvitation}
                 {preview ? (
                   <Button
                     mobileAction={mobile ? 'primary' : undefined}

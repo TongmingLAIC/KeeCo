@@ -93,7 +93,7 @@
         color: var(--keeco-color-text-heading);
       }
       strong {
-        font-size: calc(var(--keeco-font-body) * 2.25);
+        font-size: var(--message-body-size, calc(var(--keeco-font-body) * 2.25));
         line-height: 1.15;
         font-weight: var(--keeco-weight-strong);
         font-variant-numeric: tabular-nums;
@@ -141,8 +141,7 @@
         display: flex;
         flex-direction: column-reverse;
         strong {
-          font-size: clamp(2.25rem, 12vw, 3.25rem);
-          letter-spacing: -0.03em;
+          font-size: var(--message-body-size, clamp(2.25rem, 12vw, 3.25rem));
         }
       }
       .device-masked {

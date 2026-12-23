@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
 import type { PluginDisplayDocument } from './display';
@@ -68,13 +68,57 @@ it('starts a generic plugin trial without choosing a task; only an explicit exam
     />,
     { wrapper: MemoryRouter }
   );
-  fireEvent.click(screen.getByRole('button', { name: '立即试用' }));
+  const trial = screen.getByRole('button', { name: '立即试用' });
+  expect(trial.closest('header')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '版本与安装' })).toBeNull();
+  fireEvent.click(trial);
   expect(onTry).toHaveBeenLastCalledWith('');
   const prompt = '读取我已授权的 HTTPS 接口，整理返回的数据。';
   expect(screen.getByText(prompt).closest('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: `在会话中使用：${prompt}` }));
   expect(onTry).toHaveBeenLastCalledWith(prompt);
   expect(onTry).toHaveBeenCalledTimes(2);
+});
+
+it('groups version and installation actions below the header and keeps product actions accessible', () => {
+  const onAction = vi.fn();
+  render(
+    <PluginProductDetail
+      document={{
+        ...document,
+        release: {
+          sourceNamespace: 'bundled',
+          releaseId: 'monitor',
+          releaseDigest: 'monitor-release',
+          version: 'v1.2.3',
+          protocol: 'builtin',
+          delivery: 'builtin-static',
+          catalogOnly: false,
+          compatibility: {},
+          permissionSummary: [],
+          publishedAt: '2026-01-01T00:00:00Z'
+        },
+        actions: [
+          { code: 'install', executable: false, blockers: ['explicit_upgrade_required'] },
+          { code: 'update', executable: true, blockers: [] },
+          { code: 'select', executable: true, blockers: [] }
+        ]
+      }}
+      onAction={onAction}
+    />,
+    { wrapper: MemoryRouter }
+  );
+  const select = screen.getByRole('button', { name: '选择' });
+  const section = screen.getByRole('region', { name: '版本与安装' });
+  expect(select.closest('header')?.nextElementSibling).toBe(section);
+  expect(screen.getByText('1.2.3').closest('section')).toBe(section);
+  const controls = within(section);
+  expect(controls.getByText('已安装其他版本')).toBeTruthy();
+  expect(controls.getByRole('button', { name: '安装' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(controls.getByRole('button', { name: '更新' }));
+  expect(onAction).toHaveBeenCalledWith('update');
+  fireEvent.click(select);
+  expect(onAction).toHaveBeenLastCalledWith('select');
 });
 
 it('keeps installation, configuration and session admission separate from availability', () => {

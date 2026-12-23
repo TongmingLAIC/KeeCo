@@ -16,11 +16,11 @@ import { usePlatformUsage, useTenants } from '@keeco/shared/hooks';
 import type { UsageBreakdown, UsageTotals } from '@keeco/shared/api';
 import { formatTokens, formatYuan } from '@keeco/shared/domain';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { formatDuration } from '../ops/services/service-metric';
-import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
-import { type AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
-import { PLATFORM_TENANT_ANALYSIS_SECTIONS } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
+import { EnterpriseUsageTrend } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { type AnalysisTrendMetric } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
+import { PLATFORM_TENANT_ANALYSIS_SECTIONS } from '@keeco/plugins/libraries/console/client/pages/shared/UsageInsightHelpers';
 import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import './TenantUsageAnalysis.css';
 

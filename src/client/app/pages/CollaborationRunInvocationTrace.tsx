@@ -14,9 +14,9 @@ import {
   Search
 } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
-import { useOfficePreview } from '@keeco/plugins/documents/client';
+import { useOpenSessionDocument } from '@keeco/shared/pluginUI/sessionDocuments';
 import {
   buildCollaborationProcessStream,
   collectKnownArtifacts,
@@ -31,44 +31,12 @@ import {
 } from './collaborationRunActivityItems';
 import { CollaborationActivityProgress } from './CollaborationActivityProgress';
 import './CollaborationRunInvocationTrace.css';
-import { OfficeGenerationActivity } from '@keeco/plugins/documents/client/OfficeGenerationActivity';
 import {
-  officeGenerationReceipt,
-  officeGenerationReference
-} from '@keeco/plugins/documents/client/officeGeneration';
-
-type GenerationActivity = {
-  documentId: string;
-  output: unknown;
-  call: CollaborationRunInvocationItem;
-  nextPage: boolean;
-};
-export function officeGenerationActivities(items: CollaborationRunInvocationItem[]) {
-  const latest = new Map<string, GenerationActivity>();
-  for (const call of items) {
-    const receipt =
-      officeGenerationReference(call.activity.output) ??
-      officeGenerationReceipt(call.activity.output);
-    if (receipt)
-      latest.set(receipt.documentId, {
-        documentId: receipt.documentId,
-        output: call.activity.output,
-        call,
-        nextPage: false
-      });
-    else if (latest.size === 1 && /(?:^|[_.])generatepage$/.test(call.activity.operation ?? '')) {
-      const activity = [...latest.values()][0];
-      if (
-        activity.call.activity.subject === call.activity.subject &&
-        ['running', 'failed'].includes(call.status)
-      )
-        latest.set(activity.documentId, { ...activity, call, nextPage: true });
-    }
-  }
-  // A run may span many model turns and plugin cards. Keep its current outline
-  // at the latest relevant call, instead of repeating it in every old card.
-  return new Map([...latest.values()].map((activity) => [activity.call.id, activity]));
-}
+  invocationDetails,
+  InvocationDetails,
+  InvocationObservers,
+  type InvocationRows
+} from '../plugins/invocations';
 
 export function CollaborationRunInvocationTrace({
   run,
@@ -95,9 +63,7 @@ export function CollaborationRunInvocationTrace({
     [run, stepId, collected]
   );
   const entries = useMemo(() => buildCollaborationProcessStream(undefined, collected), [collected]);
-  const generationActivities = officeGenerationActivities(
-    run ? collectCollaborationRunInvocationItems(run) : collected
-  );
+  const details = invocationDetails(run ? collectCollaborationRunInvocationItems(run) : collected);
   if (!collected.length) return null;
   return (
     <div
@@ -120,7 +86,7 @@ export function CollaborationRunInvocationTrace({
                 calls={entry.calls}
                 known={known}
                 running={running}
-                generationActivities={generationActivities}
+                details={details}
               />
             );
           }
@@ -130,8 +96,7 @@ export function CollaborationRunInvocationTrace({
               item={entry.item}
               known={known}
               running={running}
-              showGeneration={generationActivities.has(entry.item.id)}
-              generationOutput={generationActivities.get(entry.item.id)?.output}
+              details={details.get(entry.item.id) ?? []}
             />
           );
         })}
@@ -140,17 +105,15 @@ export function CollaborationRunInvocationTrace({
   );
 }
 
-export function CallRow({
+function CallRow({
   item,
   known,
   running,
-  generationOutput,
-  showGeneration = true,
+  details,
   as: Wrapper = 'li'
 }: {
   item: CollaborationRunInvocationItem;
-  generationOutput?: unknown;
-  showGeneration?: boolean;
+  details?: InvocationRows;
   known: Map<string, string>;
   running: boolean;
   as?: 'li' | 'div';
@@ -159,17 +122,6 @@ export function CallRow({
   void interfaceLanguage;
   const live = running && item.status === 'running';
   const action = invocationAction(item, known);
-  const documentRevision = nativeOfficeDocumentRevision(item);
-  const updatedDocumentId = documentRevision?.documentId;
-  const updatedVersion = documentRevision?.version;
-  useEffect(() => {
-    if (!updatedDocumentId || !updatedVersion) return;
-    window.dispatchEvent(
-      new CustomEvent('office-document-updated', {
-        detail: { documentId: updatedDocumentId, version: updatedVersion }
-      })
-    );
-  }, [item.id, updatedDocumentId, updatedVersion]);
   return (
     <Wrapper
       className={`collaboration-process-line is-${item.status === 'running' && !live ? 'waiting' : item.status}`}
@@ -177,19 +129,8 @@ export function CallRow({
       data-family={action.family}
     >
       <ActionLine item={item} action={action} running={live} />
-      {showGeneration ? (
-        <OfficeGenerationActivity
-          output={
-            officeGenerationReference(item.activity.output) ||
-            officeGenerationReceipt(item.activity.output)
-              ? item.activity.output
-              : generationOutput
-          }
-          failed={item.status === 'failed'}
-          running={live}
-          nextPage={generationOutput !== undefined && (live || item.status === 'failed')}
-        />
-      ) : null}
+      <InvocationObservers item={item} />
+      {details && <InvocationDetails details={details} running={running} />}
       {live ? (
         <CollaborationActivityProgress
           label={interfaceCopy('{{v0}}执行进度', { v0: action.label })}
@@ -201,27 +142,6 @@ export function CallRow({
   );
 }
 
-function nativeOfficeDocumentRevision(
-  item: CollaborationRunInvocationItem
-): { documentId: string; version: number } | undefined {
-  if (item.status !== 'succeeded' || item.kind !== 'tool') return undefined;
-  const scope = item.activity.details?.find((detail) => detail.label === 'Cordis 插件作用域');
-  if (
-    !scope?.items.some((row) =>
-      row.some((field) => field.label === '插件' && field.text === 'keeco-office')
-    )
-  )
-    return undefined;
-  const receipt = item.activity.details?.find((detail) => detail.label === 'Document 回执');
-  const fields = receipt?.items.flat() ?? [];
-  const documentId = fields.find((field) => field.label === '文档 ID')?.text;
-  const versionText = fields.find((field) => field.label === '版本')?.text;
-  const version = Number(versionText);
-  if (!documentId || !versionText || !Number.isSafeInteger(version) || version < 1)
-    return undefined;
-  return { documentId, version };
-}
-
 /**
  * A plugin card groups its recorded calls. Opening it preserves each call's
  * identity, outcome and evidence, including failures before a later retry.
@@ -231,14 +151,14 @@ export function PluginSpan({
   calls,
   known,
   running,
-  generationActivities,
+  details,
   as: Wrapper = 'li'
 }: {
   name: string;
   calls: CollaborationRunInvocationItem[];
   known: Map<string, string>;
   running: boolean;
-  generationActivities?: Map<string, GenerationActivity>;
+  details?: ReturnType<typeof invocationDetails>;
   as?: 'li' | 'div';
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -246,16 +166,15 @@ export function PluginSpan({
   const live = running && calls.some((call) => call.status === 'running');
   const lastStatus = calls.at(-1)?.status ?? 'pending';
   const status = live ? 'running' : lastStatus === 'running' ? 'waiting' : lastStatus;
-  const generationOutputs = [
-    ...(generationActivities ?? officeGenerationActivities(calls)).values()
-  ].filter((activity) => calls.some((call) => call.id === activity.call.id));
+  const allDetails = details ?? invocationDetails(calls);
+  const outputs = calls.flatMap((call) => allDetails.get(call.id) ?? []);
   const callList = (
     <ol
       className="collaboration-plugin-calls"
       aria-label={interfaceCopy('{{v0}} 内的调用', { v0: name })}
     >
       {calls.map((call) => (
-        <CallRow key={call.id} item={call} known={known} running={running} showGeneration={false} />
+        <CallRow key={call.id} item={call} known={known} running={running} />
       ))}
     </ol>
   );
@@ -273,7 +192,7 @@ export function PluginSpan({
     >
       <Disclosure
         className="collaboration-plugin-disclosure"
-        open={live || generationOutputs.length > 0 || undefined}
+        open={live || outputs.length > 0 || undefined}
       >
         <Disclosure.Summary className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
           <span className="collaboration-event-icon" data-family="plugin" aria-hidden>
@@ -297,16 +216,8 @@ export function PluginSpan({
           />
           <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />
         </Disclosure.Summary>
-        {generationOutputs.map(({ documentId, output, call, nextPage }) => (
-          <OfficeGenerationActivity
-            key={documentId}
-            output={output}
-            running={nextPage && running && call.status === 'running'}
-            failed={nextPage && call.status === 'failed'}
-            nextPage={nextPage}
-          />
-        ))}
-        {generationOutputs.length ? (
+        <InvocationDetails details={outputs} running={running} grouped />
+        {outputs.length ? (
           <Disclosure className="collaboration-operation-records">
             <Disclosure.Summary>
               <span>{interfaceCopy('操作记录')}</span>
@@ -381,7 +292,7 @@ export function ActionLine({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { openOfficePreview } = useOfficePreview();
+  const openDocument = useOpenSessionDocument();
   const evidence = invocationEvidence(item.activity);
   const details = item.activity.details ?? [];
   const preview = details[0]?.items[0]?.map((field) => `${field.label}：${field.text}`).join(' · ');
@@ -413,7 +324,7 @@ export function ActionLine({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                openOfficePreview(file);
+                openDocument(file);
               }}
             >
               {file.name}

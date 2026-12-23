@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { LoadingLogo } from './LoadingLogo';
+import { LoadingLogo, loadingMarkSize } from './LoadingLogo';
 // eslint-disable-next-line no-restricted-imports -- The shared Button adapts Ant Design here.
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save, X } from 'lucide-react';
@@ -91,7 +91,9 @@ export const Button = forwardRef<
       : undefined);
   const loadingIcon = (
     <span aria-hidden="true">
-      {(typeof loading === 'object' && loading.icon) || <LoadingLogo size={18} tone="inherit" />}
+      {(typeof loading === 'object' && loading.icon) || (
+        <LoadingLogo size={loadingMarkSize.inline} tone="inherit" />
+      )}
     </span>
   );
   // A leaving library spinner can retain its accessible text after loading stops.

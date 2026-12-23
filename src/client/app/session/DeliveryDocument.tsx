@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowUpRight, LayoutGrid, Newspaper } from 'lucide-react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ArrowUpRight, ChevronDown, LayoutGrid, Newspaper } from 'lucide-react';
 import {
   pluginDeliveryDocumentKinds,
   pluginDeliveryDocumentSchema,
@@ -15,16 +15,12 @@ import {
   AttachmentDownload,
   SessionImage,
   attachmentDownloadUrl,
-  type DeliveryMedia
+  useMediaTransport,
+  useMediaUrl
 } from './SessionMedia';
-import { KnowledgeDelivery } from '@keeco/plugins/knowledge-subscription/client';
+import type { PublicationContext } from '@keeco/shared/pluginUI/timelinePresentation';
+import { timelinePublication } from '../plugins/sessionTimeline';
 import './deliveryDocument.css';
-
-export interface LocalDelivery {
-  sessionId: string;
-  time?: string | undefined;
-  archived: boolean;
-}
 
 const layoutNames: Record<PluginDeliveryLayout, string> = {
   paper: '报纸版式',
@@ -67,28 +63,63 @@ const paragraphs = (body: string) =>
     .map((paragraph) => paragraph.replace(/\s*\n\s*/g, ' ').trim())
     .filter(Boolean);
 
-const story = (body: string) =>
-  paragraphs(body).map((paragraph, at) => <p key={at}>{paragraph}</p>);
+function story(body: string, reflow = false, links?: ReactNode) {
+  const blocks = paragraphs(body);
+  if (reflow && blocks.length === 1 && body.length > 240 && typeof Intl.Segmenter === 'function') {
+    const text = blocks.pop()!;
+    const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+    let start = 0;
+    for (const { index } of sentences.segment(text)) {
+      if (index - start < 100 || text.length - index < 80) continue;
+      blocks.push(text.slice(start, index));
+      start = index;
+    }
+    blocks.push(text.slice(start));
+  }
+  return blocks.map((paragraph, at) => (
+    <p key={at}>
+      {paragraph}
+      {at === blocks.length - 1 && links}
+    </p>
+  ));
+}
 
 /** A long body starts folded; its headline and sources stay visible above and below it. */
-function FoldedBody({ text, children }: { text: string; children: ReactNode }) {
+function FoldedBody({
+  text,
+  children,
+  footer
+}: {
+  text: string;
+  children: ReactNode;
+  footer?: ReactNode[] | undefined;
+}) {
   const [open, setOpen] = useState(false);
   const foldable = [...text].length > FOLDED_RUNES;
+  const toggle = foldable && (
+    <Button
+      type="link"
+      inline
+      className="sess-pub-unfold"
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+    >
+      {open ? copy('收起') : copy('展开全文')}
+      {footer && <ChevronDown size={14} aria-hidden />}
+    </Button>
+  );
   return (
     <>
       <div className="sess-pub-body" data-folded={foldable && !open ? true : undefined}>
         {children}
       </div>
-      {foldable && (
-        <Button
-          type="link"
-          inline
-          className="sess-pub-unfold"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? copy('收起') : copy('展开全文')}
-        </Button>
+      {footer && (toggle || footer.length > 0) ? (
+        <div className="sess-pub-foot">
+          {toggle}
+          {footer}
+        </div>
+      ) : (
+        toggle
       )}
     </>
   );
@@ -110,25 +141,70 @@ function Citation({ source }: { source: PluginDeliverySource }) {
   );
 }
 
+function PublicationImage({
+  id,
+  alt,
+  onFailure
+}: {
+  id: string;
+  alt: string;
+  onFailure: (id: string) => void;
+}) {
+  const transport = useMediaTransport();
+  const { url, error } = useMediaUrl(id, transport, true);
+  useEffect(() => {
+    if (error != null) onFailure(id);
+  }, [error, id, onFailure]);
+  return url ? (
+    <img
+      className="sess-pub-photo"
+      src={url}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onError={() => onFailure(id)}
+    />
+  ) : null;
+}
+
 /** A delivered document as a publication: masthead, stories and cited originals, in a selectable layout. */
 export function DeliveryDocument({
   document,
   title,
-  brief,
+  localDelivery,
   media
-}: {
-  document: PluginDeliveryDocument;
-  title: string;
-  media?: DeliveryMedia;
-  brief?: LocalDelivery & {
-    planId?: string | undefined;
-    artifactId: string;
-    installationId: string;
-  };
-}) {
+}: PublicationContext & { title: string }) {
+  const publication = timelinePublication({ document, media, localDelivery });
   const [choice, setChoice] = useState<PluginDeliveryLayout | null>(rememberedLayout);
+  const [failed, setFailed] = useState<string[]>([]);
+  const skipImage = useCallback((id: string) => {
+    setFailed((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  }, []);
+  const cover = publication
+    ? document.items.find(({ image }) => image && !failed.includes(image.artifactId))
+    : undefined;
+  const picture = (item: PluginDeliveryItem) => {
+    const image = item.image;
+    if (!image || failed.includes(image.artifactId)) return null;
+    if (!publication)
+      return (
+        <SessionImage
+          src={attachmentDownloadUrl(image.artifactId)}
+          caption={image.credit ? copy('配图：{{v0}}', { v0: image.credit }) : copy('来源配图')}
+        />
+      );
+    return (
+      <PublicationImage
+        key={image.artifactId}
+        id={image.artifactId}
+        alt={[item.headline, image.credit].filter(Boolean).join(' · ')}
+        onFailure={skipImage}
+      />
+    );
+  };
   const suggested = pluginDeliveryLayouts.find((layout) => layout === document.layout);
-  const layout = choice ?? suggested ?? 'paper';
+  const single = !!publication && document.items.length === 1;
+  const layout = single ? 'paper' : (choice ?? suggested ?? 'paper');
   const sources = new Map(document.sources.map((source) => [source.id, source]));
   const cited = (item: PluginDeliveryItem) =>
     [...new Set(item.sources)].flatMap((id) => sources.get(id) ?? []);
@@ -167,60 +243,59 @@ export function DeliveryDocument({
     <ol className="sess-pub-items">
       {document.items.map((item, index) => {
         const citations = cited(item);
-        const image = item.image && (
-          <SessionImage
-            src={attachmentDownloadUrl(item.image.artifactId)}
-            caption={
-              item.image.credit ? copy('配图：{{v0}}', { v0: item.image.credit }) : copy('来源配图')
-            }
-          />
-        );
+        const original = single && citations.length === 1 ? citations[0] : undefined;
+        const links =
+          publication &&
+          citations.map((source) => {
+            const label = source.publisher || source.title || source.id;
+            const subtitle =
+              original && item.headline !== document.title ? ' · ' + item.headline : '';
+            const name = label + subtitle;
+            return (
+              <a
+                key={source.id}
+                href={source.url}
+                title={original ? name : source.title || source.url}
+                aria-label={name}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sess-pub-origin"
+              >
+                {label}
+                <ArrowUpRight size={13} aria-hidden />
+              </a>
+            );
+          });
+        const headline =
+          single && (original || item.headline === document.title) ? null : item.headline;
         return (
           <li key={index} className="sess-pub-item">
-            <div className="sess-pub-item-head">
-              {document.items.length > 1 && (
-                <span className="sess-pub-number" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                  {layout === 'cards' && (
-                    <small>/{String(document.items.length).padStart(2, '0')}</small>
-                  )}
-                </span>
-              )}
-              <div className="sess-pub-item-titles">
-                {item.tag && <span className="sess-pub-tag">{item.tag}</span>}
-                <h4 className="sess-pub-headline">{item.headline}</h4>
-                {item.deck && <p className="sess-pub-item-deck">{item.deck}</p>}
+            {(headline || item.tag || item.deck) && (
+              <div className="sess-pub-item-head">
+                {document.items.length > 1 && (
+                  <span className="sess-pub-number" aria-hidden="true">
+                    {String(index + 1).padStart(2, '0')}
+                    {layout === 'cards' && (
+                      <small>/{String(document.items.length).padStart(2, '0')}</small>
+                    )}
+                  </span>
+                )}
+                <div className="sess-pub-item-titles">
+                  {item.tag && <span className="sess-pub-tag">{item.tag}</span>}
+                  {headline && <h4 className="sess-pub-headline">{headline}</h4>}
+                  {item.deck && <p className="sess-pub-item-deck">{item.deck}</p>}
+                </div>
               </div>
-              {brief &&
-                layout === 'paper' &&
-                citations.map((source) => (
-                  <a
-                    key={source.id}
-                    href={source.url}
-                    title={source.title || source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="brief-origin"
-                  >
-                    {source.publisher || source.title || source.id}
-                    <ArrowUpRight size={14} aria-hidden />
-                  </a>
-                ))}
-            </div>
-            {brief && layout === 'paper' && image ? (
-              <details className="brief-photo">
-                <summary>{copy('查看配图')}</summary>
-                {image}
-              </details>
-            ) : (
-              image
             )}
-            {layout === 'cards' ? (
-              <FoldedBody text={item.body}>{story(item.body)}</FoldedBody>
+            {item.image?.artifactId !== cover?.image?.artifactId && picture(item)}
+            {single || layout === 'cards' ? (
+              <FoldedBody text={item.body} footer={links}>
+                {story(item.body, !!publication)}
+              </FoldedBody>
             ) : (
-              <div className="sess-pub-body">{story(item.body)}</div>
+              <div className="sess-pub-body">{story(item.body, !!publication, links)}</div>
             )}
-            {(!brief || layout === 'cards') && citations.length > 0 && (
+            {!publication && citations.length > 0 && (
               <div className="sess-pub-citations">
                 <span className="sess-pub-citations-label">{copy('来源')}</span>
                 <ul className="sess-pub-citation-list">
@@ -235,42 +310,22 @@ export function DeliveryDocument({
       })}
     </ol>
   );
-  if (brief)
-    return (
-      <section
-        className="sess-message-bubble sess-delivery sess-pub"
-        data-layout={layout}
-        aria-label={title}
-        data-subscription
-      >
-        <KnowledgeDelivery
-          delivery={brief}
-          document={document}
-          controls={controls}
-          downloads={
-            copyFile && (
-              <AttachmentDownload id={copyFile.artifactId} name={copyFile.fileName}>
-                {copy('下载简报')}
-              </AttachmentDownload>
-            )
-          }
-          citations={
-            <>
-              <ul className="sess-pub-citation-list">
-                {document.sources.map((source) => (
-                  <Citation key={source.id} source={source} />
-                ))}
-              </ul>
-              {media?.evidenceId && (
-                <AttachmentDownload id={media.evidenceId}>{copy('来源证据')}</AttachmentDownload>
-              )}
-            </>
-          }
-        >
-          {body}
-        </KnowledgeDelivery>
-      </section>
-    );
+  if (publication)
+    return publication({
+      title,
+      layout,
+      controls,
+      cover: cover && picture(cover),
+      AttachmentDownload,
+      citations: (
+        <ul className="sess-pub-citation-list">
+          {document.sources.map((source) => (
+            <Citation key={source.id} source={source} />
+          ))}
+        </ul>
+      ),
+      children: body
+    });
   return (
     <section
       className="sess-message-bubble sess-delivery sess-pub"

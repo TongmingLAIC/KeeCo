@@ -1,3 +1,5 @@
+import { tabPresentation } from './workspaceTabRegistry';
+import { tabFileType } from '../plugins/filePreviews';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionTab } from './useWorkspaceTabs';
 
@@ -9,17 +11,10 @@ export function workspaceTabFileName(tab: SessionTab) {
     ? tab.file.name
     : tab.kind === 'file'
       ? tab.entry.name
-      : tab.kind === 'project-file'
-        ? tab.path
-        : suffix && tab.title.endsWith(suffix)
-          ? tab.title.slice(0, -suffix.length)
-          : tab.title;
+      : (tabPresentation(tab).fileName ??
+        (suffix && tab.title.endsWith(suffix) ? tab.title.slice(0, -suffix.length) : tab.title));
 }
 
 export function workspaceTabFileType(tab: SessionTab) {
-  const name = workspaceTabFileName(tab);
-  if (/\.(xlsx?|csv)$/i.test(name)) return 'sheet';
-  if (/\.pptx?$/i.test(name)) return 'slides';
-  if (/\.pdf$/i.test(name)) return 'pdf';
-  if (/\.docx?$/i.test(name)) return 'word';
+  return tabFileType(workspaceTabFileName(tab));
 }

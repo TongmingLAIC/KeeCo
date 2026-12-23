@@ -95,6 +95,15 @@ it('previews host-authorized bytes without launching an application or importing
   fireEvent.click(await screen.findByRole('button', { name: 'notes.txt' }));
   await screen.findByText('local original');
   expect(host.read).toHaveBeenCalledWith('preview-folder', ['notes.txt']);
+  expect(screen.getByRole('button', { name: '在系统中定位文件' })).toBeTruthy();
+  vi.mocked(host.read!).mockResolvedValueOnce({
+    bytes: new TextEncoder().encode('updated'),
+    sizeBytes: 7,
+    modifiedAt: '2026-11-23T00:00:00Z'
+  });
+  fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+  await screen.findByText('updated');
+  expect(host.read).toHaveBeenLastCalledWith('preview-folder', ['notes.txt']);
   expect(host.open).not.toHaveBeenCalled();
 });
 

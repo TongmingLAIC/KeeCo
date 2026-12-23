@@ -1,3 +1,4 @@
+import type { ApprovalHistoryIndex } from '@keeco/shared/pluginUI/timelinePresentation';
 import { z } from 'zod';
 import type { SessionItemView } from '@keeco/contracts';
 import { record, decodeCallValue, textOf } from '@keeco/shared/pluginUI/callValues';
@@ -269,4 +270,118 @@ export function automationApproval(
       more: 0
     };
   }
+}
+
+export const scheduledTaskOrigin = 'scheduled-task';
+export const automationTaskOrigins = { [scheduledTaskOrigin]: 'ordinary' } as const;
+
+const AUTOMATION_TASK_LOOKUP_TOOLS = new Set([
+  'automation.get',
+  'automation.list',
+  'automation.create',
+  'automation.update',
+  'automation.pause',
+  'automation.resume'
+]);
+const AUTOMATION_MUTATING_TASK_TOOLS = new Set([
+  'automation.update',
+  'automation.pause',
+  'automation.resume',
+  'automation.delete'
+]);
+
+export function createAutomationApprovalIndex(): ApprovalHistoryIndex {
+  const latestAutomationTaskByKey = new Map<string, SessionItemView>();
+  const latestAutomationAgentByKey = new Map<string, SessionItemView>();
+  const latestAutomationResourcesBySession = new Map<string, SessionItemView>();
+  return {
+    add(item) {
+      const payload = record(item.payload);
+      const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+      if (tool && AUTOMATION_TASK_LOOKUP_TOOLS.has(tool)) {
+        const output = automationOutput(item, item.sessionId, tool);
+        if (output) {
+          const candidates = [output.task, ...(Array.isArray(output.tasks) ? output.tasks : [])];
+          for (const candidate of candidates) {
+            const task = record(candidate);
+            if (
+              typeof task?.id === 'string' &&
+              typeof task.definitionDigest === 'string' &&
+              typeof task.name === 'string' &&
+              task.name.trim()
+            ) {
+              latestAutomationTaskByKey.set(
+                `${item.sessionId}\0${task.id}\0${task.definitionDigest}`,
+                item
+              );
+            }
+          }
+        }
+      }
+
+      if (tool === 'automation.catalog') {
+        const output = automationOutput(item, item.sessionId, tool);
+        if (Array.isArray(output?.agents)) {
+          for (const entry of output.agents) {
+            const agent = record(entry);
+            if (
+              typeof agent?.agentId === 'string' &&
+              typeof agent.name === 'string' &&
+              agent.name.trim()
+            ) {
+              latestAutomationAgentByKey.set(`${item.sessionId}\0${agent.agentId}`, item);
+            }
+          }
+        }
+        if (Array.isArray(output?.resources)) {
+          latestAutomationResourcesBySession.set(item.sessionId, item);
+        }
+      }
+    },
+    get hasEntries() {
+      return (
+        latestAutomationTaskByKey.size > 0 ||
+        latestAutomationAgentByKey.size > 0 ||
+        latestAutomationResourcesBySession.size > 0
+      );
+    },
+    references(item, input, pushRef) {
+      const payload = record(item.payload);
+      const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+      if (tool && (tool === 'automation.create' || AUTOMATION_MUTATING_TASK_TOOLS.has(tool))) {
+        const viewInput = record(input());
+        if (AUTOMATION_MUTATING_TASK_TOOLS.has(tool) && viewInput) {
+          if (
+            typeof viewInput.taskId === 'string' &&
+            typeof viewInput.expectedDefinitionDigest === 'string'
+          ) {
+            pushRef(
+              latestAutomationTaskByKey.get(
+                `${item.sessionId}\0${viewInput.taskId}\0${viewInput.expectedDefinitionDigest}`
+              )
+            );
+          }
+          if (tool === 'automation.update') {
+            const changes = record(viewInput.changes);
+            if (typeof changes?.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${changes.agentId}`));
+            }
+            if (Array.isArray(changes?.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        } else if (tool === 'automation.create') {
+          const task = record(viewInput?.task);
+          if (task) {
+            if (typeof task.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${task.agentId}`));
+            }
+            if (Array.isArray(task.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        }
+      }
+    }
+  };
 }

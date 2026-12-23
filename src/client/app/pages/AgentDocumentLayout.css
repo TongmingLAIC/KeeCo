@@ -18,19 +18,9 @@
   container: app-content / inline-size;
   contain: layout;
 }
-.agent-document-workspace[data-document-layout='split'] > .office-preview-dock {
-  grid-column: 1;
-  grid-row: 1;
-  border-right: 1px solid var(--app-border-soft, #e2e8f0);
-}
 .agent-document-workspace[data-document-layout='split'] > .agent-document-conversation {
   grid-column: 2;
   grid-row: 1;
-}
-.agent-document-workspace[data-document-layout='stacked'] > .office-preview-dock {
-  grid-column: 1;
-  grid-row: 1;
-  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
 }
 .agent-document-workspace[data-document-layout='stacked'] > .agent-document-conversation {
   grid-column: 1;

@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Spin } from 'antd';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
+import { StatusNotice } from './StatusNotice';
+import { Skeleton } from './Skeleton';
 import { ContentState } from './ContentState';
 import { ComponentsProvider } from './ComponentsProvider';
 import { PageErrorBoundary } from './PageErrorBoundary';
@@ -168,6 +170,32 @@ describe('one content loading lifecycle', () => {
     view.rerender(page(false));
     await waitFor(() => expect(screen.getByRole('textbox')).toBeTruthy());
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shares one status across independent reads without blocking the ready page', () => {
+    const page = (pending: number) => (
+      <StrictMode>
+        <ContentLoadingBoundary mode="module">
+          <input aria-label="搜索" />
+          {pending >= 3 && <ContentState busy title="读取目录" />}
+          {pending >= 2 && <Skeleton />}
+          {pending >= 1 && (
+            <StatusNotice role="status" tone="loading">
+              读取详情
+            </StatusNotice>
+          )}
+        </ContentLoadingBoundary>
+      </StrictMode>
+    );
+    const { container, rerender } = render(page(3));
+    const field = screen.getByRole('textbox');
+    field.focus();
+    for (const pending of [3, 2, 1, 0]) {
+      rerender(page(pending));
+      expect(container.querySelectorAll('.loading-logo')).toHaveLength(pending ? 1 : 0);
+      expect(screen.queryAllByRole('status')).toHaveLength(pending ? 1 : 0);
+      expect(document.activeElement).toBe(field);
+    }
   });
 
   it('reveals a lazy interactive shell while its optional data is still loading', async () => {

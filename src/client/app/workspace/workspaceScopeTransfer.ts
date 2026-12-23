@@ -1,3 +1,4 @@
+import { scopeStoragePrefixes } from '../plugins/sessionResources';
 import {
   readWorkspaceLayout,
   workspaceLayoutKey,
@@ -23,10 +24,7 @@ export function adoptSessionWorkspace(identity: string, search: string, sessionI
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
       if (!key) continue;
-      for (const prefix of [
-        'tlaic.office-preview.v1:',
-        'tlaic.office-modification-annotations.v1:'
-      ]) {
+      for (const prefix of scopeStoragePrefixes) {
         if (key === prefix + from) copies.push([key, prefix + to]);
       }
       const prefix = 'keeco:editor-draft:v1:';

@@ -7,6 +7,8 @@ import { ApiError } from '@keeco/shared/api/errors';
 import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { MaterialHistory, MaterialsMobileHead } from '../workspace/MaterialsNavigation';
+import { UIAvailabilityContext, UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { registerFilePanel } from '@keeco/shared/test/filePanel';
 
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewSurface: ({
@@ -148,8 +150,38 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it('keeps a file deep link bound to its plugin and shows management after deactivation', async () => {
+  const { root, registry, dispose } = registerFilePanel('templates', () => <div>模板面板</div>);
+  const other = vi.fn(async () => () => <div>其他面板</div>);
+  registry.registerSlot(
+    root,
+    { installationId: 'other', moduleId: 'other', version: '1.0.0', generation: 'first' },
+    { name: 'files.section', key: 'templates' },
+    other
+  );
+  render(
+    <MemoryRouter initialEntries={['/files?section=templates']}>
+      <UIAvailabilityContext.Provider value={{ ready: true, managementHref: '/market/plugins' }}>
+        <UISurfaceProvider value={registry}>
+          <BrowserHarness />
+        </UISurfaceProvider>
+      </UIAvailabilityContext.Provider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('模板面板')).toBeTruthy();
+  act(() => {
+    dispose();
+  });
+  expect(screen.queryByText('模板面板')).toBeNull();
+  expect(screen.getByText('插件已停用或暂不可用')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '插件管理' }).getAttribute('href')).toBe(
+    '/market/plugins'
+  );
+  expect(other).not.toHaveBeenCalled();
+});
+
 describe('mobile files', () => {
-  function phone(path = '/files') {
+  function phone(path: string | { pathname: string; search: string; state: unknown } = '/files') {
     vi.stubGlobal('matchMedia', (media: string) => ({
       media,
       matches: media === MOBILE_FORM_QUERY || media === '(pointer: coarse)',
@@ -319,6 +351,23 @@ describe('mobile files', () => {
 });
 
 describe('desktop-style file browser', () => {
+  it('offers drafting for selected files only while the target panel is available', async () => {
+    const { registry, dispose } = registerFilePanel('templates');
+    render(
+      <MemoryRouter initialEntries={['/files?section=self&folderId=folder']}>
+        <UISurfaceProvider value={registry}>
+          <BrowserHarness />
+        </UISurfaceProvider>
+      </MemoryRouter>
+    );
+    fireEvent.contextMenu(await screen.findByRole('button', { name: '调研报告' }));
+    expect(await screen.findByRole('menuitem', { name: '用模板起草' })).toBeTruthy();
+    act(() => {
+      dispose();
+    });
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: '用模板起草' })).toBeNull());
+  });
+
   function observePageEnd() {
     let changeVisibility: ((isIntersecting: boolean) => void) | undefined;
     vi.stubGlobal(

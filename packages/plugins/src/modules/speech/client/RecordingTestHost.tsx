@@ -3,23 +3,16 @@ import { Context } from '@keeco/cordis';
 import { UISurfaceProvider, UISurfaceRegistry } from '@keeco/shared/pluginUI/index';
 import { SpeechComposerAction } from './SpeechComposerAction';
 import { SpeechModelSlot } from './SpeechModelSlot';
-import { MeetingUIContext } from '../../meeting/client/runtime';
-import { MeetingUIRegistry } from '../../meeting/client/registry';
+import { testCaptureBinding } from './testCaptureBinding';
 
 export function RecordingTestHost({ children }: { children: ReactNode }) {
-  const [{ root, registry, meeting }] = useState(() => {
+  const [{ root, registry }] = useState(() => {
     const root = new Context();
     const registry = new UISurfaceRegistry(root);
-    const meeting = new MeetingUIRegistry(root);
-    return { root, registry, meeting };
+    return { root, registry };
   });
   useEffect(() => {
-    const capture = meeting.register(root, {
-      pluginKey: 'keeco.meeting',
-      version: '0.1.0',
-      contractVersion: 1,
-      load: () => import('../../meeting/client/surfaces')
-    });
+    const capture = testCaptureBinding();
     const source = {
       bundledPluginKey: 'keeco.meeting',
       moduleId: 'keeco.meeting',
@@ -30,7 +23,9 @@ export function RecordingTestHost({ children }: { children: ReactNode }) {
       root,
       source,
       { name: 'composer.actions', id: 'keeco.recording' },
-      async () => SpeechComposerAction
+      async () => (owner) => (
+        <SpeechComposerAction {...owner} binding={capture.binding} microphoneBusy={false} />
+      )
     );
     const model = registry.registerSlot(
       root,
@@ -41,12 +36,8 @@ export function RecordingTestHost({ children }: { children: ReactNode }) {
     return () => {
       actions();
       model();
-      void capture();
+      void capture.remove();
     };
-  }, [root, registry, meeting]);
-  return (
-    <MeetingUIContext.Provider value={meeting}>
-      <UISurfaceProvider value={registry}>{children}</UISurfaceProvider>
-    </MeetingUIContext.Provider>
-  );
+  }, [root, registry]);
+  return <UISurfaceProvider value={registry}>{children}</UISurfaceProvider>;
 }

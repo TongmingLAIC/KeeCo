@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Alert, Button, Input, Modal } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useDefaultEnterprise } from '@keeco/shared/hooks/useAccountConnection';
 import { nativeCodeScanner, scannerError } from '@keeco/shared/scan/codeScanner';
 import { resolveScanContent, type ScanAction } from '@keeco/shared/scan/scanContent';
 import { ConnectionConfirmation } from './ConnectionConfirmation';
@@ -38,7 +39,7 @@ export function ConnectionScanDialog({
 }) {
   const [action, setAction] = useState<ScanAction | null>(null);
   const [value, setValue] = useState('');
-  const showInputInitially = !accountOnly && (!startCamera || !nativeCodeScanner());
+  const showInputInitially = !startCamera || (!accountOnly && !nativeCodeScanner());
   const [manual, setManual] = useState(showInputInitially);
   const [error, setError] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -242,8 +243,22 @@ export function ConnectionScanDialog({
   );
 }
 
-export function AccountConnectionDialog(
-  props: Omit<ScanDialogProps, 'startCamera'> & { onAccountConnected(): void }
-) {
-  return <ConnectionScanDialog {...props} accountOnly />;
+export function AccountConnectionDialog({
+  enterprise,
+  ...props
+}: Omit<ScanDialogProps, 'startCamera'> & { enterprise?: boolean; onAccountConnected(): void }) {
+  const preset = useDefaultEnterprise();
+  const [invitation, setInvitation] = useState(false);
+  if (enterprise && preset && !invitation)
+    return (
+      <ConnectionConfirmation
+        open={props.open}
+        connection={{ kind: 'service', origin: preset.origin }}
+        enterpriseName={preset.name}
+        onUseInvitation={() => setInvitation(true)}
+        onAccountConnected={props.onAccountConnected}
+        onClose={props.onClose}
+      />
+    );
+  return <ConnectionScanDialog {...props} accountOnly startCamera={!invitation} />;
 }

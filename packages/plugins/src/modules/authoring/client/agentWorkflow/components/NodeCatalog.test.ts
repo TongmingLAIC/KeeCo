@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORKFLOW_NATIVE_NODE_KINDS } from '@keeco/plugins/agents/client/lifecycle';
+import { WORKFLOW_NATIVE_NODE_KINDS } from '@keeco/contracts/graph-definition';
 import {
   WORKFLOW_ADVANCED_AUTHORING_NODE_KINDS,
   WORKFLOW_AUTHORABLE_NODE_KINDS,

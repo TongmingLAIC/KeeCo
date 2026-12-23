@@ -1,11 +1,9 @@
-import { repositoryComparisonReferenceSchema } from '@keeco/contracts';
-import { repositoryComparisonTab } from './repositoryComparisonTab';
+import { savedText as text, savedObject as object } from '@keeco/shared/pluginUI/workspaceTabs';
+import { coreTools, workspaceTabProvider } from './workspaceTabRegistry';
 import type { SessionTab } from './useWorkspaceTabs';
 import { readResourceTab } from './workspaceResourceRegistry';
-import { repositoryReviewReferenceSchema } from '@keeco/contracts';
-import { repositoryReviewTab } from './repositoryReviewTab';
 import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
-import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
+import { fileEntryKey } from '@keeco/shared/pluginUI/fileNavigation';
 
 export type WorkspaceLayout = {
   tabs: SessionTab[];
@@ -17,13 +15,9 @@ export type WorkspaceLayout = {
   dismissed?: string[];
 };
 export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
-const text = (value: unknown, max = 2048): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= max;
-const object = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** Persist resource descriptors only. Never serialize draft text, HTML or signed download URLs. */
 function descriptor(value: unknown): SessionTab | undefined {
-  if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
+  if (!object(value) || !text(value.kind) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
   if (
     kind === 'session-agent' &&
@@ -34,87 +28,7 @@ function descriptor(value: unknown): SessionTab | undefined {
     return { kind, key, memberKey: value.memberKey, title };
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   if (kind === 'resource') return readResourceTab(value);
-  if (kind === 'repository-comparison') {
-    const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
-    return reference.success ? repositoryComparisonTab(reference.data) : undefined;
-  }
-  if (kind === 'repository-review') {
-    const reference = repositoryReviewReferenceSchema.safeParse(value.reference);
-    return reference.success ? repositoryReviewTab(reference.data) : undefined;
-  }
-  if (kind === 'whiteboard' && (value.boardId === undefined || text(value.boardId, 100)))
-    return {
-      key,
-      title,
-      kind,
-      ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {})
-    };
-  if (
-    [
-      'changes',
-      'goals',
-      'participants',
-      'collaboration',
-      'fork',
-      'start',
-      'browser',
-      'computer'
-    ].includes(String(kind))
-  )
-    return { key, title, kind } as SessionTab;
-  if (
-    kind === 'interaction-resource' &&
-    text(value.resourceId) &&
-    ['browser', 'computer'].includes(String(value.resourceKind))
-  )
-    return {
-      key: `interaction:${value.resourceId}`,
-      title,
-      kind,
-      resourceId: value.resourceId,
-      resourceKind: value.resourceKind as 'browser' | 'computer',
-      ...(value.resourceKind === 'computer' && value.desktop === true
-        ? { desktop: true as const }
-        : {}),
-      ...(value.resourceKind === 'browser' && text(value.url) && /^https?:\/\//i.test(value.url)
-        ? { url: value.url }
-        : {})
-    };
-  if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096)) {
-    let revision: ProjectFileRevision | undefined;
-    if (value.revision !== undefined) {
-      const saved = value.revision;
-      if (
-        !object(saved) ||
-        typeof saved.version !== 'number' ||
-        !Number.isSafeInteger(saved.version) ||
-        saved.version < 1 ||
-        typeof saved.digest !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(saved.digest)
-      )
-        return;
-      revision = { version: saved.version, digest: saved.digest };
-      if (key !== projectFileTabKey(value.projectId, value.path, revision)) return;
-    } else if (key.startsWith('project-file-revision:')) {
-      return;
-    }
-    return {
-      key,
-      title,
-      kind,
-      projectId: value.projectId,
-      path: value.path,
-      ...(revision ? { revision } : {}),
-      ...(value.preview === true ? { preview: true } : {})
-    };
-  }
-  if (
-    (kind === 'git' || kind === 'project-files' || kind === 'project-environment') &&
-    text(value.projectId)
-  )
-    return { key, title, kind, projectId: value.projectId };
-  if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
-    return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
+  if (coreTools.includes(kind)) return { key, title, kind } as SessionTab;
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
@@ -157,6 +71,14 @@ function descriptor(value: unknown): SessionTab | undefined {
         }
       };
   }
+  try {
+    const restored = workspaceTabProvider(kind)?.descriptor({ ...value, key, title, kind });
+    if (restored?.kind === kind && text(restored.key) && text(restored.title, 1024))
+      return restored;
+  } catch {
+    // A broken plugin descriptor must not discard other open tabs.
+    return;
+  }
 }
 export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined {
   try {
@@ -165,9 +87,18 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     const value: unknown = JSON.parse(raw);
     if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
     const seen = new Set<string>();
+    let activeKey = value.active;
+    let lastActive = value.lastActive;
     const decoded = value.tabs.slice(0, 200).flatMap((item) => {
       const tab = descriptor(item);
-      if (!tab || seen.has(tab.key)) return [];
+      if (!tab) return [];
+      if (tab.kind === 'file' && tab.entry.localFile && tab.key === 'attachment:' + tab.entry.id) {
+        const key = fileEntryKey(tab.entry);
+        if (activeKey === tab.key) activeKey = key;
+        if (lastActive === tab.key) lastActive = key;
+        tab.key = key;
+      }
+      if (seen.has(tab.key)) return [];
       seen.add(tab.key);
       return [tab];
     });
@@ -175,18 +106,16 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     const guide = decoded.find((tab) => tab.kind === 'start');
     const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
     const active =
-      value.active === null || value.active === 'session-agent:coordinator'
+      activeKey === null || activeKey === 'session-agent:coordinator'
         ? null
-        : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
+        : (tabs.find((tab) => tab.key === activeKey)?.key ?? tabs[0]?.key ?? null);
     return {
       tabs,
       active,
       dismissed: Array.isArray(value.dismissed)
         ? [...new Set(value.dismissed.filter((key): key is string => text(key)))].slice(-200)
         : [],
-      ...(tabs.some((tab) => tab.key === value.lastActive)
-        ? { lastActive: value.lastActive as string }
-        : {}),
+      ...(tabs.some((tab) => tab.key === lastActive) ? { lastActive: lastActive as string } : {}),
       full: Boolean(
         tabs.length && value.active !== 'session-agent:coordinator' && value.full === true
       ),

@@ -12,7 +12,7 @@ import {
   type StartAgentConstructionRequest,
   type ValidationEvidence
 } from '@keeco/shared/api/types/agentLifecycle';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 
 export type AgentPublishStage = 'saving' | 'preparing' | 'validating' | 'publishing' | 'activating';
 

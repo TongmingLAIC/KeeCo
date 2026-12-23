@@ -2,12 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createClientCorrelationToken } from '@keeco/shared/api';
-import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
-import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
+import type { WorkflowExecutions } from '@keeco/shared/pluginUI/executionServices';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
+import { workflowAuthoring } from '@keeco/shared/pluginUI/workflowAuthoring';
+const { workflowApi, workflowInstallationApi } = workflowAuthoring!;
 import { type WorkflowProductionRelease } from '@keeco/shared/api/types/workflow';
 import { ApiError } from '@keeco/shared/api/errors';
-import { useRuntimeExecution } from '@keeco/plugins/sessions/client/hooks/executions';
+import { SessionExecutions } from '@keeco/shared/pluginUI/sessionExecutions';
 import { useCurrentUser } from '@keeco/shared/auth';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 import { WorkflowReleaseRun } from './WorkflowReleaseRun';
@@ -42,6 +43,9 @@ vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
 }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: vi.fn() }));
 
+const runtimeExecutionsApi = optionalWorkspaceService<WorkflowExecutions>('workflow.executions')!;
+if (!SessionExecutions) throw new Error('Missing session execution fixture');
+const { useRuntimeExecution } = SessionExecutions;
 const release: WorkflowProductionRelease = {
   id: 'release',
   workflowId: 'workflow',

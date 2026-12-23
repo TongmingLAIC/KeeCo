@@ -9,7 +9,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { CalendarDays, Clock, MapPin, Repeat, Folder, Hash } from 'lucide-react';
 import type { AgendaEvent, AgendaSource, AgendaSeriesScope } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
-import { reminderLabel, repeatLabel } from './schedule-fields';
+import { repeatLabel } from './schedule-fields';
 import { SeriesScopeDialog } from './series-scope';
 import { AgendaTodoBacklinks } from './todo-backlinks';
 import { OpenMeetingButton } from './open-meeting';
@@ -19,7 +19,8 @@ import {
   agendaZoneCaption,
   detailWhen,
   eventZone,
-  observedLabel
+  observedLabel,
+  reminderLabel
 } from './schedule-format';
 
 export function ScheduleDetail({

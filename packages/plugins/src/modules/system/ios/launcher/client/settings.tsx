@@ -7,8 +7,8 @@ import {
   Facts,
   Note,
   type DeviceSettingsProps
-} from '../../../../system-shared/client/DeviceControls';
-import { useLauncher } from '../../../../system-shared/client/useLauncher';
+} from '../../../../../libraries/devices/client/DeviceControls';
+import { useLauncher } from '../../../../../libraries/devices/launcher/client/useLauncher';
 
 export default function SearchSettings(props: DeviceSettingsProps) {
   if (!props.actions.includes('systemSearch.status')) return null;

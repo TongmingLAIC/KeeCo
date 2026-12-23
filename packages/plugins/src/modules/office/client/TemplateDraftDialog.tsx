@@ -89,7 +89,7 @@ export function TemplateDraftDialog({
       }
       navigate('/session', {
         state: {
-          materialDraft,
+          pluginDraft: { pluginId: 'documents', value: materialDraft },
           launchPrompt: materialDraftPrompt(materialDraft)
         }
       });

@@ -37,6 +37,7 @@ import openclawTutorial from './coding-agent-docs/openclaw.md?raw';
 import otherTutorial from './coding-agent-docs/other.md?raw';
 import qoderTutorial from './coding-agent-docs/qoder.md?raw';
 import traeTutorial from './coding-agent-docs/trae.md?raw';
+import './CodingAgentPage.css';
 
 type CodingAgentDocKey =
   | 'config'

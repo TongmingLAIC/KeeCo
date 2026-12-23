@@ -214,9 +214,7 @@ export function EnterpriseCapabilityStatus({
   openConnection: () => void;
 }) {
   const { status, refresh, refreshing } = directory;
-  if (status === 'ready') return null;
-  if (status === 'loading')
-    return partial ? null : <ContentState busy title={copy('正在读取授权资源…')} />;
+  if (status === 'ready' || status === 'loading') return null;
   const titles = {
     disconnected: copy('尚未连接企业'),
     'no-enterprise': copy('当前账号没有可访问的企业'),

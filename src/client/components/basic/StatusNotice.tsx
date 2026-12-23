@@ -1,6 +1,7 @@
 import { Children, type HTMLAttributes, type ReactNode } from 'react';
 import { CircleAlert, CircleCheck, Inbox, Info, TriangleAlert } from 'lucide-react';
 import './StatusNotice.css';
+import { useLoadingIndicator } from './ContentLoadingBoundary';
 import { LoadingLogo } from './LoadingLogo';
 import { isReportedOutageText, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 
@@ -49,7 +50,9 @@ export function StatusNotice({
     (tone === 'error' || tone === 'warning') &&
     !actions &&
     isReportedOutageText(children);
-  if (repeated) return null;
+  const reading = tone === 'loading' && !actions && !icon && typeof children === 'string';
+  const showIndicator = useLoadingIndicator(reading);
+  if (repeated || (reading && !showIndicator)) return null;
   const inline = Tag === 'span' || Tag === 'small' || Tag === 'strong';
   const Body = Tag === 'div' || Tag === 'section' ? 'div' : 'span';
   const populated =

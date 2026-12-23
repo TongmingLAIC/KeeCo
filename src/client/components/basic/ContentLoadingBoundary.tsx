@@ -1,7 +1,10 @@
 import {
   createContext,
   Suspense,
+  useCallback,
   useContext,
+  useId,
+  useState,
   useLayoutEffect,
   useMemo,
   useSyncExternalStore,
@@ -9,7 +12,7 @@ import {
   type ReactNode
 } from 'react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LoadingLogo } from './LoadingLogo';
+import { LoadingLogo, loadingMarkSize } from './LoadingLogo';
 import './ContentLoadingBoundary.css';
 
 type PendingKind = 'content' | 'module';
@@ -20,6 +23,31 @@ type LoadingScope = {
   register(kind: PendingKind): () => void;
 };
 const LoadingContext = createContext<LoadingScope | null>(null);
+
+type Indicators = {
+  register(id: string): () => void;
+  current: string | undefined;
+};
+const IndicatorContext = createContext<Indicators | null | undefined>(undefined);
+
+function useIndicatorGroup(): Indicators {
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const register = useCallback((id: string) => {
+    setWaiting((ids) => [...ids, id]);
+    return () => setWaiting((ids) => ids.filter((other) => other !== id));
+  }, []);
+  const current = waiting[0];
+  return useMemo(() => ({ register, current }), [register, current]);
+}
+
+/** Non-blocking reads share one visible status without hiding ready siblings. */
+export function useLoadingIndicator(pending: boolean) {
+  const group = useContext(IndicatorContext);
+  const id = useId();
+  const register = group?.register;
+  useLayoutEffect(() => (pending ? register?.(id) : undefined), [pending, register, id]);
+  return pending && (group === undefined || group?.current === id);
+}
 
 function createScope(parent: LoadingScope | null, mode: 'initial' | 'module'): LoadingScope {
   const pending = new Set<symbol>();
@@ -82,14 +110,25 @@ export function useContentLoading(pending: boolean, kind: PendingKind = 'content
 }
 
 /** Portalled dialogs and background contributions do not block the underlying page. */
-export function ContentLoadingIsolation({ children }: { children: ReactNode }) {
-  return <LoadingContext.Provider value={null}>{children}</LoadingContext.Provider>;
+export function ContentLoadingIsolation({
+  children,
+  quiet = false
+}: {
+  children: ReactNode;
+  quiet?: boolean;
+}) {
+  const group = useIndicatorGroup();
+  return (
+    <LoadingContext.Provider value={null}>
+      <IndicatorContext.Provider value={quiet ? null : group}>{children}</IndicatorContext.Provider>
+    </LoadingContext.Provider>
+  );
 }
 
 /** AntD mounts its configured indicator only while actually spinning. */
 export function ContentSpinIndicator(props: ComponentProps<typeof LoadingLogo>) {
   useContentLoading(true);
-  return <LoadingLogo {...props} />;
+  return useLoadingIndicator(true) ? <LoadingLogo {...props} /> : null;
 }
 
 function PendingModule() {
@@ -152,6 +191,9 @@ function LoadingRegion({
   const scope = useMemo(() => createScope(parent, mode), [parent, mode]);
   const busy = useSyncExternalStore(scope.subscribe, scope.snapshot, scope.snapshot);
   useLayoutEffect(() => scope.begin(), [scope, resetKey]);
+  const inherited = useContext(IndicatorContext);
+  const group = useIndicatorGroup();
+  const showIndicator = useLoadingIndicator(busy);
   const Tag = layout === 'inline' ? 'span' : 'div';
   return (
     <LoadingContext.Provider value={scope}>
@@ -164,15 +206,19 @@ function LoadingRegion({
           aria-hidden={busy || undefined}
           inert={busy || undefined}
         >
-          <Suspense fallback={<PendingModule />}>{children}</Suspense>
+          <IndicatorContext.Provider
+            value={busy ? null : inherited === undefined ? group : inherited}
+          >
+            <Suspense fallback={<PendingModule />}>{children}</Suspense>
+          </IndicatorContext.Provider>
         </Tag>
-        {busy && (
+        {showIndicator && (
           <Tag
             className="content-loading-indicator"
             role="status"
             aria-label={loadingLabel ?? interfaceCopy('加载中')}
           >
-            <LoadingLogo size={layout === 'inline' ? 18 : (loadingSize ?? 32)} />
+            <LoadingLogo size={loadingSize ?? loadingMarkSize[layout]} />
           </Tag>
         )}
       </Tag>

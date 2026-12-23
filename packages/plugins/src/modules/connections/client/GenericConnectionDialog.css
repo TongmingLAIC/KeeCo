@@ -45,6 +45,13 @@
   flex-direction: column;
   gap: var(--keeco-space-2);
 }
+.generic-connection-field-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
 .generic-connection-field-help {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);

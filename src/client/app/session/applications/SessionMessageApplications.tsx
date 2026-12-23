@@ -3,6 +3,7 @@ import { appSessionSnapshotsSchema, sessionPluginHistorySchema } from '@keeco/co
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginIdentityIcon } from '../../plugins/catalog/PluginIdentityIcon';
+import { pluginOperation } from '../../plugins/catalog/sessionPluginOperation';
 import { SessionMessagePluginReferences } from './SessionMessagePluginReferences';
 import './sessionMessageApplications.css';
 
@@ -61,7 +62,7 @@ export function SessionMessagePlugins({ value }: { value: unknown }) {
       publisher: row.product?.publisher,
       capabilities: row.operations.map((operation, index) => ({
         id: String(index),
-        name: operation
+        name: pluginOperation(operation, row.product).name
       }))
     }
   }));

@@ -10,6 +10,7 @@
 | ------------------ | ----- | --------------------------------------------------------------------------------------------- |
 | `home.panel`       | list  | 首页的 `scopeKey` 和可见状态 `active`；插件用 `presentation.title` 命名面板，收藏后出现在首页 |
 | `project.panel`    | list  | `project.id`、`active`、可选浏览回调                                                          |
+| `files.section`    | keyed | 文件面板的 `scopeKey`，内置插件使用 `route.filePanel` 声明的菜单键注册，启用后显示入口        |
 | `resource.viewer`  | keyed | 会话资源 ID、固定版本、描述、只读读取能力与通用预览 fallback；宿主以文件类型作为 key          |
 | `composer.actions` | list  | 当前输入位置的 `scopeKey`、草稿值、更新回调、禁用状态及可执行操作；插件不可提交或授权会话     |
 | `plugin.settings`  | keyed | 设置位置的 `scopeKey` 和用途；只挂载已激活插件的设置视图                                      |

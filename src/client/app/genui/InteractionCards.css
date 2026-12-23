@@ -70,17 +70,17 @@
   display: none;
 }
 .sess-surface-field-hint {
-  color: var(--sess-muted);
-  font-size: 12px;
+  color: var(--message-muted, var(--sess-muted));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 .sess-surface-field-error {
-  color: var(--keeco-color-error, #b4372f);
-  font-size: 12px;
+  color: var(--keeco-color-error);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 .sess-surface-required {
-  color: var(--sess-accent);
+  color: var(--message-muted, var(--sess-accent));
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 .sess-surface-actions,
 .sess-dock-actions {
@@ -107,12 +107,37 @@
   border-radius: var(--keeco-radius-lg);
   background: var(--keeco-color-bg-container);
 }
+.sess-column .sess-dock[data-kind='approval'][data-presentation='inline'] {
+  --keeco-font-caption: var(--message-detail-size, var(--keeco-font-control));
+  --keeco-font-label: var(--message-detail-size, var(--keeco-font-control));
+  color: var(--message-ink, var(--keeco-color-text-body));
+
+  .sess-dock-page[data-kind='approval'][data-inline] {
+    padding: var(--keeco-space-3);
+    border: 1px solid var(--message-line, var(--keeco-color-split));
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-bg-container);
+  }
+  .sess-dock-title strong {
+    color: inherit;
+    font-size: var(--keeco-font-content);
+    line-height: 1.45;
+  }
+  .sess-dock-changes {
+    padding: var(--keeco-space-2) var(--keeco-space-3);
+    color: inherit;
+    background: var(--keeco-color-bg-fill);
+  }
+  .sess-dock-actions {
+    border-color: var(--message-line, var(--keeco-color-split));
+  }
+}
 .sess-dock-page[data-kind='approval'] .sess-dock-head {
   align-items: center;
   gap: var(--keeco-space-2);
 }
 .sess-dock-page[data-kind='approval'] .sess-dock-icon {
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
 }
 .sess-dock-page[data-kind='approval'] .sess-dock-title strong {
   color: var(--keeco-color-text-heading);
@@ -122,7 +147,7 @@
 }
 .sess-dock-page[data-kind='approval'] .sess-dock-target {
   overflow-wrap: anywhere;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-label);
 }
 .sess-decision-status {
@@ -130,7 +155,7 @@
   align-items: center;
   gap: var(--keeco-space-1);
   flex: none;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
 }
 .sess-decision-status::before {
@@ -156,7 +181,7 @@
 }
 .sess-dock-permission-detail {
   max-width: 100%;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-label);
   overflow-wrap: anywhere;
 }
@@ -209,13 +234,13 @@
 
 .sess-approval-history {
   margin-block: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-label);
 }
 .sess-approval-history-status {
   margin-inline-start: var(--keeco-space-3);
-  color: var(--keeco-color-text-body);
+  color: var(--message-ink, var(--keeco-color-text-body));
 }
 .sess-approval-history-detail {
   padding: var(--keeco-space-2) var(--keeco-space-4);

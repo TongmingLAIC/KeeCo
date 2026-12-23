@@ -222,6 +222,27 @@ it('paints draft text immediately and keeps it through blur until acknowledged',
   fireEvent.keyDown(textEditor(), { key: 'Escape' });
   expect(scene.querySelector('[data-element="shape-0"]')?.textContent).toBe('新标题');
 });
+
+it('stages coauthored text against the current shape as soon as IME input is confirmed', () => {
+  const stage = vi.fn();
+  const apply = vi.fn();
+  render(workspace(true, 'slide-1', { session: { ...session, coediting: true, stage, apply } }));
+  fireEvent.doubleClick(object());
+  const input = textEditor();
+  fireEvent.compositionStart(input);
+  changeEditorText(input, 'biao');
+  expect(stage).not.toHaveBeenCalled();
+  input.textContent = '新标题';
+  fireEvent.compositionEnd(input);
+  expect(stage).toHaveBeenCalledWith(
+    'text:shape-0',
+    [expect.objectContaining({ type: 'replaceTextRange', elementId: 'shape-0', text: '新' })],
+    '新标题'
+  );
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(stage).toHaveBeenCalledOnce();
+  expect(apply).not.toHaveBeenCalled();
+});
 function selectEditorText(input: HTMLDivElement, start: number, end: number) {
   selectOfficeTextRange(input, start, end);
   fireEvent.mouseUp(input);

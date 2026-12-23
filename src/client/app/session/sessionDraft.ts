@@ -18,11 +18,18 @@ import {
   type SessionPluginSelection,
   type SessionDocumentReference
 } from '@keeco/contracts';
+import type {
+  ComposerStorage,
+  SessionPluginDraft,
+  SessionSkillSelection
+} from '@keeco/shared/pluginUI/sessionComposerIntegration';
 import {
-  materialDraftSchema,
-  type MaterialDraft
-} from '@keeco/plugins/documents/client/materialDraft';
-import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
+  readAgentMentionNavigationState,
+  type AgentLaunchSummary
+} from '@keeco/shared/pluginUI/agentLaunchNavigation';
+import { readPluginDraft } from './sessionLaunchContext';
+
+export type { SessionSkillSelection } from '@keeco/shared/pluginUI/sessionComposerIntegration';
 
 export type SessionDraftAgent = Pick<
   AgentLaunchSummary,
@@ -37,7 +44,7 @@ const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
 const RECOVERY_PREFIX = 'keeco.session.recovery';
 const BUNDLE_PREFIX = 'keeco.session.bundle';
-const MATERIAL_DRAFT_PREFIX = 'keeco.session.material-draft';
+const PLUGIN_DRAFT_PREFIX = 'keeco.session.material-draft';
 const DOCUMENTS_PREFIX = 'keeco.session.documents';
 const AGENT_PREFIX = 'keeco.session.agent';
 const DRAFT_FIELDS = [
@@ -47,7 +54,7 @@ const DRAFT_FIELDS = [
   CAPABILITIES_PREFIX,
   ATTACHMENTS_PREFIX,
   DOCUMENTS_PREFIX,
-  MATERIAL_DRAFT_PREFIX,
+  PLUGIN_DRAFT_PREFIX,
   AGENT_PREFIX
 ] as const;
 export type SessionDraftSnapshot = Record<string, string | null>;
@@ -218,35 +225,34 @@ export function saveSessionDraftAgent(
 
 export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}`;
 
-export function loadMaterialDraft(
+export function sessionComposerStorage(
   userId: string | undefined,
   scope: SessionDraftScope
-): MaterialDraft | undefined {
-  if (!userId) return;
-  try {
-    const result = materialDraftSchema.safeParse(
-      JSON.parse(draftRead(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope) ?? 'null')
-    );
-    if (result.success && result.data.owner === userId) return result.data;
-  } catch {
-    /* Draft storage can be unavailable. */
-  }
-}
-
-export function saveMaterialDraft(
-  userId: string | undefined,
-  scope: SessionDraftScope,
-  draft?: MaterialDraft
-) {
-  if (!userId || (draft && draft.owner !== userId)) return;
-  try {
-    draftWrite(
-      MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope,
-      draft ? JSON.stringify(draft) : null
-    );
-  } catch {
-    /* The current composer keeps its draft. */
-  }
+): ComposerStorage {
+  const key = PLUGIN_DRAFT_PREFIX + '.' + userId + '.' + scope;
+  return {
+    read() {
+      if (!userId) return;
+      try {
+        const draft: unknown = JSON.parse(draftRead(key) ?? 'null');
+        if (!draft || typeof draft !== 'object') return;
+        // First-generation drafts stored the payload directly. The owner still validates it.
+        return 'pluginId' in draft ? readPluginDraft(draft) : { pluginId: '', value: draft };
+      } catch {
+        return;
+      }
+    },
+    write(draft) {
+      if (!userId) return;
+      try {
+        draftWrite(key, draft ? JSON.stringify(draft) : null);
+      } catch {
+        /* The current composer keeps its draft. */
+      }
+    },
+    readReferences: () => loadSessionDocumentReferences(userId, scope),
+    writeReferences: (references) => saveSessionDocumentReferences(userId, scope, references)
+  };
 }
 
 export function loadSessionDocumentReferences(
@@ -336,7 +342,7 @@ export function clearSessionDraft(userId: string | undefined, scope: SessionDraf
   if (!storage) return;
   try {
     storage.removeItem(BUNDLE_PREFIX + '.' + userId + '.' + scope);
-    storage.removeItem(MATERIAL_DRAFT_PREFIX + '.' + userId + '.' + scope);
+    storage.removeItem(PLUGIN_DRAFT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(DOCUMENTS_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(AGENT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(storageKey(userId, scope));
@@ -378,7 +384,7 @@ export function clearAllSessionDrafts(userId: string | undefined): void {
           ATTACHMENTS_PREFIX,
           RECOVERY_PREFIX,
           BUNDLE_PREFIX,
-          MATERIAL_DRAFT_PREFIX,
+          PLUGIN_DRAFT_PREFIX,
           DOCUMENTS_PREFIX,
           AGENT_PREFIX
         ].some((prefix) => key.startsWith(`${prefix}.${userId}.`))
@@ -431,18 +437,6 @@ export function saveSessionReferences(
   }
 }
 
-/**
- * Composer skill selections retain the original store installation pin —
- * the server re-verifies the revision on every admission, so a stale pair is
- * refused, never silently upgraded. Same wire limits as the submit schema.
- */
-export type SessionSkillSelection = {
-  skillId: string;
-  revisionId: string;
-  /** Store acquisitions retain their installation. Standard plugins authorize the exact domain revision. */
-  storeInstallationId?: string;
-  storeInstallationRevisionId?: string;
-};
 export function loadSessionSkillSelections(
   userId: string | undefined,
   scope: SessionDraftScope
@@ -837,7 +831,7 @@ export function sessionDraftSnapshotFrom(input: {
   skills: SessionSkillSelection[];
   references: SessionResourceReference[];
   documents: SessionDocumentReference[];
-  materialDraft?: MaterialDraft | undefined;
+  pluginDraft?: SessionPluginDraft | undefined;
   agent?: SessionDraftAgent;
 }): SessionDraftSnapshot {
   return {
@@ -847,7 +841,7 @@ export function sessionDraftSnapshotFrom(input: {
     [CAPABILITIES_PREFIX]: JSON.stringify(input.capabilities),
     [ATTACHMENTS_PREFIX]: JSON.stringify(input.attachments),
     [DOCUMENTS_PREFIX]: JSON.stringify(input.documents),
-    [MATERIAL_DRAFT_PREFIX]: input.materialDraft ? JSON.stringify(input.materialDraft) : null,
+    [PLUGIN_DRAFT_PREFIX]: input.pluginDraft ? JSON.stringify(input.pluginDraft) : null,
     [AGENT_PREFIX]: input.agent ? JSON.stringify(input.agent) : null
   };
 }

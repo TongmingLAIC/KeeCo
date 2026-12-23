@@ -124,3 +124,47 @@ it('loads only the called installation and its dependencies, then releases them 
     vi.restoreAllMocks();
   }
 });
+
+it('starts an approved native root with its providers and retires it on revocation without a session', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const plugin = descriptor(1);
+  plugin.immediately = true;
+  const provider = descriptor(2);
+  plugin.requires = [{ id: provider.moduleId, version: '^1.0.0' }];
+  const decoration = descriptor(3);
+  decoration.format = 'dsh-client-v1';
+  decoration.immediately = true;
+  const metadata = vi.spyOn(api, 'apiQuery').mockResolvedValue({ bindings: [], modules: [] });
+  const trace: string[] = [];
+  vi.spyOn(ClientModuleLoader.prototype, 'load').mockImplementation(async (module) => {
+    trace.push('load:' + module.moduleId);
+    return {
+      exports: { apply() {} },
+      dispose() {
+        trace.push('release:' + module.moduleId);
+      }
+    };
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ApplicationUIProvider synchronize>
+        <span>host</span>
+      </ApplicationUIProvider>
+    </QueryClientProvider>
+  );
+  const update = async (...modules: ClientModuleDescriptor[]) => {
+    metadata.mockResolvedValue({ bindings: [], modules });
+    await act(() => client.invalidateQueries({ queryKey: ['ui-plugin-state'] }));
+  };
+  try {
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await update(plugin, provider, decoration);
+    await waitFor(() => expect(trace).toEqual(['load:module-2', 'load:module-1']));
+    await update(provider, decoration);
+    await waitFor(() => expect(trace.slice(2)).toEqual(['release:module-1', 'release:module-2']));
+  } finally {
+    view.unmount();
+    client.clear();
+    vi.restoreAllMocks();
+  }
+});

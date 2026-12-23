@@ -1,7 +1,12 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderWithQueryClient } from '../../shared/test/renderWithQueryClient';
 import type { PluginDeliveryDocument } from '@keeco/contracts';
 import { DeliveryDocument, deliveryPublication } from './DeliveryDocument';
+
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner' } })
+}));
 
 const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const brief = (): PluginDeliveryDocument => ({
@@ -89,6 +94,92 @@ it('switches to cards, remembers the choice over the next document, and folds lo
   expect(next.container.querySelector('section.sess-pub')!.getAttribute('data-layout')).toBe(
     'cards'
   );
+});
+
+it('opens a single subscription story in place and keeps its original and downloads available', async () => {
+  const document = brief();
+  document.title = '科技趣闻简报｜本周新进展';
+  const body = '这一段报道保留了每个句子。'.repeat(30);
+  document.items = [{ ...document.items[0]!, body, image: { artifactId: id(7) } }];
+  const { container } = renderWithQueryClient(
+    <DeliveryDocument
+      document={document}
+      title="图文简报"
+      media={{
+        ...media(),
+        packageKey: 'knowledge-subscription',
+        operation: 'knowledge.brief',
+        installationId: id(4),
+        partial: false
+      }}
+      localDelivery={{ sessionId: id(3), archived: false }}
+    />
+  );
+  expect(screen.getAllByRole('heading')).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: document.title }).textContent).toBe('本周新进展');
+  expect(screen.getByText('科技趣闻简报')).toBeTruthy();
+  expect(container.querySelector('header img.sess-pub-photo')?.getAttribute('src')).toContain(
+    id(7)
+  );
+  expect(container.querySelector('.sess-pub-item img')).toBeNull();
+  const expand = screen.getByRole('button', { name: '展开全文' });
+  expect(expand.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(expand);
+  expect(screen.getByRole('button', { name: '收起' }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('link', { name: /量子位.*智谱发布/ }).getAttribute('href')).toBe(
+    'https://example.org/b'
+  );
+  expect(container.querySelectorAll('.sess-pub-body p').length).toBeGreaterThan(1);
+  expect(container.querySelector('.sess-pub-body')!.textContent).toBe(body);
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  expect((await screen.findByRole('link', { name: '下载简报' })).getAttribute('download')).toBe(
+    'brief.md'
+  );
+  expect(screen.getByRole('link', { name: '来源证据' }).getAttribute('href')).toContain(id(2));
+  expect(screen.getByRole('link', { name: /华人计算机视觉/ })).toBeTruthy();
+  expect(screen.queryByText('制作视频')).toBeNull();
+  expect(screen.queryByRole('button', { name: '卡片版式' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '收起' }));
+  expect(expand.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('uses the first available photo once as the cover and keeps the others with their stories', async () => {
+  const document = brief();
+  document.items[0]!.image = { artifactId: id(7), credit: '量子位' };
+  document.items[1]!.image = { artifactId: id(8) };
+  const { container } = renderWithQueryClient(
+    <DeliveryDocument
+      document={document}
+      title="图文简报"
+      media={{
+        ...media(),
+        packageKey: 'knowledge-subscription',
+        operation: 'knowledge.brief',
+        installationId: id(4),
+        partial: false
+      }}
+      localDelivery={{ sessionId: id(3), archived: false }}
+    />
+  );
+  const cover = () => container.querySelector<HTMLImageElement>('header img.sess-pub-photo')!;
+  expect(cover().src).toContain(id(7));
+  expect(container.querySelectorAll('.sess-pub-item img')).toHaveLength(1);
+  expect(container.querySelector('.sess-pub-item:last-child img')?.getAttribute('src')).toContain(
+    id(8)
+  );
+  expect(screen.queryByRole('button', { name: /查看原图/ })).toBeNull();
+  expect(screen.queryByText(/配图：/)).toBeNull();
+  expect(
+    screen.getAllByRole('link', { name: '量子位' }).map((a) => a.getAttribute('href'))
+  ).toEqual(['https://example.org/b', 'https://example.org/a']);
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('button', { name: '卡片版式' }));
+  expect(container.querySelector('section.sess-pub')!.getAttribute('data-layout')).toBe('cards');
+  fireEvent.error(cover());
+  expect(cover().src).toContain(id(8));
+  expect(container.querySelector('.sess-pub-item img')).toBeNull();
+  fireEvent.error(cover());
+  expect(container.querySelector('header img.brief-print')).toBeTruthy();
 });
 
 it('shows only what the document has', () => {

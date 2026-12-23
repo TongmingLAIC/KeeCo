@@ -450,8 +450,26 @@ it('routes plugin lifecycle controls to the trusted owner and rejects forged own
     operation: 'plugin.installations.control',
     payload: { id, action: 'enable', ...approval }
   });
+  const upgrade = {
+    expectedControlVersion: 5,
+    targetPackageId: '019a0245-3b42-7000-8000-000000000002'
+  };
+  expect(
+    (
+      await handleMobileNativeApiRequest(
+        'POST',
+        enablePath.replace(/enable$/, 'upgrade'),
+        undefined,
+        upgrade
+      )
+    )?.status
+  ).toBe(200);
+  expect(calls.at(-1)).toEqual({
+    operation: 'plugin.installations.control',
+    payload: { id, action: 'upgrade', ...upgrade }
+  });
   const before = calls.length;
-  for (const change of ['disable', 'revoke', 'enable']) {
+  for (const change of ['disable', 'revoke', 'enable', 'upgrade']) {
     const bad = change === 'enable' ? { ...approval, approvedDigest: 'invalid' } : approval;
     expect(
       (
@@ -494,6 +512,15 @@ it('routes plugin lifecycle controls to the trusted owner and rejects forged own
     '/api/v1/standard-plugins/capabilities'
   );
   expect(await capabilities?.json()).toEqual({ import: false, catalog: true });
+  const runtime = await handleMobileNativeApiRequest(
+    'GET',
+    '/api/v1/standard-plugins/runtime-capabilities'
+  );
+  expect(runtime?.status).toBe(200);
+  expect(calls.at(-1)).toEqual({
+    operation: 'plugin.packages.list',
+    payload: { inventory: 'runtime-capabilities' }
+  });
   expect(
     (await handleMobileNativeApiRequest('POST', '/api/v1/standard-plugins/imports', undefined, {}))
       ?.status
@@ -1056,6 +1083,26 @@ describe('mapped trusted-owner paths', () => {
     });
     expect(me).not.toHaveProperty('roles');
     expect(me['productSurface']).toBe('application');
+  });
+
+  it('only presents the packaged enterprise name together with its site', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
+    );
+    const me = async () => (await handleMobileNativeApiRequest('GET', '/api/v1/me'))?.json();
+    const origin = 'https://enterprise.example.test';
+    try {
+      vi.stubEnv('KEECO_DEFAULT_ENTERPRISE_NAME', '示例企业');
+      vi.stubEnv('KEECO_DEFAULT_ENTERPRISE_ORIGIN', undefined);
+      expect(await me()).not.toHaveProperty('defaultEnterpriseName');
+      vi.stubEnv('KEECO_DEFAULT_ENTERPRISE_ORIGIN', origin);
+      expect(await me()).toMatchObject({
+        defaultEnterpriseOrigin: origin,
+        defaultEnterpriseName: '示例企业'
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('preserves remote account links across bootstrap and me without changing the local owner', async () => {

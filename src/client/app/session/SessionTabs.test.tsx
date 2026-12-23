@@ -1,3 +1,4 @@
+import { sessionResourceGuide } from '../plugins/useSessionResources';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
@@ -52,10 +53,10 @@ it('opens mobile goals and files without offering unavailable project tools', ()
     <SessionTabStart
       hasSession
       localMobile
-      interactionResourcesAvailable={false}
+
       onOpen={onOpen}
       onOpenFile={onFile}
-      onOpenProjectFiles={onProject}
+      primaryAction={{ label: '项目文件', onClick: onProject }}
     />
   );
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
@@ -71,7 +72,7 @@ it('opens mobile goals and files without offering unavailable project tools', ()
       hasSession
       localMobile
       goalsAvailable={false}
-      interactionResourcesAvailable={false}
+
       onOpen={onOpen}
       onOpenFile={onFile}
     />
@@ -509,7 +510,14 @@ it('opens shortcuts on demand without loading runtime artifacts on the home', as
   const onOpen = vi.fn();
   const onOpenFile = vi.fn();
   try {
-    render(<SessionTabStart hasSession onOpen={onOpen} onOpenFile={onOpenFile} />);
+    render(
+      <SessionTabStart
+        hasSession
+        {...sessionResourceGuide?.(onOpen)}
+        onOpen={onOpen}
+        onOpenFile={onOpenFile}
+      />
+    );
     expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
     expect(screen.queryByRole('heading')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
@@ -546,7 +554,7 @@ it('keeps document tools without exposing browser or computer controls on a host
   render(
     <SessionTabStart
       hasSession
-      interactionResourcesAvailable={false}
+
       onOpen={vi.fn()}
       onOpenFile={onOpenFile}
     />
@@ -850,8 +858,8 @@ it('opens project files and changes directly and keeps session artifacts separat
       hasSession
       onOpen={onOpen}
       onOpenFile={vi.fn()}
-      onOpenProjectFiles={files}
-      onOpenProjectChanges={changes}
+      primaryAction={{ label: '项目文件', onClick: files }}
+      openChanges={changes}
     />
   );
   fireEvent.click(screen.getByRole('button', { name: '项目文件' }));

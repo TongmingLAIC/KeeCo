@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Disclosure } from '@keeco/components/basic';
 import { DisconnectAccountButton } from '@keeco/components/basic/ConnectionDialogTitle';
-import { AUTH_METHOD_IDS, type ConnectionIndexView } from '@keeco/contracts';
+import type { ConnectionIndexView } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { GenericConnectionDialog } from './GenericConnectionDialog';
 import {
@@ -13,6 +13,7 @@ import {
 } from './connectionAttempt';
 import {
   isBrowserAuthMethod,
+  reauthorizationMethod,
   connectionScopes,
   connectionScopeTitles,
   connectionOperationChoices
@@ -21,11 +22,13 @@ import {
 export function PluginAccountGrant({
   row,
   readOnly,
+  includeAuthorizationScopes = false,
   refresh,
   repositoryAction
 }: {
   row: ConnectionIndexView;
   readOnly: boolean;
+  includeAuthorizationScopes?: boolean;
   refresh: () => Promise<void>;
   repositoryAction?: React.ReactNode;
 }) {
@@ -40,7 +43,7 @@ export function PluginAccountGrant({
     retry: false
   });
   const entry = catalog.data;
-  const method = AUTH_METHOD_IDS.find((id) => id === row.authMethod);
+  const method = reauthorizationMethod(row.authMethod, entry?.manifest.authMethods);
   const ops = entry ? connectionOperationChoices(entry) : [];
   const labels = {
     active: '已连接',
@@ -133,7 +136,14 @@ export function PluginAccountGrant({
           appId={row.appId}
           authMethod={method}
           connectionId={row.connectionId}
-          requestedScopes={connectionScopes(entry, row.enabledOperations, row.grantedScopes, [])}
+          requestedScopes={connectionScopes(
+            entry,
+            row.enabledOperations,
+            row.grantedScopes,
+            includeAuthorizationScopes && isBrowserAuthMethod(method)
+              ? entry.manifest.authorizationScopesByMethod?.[method]
+              : []
+          )}
           scopeTitles={connectionScopeTitles(entry)}
           returnToKind="plugin-detail"
           onClose={() => setOpen(false)}

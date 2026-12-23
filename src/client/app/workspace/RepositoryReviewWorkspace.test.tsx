@@ -7,7 +7,10 @@ import { apiGet, apiCommand } from '@keeco/shared/api';
 import { RepositoryReviewWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryReviewWorkspace';
 import { RepositoryPullList } from '@keeco/plugins/projects/client/RepositoryPullList';
 import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
-import { repositoryReviewTab, repositoryReviewFromSearch } from './repositoryReviewTab';
+import {
+  repositoryReviewTab,
+  repositoryReviewFromSearch
+} from '@keeco/plugins/projects/client/workspace/repositoryReviewTab';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
 vi.mock('../../components/advanced/fileExplorer/ProjectDiffViewer', () => ({

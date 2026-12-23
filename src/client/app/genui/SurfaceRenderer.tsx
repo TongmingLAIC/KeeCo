@@ -8,8 +8,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { surfaceFormErrors } from '@keeco/contracts';
 import './InteractionCards.css';
-import IntentSuggestion from './IntentSuggestion';
-import { SearchSurface } from '@keeco/plugins/interactions/client';
+import { renderTimelineSurface } from '../plugins/sessionTimeline';
 import { Select as AntSelect } from '@keeco/components/basic';
 /**
  * 统一 Session — SurfaceRenderer (US10; contract §8.2/§12.4).
@@ -333,16 +332,9 @@ function SurfaceContents({
       aria-label={interfaceCopy('动态界面')}
     >
       {view.components.map((component, index) => {
+        const productView = renderTimelineSurface(component, index);
+        if (productView) return productView;
         switch (component.component) {
-          case 'intent_suggestion':
-            return (
-              <IntentSuggestion
-                key={component.suggestionId}
-                suggestionId={component.suggestionId}
-              />
-            );
-          case 'web_search':
-            return <SearchSurface key={index} {...component} />;
           case 'a2ui':
             return (
               <A2uiSurface

@@ -12,7 +12,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { protocolAgentsPath, type useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
-import { agentMentionNavigationState } from '../../agentLaunchNavigation';
+import { agentMentionNavigationState } from '@keeco/shared/pluginUI/agentLaunchNavigation';
 import { protocolAgentSummarySchema, type ProtocolAgentSummary } from '@keeco/contracts';
 
 type Directory = ReturnType<typeof useProtocolAgents>;

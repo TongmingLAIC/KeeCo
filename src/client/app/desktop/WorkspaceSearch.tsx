@@ -1,3 +1,4 @@
+import { mobileTools } from '../plugins/mobileTools';
 import { settingsEntryState } from '../settings/settingsNavigation';
 import {
   WORKSPACE_SEARCH_PAGE_SIZE,
@@ -59,7 +60,7 @@ import { visibleManagementApplications } from '../workspace/menu/visibility';
 import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
-import { mobileSessionTime } from './mobileSessionTime';
+import { mobileSessionTime } from '@keeco/shared/mobileSessionTime';
 import { homeExcerpt } from './homeOverviewData';
 import { MobileHistoryMore } from '../session/MobileHistoryMore';
 import {
@@ -336,16 +337,13 @@ function WorkspaceSearchPanel({
     };
     const matches = (text: string) => text.toLowerCase().includes(needle);
     const local = desktopApplications
-      .filter(({ id }) => {
-        if (!native) return true;
-        if (id === 'kee') return hostCapability('keeApplication');
-        if (id === 'whiteboard') return !user?.unavailableFeatures?.includes('whiteboards');
-        if (id === 'knowledge') return !user?.unavailableFeatures?.includes('knowledge');
-        if (id === 'matters') return !user?.unavailableFeatures?.includes('matterHistory');
-        if (id === 'notifications') return !user?.unavailableFeatures?.includes('notifications');
-        if (id === 'agents') return !user?.unavailableFeatures?.includes('agentCatalog');
-        if (id === 'workflows') return !user?.unavailableFeatures?.includes('workflowCatalog');
-        return true;
+      .filter(({ nativeSearch }) => {
+        if (!native || !nativeSearch) return true;
+        const { feature, requires } = nativeSearch;
+        return (
+          (!requires || hostCapability(requires)) &&
+          (!feature || !user?.unavailableFeatures?.includes(feature))
+        );
       })
       .filter((app) => matches(`${app.name} ${app.description}`))
       .map((app): Result => ({
@@ -367,13 +365,14 @@ function WorkspaceSearchPanel({
           href: '/market/' + key
         })),
         { title: interfaceCopy('已安装'), href: marketPluginsPath + '?view=installed' },
-        { title: interfaceCopy('会议记录'), href: '/files/meetings' },
-        { title: interfaceCopy('我的待办'), href: applicationCatalog.todos.href },
-        ...(!user?.unavailableFeatures?.includes('meetingAgenda')
-          ? [{ title: interfaceCopy('我的日程'), href: applicationCatalog.agenda.href }]
-          : []),
-        { title: interfaceCopy('模型设置'), href: '/settings/models' },
-        { title: interfaceCopy('我的联系人'), href: '/contacts' }
+        ...mobileTools
+          .filter(
+            (tool) =>
+              tool.searchOrder !== undefined &&
+              (!tool.available || tool.available(user?.unavailableFeatures ?? []))
+          )
+          .sort((a, b) => a.searchOrder! - b.searchOrder!)
+          .flatMap((tool) => (tool.to ? [{ title: tool.title(), href: tool.to }] : []))
       ];
       return entries
         .filter(({ title }) => matches(title))
@@ -555,7 +554,7 @@ function WorkspaceSearchPanel({
       const catalogTool =
         item.kind === 'app' &&
         location.pathname === marketRootPath &&
-        (href === applicationCatalog.todos.href || href === '/contacts');
+        mobileTools.some((tool) => tool.to === href && tool.returnTo === 'market');
       const state = href.startsWith('/settings/')
         ? settingsEntryState(location)
         : href.startsWith('/market/') || catalogTool
@@ -764,7 +763,9 @@ function WorkspaceSearchPanel({
                         <MobileSearchResult result={result} />
                       ) : (
                         <>
-                          <Icon size={16} aria-hidden />
+                          {(result.category !== 'sessions' || query.trim()) && (
+                            <Icon size={16} aria-hidden />
+                          )}
                           <span className="os-search-result-body">
                             <strong>{result.title || interfaceCopy('未命名会话')}</strong>
                             {query.trim() && result.matchedField === 'content' && result.excerpt ? (

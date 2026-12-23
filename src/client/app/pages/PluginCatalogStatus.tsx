@@ -4,7 +4,6 @@ import { CircleArrowUp } from 'lucide-react';
 import type { PluginPackage } from './pluginLibraryPresentation';
 
 export type CatalogInstallation = {
-  managedRevisionDigest?: string;
   installation: { observedState: string };
   revision: { digest: string };
 };
@@ -32,12 +31,7 @@ export function catalogStatus(
       .filter((row) => row.revision.digest === pkg.digest)
       .map((row) => row.installation.observedState)
   );
-  if (!states.size) {
-    const managed = rows.find((row) => row.managedRevisionDigest === pkg.digest);
-    if (!managed) return 'other-version';
-    const state = managed.installation.observedState;
-    return ['failed', 'releasing', 'activating'].includes(state) ? state : 'pending';
-  }
+  if (!states.size) return 'other-version';
   // Client component state is independent of the embedded server.
   if (pkg.builtin === 'memory') return 'installed';
   if (states.size > 1) return 'mixed';

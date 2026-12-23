@@ -1,6 +1,6 @@
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
-import { ServiceAccountReview } from '../../../connections/client/ServiceAccountReview';
+import { ServiceAccountReview } from '@keeco/shared/pluginUI/connectionAccounts';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './FeishuPluginPermissions.css';
@@ -22,7 +22,6 @@ import {
   type ReviewKind
 } from './FeishuConsentReview';
 import { isMcpModule, messagePermissionChoices } from './account-permissions';
-import { browserAuthMethods } from '@keeco/plugins/connections/client/connectionRows';
 import { FeishuAuthorizationStatus, FeishuWebRegistration } from './FeishuWebRegistration';
 import {
   PluginConnectionOverview,
@@ -54,11 +53,8 @@ import {
   FeishuConnectionDialog,
   feishuAccountPermissionGroups
 } from '@keeco/plugins/feishu/client';
-import { GenericConnectionDialog } from '@keeco/plugins/connections/client/GenericConnectionDialog';
-import {
-  disconnectConnection,
-  migrateLegacyConnection
-} from '@keeco/plugins/connections/client/connectionAttempt';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { connectionAuthorization } from '@keeco/shared/pluginUI/connectionAuthorization';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
@@ -214,6 +210,7 @@ type Consent = {
 export function FeishuPluginPermissions(props: Props) {
   const { user } = useAuth();
   const owner = JSON.stringify([authSubjectId(user), user?.tenantId, props.installationId]);
+  if (!connectionAuthorization) return <UnavailableSurface />;
   return <PersonalAccounts key={owner} {...props} owner={owner} />;
 }
 
@@ -224,6 +221,13 @@ function PersonalAccounts({
   renderCapabilities,
   resourceControls
 }: Props & { owner: string }) {
+  if (!connectionAuthorization) return <UnavailableSurface />;
+  const {
+    GenericConnectionDialog,
+    browserAuthMethods,
+    disconnectConnection,
+    migrateLegacyConnection
+  } = connectionAuthorization;
   const { user } = useAuth();
   const language = useInterfaceLanguage();
   const listFormat = new Intl.ListFormat(language, { type: 'conjunction' });

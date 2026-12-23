@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { ButtonDefaultType } from '../../basic/Controls';
-import { LoadingLogo } from '../../basic/LoadingLogo';
-import { useContentLoading } from '../../basic/ContentLoadingBoundary';
+import { LoadingLogo, loadingMarkSize } from '../../basic/LoadingLogo';
+import { useContentLoading, useLoadingIndicator } from '../../basic/ContentLoadingBoundary';
 import { Link, type LinkProps } from 'react-router-dom';
 import './CapabilityList.css';
 
@@ -68,17 +68,18 @@ export function CapabilityListSkeleton({
   decorative?: boolean;
 }) {
   useContentLoading(!decorative);
+  const showIndicator = useLoadingIndicator(!decorative);
   return (
     <div
       className="capability-list-section capability-list-skeleton loading-placeholder"
-      role={decorative ? undefined : 'status'}
-      aria-label={decorative ? undefined : label}
-      aria-busy={decorative ? undefined : true}
-      aria-hidden={decorative || undefined}
+      role={showIndicator ? 'status' : undefined}
+      aria-label={showIndicator ? label : undefined}
+      aria-busy={showIndicator || undefined}
+      aria-hidden={!showIndicator || undefined}
     >
-      {!decorative && (
+      {showIndicator && (
         <span className="loading-placeholder-indicator">
-          <LoadingLogo size={32} />
+          <LoadingLogo size={loadingMarkSize.section} />
         </span>
       )}
       {heading && (

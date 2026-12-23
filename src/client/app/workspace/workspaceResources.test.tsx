@@ -1,35 +1,24 @@
 import { render, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
-import {
-  resourceTab,
-  readResourceTab,
-  registerWorkspaceResource
-} from './workspaceResourceRegistry';
+import { readResourceTab, workspaceResourcePolicy } from './workspaceResourceRegistry';
 import { workspaceTabLabel } from './workspaceTabLabel';
 afterEach(cleanup);
-it('only restores validated built-in resource descriptions and canonical UI keys', () => {
-  const unregister = registerWorkspaceResource({
-    id: 'test-resource',
-    validateId: (id) => id === 'trusted',
-    close: vi.fn()
-  });
-  try {
-    expect(
-      readResourceTab({
-        ...resourceTab('test-resource', 'trusted', 'Test'),
-        key: 'other',
-        secret: 'never saved'
-      })
-    ).toEqual(resourceTab('test-resource', 'trusted', 'Test'));
-    expect(readResourceTab(resourceTab('test-resource', 'untrusted', 'Test'))).toBeUndefined();
-    expect(
-      readResourceTab({ ...resourceTab('test-resource', 'trusted', 'Test'), version: 2 })
-    ).toBeUndefined();
-  } finally {
-    unregister();
-  }
-  expect(readResourceTab(resourceTab('test-resource', 'trusted', 'Test'))).toBeUndefined();
+it('restores a discovered resource before its first render and strips untrusted data', () => {
+  const resourceId = '019a1563-a123-7000-8000-000000000001';
+  const tab = {
+    key: 'resource:terminal:' + resourceId,
+    provider: 'terminal',
+    resourceId,
+    kind: 'resource',
+    version: 1,
+    title: 'Test'
+  };
+  expect(workspaceResourcePolicy(tab.provider)?.View).toBeDefined();
+  expect(readResourceTab({ ...tab, key: 'other', secret: 'never saved' })).toEqual(tab);
+  expect(readResourceTab({ ...tab, resourceId: 'untrusted' })).toBeUndefined();
+  expect(readResourceTab({ ...tab, version: 2 })).toBeUndefined();
+  expect(readResourceTab({ ...tab, provider: 'missing' })).toBeUndefined();
 });
 it('disambiguates identical filenames without changing file identity', () => {
   const a = {

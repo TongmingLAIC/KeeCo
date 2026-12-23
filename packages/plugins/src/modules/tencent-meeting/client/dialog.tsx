@@ -1,7 +1,8 @@
 import {
   ConnectionReview,
-  ConnectionReviewDialog
-} from '../../connections/client/ConnectionReview';
+  ConnectionReviewDialog,
+  serviceAccountName
+} from '@keeco/shared/pluginUI/connectionAccounts';
 import { tencentMeetingLogoUrl } from '@keeco/shared/assets/logos';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -9,7 +10,6 @@ import {
   ConnectionDialogTitle,
   DisconnectAccountButton
 } from '@keeco/components/basic/ConnectionDialogTitle';
-import { serviceAccountName } from '../../connections/client/ServiceAccountRow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
