@@ -238,6 +238,54 @@ describe('api coverage ledger', () => {
     expect(await visible()).toEqual([]);
   });
 
+  it('credits only the mounted routes from a single optional contribution', async () => {
+    const root = await ledgerFixture();
+    const registry = 'packages/plugins/src/composition/bindings/probe.ts';
+    const files = {
+      'apps/api/src/app.ts': `
+        import { provider } from '../../../packages/plugins/src/libraries/probe.js';
+        function mountHostRoutes(app, definitions) {
+          for (const route of definitions)
+            app.route({ method: route.method, url: route.path, handler: async () => ({}) });
+        }
+        export function buildApp(app) {
+          if (!provider) return;
+          const { routes } = provider;
+          mountHostRoutes(app, routes);
+        }`,
+      'packages/plugins/src/libraries/provider.ts':
+        'export function optionalProvider(entries) { return entries[0]; }',
+      'packages/plugins/src/libraries/probe.ts': `
+        import entries from '../composition/bindings/probe.js';
+        import { optionalProvider } from './provider.js';
+        export const provider = optionalProvider(entries, 'probe');`,
+      'packages/plugins/src/modules/probe/contributions/probe.ts': `
+        const routes = [{ method: 'GET', path: '/api/v1/probe' }];
+        const unused = [{ method: 'POST', path: '/api/v1/probe' }];
+        export default { order: 0, value: { routes, unused } };`
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, rel)), { recursive: true });
+      await writeFile(join(root, rel), content);
+    }
+    await mkdir(dirname(join(root, registry)), { recursive: true });
+    const discover = async (entries: string, key = 'value') => {
+      await writeFile(
+        join(root, registry),
+        `
+        import entry from '../../modules/probe/contributions/probe.js';
+        export default [${entries}].sort((a,b) => a.order - b.order).map(entry => entry.${key});`
+      );
+      return (await discoverNodeRoutes(root)).routes
+        .filter((route) => route.match === '/api/v1/probe')
+        .map((route) => route.method);
+    };
+    expect(await discover('entry')).toEqual(['GET']);
+    expect(await discover('')).toEqual([]);
+    expect(await discover('entry, entry')).toEqual([]);
+    expect(await discover('entry', 'unused')).toEqual([]);
+  });
+
   it('distinguishes lazy SDK module keys from API paths', async () => {
     const root = await ledgerFixture();
     await writeFile(

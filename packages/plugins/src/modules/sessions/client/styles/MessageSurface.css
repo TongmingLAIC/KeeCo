@@ -1,18 +1,94 @@
 /* Plugin-owned appearance for sessions/client/MessageSurface.css host. Page CSS contains layout only. */
 
-:is(.collaboration-experience-active, .agent-chat-page)[class]
+:where(
+  .collaboration-experience-active,
+  .agent-chat-page,
+  .agent-message-content,
+  .agent-invocation-trace,
+  .agent-work-process,
+  .collaboration-inline-process,
+  .collaboration-interaction-message
+) {
+  --message-body-size: var(--keeco-mobile-section, var(--keeco-font-content));
+  --message-detail-size: max(12px, var(--message-body-size) - 2px);
+  --message-ink: var(--keeco-color-text-body);
+  --message-muted: var(--keeco-color-text-secondary);
+  --message-line: var(--keeco-color-split);
+}
+
+.collaboration-experience-active[class]
   :is(
+    .agent-message-content,
     .agent-input-request-card,
     .ask-human-help-card,
     .ask-human-help-collected,
-    .agent-approval-card,
-    .work-component,
-    .message-file-card,
-    .message-file-group,
+    .message-file-card
+  ) {
+  --coll-ink: var(--message-ink);
+  --coll-text: var(--message-ink);
+  --coll-muted: var(--message-muted);
+  --coll-border: var(--message-line);
+}
+
+.collaboration-experience-active[class]
+  :is(.agent-input-request-card, .ask-human-help-card, .ask-human-help-collected)
+  :is(h3, h4) {
+  font-size: var(--message-body-size);
+}
+.collaboration-experience-active[class]
+  :is(.ask-human-help-note, .agent-input-request-card :is(small, time)) {
+  font-size: var(--message-detail-size);
+}
+
+.agent-work-process[class],
+.agent-invocation-trace[class],
+.collaboration-inline-process[class] {
+  --coll-message-font-size: var(--message-detail-size);
+  font-size: var(--message-detail-size);
+  color: var(--message-muted);
+}
+
+.agent-work-process :is(strong, small, p, span),
+:is(.collaboration-experience-active, .agent-chat-page)[class]
+  :is(
+    .collaboration-call-evidence,
     .collaboration-event-wait,
     .collaboration-wait-trace,
     .collaboration-execution-feedback
-  )
-  :is(h3, h4, p, label, strong, small, span, table, dl) {
-  font-size: inherit;
+  ),
+:is(.agent-invocation-trace, .collaboration-inline-process)
+  :is(
+    .collaboration-event-title,
+    .collaboration-event-summary,
+    .collaboration-call-duration,
+    .collaboration-call-details,
+    .collaboration-inline-think,
+    .collaboration-tool-group,
+    .collaboration-inline-preview
+  ) {
+  font-size: var(--message-detail-size);
+}
+
+:is(.agent-invocation-trace, .collaboration-inline-process)
+  :is(
+    .collaboration-event-icon[data-family],
+    .collaboration-inline-think,
+    .collaboration-tool-group,
+    .collaboration-event-title,
+    .collaboration-event-summary,
+    .collaboration-call-duration,
+    .collaboration-inline-preview
+  ) {
+  color: var(--message-muted);
+}
+
+.agent-work-process strong,
+:is(.agent-invocation-trace, .collaboration-inline-process) .collaboration-event-title {
+  font-weight: var(--keeco-weight-medium);
+}
+
+:is(.agent-invocation-trace, .collaboration-inline-process)
+  .collaboration-event-row:is(:hover, :focus-within)
+  .collaboration-event-title {
+  color: var(--message-ink);
 }

@@ -3,69 +3,50 @@ import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity,
   ArrowLeft,
   BookOpen,
-  ChartColumn,
-  CheckCheck,
   ChevronRight,
   ClipboardCheck,
-  Database,
-  FileCode2,
-  Files,
-  FileSpreadsheet,
   FileText,
-  FolderOpen,
-  Globe,
   HardDrive,
   Layers,
   LayoutGrid,
   Link2,
   ListFilter,
   MessageSquare,
-  Mic,
-  Network,
-  NotebookText,
-  PanelTop,
-  PenLine,
   Plug,
   Puzzle,
-  RefreshCw,
-  ScanLine,
   Search,
   Send,
   Settings,
-  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
   SquareTerminal,
-  Users,
   Workflow,
   type LucideIcon
 } from 'lucide-react';
-import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import {
+  MarketDetailLoading,
+  marketDetailOrigin
+} from '@keeco/components/advanced/market/MarketDetailBack';
 import { Button, IconButton, ListItemButton, Modal } from '@keeco/components/basic';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { CapabilityListSkeleton } from '@keeco/components/advanced/market/CapabilityList';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import {
   guideSections,
+  guideFeatureIcons,
+  guideMarks,
   loadPluginGuides,
   type GuideItem,
   type PluginGuide
-} from '@keeco/plugins/catalog/client';
+} from '@keeco/shared/pluginUI/catalogGuides';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { pluginCatalogKey } from '../pluginDirectory';
 import { packageOrigin } from '../capabilityOrigin';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
-import agentCreator from '@keeco/plugins/authoring/agent-creator/icon.svg';
-import agentOptimizer from '@keeco/plugins/authoring/agent-optimizer/icon.svg';
-import skillCreator from '@keeco/plugins/authoring/skill-creator/icon.svg';
-import skillOptimizer from '@keeco/plugins/authoring/skill-optimizer/icon.svg';
-import chartMark from '@keeco/shared/assets/spectrum/chart-24.svg';
 import skillMark from '@keeco/shared/assets/spectrum/skill-24.svg';
 import mcpMark from '@keeco/shared/assets/spectrum/mcp-24.svg';
 import pluginMark from '@keeco/shared/assets/spectrum/plugin-24.svg';
@@ -86,23 +67,9 @@ const sectionIcons: Record<string, LucideIcon> = {
   children: Puzzle,
   platform: Settings
 };
-const featureIcons: Record<string, LucideIcon[]> = {
-  'linkee-community': [Search, Link2, Send],
-  memory: [Search, NotebookText, Users],
-  klein: [ScanLine, Workflow, Puzzle],
-  appweave: [ScanLine, Network, Sparkles],
-  data: [Database, Search, BookOpen],
-  starmap: [Network, Smartphone, ShieldCheck],
-  'keeco-creation': [Sparkles, Files, CheckCheck],
-  monitor: [ChartColumn, Activity, SquareTerminal],
-  documents: [FileText, FileSpreadsheet, PanelTop],
-  'knowledge-subscription': [Globe, SlidersHorizontal, FileText],
-  whiteboard: [PenLine, Share2, Layers],
-  meeting: [Mic, MessageSquare, ClipboardCheck],
-  github: [FolderOpen, RefreshCw, FileCode2]
-};
 function guideIcons(entry: PluginGuide) {
-  if (featureIcons[entry.key]) return featureIcons[entry.key];
+  const icons = guideFeatureIcons.get(entry.key);
+  if (icons) return icons;
   if (entry.section === 'integrations') return [Search, Link2, Send];
   if (entry.section === 'device') return [Smartphone, ListFilter, ShieldCheck];
   if (entry.section === 'children' || entry.section === 'platform')
@@ -149,19 +116,11 @@ export function GuideExample({
   );
 }
 
-const hostMarks: Record<string, string> = {
-  'agent-creator': agentCreator,
-  'agent-optimizer': agentOptimizer,
-  'skill-creator': skillCreator,
-  'skill-optimizer': skillOptimizer,
-  'bench-skillsbench': chartMark
-};
-
 function GuideMark({ entry, pkg }: { entry: PluginGuide; pkg?: PluginPackage | undefined }) {
   return pkg?.icon ? (
     <PluginMark pkg={pkg} />
   ) : (
-    <img alt="" src={hostMarks[entry.key] ?? pluginMark} />
+    <img alt="" src={guideMarks.get(entry.key) ?? pluginMark} />
   );
 }
 
@@ -230,9 +189,7 @@ function GuideDocument({
         onBack={back}
         actions={
           <>
-            {state ? (
-              <PluginCatalogStatus state={state} />
-            ) : (
+            {!state && (
               <span className="plugin-guide-badge">
                 {managed ? copy('只读') : hosted ? copy('按需启用') : copy('使用说明')}
               </span>
@@ -270,7 +227,12 @@ function GuideDocument({
             : { label: hosted ? copy('来源') : copy('发布者'), value: entry.publisher },
           {
             label: copy('版本'),
-            value: pkg?.originalVersion ?? (hosted ? copy('随宿主更新') : copy('以安装版本为准'))
+            value: (
+              <span className="plugin-detail-action-group">
+                {pkg?.originalVersion ?? (hosted ? copy('随宿主更新') : copy('以安装版本为准'))}
+                {state && <PluginCatalogStatus state={state} />}
+              </span>
+            )
           }
         ]}
       >
@@ -737,7 +699,14 @@ export function PluginGuidePage({
     go(entry ? guideHref(entry.section) : section ? guideHref() : catalog, { replace: true });
   };
   if (error) return <LoadFailure title={copy('无法读取使用说明')} onRetry={refetch} />;
-  if (!guides) return <CapabilityListSkeleton label={copy('正在读取目录')} />;
+  if (!guides)
+    return (
+      <MarketDetailLoading
+        onBack={returnToList}
+        label={copy('返回')}
+        title={copy('正在读取目录')}
+      />
+    );
   const pkg =
     entry && !entry.parent ? packages.find((p) => catalogKey(p) === entry.key) : undefined;
   if (entry)

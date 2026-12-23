@@ -4,6 +4,7 @@ import ts from 'typescript';
 import {
   bindingDirectories,
   collectCapabilities,
+  reexportsContributions,
   renderCapabilityBinding
 } from '../plugin-capabilities.mjs';
 import { lineOf, parseSource, extractModuleReferences } from './ast-imports.mjs';
@@ -182,6 +183,11 @@ export async function checkPluginRemovals({
   const extra = new Map();
   const uses = [];
   const direct = new Map();
+  const consumers = new Map();
+  const moduleId = (path) => path.replace(/(?:\.d)?\.[cm]?[jt]sx?$/, '');
+  const forwarded = [...providers.values()].filter((provider) =>
+    reexportsContributions(rootDir, provider.slot)
+  );
   const generated = new Map();
   const add = (map, key, value) => {
     if (!map.has(key)) map.set(key, []);
@@ -288,6 +294,13 @@ export async function checkPluginRemovals({
       if (!ref.specifier) continue;
       const target = sourceTarget(ref.specifier, resolved, file, relOf, pluginExports);
       const owner = ownerOf(target);
+      if (forwarded.length && ref.kind !== 'side-effect') {
+        const prefix = '@keeco/plugins/composition/bindings/';
+        const id = ref.specifier.startsWith(prefix)
+          ? bindingDirectories.server + '/' + ref.specifier.slice(prefix.length)
+          : target;
+        if (id) add(consumers, moduleId(id), { file, source, ref });
+      }
       if (owner && owner !== consumer)
         add(regeneratedEntry(file, source, ref) ? generated : direct, owner, {
           consumer,
@@ -297,6 +310,31 @@ export async function checkPluginRemovals({
           kind: ref.typeOnly ? 'type' : ref.kind === 'dynamic-import' ? 'lazy' : 'required'
         });
     }
+  }
+  // Compatibility barrels may forward the remaining exports, but no internal
+  // consumer can rely on a member that disappears with its provider.
+  for (const provider of forwarded) {
+    const paths = new Set([bindingDirectories.server + '/' + provider.name]);
+    for (const path of paths)
+      for (const { file, source, ref } of consumers.get(path) ?? []) {
+        const forwardsAll =
+          ref.kind === 'export-from' &&
+          source.statements.some(
+            (node) =>
+              ts.isExportDeclaration(node) &&
+              !node.exportClause &&
+              node.moduleSpecifier?.text === ref.specifier &&
+              lineOf(source, node) === ref.line
+          );
+        if (forwardsAll) paths.add(moduleId(file));
+        else
+          push(
+            file,
+            ref.line,
+            'plugin-removal-registry',
+            'Internal consumers cannot depend on optional re-exports from ' + provider.name
+          );
+      }
   }
   for (const use of uses) {
     if (

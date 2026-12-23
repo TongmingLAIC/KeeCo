@@ -24,7 +24,7 @@ import {
   readAppStoreConfiguration,
   type AppStoreConfigurationDraft
 } from './ResourceConfigurationFields';
-import { useAppStoreCredentialPending } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { useAppStoreCredentialPending } from './credentialField';
 
 function configurationDraft(settings: AppStoreSettings = {}): AppStoreConfigurationDraft {
   return Object.fromEntries(

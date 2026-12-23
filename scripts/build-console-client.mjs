@@ -42,11 +42,7 @@ export async function buildConsoleClient(key) {
             return { external: true, path };
           });
           build.onResolve({ filter: /^@keeco\/(shared|components|plugins)(\/|$)/ }, ({ path }) => {
-            if (
-              path.endsWith('.css') ||
-              path.startsWith('@keeco/plugins/console-ui/') ||
-              path.startsWith('@keeco/plugins/libraries/console/')
-            )
+            if (path.endsWith('.css') || path.startsWith('@keeco/plugins/libraries/console/'))
               return;
             return { external: true, path };
           });

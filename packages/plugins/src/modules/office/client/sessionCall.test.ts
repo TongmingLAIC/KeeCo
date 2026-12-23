@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { presentOfficeCall } from './sessionCall';
+import { officeRecordedTool } from './sessionCall';
 
-describe('presentOfficeCall PDF commands', () => {
+describe('Office call PDF commands', () => {
   it('localizes PDF command types instead of leaking the raw command name', () => {
     // The PDF engine implements these commands (pdf-edits.ts); the session call
     // view must name them like the other Office commands, not print the raw type.
-    const result = presentOfficeCall(
+    const result = officeRecordedTool.present!(
       { format: 'pdf', commands: [{ type: 'rotatePdfPage', page: 1, degrees: 90 }] },
       {},
       'transact',

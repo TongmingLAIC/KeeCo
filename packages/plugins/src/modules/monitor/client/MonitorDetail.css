@@ -46,6 +46,24 @@
   font-size: var(--keeco-font-section);
   color: var(--mon-ink);
 }
+.mon-effort dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 18px;
+  margin: 16px 0 0;
+}
+.mon-effort :is(dt, dd) {
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+  color: var(--mon-muted);
+  overflow-wrap: anywhere;
+}
+.mon-effort dt + dd {
+  margin-block: 3px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--mon-ink);
+}
 .mon-distribution {
   border-bottom: 1px solid var(--mon-line);
   padding: 16px 0 24px;

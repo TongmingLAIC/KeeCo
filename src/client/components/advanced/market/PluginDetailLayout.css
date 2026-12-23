@@ -248,7 +248,14 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.plugin-detail-metadata > h2 {
+.plugin-facts-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+:is(.plugin-detail-metadata, .plugin-facts-heading) > h2 {
   margin: 0 0 var(--keeco-space-3);
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);

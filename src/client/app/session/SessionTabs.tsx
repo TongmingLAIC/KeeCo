@@ -2,7 +2,7 @@ import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceGuideButton as Button } from '@keeco/components/advanced/WorkspaceGuideButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Dropdown } from '@keeco/components/basic';
-import { FileDiff, FileText, Folder, Globe, MoreHorizontal, Target } from 'lucide-react';
+import { FileDiff, FileText, Folder, type LucideIcon, MoreHorizontal, Target } from 'lucide-react';
 import { type SessionTool } from './useSessionTabs';
 import './SessionTabs.css';
 
@@ -11,23 +11,25 @@ export function SessionTabStart({
   hasSession,
   localMobile,
   goalsAvailable = true,
-  interactionResourcesAvailable = true,
+  resourceAction,
+  resourceMenu,
   onOpen,
   onOpenFile,
-  onOpenProjectFiles,
-  onOpenProjectChanges,
-  onWhiteboard,
+  primaryAction,
+  openChanges,
+  extraActions,
   children
 }: {
   hasSession: boolean;
   localMobile?: boolean;
   goalsAvailable?: boolean;
-  interactionResourcesAvailable?: boolean;
+  resourceAction?: { label: string; icon: LucideIcon; onClick: () => void };
+  resourceMenu?: { key: string; label: string; onClick: () => void }[];
   onOpen: (tool: SessionTool) => void;
   onOpenFile: () => void;
-  onOpenProjectFiles?: () => void;
-  onOpenProjectChanges?: () => void;
-  onWhiteboard?: (create: boolean) => void;
+  primaryAction?: { label: string; onClick: () => void };
+  openChanges?: () => void;
+  extraActions?: { key: string; label: string; onClick: () => void }[];
   children?: import('react').ReactNode;
 }) {
   useInterfaceLanguage();
@@ -40,18 +42,18 @@ export function SessionTabStart({
     >
       <nav className="sess-tab-start-content" aria-label={interfaceCopy('工具快捷入口')}>
         <div className="sess-tab-start-grid">
-          <Button type="text" onClick={onOpenProjectFiles ?? onOpenFile}>
+          <Button type="text" onClick={primaryAction?.onClick ?? onOpenFile}>
             <Folder size={20} aria-hidden />
-            <span>{interfaceCopy(onOpenProjectFiles ? '项目文件' : '打开文档')}</span>
+            <span>{primaryAction?.label ?? interfaceCopy('打开文档')}</span>
           </Button>
           {children}
-          {interactionResourcesAvailable && (
-            <Button type="text" onClick={() => onOpen('browser')}>
-              <Globe size={18} aria-hidden />
-              <span>{interfaceCopy('浏览器')}</span>
+          {resourceAction && (
+            <Button type="text" onClick={resourceAction.onClick}>
+              <resourceAction.icon size={18} aria-hidden />
+              <span>{resourceAction.label}</span>
             </Button>
           )}
-          {localMobile && onOpenProjectFiles && (
+          {localMobile && primaryAction && (
             <Button type="text" onClick={onOpenFile}>
               <FileText size={18} aria-hidden />
               <span>{interfaceCopy('打开文档')}</span>
@@ -64,7 +66,7 @@ export function SessionTabStart({
             </Button>
           )}
           {!localMobile && (
-            <Button type="text" onClick={onOpenProjectChanges ?? (() => onOpen('changes'))}>
+            <Button type="text" onClick={openChanges ?? (() => onOpen('changes'))}>
               <FileDiff size={18} aria-hidden />
               <span>{interfaceCopy('变更')}</span>
             </Button>
@@ -75,33 +77,12 @@ export function SessionTabStart({
             trigger={['click']}
             menu={{
               items: [
-                ...(onOpenProjectFiles
+                ...(primaryAction
                   ? [{ key: 'document', label: interfaceCopy('打开文档'), onClick: onOpenFile }]
                   : []),
-                ...(interactionResourcesAvailable
-                  ? [
-                      {
-                        key: 'computer',
-                        label: interfaceCopy('电脑操作'),
-                        onClick: () => onOpen('computer')
-                      }
-                    ]
-                  : []),
-                ...(onWhiteboard
-                  ? [
-                      {
-                        key: 'whiteboard-new',
-                        label: interfaceCopy('新建白板'),
-                        onClick: () => onWhiteboard(true)
-                      },
-                      {
-                        key: 'whiteboard-open',
-                        label: interfaceCopy('打开白板'),
-                        onClick: () => onWhiteboard(false)
-                      }
-                    ]
-                  : []),
-                ...(onOpenProjectChanges
+                ...(resourceMenu ?? []),
+                ...(extraActions ?? []),
+                ...(openChanges
                   ? [
                       {
                         key: 'changes',

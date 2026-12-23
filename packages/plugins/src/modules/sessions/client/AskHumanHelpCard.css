@@ -6,7 +6,8 @@
   box-sizing: border-box;
   gap: 10px;
   padding: 2px 0 4px;
-  color: var(--app-text, #334155);
+  font-size: var(--message-body-size, var(--keeco-font-content));
+  color: var(--message-ink, var(--keeco-color-text-body));
   background: transparent;
   border: 0;
 }
@@ -27,9 +28,9 @@
 }
 .ask-human-help-card > header h3,
 .ask-human-help-card > h3 {
-  color: var(--app-heading, #0f172a);
-  font-size: 16px;
-  font-weight: 680;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-body-size, var(--keeco-font-content));
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.6;
 }
 .ask-human-help-collected {
@@ -53,22 +54,22 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--app-heading, #0f172a);
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-body-size, var(--keeco-font-content));
+  font-weight: var(--keeco-weight-strong);
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ask-human-help-collected-tag {
   flex: none;
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: 1;
 }
 .ask-human-help-collected-chevron {
   flex: none;
-  color: var(--app-muted, #64748b);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   transition: transform 140ms ease;
 }
 .ask-human-help-collected-chevron.is-closed {
@@ -95,9 +96,9 @@
 }
 .ask-human-help-item > h4 {
   grid-column: 1;
-  color: var(--app-heading, #0f172a);
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-body-size, var(--keeco-font-content));
+  font-weight: var(--keeco-weight-medium);
   line-height: 1.6;
 }
 .ask-human-help-item-body {
@@ -106,29 +107,29 @@
   min-width: 0;
   gap: 6px;
   padding-left: 0;
-  color: var(--app-text, #334155);
-  font-size: 14px;
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-body-size, var(--keeco-font-content));
   line-height: 1.7;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .ask-human-help-item-body > p {
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: 1.6;
 }
 .ask-human-help-note {
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .ask-human-help-filled {
   padding: 8px 10px;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border, #e4e7ec);
-  border-radius: 8px;
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
 }
 .ask-human-help-options {
   display: grid;
@@ -145,12 +146,12 @@
   overflow-wrap: anywhere;
 }
 .ask-human-help-option-copy b {
-  font-size: 13px;
-  font-weight: 550;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  font-weight: var(--keeco-weight-medium);
 }
 .ask-human-help-option-copy small {
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: 1.5;
 }
 .ask-human-help-option-note {

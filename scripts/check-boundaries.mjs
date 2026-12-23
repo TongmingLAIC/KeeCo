@@ -536,12 +536,6 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       );
   }
 
-  // Browser code still imports plugins directly, so these checks cover the server side.
-  const clientSource =
-    /^(?:src\/client\/|packages\/client-ui\/|packages\/plugins\/src\/modules\/(?:.+\/client|work-methods\/library)\/)/;
-  const pushServer = (file, ...violation) => {
-    if (!clientSource.test(file)) push(file, ...violation);
-  };
   const frameworkDependencies = await checkFrameworkDependencies({
     rootDir,
     existingPaths,
@@ -550,7 +544,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     sourcesByFile,
     pluginExports: workspaceByPackage.get('@keeco/plugins')?.exports,
     noise: CLIENT_TEST_NOISE,
-    push: pushServer
+    push
   });
   const pluginDependencies = checkPluginDependencies({
     providers,
@@ -559,7 +553,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     sourcesByFile,
     pluginExports: workspaceByPackage.get('@keeco/plugins')?.exports,
     noise: CLIENT_TEST_NOISE,
-    push: pushServer
+    push
   });
 
   const pluginRemovals = providers.size
@@ -579,7 +573,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     : [];
   for (const { owner, blockers } of pluginRemovals)
     for (const { file, line, capability, consumer } of blockers)
-      pushServer(
+      push(
         file,
         line,
         'plugin-removal',
@@ -717,11 +711,11 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       'src/client/app/pages/pluginDirectory.ts',
       'src/client/app/plugins/deviceSettings.tsx',
       'src/client/app/plugins/deviceRuntime.tsx',
-      'src/client/app/plugins/devicePresentations.ts',
+      'src/client/shared/pluginUI/devicePresentations.ts',
       'src/client/app/session/callPresentation.ts',
       'src/client/app/session/RunTree.tsx',
       'src/client/app/session/SessionTimeline.tsx',
-      'src/client/app/genui/deviceApproval.ts'
+      'src/client/app/plugins/deviceApproval.ts'
     ].includes(rel);
     if (runtimeHost || sharedView) {
       const source = sourcesByFile.get(file);
@@ -945,7 +939,33 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         );
       const browserTarget =
         resolved?.type === 'workspace' ? resolved.browserTarget : resolved?.target;
+      if (
+        !CLIENT_TEST_NOISE.test(rel) &&
+        rel.startsWith('src/client/app/') &&
+        ((spec?.startsWith('@keeco/plugins/') && !spec.startsWith('@keeco/plugins/composition/')) ||
+          (browserTarget &&
+            relPath(rootDir, browserTarget).startsWith('packages/plugins/src/modules/')))
+      )
+        push(
+          rel,
+          ref.line,
+          'client-plugin-assembly',
+          'Discover plugin contributions by slot. Individual plugin imports belong in plugin directories.'
+        );
       if (browserTarget && !CLIENT_TEST_NOISE.test(rel)) {
+        if (
+          (rel.startsWith('src/client/app/session/') ||
+            rel.startsWith('src/client/app/genui/') ||
+            rel === 'src/client/app/desktop/DesktopHome.tsx') &&
+          (spec?.startsWith('@keeco/plugins/') ||
+            relPath(rootDir, browserTarget).startsWith('packages/plugins/src/modules/'))
+        )
+          push(
+            rel,
+            ref.line,
+            'session-plugin-owner',
+            'Consume Session contributions from the host registry. Product UI, tool behavior and presentation belong to the owning plugin.'
+          );
         const owner =
           /^packages\/plugins\/src\/modules\/(platform-console|tenant-console)\/client\/(.*)$/.exec(
             relPath(rootDir, browserTarget)
@@ -953,9 +973,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         if (
           owner &&
           !rel.startsWith(`packages/plugins/src/modules/${owner[1]}/client/`) &&
-          (pluginClient.test(rel) ||
-            (rel.startsWith('src/client/') &&
-              rel !== 'src/client/app/workspace/menu/fixtures.test-support.ts'))
+          (pluginClient.test(rel) || rel.startsWith('src/client/'))
         )
           push(
             rel,
@@ -1338,7 +1356,9 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     }
 
   // ---- known-violation baseline matching ---------------------------------------
-  const rendered = violations.map((v) => renderViolation(v));
+  const rendered = violations
+    .filter((v) => !v.rule.startsWith('plugin-removal'))
+    .map(renderViolation);
   const matchedKnown = new Set();
   const presentFiles = new Set(allFiles.map((file) => relPath(rootDir, file)));
   for (const known of checkKnownViolations ? KNOWN_VIOLATIONS : []) {

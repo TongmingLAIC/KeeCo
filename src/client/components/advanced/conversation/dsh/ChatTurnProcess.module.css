@@ -8,9 +8,9 @@
   padding: 0;
   border: none;
   background: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font: inherit;
-  font-size: var(--keeco-font-label);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   cursor: pointer;
   text-align: left;
   transition: color 100ms ease;
@@ -22,7 +22,7 @@
 
 @media (hover: hover) {
   .root:hover:not(:disabled) {
-    color: var(--dsw-alias-label-secondary);
+    color: var(--message-ink, var(--keeco-color-text-body));
   }
 }
 
@@ -44,6 +44,7 @@
 }
 
 .root:focus-visible {
+  color: var(--message-ink, var(--keeco-color-text-body));
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
   border-radius: var(--keeco-radius-sm);

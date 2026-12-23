@@ -1,3 +1,4 @@
+import { useOfficeRevisionRequest } from './OfficeWritingFeedback';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -491,6 +492,7 @@ export function OfficePptEditor({
 }: Props) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const requestRevision = useOfficeRevisionRequest(session.document?.documentId);
   const [selectedIds, setSelectedIds] = useOfficeViewState(
     session.document?.documentId,
     `ppt-objects:${slide.slideId}`,
@@ -894,6 +896,10 @@ export function OfficePptEditor({
       version: saved.version,
       digest: saved.digest
     }));
+    if (requestRevision) {
+      requestRevision(stable, exact ? textSelection?.text : undefined);
+      return;
+    }
     if (onReferenceSelections) onReferenceSelections(stable);
     else if (stable.length === 1) onReferenceSelection?.(stable[0]);
     setHandoffNotice(
@@ -1293,6 +1299,7 @@ export function OfficePptEditor({
   };
 
   const commitTextNow = (item: OfficeElement, text: string) => {
+    if (session.coediting) return;
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
     if (timer) {
@@ -1312,7 +1319,8 @@ export function OfficePptEditor({
   };
   const editText = (item: OfficeElement, text: string, softBreakOffsets: number[]) => {
     setTextSelection(undefined);
-    setLocalText((current) => ({ ...current, [`text:${item.elementId}`]: text }));
+    if (!session.coediting)
+      setLocalText((current) => ({ ...current, [`text:${item.elementId}`]: text }));
     setLocalSoftBreakOffsets((current) => ({ ...current, [item.elementId]: softBreakOffsets }));
     textDraft.current = { ...textDraft.current, id: item.elementId, text };
     const key = `text:${item.elementId}`;
@@ -1320,6 +1328,12 @@ export function OfficePptEditor({
     if (timer) window.clearTimeout(timer);
     textTimers.current.delete(key);
     if (composition.current?.id === item.elementId || textDraft.current.submitted === text) return;
+    if (session.coediting) {
+      if (frozen) return;
+      textDraft.current.submitted = text;
+      session.stage(key, pptTextCommands(item, text), text);
+      return;
+    }
     textTimers.current.set(
       key,
       window.setTimeout(() => {
@@ -2870,12 +2884,12 @@ export function OfficePptEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              disabled={locked || !onReferenceSelections}
+              disabled={locked || (!requestRevision && !onReferenceSelections)}
               onClick={referenceSelected}
               type="text"
             >
               <Link2 size={14} />
-              {interfaceCopy('引用选中')}
+              {requestRevision ? interfaceCopy('让智能体修改') : interfaceCopy('引用选中')}
             </TextButton>
             <ConfirmActionButton
               htmlType="button"
@@ -2944,7 +2958,7 @@ export function OfficePptEditor({
               <span className="office-edit-object-name" title={element.name}>
                 {element.name || element.text.slice(0, 32) || interfaceCopy('图形')}
               </span>
-              {onReferenceSelection || onReferenceSelections ? (
+              {requestRevision || onReferenceSelection || onReferenceSelections ? (
                 <TextButton
                   type="text"
                   disabled={locked || Boolean(textSelection && !exactTextTarget)}
@@ -2954,7 +2968,11 @@ export function OfficePptEditor({
                   onClick={() => void referenceSelected()}
                 >
                   <Link2 size={14} aria-hidden />
-                  {exactTextTarget ? interfaceCopy('引用选中文字') : interfaceCopy('引用对象')}
+                  {requestRevision
+                    ? interfaceCopy('让智能体修改')
+                    : exactTextTarget
+                      ? interfaceCopy('引用选中文字')
+                      : interfaceCopy('引用对象')}
                 </TextButton>
               ) : null}
               <i className="office-toolbar-divider" aria-hidden />

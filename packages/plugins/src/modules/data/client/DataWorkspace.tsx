@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Calculator, ChartNetwork, History, Settings, Table } from 'lucide-react';
 import { Button, Modal, Select, TextArea } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { CatalogWorkspace } from '@keeco/plugins/catalog/client';
+import type { CatalogWorkspace } from '@keeco/shared/pluginUI/catalogWorkspaces';
 import {
   fields,
   label,

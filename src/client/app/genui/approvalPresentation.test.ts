@@ -7,12 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import {
-  createdAutomationTaskId,
-  describeApproval,
-  describeApprovalResult,
-  pendingApprovals
-} from './approvalPresentation';
+import { createdAutomationTaskId } from '@keeco/plugins/automation/client/sessionApproval';
+import { describeApproval, describeApprovalResult, pendingApprovals } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
 
 const item = (itemId: string, payload: unknown, kind: SessionItemView['kind'] = 'call') =>
@@ -48,6 +44,92 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('shows the computed time, the calendar and the overlaps of a calendar change', () => {
+    const parameters = {
+      sourceId: 'source',
+      eventId: 'event',
+      changes: {
+        time: {
+          kind: 'timed',
+          startsAt: '2026-12-23T02:00:00.000Z',
+          endsAt: '2026-12-23T03:00:00.000Z',
+          timeZone: 'Asia/Shanghai'
+        }
+      },
+      onConflict: 'continue',
+      prepared: {
+        calendar: '飞书日历',
+        external: true,
+        title: '项目会',
+        startsAt: '2026-12-23T01:00:00.000Z',
+        endsAt: '2026-12-23T02:00:00.000Z',
+        participants: ['Ada', 'Lin'],
+        conflicts: [
+          {
+            eventId: 'other',
+            title: '一对一',
+            startsAt: '2026-12-23T02:30:00.000Z',
+            endsAt: '2026-12-23T03:00:00.000Z'
+          }
+        ]
+      }
+    };
+    const request = describeApproval(
+      item('call:agenda', {
+        tool: 'agenda.events.update',
+        status: 'intended',
+        runId: 'run-1',
+        callId: 'agenda',
+        approval: { status: 'pending', requestDigest: digest, mode: 'on_demand' },
+        receipt: { parameters }
+      }),
+      []
+    )!;
+    expect(request).toMatchObject({ action: '修改日程', target: '项目会', more: 0 });
+    const clock = (iso: string) =>
+      new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    expect(request.changes[0]).toMatch(
+      new RegExp(`${clock('2026-12-23T01:00:00Z')}.+→.+${clock('2026-12-23T02:00:00Z')}`)
+    );
+    expect(request.changes.slice(1)).toEqual([
+      '参与人：Ada、Lin',
+      '日历：飞书日历',
+      expect.stringMatching(/^时间重叠：一对一 /)
+    ]);
+  });
+
+  it('lists what a batch of todo changes asks for, and all of it when it is long', () => {
+    const describeChanges = (updates: unknown[]) =>
+      describeApproval(
+        item('call:todos', {
+          tool: 'todos.update',
+          status: 'intended',
+          runId: 'run-1',
+          callId: 'todos',
+          approval: { status: 'pending', requestDigest: digest, mode: 'always_ask' },
+          receipt: { parameters: { updates } }
+        }),
+        []
+      )!;
+    const change = (title: string) => ({
+      id: 'todo',
+      title,
+      expectedRevision: 1,
+      completed: true,
+      details: { due: { kind: 'date', value: '2026-12-25' }, tags: [] }
+    });
+    expect(describeChanges([change('周报')])).toMatchObject({
+      action: '修改待办',
+      target: '周报',
+      changes: ['状态：已完成', '截止时间：2026-12-25', '标签：无'],
+      more: 0
+    });
+    const batch = describeChanges(['甲', '乙', '丙', '丁', '戊'].map(change));
+    expect(batch).toMatchObject({ target: '5 项待办', more: 1 });
+    expect(batch.changes[0]).toBe('甲；状态：已完成；截止时间：2026-12-25；标签：无');
+    expect(batch.fileContent).toContain('戊；状态：已完成');
+  });
+
   it.each([
     ['office.create', '全景', 'pptx', '全景.pptx', []],
     ['office.use', '报告.docx', 'docx', '报告.docx', []],

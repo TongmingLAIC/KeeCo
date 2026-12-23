@@ -1,7 +1,5 @@
 .native-agent-library {
   width: 100%;
-  max-width: var(--keeco-width-reading);
-  margin-inline: auto;
 }
 
 .native-agent-projects,

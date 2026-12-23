@@ -5,9 +5,9 @@ import {
   Fact,
   Facts,
   Note
-} from '../../../../system-shared/client/DeviceControls';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
-import { notificationLabels } from '../../../../system-shared/client/NotificationLabels';
+} from '../../../../../libraries/devices/client/DeviceControls';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
+import { notificationLabels } from '../../../../../libraries/devices/notifications/client/NotificationLabels';
 
 export default deviceSettings({
   title: '运营商信息',

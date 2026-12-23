@@ -1,5 +1,5 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
-import type { TimelineFile } from './sessionTimelineFiles';
+import type { LocalDocumentSave, TimelineFile } from './sessionTimelineFiles';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
 import { record } from './callPresentation';
@@ -17,7 +17,7 @@ import {
   type ConversationPreview,
   type ConversationSnapshot,
   type ConversationNode
-} from '@keeco/session/conversation';
+} from '@keeco/interaction-view/conversation';
 import { orderedItems } from './sessionReducer';
 export type TimelineEntry =
   | { kind: 'item'; item: SessionItemView; retainedStep?: true; memberArrival?: string }
@@ -69,6 +69,7 @@ export interface TurnEntry {
   files: TimelineEntry[];
   linkedFiles?: readonly TimelineFile[];
   projectFiles?: readonly SavedProjectFile[];
+  localDocuments?: readonly LocalDocumentSave[];
   notices: TimelineEntry[];
   /** Public work already performed, in recorded order, with its settlement. */
   incomplete?: { notice: SessionItemView; steps: TimelineEntry[] };
@@ -278,7 +279,7 @@ function orderRecoveredWork(nodes: ConversationNode[]) {
   }
 }
 
-function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): TimelineEntry[] {
+export function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): TimelineEntry[] {
   if (candidate.kind !== 'item') return entries;
   const payload = record(candidate.item.payload);
   const same = entries.findIndex(

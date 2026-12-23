@@ -1822,7 +1822,11 @@ export function mergeLedger({
     ledgerVersion: LEDGER_VERSION,
     updatedAt: new Date().toISOString(),
     source: {
-      frontendScan: [...FRONTEND_TREES, 'packages/plugins/src/modules/**/client'],
+      frontendScan: [
+        ...FRONTEND_TREES,
+        'packages/plugins/src/modules/**/client',
+        'packages/plugins/src/libraries/**/client'
+      ],
       nodeScan: NODE_TREE,
       testScan: TEST_TREE,
       legacyBackendSource: {

@@ -1,6 +1,6 @@
 import type { Permission } from '@keeco/shared/auth';
 import type { ApplicationPage, ConsoleMenuRecord } from '@keeco/shared/menu/types';
-import { consoleIconNames } from '../../console-ui/client/iconNames.ts';
+import { consoleIconNames } from '../../../libraries/console/client/iconNames.ts';
 
 const applications = [
   {

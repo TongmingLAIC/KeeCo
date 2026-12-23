@@ -2,9 +2,9 @@ import { Activity } from 'react';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useStreamingSpeechInput } from './useStreamingSpeechInput';
-import { Context } from '@keeco/cordis';
-import { MeetingUIRegistry } from '../../meeting/client/registry';
-import { MeetingUIContext } from '../../meeting/client/runtime';
+import { testCaptureBinding } from './testCaptureBinding';
+
+let binding: ReturnType<typeof testCaptureBinding>['binding'];
 
 const mocks = vi.hoisted(() => ({
   captures: [] as Array<{ onFinal(text: string): void; onError(message: string): void }>,
@@ -36,6 +36,7 @@ vi.mock('./streamingSpeechCapture', () => ({
   }
 }));
 beforeEach(() => {
+  binding = testCaptureBinding().binding;
   vi.clearAllMocks();
   mocks.captures = [];
   mocks.modelIds = [];
@@ -44,17 +45,17 @@ beforeEach(() => {
   mocks.models.mockResolvedValue([{ modelId: 'speech-model', name: 'speech', source: 'models' }]);
 });
 
+it('does not read models or start capture without an active recording binding', async () => {
+  const view = renderHook(() =>
+    useStreamingSpeechInput({ binding: undefined, onTranscriptChange: vi.fn() })
+  );
+  await act(() => view.result.current.startListening());
+  expect(mocks.models).not.toHaveBeenCalled();
+  expect(mocks.captures).toHaveLength(0);
+});
+
 it('awaits dictation shutdown on plugin revocation and rejects late transcript callbacks after unmount', async () => {
-  const root = new Context();
-  const registry = new MeetingUIRegistry(root);
-  const remove = registry.register(root, {
-    pluginKey: 'keeco.meeting',
-    version: '0.1.0',
-    contractVersion: 1,
-    load: async () => {
-      throw new Error('not a rendering test');
-    }
-  });
+  const { binding, remove } = testCaptureBinding();
   let resolveStop!: () => void;
   mocks.stop.mockImplementation(
     () =>
@@ -63,11 +64,7 @@ it('awaits dictation shutdown on plugin revocation and rejects late transcript c
       })
   );
   const onTranscriptChange = vi.fn();
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange }), {
-    wrapper: ({ children }) => (
-      <MeetingUIContext.Provider value={registry}>{children}</MeetingUIContext.Provider>
-    )
-  });
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange }));
   await act(() => view.result.current.startListening());
   let completed = false;
   let removing!: Promise<unknown>;
@@ -89,16 +86,7 @@ it('awaits dictation shutdown on plugin revocation and rejects late transcript c
 });
 
 it('does not acquire a microphone when model discovery completes after plugin revocation', async () => {
-  const root = new Context();
-  const registry = new MeetingUIRegistry(root);
-  const remove = registry.register(root, {
-    pluginKey: 'keeco.meeting',
-    version: '0.1.0',
-    contractVersion: 1,
-    load: async () => {
-      throw new Error('not a rendering test');
-    }
-  });
+  const { binding, remove } = testCaptureBinding();
   let resolveModels!: (models: unknown[]) => void;
   mocks.models.mockImplementation(
     () =>
@@ -106,11 +94,7 @@ it('does not acquire a microphone when model discovery completes after plugin re
         resolveModels = resolve;
       })
   );
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange: vi.fn() }), {
-    wrapper: ({ children }) => (
-      <MeetingUIContext.Provider value={registry}>{children}</MeetingUIContext.Provider>
-    )
-  });
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() }));
   let starting!: Promise<void>;
   act(() => {
     starting = view.result.current.startListening();
@@ -127,7 +111,7 @@ it('does not acquire a microphone when model discovery completes after plugin re
 });
 it('ignores previous capture results and errors after a new recording starts', async () => {
   const onTranscriptChange = vi.fn();
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange }));
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange }));
   await act(() => view.result.current.startListening());
   const old = mocks.captures[0]!;
   await act(async () => view.result.current.stopListening());
@@ -148,7 +132,7 @@ it('ignores previous capture results and errors after a new recording starts', a
 });
 it('releases capture when a retained tab hides and resumes with an idle control', async () => {
   function Voice() {
-    const speech = useStreamingSpeechInput({ onTranscriptChange: vi.fn() });
+    const speech = useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() });
     return <button onClick={() => void speech.startListening()}>{speech.status}</button>;
   }
   const view = render(
@@ -174,7 +158,7 @@ it('releases capture when a retained tab hides and resumes with an idle control'
 
 it('requires an explicit model before opening the microphone or a speech stream', async () => {
   localStorage.removeItem('test-default-speech');
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange: vi.fn() }));
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() }));
   await act(() => view.result.current.startListening());
   expect(view.result.current.error).toContain('选择默认语音模型');
   expect(mocks.captures).toHaveLength(0);
@@ -182,13 +166,13 @@ it('requires an explicit model before opening the microphone or a speech stream'
 });
 it('rejects an unavailable saved model before opening the microphone', async () => {
   mocks.models.mockResolvedValue([]);
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange: vi.fn() }));
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() }));
   await act(() => view.result.current.startListening());
   expect(view.result.current.error).toContain('暂不可用');
   expect(mocks.captures).toHaveLength(0);
 });
 it('pins the selected model for the capture and does not fetch while typing', async () => {
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange: vi.fn() }));
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() }));
   view.rerender();
   expect(mocks.models).not.toHaveBeenCalled();
   await act(() => view.result.current.startListening());
@@ -205,7 +189,7 @@ it('ignores a cancelled catalog read when a later dictation starts', async () =>
         resolveOld = resolve;
       })
   );
-  const view = renderHook(() => useStreamingSpeechInput({ onTranscriptChange: vi.fn() }));
+  const view = renderHook(() => useStreamingSpeechInput({ binding, onTranscriptChange: vi.fn() }));
   let oldStart!: Promise<void>;
   act(() => {
     oldStart = view.result.current.startListening();

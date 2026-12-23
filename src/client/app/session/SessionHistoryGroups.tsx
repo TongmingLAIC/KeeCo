@@ -4,9 +4,9 @@ import {
   SidebarItemButton,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { historySections, type HistoryEntry } from '../plugins/sessionHistory';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { sessionTitle } from './sessionTitle';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 
 export function historyDateGroups<T extends { updatedAt?: string | undefined }>(entries: T[]) {
   const today = new Date();
@@ -72,43 +72,29 @@ export function HistorySection({
   );
 }
 
-type ScheduledRun = {
-  id: string;
-  title: string;
-  scheduledTaskId?: string | undefined;
-  scheduledTaskName?: string | undefined;
-  scheduledAt?: string | undefined;
-};
-
-export function ScheduledHistory<T extends ScheduledRun>({
+export function GroupedHistory<T extends HistoryEntry & { id: string; title: string }>({
   entries,
   renderEntry,
   activeId,
-  id
+  identifySections
 }: {
   entries: T[];
-  renderEntry: (entry: T, taskName: string) => ReactNode;
+  renderEntry: (entry: T, groupName: string) => ReactNode;
   activeId?: string | null | undefined;
-  id?: string;
+  identifySections?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [limits, setLimits] = useState<Record<string, number>>({});
   if (!entries.length) return null;
-  const tasks = new Map<string, { name: string; runs: T[] }>();
-  for (const entry of entries) {
-    const key = entry.scheduledTaskId ?? entry.id;
-    const task = tasks.get(key);
-    if (task) task.runs.push(entry);
-    else tasks.set(key, { name: entry.scheduledTaskName ?? sessionTitle(entry), runs: [entry] });
-  }
-  return (
+  return historySections(entries, sessionTitle).map(({ id, title, Icon, groups }) => (
     <HistorySection
-      {...(id ? { id } : {})}
-      title={interfaceCopy('定时任务运行记录')}
-      className="sess-history-group sess-scheduled-history"
+      key={id}
+      {...(identifySections ? { id } : {})}
+      title={title()}
+      className="sess-history-group"
     >
-      {Array.from(tasks, ([key, task]) => {
-        task.runs.sort((a, b) => (b.scheduledAt ?? '').localeCompare(a.scheduledAt ?? ''));
+      {Array.from(groups, ([groupId, group]) => {
+        const key = id + ':' + groupId;
         const expanded = !collapsed.has(key);
         const limit = limits[key] ?? 5;
         return (
@@ -120,7 +106,7 @@ export function ScheduledHistory<T extends ScheduledRun>({
                 htmlType="button"
                 className="sess-project-tree-name"
                 aria-expanded={expanded}
-                title={task.name}
+                title={group.name}
                 onClick={() =>
                   setCollapsed((current) => {
                     const next = new Set(current);
@@ -130,20 +116,20 @@ export function ScheduledHistory<T extends ScheduledRun>({
                 }
               >
                 <span className="sess-project-tree-mark" aria-hidden>
-                  <spectrumIcons.calendar size={20} />
+                  <Icon size={20} />
                 </span>
-                <span className="sess-project-title">{task.name}</span>
+                <span className="sess-project-title">{group.name}</span>
                 <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
               </SidebarItemButton>
             </div>
             {expanded && (
               <div className="sess-project-children">
                 <ul>
-                  {task.runs
+                  {group.entries
                     .filter((entry, index) => index < limit || entry.id === activeId)
-                    .map((entry) => renderEntry(entry, task.name))}
+                    .map((entry) => renderEntry(entry, group.name))}
                 </ul>
-                {task.runs.length > limit && (
+                {group.entries.length > limit && (
                   <SidebarItemButton
                     kind="pagination"
                     nested
@@ -161,5 +147,5 @@ export function ScheduledHistory<T extends ScheduledRun>({
         );
       })}
     </HistorySection>
-  );
+  ));
 }

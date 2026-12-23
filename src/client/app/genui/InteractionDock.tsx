@@ -1,3 +1,4 @@
+import { allowsTaskPermission } from '../plugins/approvalAdapters';
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
 import '../plugins/permissionSlots';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
@@ -23,7 +24,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
-import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { ConnectionRequestSurface } from '../plugins/sessionConnections';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 interface InteractionDockProps {
@@ -222,7 +224,7 @@ export default function InteractionDock({
             scopeKey: approvalKey,
             inline: presentation === 'inline',
             allowTaskPermission:
-              current.request.category !== 'device' &&
+              allowsTaskPermission(current.request) &&
               allowTaskPermission &&
               hostCapability('taskPermissions'),
             request: current.request,
@@ -235,7 +237,7 @@ export default function InteractionDock({
                 async () => {
                   if (
                     submitted[approvalKey] ||
-                    (decision === 'task' && current.request.category === 'device') ||
+                    (decision === 'task' && !allowsTaskPermission(current.request)) ||
                     (decision !== 'rejected' && current.request.unavailable)
                   )
                     return;
@@ -253,9 +255,7 @@ export default function InteractionDock({
       ) : current.kind === 'connection' ? (
         <article className="sess-dock-page" key={current.key}>
           <header className="sess-dock-head">{pager}</header>
-          <PluginSurface
-            slot="session.connection-required"
-            id="connections.required"
+          <ConnectionRequestSurface
             connection={{
               request: current.request,
               selectedConnectionId: connectionChoices[current.key]?.connectionId,

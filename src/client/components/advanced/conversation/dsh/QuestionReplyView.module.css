@@ -10,7 +10,11 @@
   min-width: 0;
 }
 
-.bubble {
+.row .bubble {
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--keeco-font-content);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -27,10 +31,12 @@
 .question {
   display: grid;
   gap: 3px;
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 
 .header {
-  font-size: var(--dsh-content-font-size, 14px);
+  font-weight: var(--keeco-weight-medium);
 }
 
 .answer {

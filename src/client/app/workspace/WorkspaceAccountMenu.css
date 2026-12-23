@@ -10,6 +10,14 @@
   border-radius: var(--keeco-radius-round);
   background: var(--keeco-color-primary);
 }
+.workspace-account-unread-dot[data-update] {
+  background: var(--keeco-color-error);
+}
+.workspace-account-update {
+  margin-inline-start: auto;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-primary);
+}
 .workspace-account-unread-label {
   margin-left: auto;
   font-size: var(--keeco-font-caption);
@@ -39,18 +47,8 @@
   height: var(--keeco-space-5);
   font-size: var(--keeco-font-title);
 }
-.workspace-download-action-icon,
-.workspace-download-unavailable {
+.workspace-download-action-icon {
   margin-inline-start: auto;
-}
-.workspace-download-unavailable,
-.workspace-download-status {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
-}
-.workspace-download-status {
-  margin: var(--keeco-space-2) var(--keeco-space-3);
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
@@ -82,8 +80,7 @@
   height: auto;
 }
 .workspace-download-details p,
-.workspace-download-details dt,
-.workspace-download-error p {
+.workspace-download-details dt {
   margin: 0;
   color: var(--keeco-color-text-secondary);
 }
@@ -96,17 +93,9 @@
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-regular);
 }
-.workspace-download-details,
-.workspace-download-error [role='alert'] {
+.workspace-download-details {
   display: grid;
   gap: var(--keeco-space-4);
-}
-.workspace-download-error [role='alert'] svg {
-  color: var(--keeco-color-error);
-}
-.workspace-download-error h2 {
-  margin: 0;
-  font-size: var(--keeco-font-title);
 }
 .workspace-download-details dl {
   display: grid;
@@ -122,8 +111,7 @@
 .workspace-download-details .mobile-download-code {
   justify-self: center;
 }
-.workspace-download-details > button,
-.workspace-download-error button {
+.workspace-download-details > button {
   justify-self: end;
   min-width: 100px;
 }

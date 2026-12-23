@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/HealthReceipt';
+export { default } from '../../../../../libraries/devices/health/client/HealthReceipt';

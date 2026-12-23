@@ -1,4 +1,8 @@
-import { isLocalSkillPackage, type CapabilityOrigin } from '@keeco/contracts';
+import {
+  isLocalSkillPackage,
+  type CapabilityOrigin,
+  type ManagedMcpConnection
+} from '@keeco/contracts';
 import { capabilityHref } from './capabilities/capabilityNavigation';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { packageOrigin } from './capabilityOrigin';
@@ -15,7 +19,7 @@ export type CatalogInstall = {
   codeApproved?: boolean;
   localFilesRemovable?: boolean;
   standaloneMcp?: boolean;
-  memoryEndpoint?: string;
+  managedConnection?: ManagedMcpConnection;
   installation: {
     id: string;
     observedState: string;

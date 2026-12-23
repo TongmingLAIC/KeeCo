@@ -547,7 +547,7 @@
   max-width: 100%;
 }
 
-.mobile-switcher-footer .mobile-switcher-device > span {
+.mobile-switcher-footer .mobile-switcher-device > span:not(.session-device-icon) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

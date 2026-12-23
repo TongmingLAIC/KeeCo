@@ -257,6 +257,7 @@ it('keeps the memory write time visible after a correction advances the update t
       id: '01920612-1000-7000-8000-000000000002',
       kind: 'workflow',
       text: '更正后的内容',
+      sourceSessionId: null,
       revision: 2,
       createdAt: '2026-12-01T01:00:00Z',
       updatedAt: '2026-12-09T01:00:00Z'

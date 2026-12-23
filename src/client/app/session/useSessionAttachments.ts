@@ -12,6 +12,7 @@ import { getSessionGeneration } from '../../shared/api/session';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { AgentInputComposerAttachment } from '@keeco/components/advanced';
 import type { SessionAttachmentRef } from './types';
+import { attachmentReadFailure } from './sessionReadRecovery';
 import {
   loadSessionAttachmentRefs,
   saveSessionAttachmentRefs,
@@ -178,7 +179,7 @@ export function useSessionAttachments(
                   ? {
                       ...item,
                       state: 'error',
-                      error: error instanceof Error ? error.message : '上传失败'
+                      error: error instanceof Error ? error.message : '添加附件失败'
                     }
                   : item
               )
@@ -362,12 +363,12 @@ export function useSessionAttachments(
                 : item
             )
           );
-        } catch {
+        } catch (error) {
           if (!current()) return;
           setAttachments((current) =>
             current.map((item) =>
               item.localId === placeholder.localId
-                ? { ...item, state: 'error', error: '附件恢复失败' }
+                ? { ...item, state: 'error', error: attachmentReadFailure(error, '附件恢复失败') }
                 : item
             )
           );

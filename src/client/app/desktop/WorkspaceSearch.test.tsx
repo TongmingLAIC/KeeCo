@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { WorkspaceSearch } from './WorkspaceSearch';
-import { tenantMenu } from '../workspace/menu/fixtures.test-support';
+import { tenantMenu } from '../workspace/menu/test/fixtures';
 import { applicationCatalog } from '../../shared/applications/catalog';
 const api = vi.hoisted(() => ({
   query: vi.fn(),
@@ -107,7 +107,6 @@ beforeEach(() => {
   api.get.mockImplementation(async (path: string) => {
     if (path.endsWith('/packages')) return { packages: [] };
     if (path.endsWith('/installations')) return [];
-    if (path.endsWith('/capabilities')) return { catalog: true, import: false };
     throw new Error(path);
   });
 });
@@ -148,7 +147,8 @@ it('removes management search entries once a scope no longer supplies its instal
 });
 it('shows recent conversations with project context and opens the keyboard selection', async () => {
   const { close } = show();
-  await results().findByRole('option', { name: /发布计划/ });
+  const recent = await results().findByRole('option', { name: /发布计划/ });
+  expect(recent.querySelector('svg')).toBeNull();
   expect(api.query.mock.calls[0]?.[1]).toEqual({
     query: '',
     category: 'sessions',
@@ -397,7 +397,6 @@ function nativeCatalog() {
         { installation: { id: second.id, observedState: 'installed_disabled' }, revision },
         { installation: { id: 'old', observedState: 'tombstoned' }, revision }
       ];
-    if (path.endsWith('/capabilities')) return { catalog: true, import: false };
     throw new Error(path);
   });
   api.agents.mockResolvedValue({
@@ -439,7 +438,10 @@ it('searches native catalog contents and opens the installed skill revision from
   });
   expect(api.query).toHaveBeenCalledOnce();
   expect(api.query.mock.calls[0]?.[1]).toEqual({ category: 'sessions', query: '', limit: 1 });
-  expect(api.get).toHaveBeenCalledTimes(3);
+  expect(api.get.mock.calls.map(([path]) => path).sort()).toEqual([
+    '/api/v1/standard-plugins/installations',
+    '/api/v1/standard-plugins/packages'
+  ]);
 });
 
 it.each([

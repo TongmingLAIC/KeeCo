@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import './GoalCompletion.css';
 import type { SessionGoalCompletion } from '@keeco/contracts';
@@ -9,6 +10,7 @@ export function GoalCompletion({ completion }: { completion?: SessionGoalComplet
   return (
     <div className="sess-goal-completion">
       <p>{completion.report.summary}</p>
+      {completion.reviewDecisionId && <p>{interfaceCopy('会话模型已独立复核结果和证据。')}</p>}
       <Disclosure>
         <Disclosure.Summary>
           查看完成依据（{completion.report.criteria.length} 项）

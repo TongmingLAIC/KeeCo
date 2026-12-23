@@ -53,7 +53,7 @@ export function MobileAttachmentError({
       ) : (
         <SpectrumIcon name="file-unknown" size={48} />
       )}
-      <strong>{interfaceCopy('上传失败')}</strong>
+      <strong>{interfaceCopy('添加附件失败')}</strong>
       {item && (
         <span>
           {item.name} · {formatAttachmentSize(item.sizeBytes)}
@@ -104,7 +104,7 @@ export function MobileComposerAttachments({
         <MobileAttachmentError
           key={item.localId}
           item={item}
-          message={item.error || interfaceCopy('{{v0}} 上传失败', { v0: item.name })}
+          message={item.error || interfaceCopy('未能添加 {{v0}}', { v0: item.name })}
           onRetry={onReplace ? () => onReplace(item.localId) : undefined}
           onRemove={remove}
         />
@@ -120,7 +120,7 @@ export function MobileComposerAttachments({
         <span>
           <strong>{item.name}</strong>
           <small>
-            {item.state === 'uploading' ? interfaceCopy('正在上传') : fileLabel(item)} ·{' '}
+            {item.state === 'uploading' ? interfaceCopy('正在添加附件') : fileLabel(item)} ·{' '}
             {formatAttachmentSize(item.sizeBytes)}
           </small>
         </span>

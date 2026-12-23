@@ -1,7 +1,7 @@
 import { canRetainQueryData, queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCan } from '@keeco/shared/auth';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
 import { PlatformResourceFilters, PlatformResourceName } from './PlatformResourceControls';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';

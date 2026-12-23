@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import type { WorkflowNodeSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowNodeSpec } from '@keeco/contracts/graph-definition';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Empty, Modal, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';

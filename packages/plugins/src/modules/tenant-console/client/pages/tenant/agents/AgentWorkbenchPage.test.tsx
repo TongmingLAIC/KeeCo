@@ -8,11 +8,7 @@ import { AgentDebugConversationContext } from '@keeco/shared/pluginUI/agentDebug
 import { ApiError, selfModelsApi } from '@keeco/shared/api';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
-import type {
-  AgentSpec,
-  NativeNodeKind,
-  WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@keeco/contracts/graph-definition';
 import {
   createCatalogNode,
   createInitialAgentSpec,
@@ -449,7 +445,8 @@ vi.mock('@keeco/shared/hooks', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/agents/client/hooks/catalog', async () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/agents/client/hooks/catalog')>()),
   useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
@@ -815,7 +812,8 @@ vi.mock('@keeco/plugins/sessions/client/hooks/executions', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/skills/client/hooks/skills', async () => ({
+vi.mock('@keeco/plugins/skills/client/hooks/skills', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/skills/client/hooks/skills')>()),
   useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
@@ -998,7 +996,8 @@ vi.mock('@keeco/plugins/skills/client/hooks/skills', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/authoring/client/hooks/agentLifecycle')>()),
   useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
@@ -1379,7 +1378,7 @@ vi.mock('@keeco/plugins/authoring/client/agentWorkflow/canvas/WorkflowCanvas', (
   )
 }));
 
-function renderWorkbench(entry = '/tenant/agent/studio?tid=tenant-1&id=project-1') {
+async function renderWorkbench(entry = '/tenant/agent/studio?tid=tenant-1&id=project-1') {
   const router = createMemoryRouter(
     [
       {
@@ -1406,6 +1405,7 @@ function renderWorkbench(entry = '/tenant/agent/studio?tid=tenant-1&id=project-1
       </QueryClientProvider>
     </AntApp>
   );
+  if (!view.container.firstElementChild) await act(() => vi.dynamicImportSettled());
   return { ...view, router };
 }
 
@@ -1471,7 +1471,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('reinitializes local authoring state when switching from an agent to a workflow', async () => {
-    const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
+    const { router } = await renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
 
@@ -1502,7 +1502,7 @@ describe('AgentWorkbenchPage', () => {
       ]
     };
 
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(
       await screen.findByRole('button', {
@@ -1521,8 +1521,8 @@ describe('AgentWorkbenchPage', () => {
     });
   });
 
-  it('renders create-capable conversational studio without guided/canvas radio cards', () => {
-    renderWorkbench('/tenant/agent/studio?tid=tenant-1');
+  it('renders create-capable conversational studio without guided/canvas radio cards', async () => {
+    await renderWorkbench('/tenant/agent/studio?tid=tenant-1');
 
     const config = within(screen.getByRole('region', { name: '配置智能体' }));
     const showDebug = config.getByRole('button', { name: '调试' });
@@ -1560,7 +1560,9 @@ describe('AgentWorkbenchPage', () => {
   }, 30_000);
 
   it('opens a publish deep link using the captured model snapshot', async () => {
-    const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1&publish=1');
+    const { router } = await renderWorkbench(
+      '/tenant/agent/studio?tid=tenant-1&id=project-1&publish=1'
+    );
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
     await waitFor(() => expect(router.state.location.search).not.toContain('publish=1'));
@@ -1584,7 +1586,7 @@ describe('AgentWorkbenchPage', () => {
       return { id: 'agent-created', name: request.name, version: 1 };
     });
 
-    const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1');
+    const { router } = await renderWorkbench('/tenant/agent/studio?tid=tenant-1');
     fireEvent.change(screen.getByRole('textbox', { name: '名称' }), {
       target: { value: '新建可调试智能体' }
     });
@@ -1631,7 +1633,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('loads workflow, plugin, and skill picker data only after the matching picker opens', async () => {
-    renderWorkbench('/tenant/agent/studio?tid=tenant-1');
+    await renderWorkbench('/tenant/agent/studio?tid=tenant-1');
 
     expect(workflowsQueryOptions.mock.calls.every(([options]) => options?.enabled === false)).toBe(
       true
@@ -1685,7 +1687,7 @@ describe('AgentWorkbenchPage', () => {
     });
     draftQueryResult.data = buildDraftData(savedPluginSpec);
 
-    renderWorkbench();
+    await renderWorkbench();
 
     await waitFor(() =>
       expect(
@@ -1706,7 +1708,7 @@ describe('AgentWorkbenchPage', () => {
         version: draftQueryResult.data.version + 1
       };
     });
-    renderWorkbench();
+    await renderWorkbench();
 
     fireEvent.click(screen.getByRole('button', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('switch', { name: '沙箱安全运行' }));
@@ -1747,7 +1749,7 @@ describe('AgentWorkbenchPage', () => {
       spec: (variables as { spec: AgentSpec }).spec,
       version: draftQueryResult.data.version + 1
     }));
-    renderWorkbench();
+    await renderWorkbench();
     fireEvent.click(screen.getByRole('button', { name: '能力与权限' }));
     expect(
       screen.getByRole('switch', { name: '允许 A2A 发现与调用' }).getAttribute('aria-checked')
@@ -1760,8 +1762,8 @@ describe('AgentWorkbenchPage', () => {
     expect(request.spec.executionRequirements).toEqual(conversationalSpec.executionRequirements);
   });
 
-  it('defaults isomorphic drafts to the conversational builder', () => {
-    renderWorkbench();
+  it('defaults isomorphic drafts to the conversational builder', async () => {
+    await renderWorkbench();
 
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(screen.queryByText('调试预览')).toBeNull();
@@ -1798,7 +1800,7 @@ describe('AgentWorkbenchPage', () => {
       };
     });
 
-    renderWorkbench();
+    await renderWorkbench();
 
     const defaultModel = await screen.findByRole('combobox', { name: '对话模型' });
     fireEvent.mouseDown(defaultModel);
@@ -1829,12 +1831,12 @@ describe('AgentWorkbenchPage', () => {
     });
   });
 
-  it('opens an existing draft in shared conversation without preparing a debug runtime', () => {
+  it('opens an existing draft in shared conversation without preparing a debug runtime', async () => {
     const staleSpec = structuredClone(conversationalSpec);
     staleSpec.dependencyRequirements = [];
     draftQueryResult.data = buildDraftData(staleSpec);
 
-    renderWorkbench();
+    await renderWorkbench();
 
     expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(renderSessionConversation.mock.lastCall?.[0]).toMatchObject({
@@ -1844,8 +1846,8 @@ describe('AgentWorkbenchPage', () => {
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it('opens the workflow picker drawer from 添加工作流 instead of jumping to canvas', () => {
-    renderWorkbench();
+  it('opens the workflow picker drawer from 添加工作流 instead of jumping to canvas', async () => {
+    await renderWorkbench();
     fireEvent.click(screen.getByRole('button', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('button', { name: '添加工作流' }));
 
@@ -1860,7 +1862,7 @@ describe('AgentWorkbenchPage', () => {
   }, 15_000);
 
   it('forces the canvas workbench on /workflow?id=', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.getByRole('button', { name: '添加节点' }).getAttribute('aria-expanded')).toBe(
       'false'
@@ -1876,7 +1878,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('dismisses the desktop node catalog and preserves the action clicked outside', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
     const add = screen.getByRole('button', { name: '添加节点' });
     fireEvent.click(add);
     const panel = await screen.findByRole('dialog', { name: '节点组件' });
@@ -1908,7 +1910,7 @@ describe('AgentWorkbenchPage', () => {
   it('adds a clicked serial node without rewriting the control flow', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.getByRole('status', { name: '节点添加位置' }).textContent).toBe(
       '单击独立添加，不会自动连线；拖到连线上可直接插入'
@@ -1931,7 +1933,7 @@ describe('AgentWorkbenchPage', () => {
   it('adds a clicked branch node without inventing a join or any connections', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const originalControlFlow = screen.getByRole('status', { name: '控制流' }).textContent;
     fireEvent.click(screen.getByRole('button', { name: '模拟添加条件节点' }));
@@ -1948,7 +1950,7 @@ describe('AgentWorkbenchPage', () => {
   it('keeps explicit line insertion available for a complete branch block', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟在开始连线添加条件节点' }));
 
@@ -1967,7 +1969,7 @@ describe('AgentWorkbenchPage', () => {
   it('keeps palette placement detached after selecting a serial node', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.getByRole('status', { name: '节点添加位置' }).textContent).toBe(
       '单击独立添加，不会自动连线；拖到连线上可直接插入'
@@ -1988,7 +1990,7 @@ describe('AgentWorkbenchPage', () => {
   it('continues the serial chain from the exact output selected on the canvas', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟从提示词出口继续' }));
 
@@ -2008,7 +2010,7 @@ describe('AgentWorkbenchPage', () => {
   it('inserts into the exact line selected on the canvas', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟插入指定连线' }));
 
@@ -2024,7 +2026,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('keeps workflow validation separate from the legacy agent version flow', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '检查' }));
     expect(await screen.findByRole('dialog', { name: '校验结果' })).toBeTruthy();
@@ -2032,8 +2034,8 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('dialog', { name: '生成可发布版本' })).toBeNull();
   });
 
-  it('finds and reveals a node without leaving the canvas', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('finds and reveals a node without leaving the canvas', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '查找节点' }));
     const dialog = screen.getByRole('dialog', { name: '定位节点' });
@@ -2059,7 +2061,7 @@ describe('AgentWorkbenchPage', () => {
         version: workflowDraftQueryResult.data.version + 1
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
     const save = screen.getByRole('button', { name: '保存草稿' });
@@ -2094,7 +2096,7 @@ describe('AgentWorkbenchPage', () => {
         version: workflowDraftQueryResult.data.version + 1
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
@@ -2132,7 +2134,7 @@ describe('AgentWorkbenchPage', () => {
         version: workflowDraftQueryResult.data.version + 1
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟原生连线变更' }));
     await act(async () => {
@@ -2168,7 +2170,7 @@ describe('AgentWorkbenchPage', () => {
     workflowDraftQueryResult.data = buildDraftData(disconnectedSpec);
     mutation.isPending = true;
 
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.getByLabelText('画布只读状态').textContent).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: '模拟原生连线变更' }));
@@ -2199,7 +2201,7 @@ describe('AgentWorkbenchPage', () => {
         version: workflowDraftQueryResult.data.version + 1
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
     const save = screen.getByRole('button', { name: '保存草稿' });
@@ -2224,7 +2226,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('opens trial run with Ctrl/Cmd+Enter without hijacking node form input', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const trial = screen.getByRole('button', { name: '调试' });
     expect(trial.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter');
@@ -2248,7 +2250,7 @@ describe('AgentWorkbenchPage', () => {
         version: workflowDraftQueryResult.data.version + 1
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
     expect(screen.getByRole('button', { name: '版本与发布' })).toBeTruthy();
@@ -2262,7 +2264,7 @@ describe('AgentWorkbenchPage', () => {
     const invalidSpec = structuredClone(conversationalWorkflowSpec);
     invalidSpec.graph.nodes.push(structuredClone(invalidSpec.graph.nodes[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1&publish=1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1&publish=1');
 
     await waitFor(() => {
       expect(screen.getByText(/项待处理/)).toBeTruthy();
@@ -2274,8 +2276,8 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('dialog', { name: '连接运行智能体' })).toBeNull();
   });
 
-  it('restores the matching canvas editor snapshot when undoing and redoing', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('restores the matching canvas editor snapshot when undoing and redoing', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.getByRole('status', { name: '画布视口' }).textContent).toContain('"x":24');
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
@@ -2293,7 +2295,7 @@ describe('AgentWorkbenchPage', () => {
     invalidSpec.graph.nodes.push(structuredClone(invalidSpec.graph.nodes[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '检查' }));
     expect(await screen.findByRole('dialog', { name: '校验结果' })).toBeTruthy();
@@ -2310,7 +2312,7 @@ describe('AgentWorkbenchPage', () => {
     invalidSpec.graph.controlEdges.push(structuredClone(invalidSpec.graph.controlEdges[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const originalControlFlow = screen.getByRole('status', { name: '控制流' }).textContent;
     fireEvent.click(screen.getByRole('button', { name: '检查' }));
@@ -2338,7 +2340,7 @@ describe('AgentWorkbenchPage', () => {
     invalidSpec.graph.nodes.push(structuredClone(invalidSpec.graph.nodes[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const trial = screen.getByRole('button', { name: '调试' });
     expect(trial.hasAttribute('disabled')).toBe(false);
@@ -2357,7 +2359,7 @@ describe('AgentWorkbenchPage', () => {
     invalidSpec.graph.nodes.push(structuredClone(invalidSpec.graph.nodes[0]!));
     workflowDraftQueryResult.data = buildDraftData(invalidSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
 
@@ -2372,7 +2374,7 @@ describe('AgentWorkbenchPage', () => {
     subcanvasSpec.graph.nodes.push(loop);
     workflowDraftQueryResult.data = buildDraftData(subcanvasSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟选择子画布节点' }));
     fireEvent.click(await screen.findByRole('button', { name: '进入所选子画布' }));
@@ -2382,7 +2384,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('offers draft suggestions from the workflow header and layout from the canvas', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('button', { name: '自动整理节点' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '在 KeeCo 中优化' }));
@@ -2391,7 +2393,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('opens real workflow trial run as a docked panel while keeping the canvas visible', async () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '调试' }));
 
@@ -2416,7 +2418,7 @@ describe('AgentWorkbenchPage', () => {
         version: 1
       }
     ];
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '调试' }));
 
@@ -2424,16 +2426,16 @@ describe('AgentWorkbenchPage', () => {
     expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
   });
 
-  it('keeps node editing on canvas when the selection changes', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('keeps node editing on canvas when the selection changes', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '模拟选择节点' }));
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
   });
 
-  it('keeps canvas resources stable across selection-only rerenders', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('keeps canvas resources stable across selection-only rerenders', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const initialResources = observeCanvasResources.mock.calls.at(-1)?.[0];
     fireEvent.click(screen.getByRole('button', { name: '模拟选择节点' }));
@@ -2441,8 +2443,8 @@ describe('AgentWorkbenchPage', () => {
     expect(observeCanvasResources.mock.calls.at(-1)?.[0]).toBe(initialResources);
   });
 
-  it('wires node resource reload actions to their source queries', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('wires node resource reload actions to their source queries', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const resources = observeCanvasResources.mock.calls.at(-1)?.[0] as {
       onRetryModels?: () => void;
@@ -2459,7 +2461,7 @@ describe('AgentWorkbenchPage', () => {
   });
 
   it('redirects /workflow without id to the workflow-list creation modal', async () => {
-    const { router } = renderWorkbench('/tenant/workflow?tid=tenant-1');
+    const { router } = await renderWorkbench('/tenant/workflow?tid=tenant-1');
 
     await waitFor(() => {
       expect(router.state.location.pathname + router.state.location.search).toBe(
@@ -2472,7 +2474,7 @@ describe('AgentWorkbenchPage', () => {
   it('keeps non-isomorphic agent drafts in studio instead of rewriting the route', async () => {
     draftQueryResult.data = buildDraftData(customAgentSpec);
     projectQueryResult.data = { id: 'project-1', name: '自定义智能体', version: 1 };
-    renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '调试' }));
@@ -2480,11 +2482,11 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
   }, 15_000);
 
-  it('keeps legacy named drafts on workspace canvas without a full-width warning block', () => {
+  it('keeps legacy named drafts on workspace canvas without a full-width warning block', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     workflowDraftQueryResult.data.spec.metadata.name = '工作流主记录名称';
     projectQueryResult.data = { id: 'project-1', name: '工作流主记录名称', version: 1 };
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(
       (screen.getByRole('textbox', { name: '画布工作流名称' }) as HTMLInputElement).value
@@ -2496,8 +2498,8 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('button', { name: '返回会话式配置' })).toBeNull();
   });
 
-  it('keeps edits to the workflow goal in the draft and undoes a whole edit', () => {
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+  it('keeps edits to the workflow goal in the draft and undoes a whole edit', async () => {
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '编辑目标' }));
     const goal = screen.getByRole('textbox', { name: '工作流目标' });
@@ -2527,7 +2529,7 @@ describe('AgentWorkbenchPage', () => {
         version: 8
       };
     });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     const nameInput = screen.getByRole('textbox', {
       name: '画布工作流名称'
@@ -2555,7 +2557,7 @@ describe('AgentWorkbenchPage', () => {
     updateEditorError = new Error(
       'Required Agent lifecycle field is missing: editor document fields.'
     );
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟视口变更' }));
     await act(async () => {
@@ -2575,7 +2577,7 @@ describe('AgentWorkbenchPage', () => {
   it('lets the author retry a failed layout save without moving the canvas again', async () => {
     vi.useFakeTimers();
     updateEditorError = new Error('画布布局暂时无法保存');
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟视口变更' }));
     await act(async () => {
@@ -2622,7 +2624,7 @@ describe('AgentWorkbenchPage', () => {
       return { data: remoteDraft };
     });
     editorQueryResult.refetch.mockResolvedValueOnce({ data: editorQueryResult.data });
-    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+    await renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     fireEvent.click(screen.getByRole('button', { name: '模拟节点表单变更' }));
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 import { accountConnectionCard } from '@keeco/contracts';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 const accountId = '019f5aa0-1234-7000-8000-123456789abc';
@@ -16,6 +17,30 @@ const mount = () =>
   );
 beforeEach(() => {
   request.mockReset();
+});
+
+it('reuses an existing connection to the packaged site without starting a new authorization', async () => {
+  const origin = 'https://enterprise.example.test';
+  request.mockResolvedValue({
+    mode: 'local',
+    connections: [
+      { id: 'existing', baseUrl: origin, accountId, state: 'connected', availability: 'available' }
+    ]
+  });
+  render(
+    <AuthContext.Provider
+      value={{ user: { kind: 'local-owner', defaultEnterpriseOrigin: origin } } as AuthContextValue}
+    >
+      <QueryClientProvider client={new QueryClient()}>
+        <ProfileUnifiedConnection />
+      </QueryClientProvider>
+    </AuthContext.Provider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '连接企业' }));
+  await screen.findByText('账号已连接');
+  fireEvent.click(screen.getByRole('button', { name: '使用已有邀请' }));
+  expect(screen.getByRole('textbox', { name: '连接码或企业邀请' })).toBeTruthy();
+  expect(request.mock.calls.every(([path]) => path === '/api/v1/account/connection')).toBe(true);
 });
 
 it('previews the Web-issued invitation and connects only after confirmation in the app', async () => {

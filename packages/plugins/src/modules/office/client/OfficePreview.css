@@ -28,6 +28,20 @@
   user-select: none;
 }
 
+.sess-tab-document > .office-preview-dock {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
+.sess-tab-document > .sess-document-sync {
+  --keeco-notice-bottom: var(--keeco-space-12);
+  font-size: var(--keeco-font-label);
+}
+.sess-tab-document .office-preview-surface {
+  height: 100%;
+}
+
 .office-conversation-review {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -598,4 +612,123 @@
 .office-proposal-feedback small {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
+}
+
+.sess-document-references {
+  margin-left: 12px;
+  width: 100%;
+  min-width: 0;
+  font-size: var(--keeco-font-caption);
+}
+.sess-document-reference-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--sess-muted);
+  font-size: var(--keeco-font-caption);
+  padding: 0 2px 6px;
+}
+.sess-document-reference-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sess-document-reference-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+}
+.sess-document-reference-row.is-active {
+  background: color-mix(in srgb, var(--app-primary, #3264d6) 4%, transparent);
+}
+.sess-document-reference-row .sess-document-source-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  height: 24px;
+}
+.sess-document-source-chip[data-format='docx'] svg {
+  color: #4b78b8;
+}
+.sess-document-source-chip[data-format='xlsx'] svg {
+  color: #308165;
+}
+.sess-document-source-chip[data-format='pptx'] svg {
+  color: #bb793b;
+}
+.sess-document-source-chip[data-format='pdf'] svg {
+  color: #b65f67;
+}
+.sess-document-reference-idea {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 0;
+  color: var(--sess-text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sess-document-reference-idea p {
+  margin: 0;
+}
+.sess-document-reference-idea > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sess-muted);
+}
+.sess-document-source-preview {
+  display: grid;
+  gap: var(--keeco-space-2);
+  max-width: min(300px, calc(100vw - 48px));
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+.sess-document-source-preview strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sess-composer-wrap > .office-conversation-review {
+  margin: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.sess-document-reference-group-note {
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--ant-color-primary, #8961d0);
+}
+.sess-document-reference-group-note small {
+  color: var(--ant-color-text-secondary, #71717a);
+  font-size: var(--keeco-font-caption);
+}
+.sess-document-reference-group-note p {
+  margin: 3px 0 0;
+  font-size: var(--keeco-font-caption);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.sess-artifact-glyph[data-kind='word'] {
+  background: #ebf2fd;
+  color: #2f63c4;
+}
+.sess-artifact-glyph[data-kind='sheet'] {
+  background: #e9f6ef;
+  color: #22825a;
+}
+.sess-artifact-glyph[data-kind='slides'] {
+  background: #fdf1e6;
+  color: #c36a14;
 }

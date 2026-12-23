@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 /** A UI descriptor only. Neither a module URL nor a resource authorization. */
@@ -25,6 +25,11 @@ export interface SessionWorkspaceContribution {
   render: () => ReactNode;
 }
 
+export type WorkspaceFile =
+  { documentId: string; name: string } | { attachmentId: string; name: string; mediaType: string };
+export type FileReady = (file: WorkspaceFile) => Promise<boolean>;
+export const WorkspaceFileReady = createContext<FileReady | undefined>(undefined);
+
 export function readPluginWorkspaceTab(input: unknown): PluginWorkspaceTab | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return;
   const value = input as Record<string, unknown>;
@@ -46,10 +51,12 @@ export function readPluginWorkspaceTab(input: unknown): PluginWorkspaceTab | und
 export function PluginWorkspaceSurface({
   tab,
   contributions,
+  onFileReady,
   unavailable
 }: {
   tab: PluginWorkspaceTab;
   contributions: readonly SessionWorkspaceContribution[];
+  onFileReady?: FileReady;
   unavailable?: ReactNode;
 }) {
   const matches = contributions.filter(
@@ -58,5 +65,9 @@ export function PluginWorkspaceSurface({
   // Ambiguous or missing bindings must never execute another plugin's view.
   if (tab.version !== 1 || matches.length !== 1)
     return unavailable ?? <div role="status">{interfaceCopy('视图暂不可用')}</div>;
-  return matches[0].render();
+  return (
+    <WorkspaceFileReady.Provider value={onFileReady}>
+      {matches[0].render()}
+    </WorkspaceFileReady.Provider>
+  );
 }

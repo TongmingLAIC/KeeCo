@@ -21,7 +21,7 @@ import {
   type RepositoryProvider
 } from '@keeco/contracts';
 import { RepositoryCloneControls, RepositoryCloneJobs } from './RepositoryCloneControls';
-import { ConnectServiceForm } from '@keeco/plugins/connections/client/ConnectServiceForm';
+import { ConnectServiceForm } from '@keeco/shared/pluginUI/workspaceConnections';
 import { RepositoryVersions } from './RepositoryVersions';
 import { RepositoryPullList } from './RepositoryPullList';
 import { RepositoryPushControls, useRepositoryPushCapability } from './RepositoryPushControls';

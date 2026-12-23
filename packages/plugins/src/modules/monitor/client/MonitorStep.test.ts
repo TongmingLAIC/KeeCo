@@ -14,7 +14,7 @@ function metaFor(step: MonitorStep): string {
     steps: [step]
   };
   const [entry] = sequence([page], runId);
-  return stepMeta(entry!);
+  return stepMeta(entry!) ?? '';
 }
 
 describe('stepMeta', () => {

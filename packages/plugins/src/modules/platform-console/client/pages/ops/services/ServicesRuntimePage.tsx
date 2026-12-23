@@ -16,7 +16,7 @@ import {
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import {
   usePlatformServiceMonitor,
   useServiceMetricsRange,

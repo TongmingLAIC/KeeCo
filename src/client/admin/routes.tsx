@@ -1,4 +1,5 @@
-import { lazy, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ComponentType } from 'react';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { Link, matchRoutes, useLocation, useRoutes, type RouteObject } from 'react-router-dom';
 import type { PluginClientModule } from '@keeco/contracts';
 import { Button, ContentState } from '@keeco/components/basic';
@@ -9,9 +10,14 @@ import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { consoleMounts } from '../app/plugins/consoleMounts';
 import { loadConsoleClient, type ConsoleClient } from '../app/plugins/consoleClient';
 
-const ForbiddenPage = lazy(
-  () => import('@keeco/plugins/console-ui/client/pages/forbidden/ForbiddenPage')
-);
+const ForbiddenPage =
+  optionalContribution<ComponentType>(
+    'management.denied',
+    import.meta.glob(
+      '../../../packages/plugins/src/modules/**/client/contributions/management.denied.ts',
+      { eager: true, import: 'default' }
+    )
+  ) ?? (() => <ContentState layout="fill" tone="warning" title={interfaceCopy('无权访问')} />);
 
 type InstalledRoutes = ReturnType<ConsoleClient['createRoutes']>;
 

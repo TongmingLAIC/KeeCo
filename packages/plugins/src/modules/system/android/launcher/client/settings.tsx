@@ -4,8 +4,8 @@ import {
   mobileDraftDestinations,
   type MobileDraftDestination
 } from '@keeco/contracts/mobile-device';
-import { handoffOutcome } from '../../../../system-shared/client/deviceHandoff';
-import { launcherLabels } from '../../../../system-shared/client/launcher';
+import { handoffOutcome } from '../../../../../libraries/devices/client/deviceHandoff';
+import { launcherLabels } from './launcher';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   Action,
@@ -14,8 +14,8 @@ import {
   Facts,
   Note,
   type DeviceSettingsProps
-} from '../../../../system-shared/client/DeviceControls';
-import { useLauncher } from '../../../../system-shared/client/useLauncher';
+} from '../../../../../libraries/devices/client/DeviceControls';
+import { useLauncher } from '../../../../../libraries/devices/launcher/client/useLauncher';
 
 const locations = {
   'shortcut.pin': '桌面快捷方式',

@@ -4,7 +4,8 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, Settings2, TriangleAlert } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useAgentExecutionResult } from '@keeco/plugins/sessions/client/hooks/executions';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import { Button, ContentState } from '@keeco/components/basic';
 import { QueryState } from '@keeco/components/basic';
 import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
@@ -169,9 +170,18 @@ export function AutomationRunDetail({
   );
 }
 
-export function AutomationResult({ run }: { run: AutomationRunRecord }) {
+type AutomationResultViewProps = { run: AutomationRunRecord };
+export const AutomationResult = optionalSurface<ExecutionHooks, AutomationResultViewProps>(
+  SessionExecutions,
+  AutomationResultView
+);
+
+function AutomationResultView({
+  provided: SessionExecutions,
+  run
+}: AutomationResultViewProps & { provided: ExecutionHooks }) {
   useInterfaceLanguage();
-  const result = useAgentExecutionResult(run.executionId);
+  const result = SessionExecutions.useAgentExecutionResult(run.executionId);
   return (
     <QueryState
       isLoading={result.isLoading}

@@ -1,5 +1,5 @@
-import { type Reviews, plain } from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/sms';
+import { type Reviews, plain } from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/sms/client/review';
 export default {
   ...common,
   'mms.read': {

@@ -5,6 +5,7 @@ import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetCellTextAlign,
   sheetColumnName,
+  sheetCellBorder,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -455,20 +456,7 @@ export function OfficeSheetPrintPreview({
                   : format.vertical === 'top'
                     ? 'top'
                     : 'bottom',
-              border:
-                format.border === 'thin'
-                  ? '1px solid #000'
-                  : format.border === 'medium'
-                    ? '2px solid #000'
-                    : format.border === 'thick'
-                      ? '3px solid #000'
-                      : format.border === 'double'
-                        ? '3px double #000'
-                        : format.border === 'dashed'
-                          ? '1px dashed #000'
-                          : format.border === 'dotted'
-                            ? '1px dotted #000'
-                            : undefined
+              ...sheetCellBorder(format, 'black')
             }}
           >
             {format.textRotation ? (

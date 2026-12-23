@@ -2,7 +2,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { FeishuPhoneAuthorization } from './FeishuPhoneAuthorization';
 import { Modal } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { GenericConnectionDialog } from '@keeco/plugins/connections/client/GenericConnectionDialog';
+import { GenericConnectionDialog } from '@keeco/shared/pluginUI/connectionAuthorization';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
 // Installation binds an identity; business scopes require their own explicit grant.

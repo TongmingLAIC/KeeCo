@@ -3,16 +3,17 @@ import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { HomePanelOwner } from '@keeco/client-ui';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { homePanelScope, useHomePanels, type HomePanel } from '@keeco/shared/pluginUI/homePanels';
+import { favoriteOwnsPanel, type HomeFavorite } from '@keeco/shared/systemAppearance/homeFavorites';
 import { useHomeDisplayMode } from '@keeco/shared/systemAppearance/homeDisplayMode';
 
 /** Favorited plugin panels, in that order, each in the shared home frame. */
 export function HomePanels({
-  selection,
+  favorites,
   subjectId,
   active = true
 }: {
-  selection: readonly string[];
-  subjectId?: string;
+  favorites: readonly HomeFavorite[];
+  subjectId: string | undefined;
   active?: boolean;
 }) {
   useInterfaceLanguage();
@@ -21,11 +22,12 @@ export function HomePanels({
     () => ({ scopeKey: homePanelScope(subjectId), active }),
     [subjectId, active]
   );
-  const offered = new Map(useHomePanels(owner).map((panel) => [panel.id, panel]));
-  const chosen = selection.flatMap((id) => {
-    const panel = offered.get(id);
-    return panel ? [panel] : [];
-  });
+  const offered = useHomePanels(owner);
+  const chosen = [
+    ...new Set(
+      favorites.flatMap((favorite) => offered.filter((panel) => favoriteOwnsPanel(favorite, panel)))
+    )
+  ];
   if (!chosen.length) return null;
   return (
     <div className={`home-panels home-panels-${mode}`}>

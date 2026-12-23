@@ -1,9 +1,9 @@
 import { settingsEntryState } from '../settings/settingsNavigation';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
+import { contributionEntries, optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
+import type { ComponentType } from 'react';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
@@ -38,11 +38,34 @@ import './UserTaskDefaultsSettings.css';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { MobileAboutSettings } from '../settings/MobileAboutSettings';
 import { TabletAppUpdate } from '../settings/MobileAppUpdate';
+import { ReleaseHistory } from '../settings/ReleaseHistory';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
+import { WebUpdateActions } from '../components/ClientUpdates';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
-const permissionOptions = agentPermissionOptions.map((option) => ({
+const preferenceSections = contributionEntries<{
+  title: string;
+  id: string;
+  Content: ComponentType<{ subjectId?: string | undefined }>;
+}>(
+  'settings.preferences',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/settings.preferences.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const permissionOptions = (
+  optionalContribution<
+    ReadonlyArray<{ value: CollaborationPermissionMode; label: string; hint: string }>
+  >(
+    'settings.approvalModes',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/settings.approvalModes.ts',
+      { eager: true, import: 'default' }
+    )
+  ) ?? []
+).map((option) => ({
   value: option.value,
   get label() {
     return interfaceCopy(option.label);
@@ -243,32 +266,34 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
 
               {show('preferences') && (
                 <>
-                  <AppearanceRow id="settings-task-preferences" title={interfaceCopy('执行权限')}>
-                    <Select
-                      aria-label={interfaceCopy('执行权限')}
-                      value={defaults.permission}
-                      options={permissionOptions.map((option) => ({
-                        ...option,
-                        label: interfaceCopy(option.label),
-                        hint: interfaceCopy(option.hint)
-                      }))}
-                      aria-description={
-                        permissionOptions.find((option) => option.value === defaults.permission)
-                          ?.hint
-                      }
-                      optionRender={({ data }) => (
-                        <>
-                          {data.label}
-                          <small className="settings-permission-hint">{data.hint}</small>
-                        </>
-                      )}
-                      onChange={(permission: CollaborationPermissionMode) => {
-                        if (permission === 'full_access') setConfirmFullAccess(true);
-                        else persist({ permission });
-                      }}
-                      {...appearanceSelectProps}
-                    />
-                  </AppearanceRow>
+                  {permissionOptions.length > 0 && (
+                    <AppearanceRow id="settings-task-preferences" title={interfaceCopy('执行权限')}>
+                      <Select
+                        aria-label={interfaceCopy('执行权限')}
+                        value={defaults.permission}
+                        options={permissionOptions.map((option) => ({
+                          ...option,
+                          label: interfaceCopy(option.label),
+                          hint: interfaceCopy(option.hint)
+                        }))}
+                        aria-description={
+                          permissionOptions.find((option) => option.value === defaults.permission)
+                            ?.hint
+                        }
+                        optionRender={({ data }) => (
+                          <>
+                            {data.label}
+                            <small className="settings-permission-hint">{data.hint}</small>
+                          </>
+                        )}
+                        onChange={(permission: CollaborationPermissionMode) => {
+                          if (permission === 'full_access') setConfirmFullAccess(true);
+                          else persist({ permission });
+                        }}
+                        {...appearanceSelectProps}
+                      />
+                    </AppearanceRow>
+                  )}
                   <AppearanceRow
                     title={interfaceCopy('推理强度')}
                     description={interfaceCopy('用于新任务，需模型支持')}
@@ -316,13 +341,18 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
             </div>
           </SettingsSection>
         )}
-        {(show('general') || show('preferences')) && (
-          <SettingsSection title={interfaceCopy('文档')} className="general-settings-card">
-            <div id="settings-document-operations">
-              <DocumentOperationSettings subjectId={authSubjectId(user)} />
-            </div>
-          </SettingsSection>
-        )}
+        {(show('general') || show('preferences')) &&
+          preferenceSections.map(({ owner, value: { title, id, Content } }) => (
+            <SettingsSection
+              key={owner}
+              title={interfaceCopy(title)}
+              className="general-settings-card"
+            >
+              <div id={id}>
+                <Content subjectId={authSubjectId(user)} />
+              </div>
+            </SettingsSection>
+          ))}
         {!nativeMobile && (
           <>
             {section === 'voice' && (
@@ -417,12 +447,16 @@ function AboutSettingsPanel() {
         ) : hostCapability('mobileRuntime') ? (
           <TabletAppUpdate />
         ) : (
-          <span className="about-settings-update-value">
-            {appVersion
-              ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
-              : interfaceCopy('版本信息暂不可用')}
-          </span>
+          <>
+            <span className="about-settings-update-value">
+              {appVersion
+                ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
+                : interfaceCopy('版本信息暂不可用')}
+            </span>
+            <WebUpdateActions />
+          </>
         )}
+        {hostCapability('applicationDownloads') && <ReleaseHistory />}
       </section>
       {!hostCapability('mobileRuntime') && (
         <div className="about-settings-resources">

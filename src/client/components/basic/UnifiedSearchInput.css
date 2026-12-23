@@ -44,6 +44,9 @@
   padding: 0;
   font-size: var(--keeco-font-content);
   caret-color: var(--keeco-color-primary);
+  &:focus-visible {
+    outline: none;
+  }
 }
 .tm-search-input-embedded::placeholder,
 .tm-search-input-embedded input::placeholder {

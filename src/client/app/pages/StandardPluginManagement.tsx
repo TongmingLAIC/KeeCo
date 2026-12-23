@@ -1,4 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
@@ -18,8 +19,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RotateCw, Trash2 } from 'lucide-react';
-import { useContext, useId, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Fragment, useId, useState, type ReactNode } from 'react';
+import { PluginVersionSection } from '@keeco/components/advanced/market/PluginVersionSection';
+import { PluginCatalogStatus } from './PluginCatalogStatus';
+import { pluginControlFailed } from './pluginEnablement';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError, apiProblemCode } from '../../shared/api/errors';
 import { useAuth } from '../../shared/auth';
@@ -28,10 +31,12 @@ import {
   standardPluginActionFailure,
   standardPluginFailure
 } from '../plugins/catalog/standardFailure';
-import { ClientPluginFailuresContext } from '../plugins/clientStatus';
+import { PluginDependencyStatus } from './PluginDependencyStatus';
+import { useInstallationOptions } from './standardPluginPackages';
 import {
   refreshPluginInstallations,
   removablePlugin,
+  upgradePluginInstallation,
   revokePluginInstallation
 } from './pluginInstallationActions';
 import { RevokeMcpApproval } from './RevokeMcpApproval';
@@ -59,38 +64,25 @@ export function useManagedInstallation(
   installationId?: string,
   digest?: string
 ) {
-  const { user } = useAuth();
-  const key = ['standard-plugin-management', authSubjectId(user), user?.tenantId, packageKey];
   return useQuery({
-    enabled: Boolean(packageKey),
-    queryKey: key,
-    queryFn: async ({ signal }) => {
-      const installations = await apiGet<Snapshot[]>('/api/v1/standard-plugins/installations', {
-        signal
-      });
-      return {
-        installations: installations.filter(
-          (row) =>
-            row.revision.packageKey === packageKey &&
-            row.installation.observedState !== 'tombstoned'
-        )
-      };
-    },
-    select: (result) => ({
-      installations: result.installations.filter(
+    ...useInstallationOptions(null, !!packageKey),
+    select: (rows): { installations: Snapshot[] } => ({
+      installations: rows.filter(
         (row) =>
+          row.revision.packageKey === packageKey &&
           (!installationId || row.installation.id === installationId) &&
           (!digest || row.revision.digest === digest)
       )
     }),
     refetchInterval: (query) =>
       query.state.status !== 'error' &&
-      query.state.data?.installations.some((row) =>
-        ['activating', 'releasing'].includes(row.control?.phase ?? '')
+      query.state.data?.some(
+        (row) =>
+          row.revision.packageKey === packageKey &&
+          ['activating', 'releasing'].includes(row.control?.phase ?? '')
       )
         ? 1500
-        : false,
-    retry: false
+        : false
   });
 }
 
@@ -98,6 +90,7 @@ export function useManagedInstallation(
 export function StandardPluginManagement({
   packageKey,
   packageId,
+  builtinTarget,
   updateAvailable = false,
   installationId,
   componentId,
@@ -107,7 +100,7 @@ export function StandardPluginManagement({
   connectionPresentation,
   enablePrompt,
   unavailableDigest,
-  headerActions,
+  catalog,
   showConnectionEditors = true,
   hideRemove = false,
   hideToggle = false,
@@ -115,6 +108,7 @@ export function StandardPluginManagement({
 }: {
   packageKey: string;
   packageId?: string | undefined;
+  builtinTarget?: { key: string; digest: string };
   updateAvailable?: boolean;
   installationId?: string;
   componentId?: string;
@@ -124,7 +118,15 @@ export function StandardPluginManagement({
   connectionPresentation?: CatalogConnectionPresentation | undefined;
   enablePrompt?: { title: string; label: string; description: string } | undefined;
   unavailableDigest?: string;
-  headerActions?: HTMLElement | null;
+  catalog?: {
+    version: string | null;
+    digest: string;
+    status: ReactNode;
+    actionFailure?: { message: string; installationId?: string } | undefined;
+    onActionFailure: (issue?: { message: string; installationId: string }) => void;
+    onBusyChange: (busy: boolean) => void;
+    busy: boolean;
+  };
   showConnectionEditors?: boolean;
   /** The capability pages and settings list own the enable switch. */
   hideToggle?: boolean;
@@ -134,7 +136,6 @@ export function StandardPluginManagement({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { user } = useAuth();
-  const clientFailures = useContext(ClientPluginFailuresContext);
   const client = useQueryClient();
   const key = ['standard-plugin-management', authSubjectId(user), user?.tenantId, packageKey];
   const state = useManagedInstallation(packageKey, installationId, digest);
@@ -153,8 +154,12 @@ export function StandardPluginManagement({
     ),
     retry: false
   });
-  const [error, setError] = useState<{ id: string; message: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState<{ installationId: string; message: string }>();
+  const error = catalog ? catalog.actionFailure : localError;
+  const setError = catalog?.onActionFailure ?? setLocalError;
+  const [acting, setActing] = useState(false);
+  const setBusy = catalog?.onBusyChange ?? setActing;
+  const busy = acting || !!catalog?.busy;
   const refresh = () =>
     refreshPluginInstallations(client, key, connectionPresentation?.refreshKeys);
   const action = async (
@@ -164,16 +169,21 @@ export function StandardPluginManagement({
   ) => {
     if (busy || state.isError) return;
     if (
-      (kind === 'disable' || kind === 'revoke') &&
+      (kind === 'disable' || kind === 'revoke' || kind === 'upgrade') &&
       row.installation.observedState !== 'installed_disabled' &&
       !(await confirmModelServiceRemoval(row.revision.components))
     )
       return;
     setBusy(true);
-    setError(null);
+    setError(undefined);
     try {
       if (kind === 'revoke') {
         await revokePluginInstallation(row, removeLocalFiles);
+        return;
+      }
+      if (kind === 'upgrade') {
+        const target = builtinTarget ?? (packageId && { packageId, digest: catalog?.digest });
+        if (target) await upgradePluginInstallation(row, target);
         return;
       }
       const approveCode =
@@ -193,14 +203,16 @@ export function StandardPluginManagement({
         `${path}/${kind === 'reconnect' ? 'recover' : kind}`,
         {
           expectedControlVersion: row.installation.controlVersion,
-          ...(approveCode ? { approvedDigest: row.revision.digest } : {}),
-          ...(kind === 'upgrade' ? { targetPackageId: packageId } : {})
+          ...(approveCode ? { approvedDigest: row.revision.digest } : {})
         }
       );
       if (kind === 'reconnect' && updated.observedState === 'installed_disabled')
         await apiCommand(`${path}/enable`, { expectedControlVersion: updated.controlVersion });
     } catch (cause) {
-      setError({ id: row.installation.id, message: standardPluginActionFailure(cause) });
+      setError({
+        installationId: row.installation.id,
+        message: standardPluginActionFailure(cause)
+      });
       if (kind === 'revoke') throw cause;
     } finally {
       try {
@@ -210,8 +222,7 @@ export function StandardPluginManagement({
       }
     }
   };
-  const inHeader = headerActions !== undefined;
-  if (state.isPending && inHeader) return null;
+  if (state.isPending && catalog) return null;
   if (state.isPending) return <ContentState busy title={interfaceCopy('正在读取插件安装…')} />;
   if (state.isError && !state.data)
     return <LoadFailure title={interfaceCopy('无法读取插件管理。')} onRetry={state.refetch} />;
@@ -229,13 +240,20 @@ export function StandardPluginManagement({
         )}
       </StatusNotice>
     );
-  const Container = inHeader ? 'div' : 'section';
+  const approvalStatus = !approvals.isEnabled ? null : approvals.isError ? (
+    <LoadFailure title={interfaceCopy('无法读取连接配置')} onRetry={approvals.refetch} />
+  ) : approvals.isPending ? (
+    <ContentState busy title={interfaceCopy('正在读取连接配置…')} />
+  ) : null;
+  const Container = catalog ? Fragment : 'section';
   return (
     <Container
-      className={inHeader ? 'plugin-install-feedback' : 'standard-plugin-management'}
-      aria-label={inHeader ? undefined : interfaceCopy('插件安装管理')}
+      {...(!catalog && {
+        className: 'standard-plugin-management',
+        'aria-label': interfaceCopy('插件安装管理')
+      })}
     >
-      {!inHeader &&
+      {!catalog &&
         !enablePrompt &&
         !connectionPresentation &&
         !connectionOnly &&
@@ -266,13 +284,14 @@ export function StandardPluginManagement({
           {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}
         </StatusNotice>
       )}
+      {!connectionPresentation && approvalStatus}
       {state.data.installations
         .filter((row) => row.installation.observedState !== 'tombstoned')
-        .map((row) => {
+        .map((row, index) => {
           const active = ['active', 'partially_active'].includes(row.installation.observedState);
           const transitioning = !!row.control && row.control.phase !== 'idle';
-          const failed =
-            !!row.control && ['activation_failed', 'release_failed'].includes(row.control.phase);
+          const failed = pluginControlFailed(row.control?.phase);
+          const needsRecovery = row.installation.observedState === 'failed' || failed;
           // A completed disable retains the previous activation receipts for recovery and audit.
           const componentFailures =
             row.installation.observedState === 'installed_disabled' && row.control?.phase === 'idle'
@@ -301,12 +320,16 @@ export function StandardPluginManagement({
             row.revision.components[0]?.descriptor.config?.url
               ? interfaceCopy('未能连接 MCP 服务。请检查网络和 JSON 中的服务地址后重试。')
               : standardPluginFailure(reason);
+          const actionFailure = (
+            error?.installationId ? error.installationId === row.installation.id : index === 0
+          )
+            ? error?.message
+            : undefined;
           const failure =
-            error?.id === row.installation.id
-              ? error.message
-              : row.installation.lastError && !componentFailures.length
-                ? describeFailure(row.installation.lastError)
-                : null;
+            actionFailure ||
+            (row.installation.lastError && !componentFailures.length
+              ? describeFailure(row.installation.lastError)
+              : null);
           const currentApproval = (component: Component) =>
             approvals.data?.data.find(
               (grant) =>
@@ -315,18 +338,8 @@ export function StandardPluginManagement({
                 grant.packageDigest === row.revision.digest
             );
           const editor = (component: Component, compact = false, readOnly = false) => {
+            if (!approvals.isSuccess) return connectionPresentation ? approvalStatus : null;
             const approval = currentApproval(component);
-            if (approvals.isError)
-              return (
-                <LoadFailure
-                  title={interfaceCopy('无法读取连接配置')}
-                  onRetry={approvals.refetch}
-                />
-              );
-            if (approvals.isPending)
-              return (
-                <ContentState busy title={interfaceCopy('正在读取连接配置…')} key={component.id} />
-              );
             return (
               <McpApprovalForm
                 key={`${row.revision.digest}:${component.id}:${approval?.revision ?? 0}`}
@@ -335,7 +348,7 @@ export function StandardPluginManagement({
                 approval={approval}
                 changed={async () => {
                   await refresh();
-                  setError((current) => (current?.id === row.installation.id ? null : current));
+                  if (actionFailure) setError(undefined);
                 }}
                 compact={compact}
                 connectionOnly={connectionOnly}
@@ -364,19 +377,25 @@ export function StandardPluginManagement({
               />
             ),
             busy: busy || state.isError,
-            actionError: error?.id === row.installation.id ? error.message : undefined,
+            actionError: actionFailure,
             act: (kind) => action(row, kind)
           });
-          if (connectionView) return connectionView;
+          if (connectionView)
+            return (
+              <Fragment key={row.installation.id}>
+                <PluginDependencyStatus row={row} />
+                {connectionView}
+              </Fragment>
+            );
           const removeLabel = interfaceCopy(
-            connectionOnly ? '移除 MCP 服务' : inHeader ? '卸载' : '移除安装'
+            connectionOnly ? '移除 MCP 服务' : catalog ? '卸载' : '移除安装'
           );
           const remove = !hideRemove && removablePlugin(row) && (
             <PluginUninstallConfirmation
               localFilesRemovable={Boolean(row.localFilesRemovable)}
               variant="outlined"
-              icon={inHeader ? <Trash2 size={16} aria-hidden /> : undefined}
-              aria-label={inHeader ? removeLabel : undefined}
+              icon={catalog ? <Trash2 size={16} aria-hidden /> : undefined}
+              aria-label={catalog ? removeLabel : undefined}
               className={connectionOnly ? 'mcp-remove-connector-button' : undefined}
               title={active ? interfaceCopy('请先停用插件，再卸载。') : removeLabel}
               disabled={busy || state.isError || active || transitioning}
@@ -388,7 +407,7 @@ export function StandardPluginManagement({
               describeError={(error) => standardPluginActionFailure(error)}
               onConfirm={(removeLocalFiles) => action(row, 'revoke', removeLocalFiles)}
             >
-              {inHeader ? undefined : removeLabel}
+              {catalog ? undefined : removeLabel}
             </PluginUninstallConfirmation>
           );
           const prompt =
@@ -410,7 +429,7 @@ export function StandardPluginManagement({
               </PluginConnectionSection>
             ) : null;
           const toggle =
-            hideToggle || prompt ? null : (
+            hideToggle || prompt || (catalog && needsRecovery) ? null : (
               <Switch
                 aria-label={interfaceCopy(connectionOnly ? '连接' : '启用插件')}
                 checked={active}
@@ -425,6 +444,25 @@ export function StandardPluginManagement({
                 onChange={(enabled) => void action(row, enabled ? 'enable' : 'disable')}
               />
             );
+          const different = catalog && row.revision.digest !== catalog.digest;
+          const sameVersion =
+            different &&
+            !updateAvailable &&
+            catalog.version &&
+            catalog.version === row.revision.originalVersion;
+          const canSwitchVersion = builtinTarget
+            ? row.revision.digest !== builtinTarget.digest &&
+              row.revision.components.some((component) => component.kind === 'bundle-host')
+            : packageId && packageId !== row.installation.packageId && (!catalog || different);
+          const upgradeLabel = interfaceCopy(
+            updateAvailable ? '更新' : sameVersion ? '更换安装包' : '切换到此版本'
+          );
+          const upgradeDisabled =
+            busy ||
+            state.isError ||
+            transitioning ||
+            (!active && row.installation.observedState !== 'installed_disabled') ||
+            (!!unavailableDigest && unavailableDigest === catalog?.digest);
           const controls = (
             <>
               {registrySettings ? (
@@ -443,7 +481,7 @@ export function StandardPluginManagement({
               ) : (
                 toggle
               )}
-              {(row.installation.observedState === 'failed' || transitioning) && (
+              {(needsRecovery || (!catalog && transitioning)) && (
                 <Button
                   variant="outlined"
                   icon={<RotateCw size={16} aria-hidden />}
@@ -455,20 +493,38 @@ export function StandardPluginManagement({
                   )}
                 </Button>
               )}
-              {!row.managedRevisionDigest &&
-                packageId &&
-                packageId !== row.installation.packageId && (
-                  <>
-                    <Button
-                      variant="outlined"
-                      icon={<Download size={16} aria-hidden />}
-                      disabled={busy || state.isError || active || transitioning}
-                      onClick={() => void action(row, 'upgrade')}
-                    >
-                      {interfaceCopy(updateAvailable ? '更新' : '切换到此版本')}
-                    </Button>
-                  </>
-                )}
+              {canSwitchVersion &&
+                !(catalog && (needsRecovery || transitioning)) &&
+                (active && catalog ? (
+                  <ConfirmActionButton
+                    key={JSON.stringify([
+                      row.installation.id,
+                      row.installation.controlVersion,
+                      catalog.digest
+                    ])}
+                    variant="outlined"
+                    danger={false}
+                    icon={<Download size={16} aria-hidden />}
+                    disabled={upgradeDisabled}
+                    confirmTitle={interfaceCopy('更换安装包并重新启用？')}
+                    confirmContent={interfaceCopy(
+                      '插件会暂时停用。更换完成后，KeeCo 会尝试启用新安装包。'
+                    )}
+                    confirmLabel={interfaceCopy('更换并启用')}
+                    onConfirm={() => action(row, 'upgrade')}
+                  >
+                    {upgradeLabel}
+                  </ConfirmActionButton>
+                ) : (
+                  <Button
+                    variant="outlined"
+                    icon={<Download size={16} aria-hidden />}
+                    disabled={upgradeDisabled || active}
+                    onClick={() => void action(row, 'upgrade')}
+                  >
+                    {upgradeLabel}
+                  </Button>
+                ))}
               {registrySettings && !connectionOnly && (
                 <SettingsSection className="mcp-settings-section" title={interfaceCopy('安装信息')}>
                   <dl className="plugin-connection-facts">
@@ -494,7 +550,7 @@ export function StandardPluginManagement({
                   {remove}
                 </section>
               ) : (
-                (!inHeader || !active) && remove
+                (!catalog || !active) && remove
               )}
             </>
           );
@@ -503,40 +559,28 @@ export function StandardPluginManagement({
             row.revision.components
               .filter((c) => c.kind === 'mcp-server' && (!componentId || c.id === componentId))
               .map((component) => editor(component));
-          return (
-            <article key={row.installation.id}>
-              {prompt}
-              {!inHeader && !enablePrompt && !connectionOnly && !registrySettings && (
-                <p>
-                  {interfaceCopy('安装版本：')}
-                  {row.revision.originalVersion ?? interfaceCopy('未声明版本')} ·{' '}
-                  {pluginStatusLabels[row.installation.observedState] ??
-                    interfaceCopy('状态待确认')}
-                </p>
-              )}
-              {failed && !reconnect && (
+          const feedback = (
+            <>
+              {needsRecovery && !reconnect && (
                 <p>
                   {interfaceCopy(
                     connectionOnly
                       ? '重试会清理未完成的操作，之后可重新连接。'
-                      : '恢复安装会清理未完成的操作，不会自动启用插件。'
+                      : canSwitchVersion && catalog
+                        ? '恢复安装会清理未完成的操作。恢复后插件会保持停用，可更换安装包。'
+                        : '恢复安装会清理未完成的操作，不会自动启用插件。'
                   )}
                 </p>
               )}
-              {!row.managedRevisionDigest &&
-                packageId &&
-                packageId !== row.installation.packageId &&
-                active && <p>{interfaceCopy('切换版本前请先停用，再核对新版本的连接设置。')}</p>}
+              {!catalog && canSwitchVersion && active && !needsRecovery && (
+                <p>{interfaceCopy('切换版本前请先停用，再核对新版本的连接设置。')}</p>
+              )}
               {failure && (
                 <StatusNotice as="p" tone="error" role="alert">
                   {failure}
                 </StatusNotice>
               )}
-              {clientFailures.has(row.installation.id) && (
-                <StatusNotice as="p" tone="error" role="alert">
-                  {interfaceCopy('此插件的界面未能加载。请刷新页面重试；宿主功能的状态单独显示。')}
-                </StatusNotice>
-              )}
+              <PluginDependencyStatus row={row} />
               {componentFailures
                 .filter((item) => describeFailure(item.failure!) !== failure)
                 .map((item) => (
@@ -554,19 +598,71 @@ export function StandardPluginManagement({
                     {describeFailure(item.failure!)}
                   </StatusNotice>
                 ))}
+            </>
+          );
+          if (catalog) {
+            const multiple = state.data.installations.length > 1;
+            const status = needsRecovery ? (
+              <PluginCatalogStatus state="failed" label={interfaceCopy('安装需要恢复')} />
+            ) : transitioning ? (
+              <PluginCatalogStatus state={row.installation.observedState} />
+            ) : sameVersion ? (
+              <PluginCatalogStatus state="other-version" label={interfaceCopy('安装包有变化')} />
+            ) : multiple ? (
+              <PluginCatalogStatus
+                state={
+                  different
+                    ? updateAvailable
+                      ? 'update-available'
+                      : 'other-version'
+                    : row.installation.observedState
+                }
+              />
+            ) : (
+              catalog.status
+            );
+            if (
+              !status &&
+              !different &&
+              !toggle &&
+              !remove &&
+              !failure &&
+              !componentFailures.length &&
+              !transitioning
+            )
+              return (
+                <Fragment key={row.installation.id}>
+                  {prompt}
+                  {feedback}
+                </Fragment>
+              );
+            return (
+              <PluginVersionSection
+                key={row.installation.id}
+                version={catalog.version}
+                installedVersion={row.revision.originalVersion}
+                status={status}
+                actions={controls}
+              >
+                {prompt}
+                {feedback}
+              </PluginVersionSection>
+            );
+          }
+          return (
+            <article key={row.installation.id}>
+              {prompt}
+              {!enablePrompt && !connectionOnly && !registrySettings && (
+                <p>
+                  {interfaceCopy('安装版本：')}
+                  {row.revision.originalVersion ?? interfaceCopy('未声明版本')} ·{' '}
+                  {pluginStatusLabels[row.installation.observedState] ??
+                    interfaceCopy('状态待确认')}
+                </p>
+              )}
+              {feedback}
               {connectionOnly && connectionEditors}
-              {inHeader
-                ? headerActions &&
-                  createPortal(
-                    <div className="plugin-header-install-actions">
-                      {state.data.installations.length > 1 && (
-                        <span>{row.revision.originalVersion ?? interfaceCopy('未声明版本')}</span>
-                      )}
-                      {controls}
-                    </div>,
-                    headerActions
-                  )
-                : controls}
+              {controls}
               {!connectionOnly && connectionEditors}
             </article>
           );

@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/notifications';
+export { default } from '../../../../../libraries/devices/notifications/client/failures';

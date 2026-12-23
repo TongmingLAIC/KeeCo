@@ -22,12 +22,19 @@ export const skillHubApi = {
       '/api/v1/skills/hub/public/search',
       { query, page }
     ),
-  previewPublic: (url: string) =>
-    apiCommand<{ data: SkillHubAcquisitionView[] }>('/api/v1/skills/hub/public/preview', { url }),
+  previewPublic: (url: string, signal?: AbortSignal) =>
+    apiCommand<{ data: SkillHubAcquisitionPreview[] }>(
+      '/api/v1/skills/hub/public/preview',
+      { url },
+      { signal }
+    ),
   checkUpdates: () =>
     apiCommand<{ data: SkillHubUpdate[] }>('/api/v1/skills/hub/updates/check', {}),
   uninstall: (skillId: string) =>
-    apiCommand('/api/v1/skills/hub/installed/' + encoded(skillId) + '/uninstall', {}),
+    apiCommand<{ data: { uninstalled: boolean } }>(
+      '/api/v1/skills/hub/installed/' + encoded(skillId) + '/uninstall',
+      {}
+    ),
   listSources: () => apiGet<{ data: SkillHubSourceView[] }>('/api/v1/skills/hub/sources'),
   search: (input: SkillHubSearchInput) =>
     apiCommand<{ data: SkillHubSearchPage }>('/api/v1/skills/hub/search', {

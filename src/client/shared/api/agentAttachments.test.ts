@@ -49,7 +49,8 @@ describe('agent attachment API', () => {
     );
     const file = new File(['# Brief'], 'brief.md', { type: 'text/markdown' });
 
-    const result = await uploadAgentAttachment(file);
+    const signal = new AbortController().signal;
+    const result = await uploadAgentAttachment(file, signal);
 
     expect(result.id).toBe('attachment-1');
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -57,6 +58,7 @@ describe('agent attachment API', () => {
       '/api/self/v1/agent-attachments'
     );
     expect(init.method).toBe('POST');
+    expect(init.signal).toBe(signal);
     expect(init.body).toBeInstanceOf(FormData);
     const uploadedFile = (init.body as FormData).get('file') as File;
     expect(uploadedFile.name).toBe(file.name);

@@ -1,6 +1,6 @@
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
-import { FeishuChannelPermissions } from '@keeco/plugins/feishu/client';
+import { FeishuChannelPermissions } from '@keeco/shared/pluginUI/integrationPermissions';
 import { EnterpriseResult } from './EnterpriseResult';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useContext, useEffect, useState } from 'react';

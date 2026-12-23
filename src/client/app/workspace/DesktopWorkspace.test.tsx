@@ -1,4 +1,6 @@
 import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
+import { UISurfaceProvider, type UISurfaceRegistry } from '@keeco/shared/pluginUI';
+import { registerFilePanel } from '@keeco/shared/test/filePanel';
 import { App as ComponentsApp, ContentState } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applicationCatalog } from '../../shared/applications/catalog';
@@ -23,7 +25,7 @@ import DesktopWorkspace from './DesktopWorkspace';
 import SessionLayout from '../session/SessionLayout';
 import { useSharedSessionLayout, type SessionLayoutContext } from '../session/SessionLayoutContext';
 import { applicationForLocation } from './applications';
-import { tenantMenu, testRegistry } from './menu/fixtures.test-support';
+import { tenantMenu, testRegistry } from './menu/test/fixtures';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
@@ -45,7 +47,11 @@ vi.mock('@keeco/shared/auth/useManagementScopes', () => ({
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
 }));
-vi.mock('../session/RemoteSessionNavigation', () => ({ RemoteSessionNavigation: () => null }));
+vi.mock('../plugins/sessionPeers', () => ({
+  sessionPeers: { Navigation: () => null },
+  peerDirectory: {},
+  usePeerSessionDirectory: () => ({ available: true, data: { groups: [] } })
+}));
 
 vi.mock('@keeco/plugins/documents/client/api/office', () => ({
   fetchOfficeCapabilities: async () => ({
@@ -167,7 +173,11 @@ function HomeRoute() {
   );
 }
 const queryClients: QueryClient[] = [];
-function setup(initial = '/', settingsRoutes?: RouteObject[]) {
+function setup(
+  initial = '/',
+  settingsRoutes?: RouteObject[],
+  registry: UISurfaceRegistry | null = null
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(['app-store', 'account:account', 'updates'], { itemIds: [] });
   queryClients.push(queryClient);
@@ -219,7 +229,9 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
   render(
     <QueryClientProvider client={queryClient}>
       <ComponentsApp>
-        <RouterProvider router={router} />
+        <UISurfaceProvider value={registry}>
+          <RouterProvider router={router} />
+        </UISurfaceProvider>
       </ComponentsApp>
     </QueryClientProvider>
   );
@@ -238,6 +250,28 @@ afterEach(() => {
   state.appearance = { style: 'web', compact: false };
   state.emptyHistory = false;
   state.historyStartup = undefined;
+});
+
+it('offers an available desktop download in the main navigation utilities', async () => {
+  const state = { phase: 'available', version: '1.2.0', currentVersion: '1.1.0', percent: 0 };
+  const downloadUpdate = vi.fn(async () => ({ ...state, phase: 'downloading' }));
+  vi.stubGlobal('keecoHost', {
+    version: 1,
+    getStatus: vi.fn(async () => null),
+    onStatus: () => () => {},
+    getUpdate: async () => state,
+    onUpdate: () => () => {},
+    downloadUpdate
+  });
+  try {
+    setup();
+    const rail = within(await screen.findByRole('navigation', { name: '主导航' }));
+    fireEvent.click(await rail.findByRole('button', { name: '下载更新' }));
+    expect(downloadUpdate).toHaveBeenCalledOnce();
+    expect(await rail.findByRole('button', { name: '下载中 0%' })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('keeps the home draft editable while history loads independently', async () => {
@@ -361,6 +395,11 @@ describe('unified application shell', () => {
     expect(shell?.querySelector('.sess-history')).toBe(
       await screen.findByRole('navigation', { name: '会话历史' })
     );
+    const rail = within(screen.getByRole('navigation', { name: '主导航' }));
+    expect(rail.getByRole('button', { name: '搜索全部内容' }).nextElementSibling).toBe(
+      rail.getByRole('button', { name: /设备.*在线/ })
+    );
+    expect(shell?.querySelector('.sess-history .session-device-picker')).toBeNull();
     expect(shell?.querySelector('.sess-main .unified-surface-content')?.contains(home)).toBe(true);
   });
 
@@ -594,15 +633,16 @@ describe('unified application shell', () => {
     expect(within(rail).getByRole('button', { name: '收起会话侧栏' })).toBeTruthy();
   });
 
-  it('closes pushed navigation when switching applications', async () => {
+  it('closes pushed navigation when switching applications from the device menu', async () => {
     state.appearance = { style: 'android', compact: true };
-    setup('/session/one');
+    setup('/session/one?device=computer');
     fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
     const sidebar = screen.getByRole('complementary', { name: '主导航' });
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(sidebar).getByRole('link', { name: '文件' }));
-    await screen.findByLabelText('文件草稿');
+    fireEvent.click(within(sidebar).getByRole('button', { name: '应用菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
+    await screen.findByLabelText('设置草稿');
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
@@ -683,7 +723,7 @@ describe('unified application shell', () => {
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
-  it('returns from projects to the phone session list even after opening a conversation', async () => {
+  it('returns from projects to the phone homepage even after opening a conversation', async () => {
     state.appearance = { style: 'ios', compact: true };
     await desktopHomeRoute.preload();
     const router = setup('/?homeView=grouped');
@@ -700,11 +740,11 @@ describe('unified application shell', () => {
     const sidebar = within(screen.getByRole('complementary', { name: '主导航' }));
     fireEvent.click(sidebar.getByRole('link', { name: '主页' }));
     await screen.findByRole('textbox', { name: '首页草稿' });
-    expect(router.state.location.search).toBe('?homeView=grouped');
+    expect(router.state.location.pathname + router.state.location.search).toBe('/');
     expect(screen.queryByRole('complementary', { name: '主导航' })).toBeNull();
   });
 
-  it('restores retained surfaces and drafts through the mobile menu', async () => {
+  it('restores retained drafts through the phone session list and back navigation', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
     fireEvent.change(await screen.findByLabelText('会话草稿'), {
@@ -726,10 +766,10 @@ describe('unified application shell', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
-    fireEvent.click(within(open()).getByRole('link', { name: '主页' }));
+    fireEvent.click(await within(open()).findByRole('link', { name: '已有会话' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/session/one'));
     expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('会话里的草稿');
-    fireEvent.click(within(open()).getByRole('link', { name: '文件' }));
+    await act(() => router.navigate(-1));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
   });
@@ -760,7 +800,7 @@ describe('unified application shell', () => {
   });
 
   it('restores file and knowledge locations independently from the rail', async () => {
-    const router = setup('/files?id=first');
+    const router = setup('/files?id=first', undefined, registerFilePanel('templates').registry);
     await screen.findByLabelText('文件草稿');
     const categories = screen.getByRole('navigation', { name: '文件位置' });
     const rail = within(screen.getByRole('navigation', { name: '主导航' }));
@@ -800,10 +840,9 @@ describe('unified application shell', () => {
     expect(within(categories).queryByRole('link', { name: '全部' })).toBeNull();
     fireEvent.click(templates);
     await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
-    expect(
-      within(categories).getByRole('link', { name: '模板' }).getAttribute('aria-current')
-    ).toBe('page');
-    expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
+    const allTemplates = within(categories).getByRole('link', { name: '全部模板' });
+    expect(allTemplates.getAttribute('aria-current')).toBe('page');
+    expect(allTemplates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
       true
     );
     expect(browser.getByLabelText('文件地址').textContent).toBe('/files?section=templates');

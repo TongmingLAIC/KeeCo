@@ -11,7 +11,6 @@ import type {
   AgentExecutionResultView,
   AgentExecutionView,
   AnswerWorkflowQuestionRequest,
-  ApiError,
   DecideWorkflowHumanTaskRequest,
   ExecutionPluginCatalogView,
   ResolveUnknownWorkflowEffectRequest,
@@ -27,10 +26,17 @@ import type {
   WorkflowHumanTaskView,
   WorkflowWaitSubscriptionView
 } from '@keeco/shared/api';
-import { agentExecutionsApi } from '@keeco/plugins/agents/client/api/endpoints';
-import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
+import type { AgentExecutions, WorkflowExecutions } from '@keeco/shared/pluginUI/executionServices';
+import { ApiError } from '@keeco/shared/api/errors';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
+
+const agentExecutions = () => optionalWorkspaceService<AgentExecutions>('agent.executions');
+const workflowExecutions = () =>
+  optionalWorkspaceService<WorkflowExecutions>('workflow.executions');
+const unavailable = () => Promise.reject(new ApiError(404, interfaceCopy('当前入口不可用。')));
 
 /** These executions never change again; a poll that observed one can stop. */
 const TERMINAL_EXECUTION_STATUS = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);
@@ -61,7 +67,7 @@ export function useRuntimeExecutions(
 ) {
   return useQuery<WorkflowExecutionView[], ApiError>({
     queryKey: queryKeys.runtimeExecutions.list(params),
-    queryFn: async () => (await runtimeExecutionsApi.list(params)).items,
+    queryFn: async () => (await (workflowExecutions()?.list(params) ?? unavailable())).items,
     // Discovery surface: keep the cadence while any visible run is live.
     refetchInterval: (query) => {
       if (query.state.error && !retryableExecutionRead(query.state.error)) return false;
@@ -83,7 +89,8 @@ export function useRuntimeExecutionPages(params?: {
   const query = useInfiniteQuery({
     queryKey: [...queryKeys.runtimeExecutions.list(params), 'pages'],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => runtimeExecutionsApi.list({ ...params, cursor: pageParam }),
+    queryFn: ({ pageParam }) =>
+      workflowExecutions()?.list({ ...params, cursor: pageParam }) ?? unavailable(),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     // History grows on explicit request; do not poll every previously loaded page.
     refetchInterval: (current) =>
@@ -112,7 +119,7 @@ export function useRuntimeExecution(
 ) {
   return useQuery<WorkflowExecutionView, ApiError>({
     queryKey: queryKeys.runtimeExecutions.detail(executionId ?? 'unresolved'),
-    queryFn: () => runtimeExecutionsApi.get(executionId ?? ''),
+    queryFn: () => workflowExecutions()?.get(executionId ?? '') ?? unavailable(),
     refetchInterval: (query) => executionRefetchInterval(query, 1_000),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
@@ -125,7 +132,7 @@ export function useRuntimeExecutionResult(
 ) {
   return useQuery<WorkflowExecutionResultView, ApiError>({
     queryKey: queryKeys.runtimeExecutions.result(executionId ?? 'unresolved'),
-    queryFn: () => runtimeExecutionsApi.getResult(executionId ?? ''),
+    queryFn: () => workflowExecutions()?.getResult(executionId ?? '') ?? unavailable(),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });
@@ -137,7 +144,7 @@ export function useTriggerRuntimeExecution(
   const qc = useQueryClient();
   return useMutation<WorkflowExecutionView, ApiError, TriggerWorkflowExecutionRequest>({
     ...options,
-    mutationFn: (body) => runtimeExecutionsApi.trigger(body),
+    mutationFn: (body) => workflowExecutions()?.trigger(body) ?? unavailable(),
     onSuccess: (...args) => {
       qc.setQueryData(queryKeys.runtimeExecutions.detail(args[0].id), args[0]);
       qc.invalidateQueries({ queryKey: queryKeys.runtimeExecutions.all });
@@ -161,7 +168,7 @@ export function useCancelRuntimeExecution(
   >({
     ...options,
     mutationFn: ({ executionId, expectedVersion }) =>
-      runtimeExecutionsApi.cancel(executionId, expectedVersion),
+      workflowExecutions()?.cancel(executionId, expectedVersion) ?? unavailable(),
     onSuccess: (...args) => {
       qc.setQueryData(queryKeys.runtimeExecutions.detail(args[0].id), args[0]);
       qc.invalidateQueries({
@@ -179,7 +186,7 @@ export function useRuntimeExecutionObservation(
 ) {
   return useQuery<WorkflowExecutionObservationView, ApiError>({
     queryKey: queryKeys.runtimeExecutions.observation(executionId ?? 'unresolved'),
-    queryFn: () => runtimeExecutionsApi.getObservation(executionId ?? ''),
+    queryFn: () => workflowExecutions()?.getObservation(executionId ?? '') ?? unavailable(),
     // The observation embeds its execution, so terminal detection works
     // without reading another query's cache.
     refetchInterval: (query) =>
@@ -203,7 +210,10 @@ export function useUnknownEffectResolutionCandidate(
       effectId ?? 'unresolved'
     ),
     queryFn: () =>
-      runtimeExecutionsApi.getUnknownEffectResolutionCandidate(executionId ?? '', effectId ?? ''),
+      workflowExecutions()?.getUnknownEffectResolutionCandidate(
+        executionId ?? '',
+        effectId ?? ''
+      ) ?? unavailable(),
     ...options,
     enabled: Boolean(executionId && effectId) && (options?.enabled ?? true)
   });
@@ -224,7 +234,7 @@ export function useResolveUnknownEffect(
   >({
     ...options,
     mutationFn: ({ executionId, body }) =>
-      runtimeExecutionsApi.resolveUnknownEffect(executionId, body),
+      workflowExecutions()?.resolveUnknownEffect(executionId, body) ?? unavailable(),
     onSuccess: (...args) => {
       const { executionId } = args[1];
       qc.invalidateQueries({
@@ -245,7 +255,7 @@ export function useAgentExecution(
 ) {
   return useQuery<AgentExecutionView, ApiError>({
     queryKey: queryKeys.agentExecutions.detail(executionId ?? 'unresolved'),
-    queryFn: () => agentExecutionsApi.get(executionId ?? ''),
+    queryFn: () => agentExecutions()?.get(executionId ?? '') ?? unavailable(),
     refetchInterval: (query) => executionRefetchInterval(query, 1_000),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
@@ -258,7 +268,7 @@ export function useAgentExecutionPlugins(
 ) {
   return useQuery<ExecutionPluginCatalogView, ApiError>({
     queryKey: queryKeys.agentExecutions.plugins(executionId ?? 'unresolved'),
-    queryFn: () => agentExecutionsApi.getPlugins(executionId ?? ''),
+    queryFn: () => agentExecutions()?.getPlugins(executionId ?? '') ?? unavailable(),
     staleTime: 30_000,
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
@@ -271,7 +281,7 @@ export function useReviseAgentExecutionPlugins(
   const qc = useQueryClient();
   return useMutation<ExecutionPluginCatalogView, ApiError, ReviseExecutionPluginsRequest>({
     ...options,
-    mutationFn: (body) => agentExecutionsApi.revisePlugins(body),
+    mutationFn: (body) => agentExecutions()?.revisePlugins(body) ?? unavailable(),
     onSuccess: (...args) => {
       const body = args[1];
       qc.setQueryData(queryKeys.agentExecutions.plugins(body.executionId), args[0]);
@@ -293,7 +303,7 @@ export function useTriggerAgentExecution(
   const qc = useQueryClient();
   return useMutation<AgentExecutionView, ApiError, TriggerAgentExecutionRequest>({
     ...options,
-    mutationFn: (body) => agentExecutionsApi.trigger(body),
+    mutationFn: (body) => agentExecutions()?.trigger(body) ?? unavailable(),
     onSuccess: (...args) => {
       qc.setQueryData(queryKeys.agentExecutions.detail(args[0].id), args[0]);
       qc.invalidateQueries({ queryKey: queryKeys.agentExecutions.all });
@@ -308,7 +318,7 @@ export function useAgentExecutionResult(
 ) {
   return useQuery<AgentExecutionResultView, ApiError>({
     queryKey: queryKeys.agentExecutions.result(executionId ?? 'unresolved'),
-    queryFn: () => agentExecutionsApi.getResult(executionId ?? ''),
+    queryFn: () => agentExecutions()?.getResult(executionId ?? '') ?? unavailable(),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });
@@ -320,7 +330,7 @@ export function useAgentExecutionObservation(
 ) {
   return useQuery<AgentExecutionObservationView, ApiError>({
     queryKey: queryKeys.agentExecutions.observation(executionId ?? 'unresolved'),
-    queryFn: () => agentExecutionsApi.getObservation(executionId ?? ''),
+    queryFn: () => agentExecutions()?.getObservation(executionId ?? '') ?? unavailable(),
     refetchInterval: (query) =>
       executionRefetchInterval(
         { state: { ...query.state, data: query.state.data?.execution } },
@@ -346,7 +356,7 @@ export function useCancelAgentExecution(
   >({
     ...options,
     mutationFn: ({ executionId, expectedVersion }) =>
-      agentExecutionsApi.cancel(executionId, expectedVersion),
+      agentExecutions()?.cancel(executionId, expectedVersion) ?? unavailable(),
     onSuccess: (...args) => {
       qc.setQueryData(queryKeys.agentExecutions.detail(args[0].id), args[0]);
       qc.invalidateQueries({
@@ -371,7 +381,8 @@ export function useSignalRuntimeExecution(
     { executionId: string; body: SignalWorkflowExecutionRequest }
   >({
     ...options,
-    mutationFn: ({ executionId, body }) => runtimeExecutionsApi.signal(executionId, body),
+    mutationFn: ({ executionId, body }) =>
+      workflowExecutions()?.signal(executionId, body) ?? unavailable(),
     onSuccess: (...args) => {
       const wait = args[0];
       const observationKey = queryKeys.runtimeExecutions.observation(wait.executionId);
@@ -407,7 +418,8 @@ export function useAnswerRuntimeWorkflowQuestion(
     { executionId: string; body: AnswerWorkflowQuestionRequest }
   >({
     ...options,
-    mutationFn: ({ executionId, body }) => runtimeExecutionsApi.answerQuestion(executionId, body),
+    mutationFn: ({ executionId, body }) =>
+      workflowExecutions()?.answerQuestion(executionId, body) ?? unavailable(),
     onSuccess: (...args) => {
       const wait = args[0];
       const observationKey = queryKeys.runtimeExecutions.observation(wait.executionId);
@@ -443,7 +455,8 @@ export function useDecideRuntimeHumanTask(
     { humanTaskId: string; body: DecideWorkflowHumanTaskRequest }
   >({
     ...options,
-    mutationFn: ({ humanTaskId, body }) => runtimeExecutionsApi.decideHumanTask(humanTaskId, body),
+    mutationFn: ({ humanTaskId, body }) =>
+      workflowExecutions()?.decideHumanTask(humanTaskId, body) ?? unavailable(),
     onSuccess: (...args) => {
       const humanTask = args[0];
       const observationKey = queryKeys.runtimeExecutions.observation(humanTask.executionId);

@@ -3,7 +3,6 @@
 @import '@keeco/components/advanced/auth/LoginPage.css';
 
 @import './shells/AppFoundation.css';
-@import '@keeco/plugins/external-agents/client/CodingAgentPage.css';
 @import './shells/AppWorkspace.css';
 @import './pages/UsagePage.css';
 @import './pages/AgentPage.css';

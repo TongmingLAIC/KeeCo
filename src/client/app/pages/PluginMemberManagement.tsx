@@ -16,6 +16,7 @@ import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { pluginMemberViewKey, PluginMemberViewsContext } from '@keeco/shared/pluginUI/members';
 import { usePluginClients } from '../plugins/clientActivation';
+import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { useQueryClient } from '@tanstack/react-query';
 import { useContext, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -347,9 +348,9 @@ export function PluginMemberManagement({
                 setEnabling(true);
                 setEnableError('');
                 void setPluginEnabled(describeInstall(install, pkg.hostRequirement), enabled)
-                  .then(() =>
+                  .finally(() =>
                     Promise.all([
-                      client.invalidateQueries({ queryKey: ['plugin-installations'] }),
+                      refreshUIPlugins(client),
                       client.invalidateQueries({ queryKey: installedSkillCatalogKey })
                     ])
                   )

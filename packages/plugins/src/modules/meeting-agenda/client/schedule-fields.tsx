@@ -3,6 +3,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { AgendaRepeatRule } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, DateTimePicker, Input, Select, TextArea } from '@keeco/components/basic';
+import { reminderLabel } from './schedule-format';
 
 export interface ScheduleDraft {
   title: string;
@@ -295,14 +296,6 @@ export function scheduleParticipants(value: string) {
         .filter(Boolean)
     )
   ];
-}
-
-export function reminderLabel(value: number | null | undefined) {
-  if (value === null) return interfaceCopy('不提醒');
-  const minutes = value ?? 5;
-  if (minutes === 0) return interfaceCopy('日程开始时');
-  if (minutes === 1440) return interfaceCopy('提前 1 天');
-  return interfaceCopy('提前 {{count}} 分钟', { count: minutes });
 }
 
 const repeatFrequencies = ['daily', 'weekly', 'monthly'] as const;

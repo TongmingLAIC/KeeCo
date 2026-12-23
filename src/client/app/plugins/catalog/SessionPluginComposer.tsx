@@ -17,18 +17,19 @@ import {
   type SessionPluginSelection
 } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { authoringIdentity } from './authoringIdentity';
-import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
+import { catalogCommand } from './catalogCommands';
+import { catalogOperation } from './sessionPluginOperation';
 import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiCommand } from '../../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
-import { knowledgeSelectionEditor } from '@keeco/plugins/knowledge-subscription/client';
+import { catalogSelectionEditor } from './selectionContributions';
+import { isSessionPluginChoice, isSessionPluginVisible } from './sessionAvailability';
 import { PluginDocumentation } from './PluginDocumentation';
 import { EnterpriseResourceMark } from '../../../components/basic/EnterpriseResourceMark';
 import { PluginConfigEditor } from '../../../components/advanced/PluginConfigEditor';
 import './sessionPluginComposer.css';
-import './authoringPlugin.css';
+import './commandPlugin.css';
 
 /** One composition editor for every AgentInputComposer entrypoint. */
 export function SessionPluginComposer({
@@ -83,7 +84,7 @@ export function SessionPluginComposer({
   };
   const find = (value: SessionPluginSelection) => items.find((item) => matches(item, value));
   const add = (item: ExecutionPluginCatalogItemView) => {
-    if (!item.selectable || !item.selection) return;
+    if (!isSessionPluginChoice(item)) return;
     setFailure(undefined);
     const next = [...draft];
     const visiting = new Set<string>();
@@ -129,12 +130,14 @@ export function SessionPluginComposer({
     }
   };
   const search = query.trim().toLocaleLowerCase();
-  const visible = items.filter((item) =>
-    [item.name, item.summary, authoringIdentity(item.cordisDocument?.product)?.command]
-      .filter(Boolean)
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(search)
+  const visible = items.filter(
+    (item) =>
+      isSessionPluginVisible(item) &&
+      [item.name, item.summary, catalogCommand(item.cordisDocument?.product)?.command]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(search)
   );
   return (
     <Modal
@@ -186,7 +189,7 @@ export function SessionPluginComposer({
             {visible.map((item) => {
               const chosen = draft.some((value) => matches(item, value));
               const product = item.cordisDocument?.product;
-              const identity = authoringIdentity(product);
+              const identity = catalogCommand(product);
               const usage =
                 product?.publisherOrigin === 'third-party' ? product.documentation : undefined;
               return (
@@ -199,9 +202,7 @@ export function SessionPluginComposer({
                   />
                   <div className="session-plugin-composer__row-body">
                     <strong>{item.name}</strong>
-                    {identity && (
-                      <code className="authoring-plugin-command">{identity.command}</code>
-                    )}
+                    {identity && <code className="catalog-command">{identity.command}</code>}
                     <p>{item.summary}</p>
                     {item.documentationFiles?.length || usage ? (
                       <Disclosure>
@@ -214,7 +215,6 @@ export function SessionPluginComposer({
                         />
                       </Disclosure>
                     ) : null}
-                    {!item.selectable ? <small>{item.statusDetail}</small> : null}
                   </div>
                   <EnterpriseResourceMark
                     enterprise={
@@ -228,7 +228,7 @@ export function SessionPluginComposer({
                     <IconButton
                       label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
                       icon={chosen ? <Check size={18} /> : <Plus size={18} />}
-                      disabled={!item.selectable || Boolean(chosen)}
+                      disabled={chosen}
                       onClick={() => add(item)}
                     />
                   )}
@@ -237,9 +237,7 @@ export function SessionPluginComposer({
             })}
             {!error && !loading && !visible.length ? (
               <Empty
-                description={
-                  items.length ? interfaceCopy('没有匹配的插件') : interfaceCopy('暂无插件')
-                }
+                description={search ? interfaceCopy('没有匹配的插件') : interfaceCopy('暂无插件')}
               />
             ) : null}
           </div>
@@ -255,7 +253,6 @@ export function SessionPluginComposer({
           <ol className="session-plugin-composer__list">
             {draft.map((value, index) => {
               const item = find(value);
-              const identity = authoringIdentity(item?.cordisDocument?.product);
               const key = sessionPluginSelectionKey(value);
               return (
                 <li key={key}>
@@ -306,6 +303,9 @@ export function SessionPluginComposer({
                       />
                     </span>
                   </div>
+                  {item && !item.selectable ? (
+                    <p>{item.statusDetail || interfaceCopy('不可用插件')}</p>
+                  ) : null}
                   {item?.selection?.operations.length ? (
                     <fieldset className="session-plugin-composer__operations">
                       <legend>{interfaceCopy('允许的操作')}</legend>
@@ -329,19 +329,13 @@ export function SessionPluginComposer({
                             );
                           }}
                         >
-                          {item.abilities?.find((ability) => ability.id === operation)
-                            ?.pendingTitle ??
-                            (identity &&
-                              authoringOperationLabel(
-                                operation.replace(/^(agent|skill)_(creator|optimize)_/, '')
-                              )) ??
-                            operation.slice(operation.lastIndexOf('#') + 1)}
+                          {catalogOperation(item, operation).name}
                         </Checkbox>
                       ))}
                     </fieldset>
                   ) : null}
                   {(item?.selectable &&
-                    knowledgeSelectionEditor(value, (next) =>
+                    catalogSelectionEditor(value, (next) =>
                       setDraft((prior) =>
                         prior.map((entry) =>
                           sessionPluginSelectionKey(entry) === key ? next : entry

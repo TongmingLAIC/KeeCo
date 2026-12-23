@@ -1,31 +1,30 @@
-import deploymentMark from '@keeco/shared/assets/spectrum/settings-24.svg';
-import workspaceMark from '@keeco/shared/assets/spectrum/team-24.svg';
+import { contributionEntries, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
+import type { ScopedPluginOffer } from '@keeco/shared/auth/useManagementScopes';
 
-// These reserved URL prefixes and package identities belong to the Web host ABI.
-export const consoleMounts = [
-  {
-    key: 'platform-console',
-    icon: deploymentMark,
-    packageKey: '@keeco/plugins/platform-console',
-    installationScope: 'deployment',
-    paths: ['/platform', '/center'],
-    name: { 'zh-CN': '平台管理', en: 'Platform administration' },
-    summary: {
-      'zh-CN': '管理 Web 部署中的企业、登录方式和模型。',
-      en: 'Manage organizations, sign-in methods and models on a Web deployment.'
-    }
-  },
-  {
-    key: 'tenant-console',
-    icon: workspaceMark,
-    packageKey: '@keeco/plugins/tenant-console',
-    installationScope: 'enterprise',
-    paths: ['/console', '/tenant'],
-    name: { 'zh-CN': '租户控制台', en: 'Tenant console' },
-    summary: {
-      'zh-CN':
-        '在桌面浏览器中管理空间资源与费用。企业管理台还可管理成员、分配资源授权和查看审计日志。',
-      en: 'Manage workspace resources and costs in a desktop browser. Organizations can also manage members, grant resource access and review audit logs.'
-    }
-  }
-] as const;
+type ConsoleMount = Pick<
+  ScopedPluginOffer,
+  'installationScope' | 'key' | 'name' | 'summary' | 'packageKey'
+> & {
+  icon: string;
+  paths: readonly string[];
+};
+export const consoleMounts = contributionEntries<ConsoleMount>(
+  'console.mount',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/console.mount.ts',
+    { eager: true, import: 'default' }
+  )
+).map(({ owner, value }) => {
+  if (
+    value.key !== owner ||
+    value.packageKey !== '@keeco/plugins/' + owner ||
+    !value.paths.length ||
+    value.paths.some((path) => !/^\/[a-z][a-z0-9-]*$/.test(path))
+  )
+    throw new Error('Invalid console mount: ' + owner);
+  return value;
+});
+uniqueEntries(
+  'console.mount',
+  consoleMounts.flatMap((mount) => mount.paths.map((path) => [path, mount] as const))
+);

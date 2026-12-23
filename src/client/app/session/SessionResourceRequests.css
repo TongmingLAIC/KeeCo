@@ -1,12 +1,13 @@
 .sess-grant.keeco-system-card {
-  --keeco-font-caption: max(12px, var(--keeco-font-control) - 2px);
+  --keeco-font-caption: var(--message-detail-size, var(--keeco-font-control));
   container: sess-grant / inline-size;
   box-sizing: border-box;
   width: min(100%, 520px);
-  border-color: var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
+  border-color: var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
-  font-size: var(--keeco-font-control);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--keeco-font-content);
   line-height: var(--keeco-leading-body);
   overflow-wrap: anywhere;
 }
@@ -19,13 +20,13 @@
 }
 .sess-grant .sess-grant-toggle {
   display: grid;
-  grid-template-columns: var(--keeco-space-12) minmax(0, 1fr) auto;
+  grid-template-columns: var(--keeco-space-6) minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--keeco-space-3);
+  gap: var(--keeco-space-2);
   width: 100%;
-  padding: var(--keeco-space-4);
+  padding: var(--keeco-space-3);
   border-radius: 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
 }
 .sess-grant .sess-grant-toggle:focus-visible {
   outline-offset: -2px;
@@ -33,23 +34,12 @@
 .sess-grant-icon {
   display: grid;
   place-items: center;
-  width: var(--keeco-space-12);
-  height: var(--keeco-space-12);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-tag-soft);
-  color: var(--keeco-color-tag);
 }
 .sess-grant[data-state='authorize'] .sess-grant-icon,
 .sess-grant[data-state='request'] .sess-grant-icon {
-  background: var(--keeco-color-warning-soft);
   color: var(--keeco-color-warning);
 }
-.sess-grant[data-state='approved'] .sess-grant-icon {
-  background: var(--keeco-color-success-soft);
-  color: var(--keeco-color-success);
-}
 .sess-grant[data-state='rejected'] .sess-grant-icon {
-  background: var(--keeco-color-error-soft);
   color: var(--keeco-color-error);
 }
 .sess-grant-heading {
@@ -60,8 +50,8 @@
   font-weight: var(--keeco-weight-regular);
 }
 .sess-grant-heading > :first-child {
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-control);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--keeco-font-content);
   line-height: var(--keeco-leading-body);
   font-weight: var(--keeco-weight-strong);
 }
@@ -69,8 +59,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-3);
-  padding: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-3);
+  border-top: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .sess-grant-resources {
   list-style: none;
@@ -85,7 +75,7 @@
   min-height: var(--keeco-space-12);
 }
 .sess-grant-resources li + li {
-  border-top: 1px solid var(--keeco-color-split);
+  border-top: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .sess-grant-resources label,
 .sess-grant-name {
@@ -99,7 +89,7 @@
 .sess-grant-type,
 .sess-grant-state,
 .sess-grant-note > :first-child {
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
@@ -109,12 +99,6 @@
   justify-content: flex-end;
   gap: var(--keeco-space-1);
   min-width: 4.75em;
-}
-.sess-grant-state[data-state='pending'] {
-  color: var(--keeco-color-tag-on-soft);
-}
-.sess-grant-state[data-state='approved'] {
-  color: var(--keeco-color-success-on-soft);
 }
 .sess-grant-state[data-state='rejected'] {
   color: var(--keeco-color-error-on-soft);

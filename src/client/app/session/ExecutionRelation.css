@@ -1,22 +1,29 @@
 .sess-branch-evidence {
   min-width: 0;
-  border-radius: var(--keeco-radius-md);
   overflow-wrap: anywhere;
-  background: var(--keeco-color-success-soft);
 }
-.sess-branch-evidence > summary,
+.sess-branch-evidence > .keeco-disclosure-summary,
 .sess-relation-facts {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+}
+.sess-branch-evidence > .keeco-disclosure-summary > strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-branch-evidence > .keeco-disclosure-summary:is(:hover, :focus-visible) {
+  color: var(--message-ink, var(--keeco-color-text-body));
+  background: transparent;
 }
 .sess-relation-facts {
+  margin: 0;
   padding: var(--keeco-space-2) var(--keeco-space-3);
-  color: var(--keeco-color-text-secondary);
 }
 .sess-branch-failure {
-  color: var(--keeco-color-text-body);
+  color: var(--keeco-color-danger-on-soft);
 }
 .sess-parallel-branches {
   display: flex;
@@ -26,8 +33,4 @@
 .sess-parallel-branches > div {
   flex: 1 1 calc(var(--keeco-width-reading) / 4);
   min-width: 0;
-}
-
-.sess-process[data-expanded='false'] .sess-branch-evidence:not([open]) {
-  background: transparent;
 }

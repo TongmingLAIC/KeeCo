@@ -219,7 +219,7 @@ export function SlotOutlet<N extends SlotName>({
   // must not replace conversation chrome; any owned output has its own boundary.
   const silent = name === 'session.extensions';
   const layout: SurfaceLayout =
-    name === 'resource.viewer' || name === 'project.panel'
+    name === 'resource.viewer' || name === 'project.panel' || name === 'files.section'
       ? 'fill'
       : name === 'plugin.settings' || name === 'plugin.model'
         ? 'section'
@@ -332,9 +332,49 @@ export function SlotOutlet<N extends SlotName>({
           background={background}
           silent={silent}
           layout={layout}
+          loadingScope={name === 'files.section' ? 'module' : undefined}
         />
       ))}
     </>
+  );
+}
+
+export function PluginUnavailable({
+  unavailableTitle,
+  unavailableManagementHref,
+  layout = 'fill'
+}: {
+  unavailableTitle?: string;
+  unavailableManagementHref?: string;
+  layout?: SurfaceLayout;
+}) {
+  const availability = useContext(UIAvailabilityContext);
+  if (availability && !availability.ready)
+    return (
+      <ContentState
+        layout={layout === 'inline' ? 'section' : layout}
+        busy={!availability.error}
+        tone={availability.error ? 'error' : 'neutral'}
+        title={interfaceCopy(availability.error ? '插件状态读取失败' : '正在读取插件状态')}
+        actions={
+          availability.error &&
+          availability.retry && (
+            <Button variant="outlined" onClick={availability.retry}>
+              {interfaceCopy('重试')}
+            </Button>
+          )
+        }
+      />
+    );
+  const message = interfaceCopy('插件已停用或暂不可用');
+  const manageHref = unavailableManagementHref ?? availability?.managementHref;
+  const manage = manageHref && <a href={manageHref}>{interfaceCopy('插件管理')}</a>;
+  return unavailableTitle ? (
+    <ContentState layout="fill" title={unavailableTitle} description={message} actions={manage} />
+  ) : (
+    <StatusNotice as="p" tone="info" role="status">
+      {message} {manage}
+    </StatusNotice>
   );
 }
 
@@ -363,23 +403,14 @@ export function PluginSurface({
     registry?.subscribe ?? noSubscribe,
     registry?.snapshot ?? (() => empty)
   );
-  if (availability && !availability.ready)
-    return id ? (
-      <ContentState
-        layout={layout === 'inline' ? 'section' : layout}
-        busy={!availability.error}
-        tone={availability.error ? 'error' : 'neutral'}
-        title={interfaceCopy(availability.error ? '插件状态读取失败' : '正在读取插件状态')}
-        actions={
-          availability.error &&
-          availability.retry && (
-            <Button variant="outlined" onClick={availability.retry}>
-              {interfaceCopy('重试')}
-            </Button>
-          )
-        }
-      />
-    ) : null;
+  const fallback = id ? (
+    <PluginUnavailable
+      layout={layout}
+      unavailableTitle={unavailableTitle}
+      unavailableManagementHref={unavailableManagementHref}
+    />
+  ) : null;
+  if (availability && !availability.ready) return fallback;
   const bindings = entries.filter(
     (entry) =>
       entry.slot === slot &&
@@ -387,19 +418,7 @@ export function PluginSurface({
       (!entry.installationId || installations.includes(entry.installationId)) &&
       (!entry.matches || entry.matches(props))
   );
-  if (!bindings.length) {
-    if (!id) return null;
-    const message = interfaceCopy('插件已停用或暂不可用');
-    const manageHref = unavailableManagementHref ?? availability?.managementHref;
-    const manage = manageHref && <a href={manageHref}>{interfaceCopy('插件管理')}</a>;
-    return unavailableTitle ? (
-      <ContentState layout="fill" title={unavailableTitle} description={message} actions={manage} />
-    ) : (
-      <StatusNotice as="p" tone="info" role="status">
-        {message} {manage}
-      </StatusNotice>
-    );
-  }
+  if (!bindings.length) return fallback;
   return (
     <>
       {availability?.error && id ? (

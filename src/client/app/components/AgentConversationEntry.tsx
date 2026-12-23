@@ -8,7 +8,7 @@ import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collabo
 import type { EntryContextOption } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { useCollaborationRuntimeStatus } from '@keeco/plugins/sessions/client/hooks/collaboration';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import {
   AgentInputComposer,
@@ -41,6 +41,15 @@ export interface AgentConversationEntryProps {
  * Thin hand-off adapter for pages that want the homepage composer.
  * The DOM, styles, menus and interaction rules all live in AgentInputComposer.
  */
+const useRuntimeStatus =
+  optionalContribution<(enabled: boolean) => CollaborationRuntimeStatus>(
+    'entry.runtimeStatus',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/entry.runtimeStatus.ts',
+      { eager: true, import: 'default' }
+    )
+  ) ?? (() => undefined);
+
 export function AgentConversationEntry({
   agents = [],
   agentsLoading = false,
@@ -54,7 +63,7 @@ export function AgentConversationEntry({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
-  const runtimeStatus = useCollaborationRuntimeStatus(signedIn);
+  const runtimeStatus = useRuntimeStatus(signedIn);
   const [defaults, updateDefaults] = useUserTaskDefaults();
   const defaultModel = useUserDefaultModel();
   const [modelId, setModelId] = useState('auto');
@@ -188,7 +197,7 @@ export function AgentConversationEntry({
         features={features}
         suggestions={suggestions}
         connection={
-          signedIn
+          signedIn && runtimeStatus
             ? {
                 status: runtimeStatus,
                 label: collaborationRuntimeStatusLabel(runtimeStatus)

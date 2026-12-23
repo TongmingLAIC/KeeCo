@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import type { ConversationNode } from '@keeco/session/conversation';
+import type { ConversationNode } from '@keeco/interaction-view/conversation';
 import { ProcessNodeContent } from './ProcessNodeContent';
 
 const node = (status: 'running' | 'succeeded' | 'failed', compaction: Record<string, unknown>) =>

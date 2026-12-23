@@ -1,5 +1,5 @@
 import { productMeasurements } from '@keeco/shared/telemetry/product';
-import { bindMonitorRun } from '@keeco/shared/telemetry/monitorDelivery';
+import { observeInputRun, taskOrigin } from '../plugins/sessionTelemetry';
 import type { SessionViewState } from './sessionReducer';
 
 /** The displayed final reply may be a model-message row. Its explicit run link
@@ -56,23 +56,24 @@ export function observeProductTasks(
     if (
       [
         'goal-continuation',
-        'meeting-organizer',
         // Tolerates history written by the retired companion layer.
         'companion-greeting',
-        'meeting-research',
         'task-handoff'
-      ].includes(String(value?.origin))
+      ].includes(String(value?.origin)) ||
+      taskOrigin(value?.origin) === 'background'
     ) {
       backgroundInputIds.add(item.itemId.slice('input:'.length));
       if (typeof child === 'string') backgroundRuns.add(child);
     } else if (
       item.kind === 'user_message' &&
-      (!value?.origin || ['question-answer', 'scheduled-task'].includes(String(value.origin)))
+      (!value?.origin ||
+        value.origin === 'question-answer' ||
+        taskOrigin(value.origin) === 'ordinary')
     ) {
       ordinaryInputIds.add(item.itemId.slice('input:'.length));
       if (typeof child === 'string') {
         ordinaryRuns.add(child);
-        bindMonitorRun(item.sessionId, item.itemId.slice('input:'.length), child);
+        observeInputRun(item.sessionId, item.itemId.slice('input:'.length), child);
       }
     }
     if (typeof child !== 'string') continue;
@@ -88,7 +89,7 @@ export function observeProductTasks(
   for (const input of [...state.inputs].sort((a, b) => a.inputSeq - b.inputSeq)) {
     const claim = input.claim as { claimedByRun?: unknown; adoptedByRun?: unknown } | null;
     const boundRun = input.targetRunId ?? claim?.claimedByRun ?? claim?.adoptedByRun;
-    if (typeof boundRun === 'string') bindMonitorRun(state.session?.id, input.id, boundRun);
+    if (typeof boundRun === 'string') observeInputRun(state.session?.id, input.id, boundRun);
     if (backgroundInputIds.has(input.id) && typeof boundRun === 'string')
       backgroundRuns.add(boundRun);
     if (ordinaryInputIds.has(input.id) && typeof boundRun === 'string') ordinaryRuns.add(boundRun);

@@ -1,3 +1,8 @@
+import {
+  invocationVerbs,
+  invocationAliases,
+  hideInvocationObject
+} from '@keeco/shared/pluginUI/capabilityNames';
 import type { CollaborationRunOutputDeltaView } from '@keeco/shared/api';
 import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
 import { declaredProcessCopy } from './collaborationRunActivityItems';
@@ -28,48 +33,21 @@ export type CollaborationProcessEntry =
   | { kind: 'plugin'; id: string; name: string; calls: CollaborationRunInvocationItem[] };
 
 const ACTION_VERBS: Record<string, string> = {
-  code_project_create: '创建项目',
-  code_project_inspect: '查看项目',
-  code_project_read_file: '阅读源码',
-  code_project_read_files: '阅读源码',
-  code_project_revise: '修改源码',
-  code_project_execute: '执行命令',
-  code_project_recover: '核对执行结果',
-  code_project_export: '导出项目',
   inspect: '阅读',
   render: '阅读',
   open: '打开',
   create: '创建',
   compose: '编写',
-  startgeneration: '规划文档',
-  generatepage: '生成页面',
-  updateoutline: '调整大纲',
   propose: '提案',
-  listproposals: '查看提案',
   confirm: '确认',
   transact: '写入',
   export: '导出',
   undo: '撤销',
   capabilities: '查看能力',
-  office_inspect: '阅读',
-  office_render: '阅读',
-  office_open: '打开',
-  office_create: '创建',
-  office_compose: '编写',
-  office_propose: '提案',
-  office_listproposals: '查看提案',
-  office_confirm: '确认',
-  office_transact: '写入',
-  office_export: '导出',
-  office_undo: '撤销',
-  office_capabilities: '查看能力',
   read: '阅读',
   read_file: '阅读',
-  read_pull_request: '阅读',
-  read_minutes: '阅读',
   search: '检索',
   search_web: '检索',
-  bocha_web_search: '检索',
   grep: '检索',
   glob: '查找',
   list: '列出',
@@ -105,7 +83,11 @@ const READ_VERBS = new Set([
 
 // Subjects that describe who called rather than which plugin was used.
 const CALLER_CHROME = new Set(['主持人', '模型原生搜索']);
-const PRODUCT_CHROME = new Set(['KeeCo-Office', 'KeeCo Office', ...CALLER_CHROME]);
+const PRODUCT_CHROME = new Set([
+  ...invocationAliases.keys(),
+  ...invocationAliases.values(),
+  ...CALLER_CHROME
+]);
 const PROGRESS_COPY = /正在|已完成|已记录|调用中|等待调用/u;
 const GENERIC_OBJECT = /^(使用技能|调用插件|调用工具|读取文件|分析与整理|生成交付内容)$/u;
 const WIRE_ID = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/iu;
@@ -170,7 +152,7 @@ export function invocationPluginName(item: CollaborationRunInvocationItem): stri
   const subject = item.activity.subject?.trim();
   if (!subject || CALLER_CHROME.has(subject) || PROGRESS_COPY.test(subject)) return undefined;
   if (WIRE_ID.test(subject)) return undefined;
-  return subject === 'KeeCo Office' ? 'KeeCo-Office' : subject;
+  return invocationAliases.get(subject) ?? subject;
 }
 
 export function invocationAction(
@@ -191,6 +173,7 @@ export function invocationAction(
   const verb =
     processCopy ||
     item.activity.title?.trim() ||
+    invocationVerbs.get(operation) ||
     ACTION_VERBS[operation] ||
     (item.kind === 'skill'
       ? '使用'
@@ -198,7 +181,10 @@ export function invocationAction(
         ? item.activity.subject?.trim() || '运行'
         : '运行');
   // Display text is plugin-owned; changing it must not change the call's icon family.
-  const family = invocationFamily(item.kind, ACTION_VERBS[operation] || '运行');
+  const family = invocationFamily(
+    item.kind,
+    invocationVerbs.get(operation) || ACTION_VERBS[operation] || '运行'
+  );
   const documentId = invocationDocumentId(item.activity.output);
   const source = firstSearchSource(item.activity.output);
   // Only names the run actually recorded may become the object. A document
@@ -333,7 +319,7 @@ function publicObjectName(value: string | undefined): string | undefined {
   if (!name || PRODUCT_CHROME.has(name) || PROGRESS_COPY.test(name) || GENERIC_OBJECT.test(name)) {
     return undefined;
   }
-  if (WIRE_ID.test(name) || name.startsWith('office_')) return undefined;
+  if (WIRE_ID.test(name) || hideInvocationObject(name)) return undefined;
   return name;
 }
 

@@ -13,7 +13,7 @@ import {
   Note,
   type Value,
   type DeviceSettingsProps
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 
 export default function UsbSettings(props: DeviceSettingsProps) {
   if (!props.actions.includes('usb.pick')) return null;

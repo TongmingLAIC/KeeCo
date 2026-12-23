@@ -1,5 +1,4 @@
-import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
-import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import '../../app/plugins/permissionSlots';
 import { App as AntdApp } from 'antd';
 import { Plug } from 'lucide-react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -7,8 +6,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
-
-setPermissionSlotViews(registerPermissionViews);
 
 afterEach(cleanup);
 
@@ -281,7 +278,7 @@ it('waits on the interrupt receipt with a disabled spinner and the draft intact'
   );
 });
 
-it('shows an attachment reference and blocks send when that upload failed', () => {
+it('shows the original access error and blocks send until an unavailable attachment is removed', () => {
   const onSubmit = vi.fn();
   render(
     composer({
@@ -294,14 +291,14 @@ it('shows an attachment reference and blocks send when that upload failed', () =
           mediaType: 'application/pdf',
           sizeBytes: 12,
           state: 'error',
-          error: '说明.pdf 上传失败'
+          error: '无法读取原文件，请检查文件位置和访问权限。'
         }
       ]
     })
   );
-  expect(screen.getByLabelText('说明.pdf 上传失败').textContent).toBe('说明.pdf 上传失败');
+  expect(screen.getByLabelText('未能添加 说明.pdf').textContent).toBe('未能添加 说明.pdf');
   const alert = screen.getByRole('alert');
-  expect(alert.textContent).toContain('说明.pdf 上传失败');
+  expect(alert.textContent).toContain('无法读取原文件，请检查文件位置和访问权限。');
   expect(alert.closest('[data-agent-composer]')).toBeNull();
   const send = screen.getByRole('button', { name: '发送消息' });
   expect(send.hasAttribute('disabled')).toBe(true);

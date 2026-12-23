@@ -3,8 +3,8 @@ import { keecoCreationPlugin } from '@keeco/contracts';
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import type { Plugin } from '@keeco/cordis';
 
-export const creationCatalogDetail: CatalogDetailProvider = ({ pkg }) =>
-  pkg.packageKey === keecoCreationPlugin.packageName && pkg.platformState === 'active'
+export const creationCatalogDetail: CatalogDetailProvider = ({ pkg, active }) =>
+  pkg.packageKey === keecoCreationPlugin.packageKey && active
     ? { hideActiveBadges: true }
     : undefined;
 

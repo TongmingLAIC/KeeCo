@@ -6,7 +6,12 @@ import {
   PickerPopoverDialog,
   PickerTrigger
 } from '@keeco/components/basic/PickerPopover';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import { useServiceUnavailable } from '@keeco/shared/api/serviceAvailability';
+import { useAuth } from '@keeco/shared/auth';
+import { currentHostProfile, type HostProfile } from '@keeco/shared/host/hostCapabilities';
+import { useBrowserOffline } from '@keeco/shared/hooks/useBrowserOffline';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Button, ListItemButton } from '@keeco/components/basic';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
@@ -15,29 +20,56 @@ import check from '@keeco/shared/assets/mobile/check.svg';
 import next from '@keeco/shared/assets/mobile/chevronRight.svg';
 import down from '@keeco/shared/assets/mobile/chevronDown.svg';
 import './MobileHomeDevices.css';
-import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
+import { SystemScanDialog } from '@keeco/shared/pluginUI/workspaceConnections';
 import {
   Check,
   ChevronDown,
+  Globe,
   Monitor,
   MonitorSmartphone,
   Plus,
   ScanLine,
   Smartphone
 } from 'lucide-react';
-import {
-  peerDeviceStatus,
-  peerSessionStatus
-} from '@keeco/plugins/connections/client/peerSessionPresentation';
 import { Link } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useRemoteSessionGroups, type RemoteSessionGroup } from '../session/useRemoteSessionGroups';
+import { catalogAccountConnectionHref } from '../plugins/catalog/managementContributions';
+import {
+  peerDirectory,
+  usePeerSessionDirectory,
+  type RemoteSessionGroup
+} from '../plugins/sessionPeers';
+
+const deviceIcons = { mobile: Smartphone, desktop: Monitor, web: Globe };
+type Presence = 'online' | 'offline' | 'unknown';
+
+function peerPresence(device: RemoteSessionGroup | undefined, error: boolean): Presence {
+  if (error || !device || device.refreshFailed) return 'unknown';
+  if (device.state === 'available') return 'online';
+  return device.state === 'unavailable' ? 'offline' : 'unknown';
+}
+
+function DeviceIcon({
+  platform,
+  presence
+}: {
+  platform: HostProfile | undefined;
+  presence?: Presence | undefined;
+}) {
+  const Icon = (platform && deviceIcons[platform]) || MonitorSmartphone;
+  if (!presence) return <Icon size={18} aria-hidden />;
+  return (
+    <span className="session-device-icon" data-presence={presence} aria-hidden>
+      <Icon size={20} strokeWidth={1.8} />
+    </span>
+  );
+}
 
 function deviceDescription(item: RemoteSessionGroup, compact: boolean, error: boolean) {
-  if (error || item.refreshFailed) return interfaceCopy('状态未更新');
-  const status = interfaceCopy(peerDeviceStatus(item));
+  if (!peerDirectory || error || item.refreshFailed) return interfaceCopy('状态未更新');
+  const status = interfaceCopy(peerDirectory.peerDeviceStatus(item));
   if (item.state !== 'available') return status;
-  const message = peerSessionStatus(item);
+  const message = peerDirectory.peerSessionStatus(item);
   if (message) return [status, interfaceCopy(message)].join(' · ');
   if (!compact || item.nextCursor) return status;
   return [status, interfaceCopy('已共享 {{count}} 个会话', { count: item.sessions.length })].join(
@@ -54,23 +86,31 @@ export function MobileHomeDevices({
 }: {
   selected?: string;
   localLabel?: string | undefined;
-  variant?: 'home' | 'header' | 'sidebar' | 'footer';
-  renderTrigger?: (label: string) => ReactNode;
+  variant?: 'home' | 'header' | 'sidebar' | 'footer' | 'rail';
+  renderTrigger?: (label: string, icon: ReactNode) => ReactNode;
   onSelect?: (deviceId: string) => void;
 }) {
   useInterfaceLanguage();
+  const { user } = useAuth();
+  const localPlatform = currentHostProfile(user);
+  const offline = useBrowserOffline();
+  const unavailable = useServiceUnavailable();
+  const localPresence = offline || unavailable ? 'offline' : 'online';
+  const localStatus = interfaceCopy(localPresence === 'online' ? '在线' : '离线');
   const compact = useMobileForm();
   const dialogId = useId();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const query = useRemoteSessionGroups(0, selected, !open);
+  const query = usePeerSessionDirectory(0, selected, !open);
   const [scanning, setScanning] = useState(false);
   const workspace = variant === 'header' || variant === 'footer' || Boolean(renderTrigger);
-  if (!query.available && !workspace) return null;
+  const rail = variant === 'rail';
+  if (!query || !peerDirectory) return null;
+  if (!query.available && !workspace && !rail) return null;
   const device = query.data?.groups.find((item) => item.deviceId === selected);
-  const localName = localLabel?.trim() || interfaceCopy('本机');
-  const LocalIcon = compact ? Smartphone : Monitor;
+  const localName =
+    localLabel?.trim() || interfaceCopy(rail && localPlatform === 'web' ? '当前浏览器' : '本机');
   const iconSize = compact ? 22 : 18;
   const closePicker = () => {
     setOpen(false);
@@ -81,11 +121,13 @@ export function MobileHomeDevices({
     closePicker();
   };
   const label = selected ? (device?.label ?? interfaceCopy('所选设备')) : localName;
+  const platform = selected ? device?.platform : localPlatform;
+  const presence = selected ? peerPresence(device, query.isError) : localPresence;
   const unverified = query.isError || device?.refreshFailed;
   const state = unverified
     ? interfaceCopy('状态未更新')
     : device
-      ? interfaceCopy(peerDeviceStatus(device))
+      ? interfaceCopy(peerDirectory.peerDeviceStatus(device))
       : query.isLoading
         ? interfaceCopy('正在读取')
         : selected
@@ -98,7 +140,30 @@ export function MobileHomeDevices({
                     (group) => group.state === 'available' && !group.refreshFailed
                   ).length ?? 0
               });
-  const trigger = renderTrigger ? (
+  const trigger = rail ? (
+    <SidebarRailButton
+      ref={triggerRef}
+      htmlType="button"
+      className="session-device-rail-trigger"
+      aria-label={`${interfaceCopy('设备')} · ${label} · ${selected ? state : localStatus}`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={open ? dialogId : undefined}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (open) activeOption.current?.focus();
+          else setOpen(true);
+        } else if (open && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closePicker();
+        }
+      }}
+    >
+      <DeviceIcon platform={platform} presence={presence} />
+    </SidebarRailButton>
+  ) : renderTrigger ? (
     <PickerTrigger
       ref={triggerRef}
       emphasis="row"
@@ -106,7 +171,7 @@ export function MobileHomeDevices({
       aria-expanded={open}
       onClick={() => setOpen(true)}
     >
-      {renderTrigger(label)}
+      {renderTrigger(label, <DeviceIcon platform={platform} presence={presence} />)}
     </PickerTrigger>
   ) : variant === 'footer' ? (
     <PickerTrigger
@@ -117,11 +182,7 @@ export function MobileHomeDevices({
       aria-expanded={open}
       onClick={() => setOpen(true)}
     >
-      {selected ? (
-        <Monitor size={21} aria-hidden />
-      ) : (
-        <span className="mobile-device-local" aria-hidden />
-      )}
+      <DeviceIcon platform={platform} />
       <span>
         {label}
         <small>{state}</small>
@@ -141,17 +202,13 @@ export function MobileHomeDevices({
     >
       {unverified ? (
         <StateIcon tone="warning" />
-      ) : variant === 'header' && (!selected || device?.state === 'available') ? (
+      ) : variant === 'header' && presence === 'online' ? (
         <span className="mobile-device-online" aria-hidden />
       ) : variant === 'sidebar' ? (
-        selected ? (
-          <MonitorSmartphone size={18} aria-hidden />
-        ) : (
-          <LocalIcon size={18} aria-hidden />
-        )
+        <DeviceIcon platform={platform} />
       ) : null}
       <span>
-        {variant === 'header' && !selected && hostCapability('mobileRuntime')
+        {variant === 'header' && !selected && localPlatform === 'mobile'
           ? interfaceCopy('本机')
           : label}
       </span>
@@ -168,7 +225,9 @@ export function MobileHomeDevices({
       {interfaceCopy('读取设备…')}
     </StatusNotice>
   );
-  const error = query.isError && (
+  const pluginUnavailable =
+    rail && query.error instanceof ApiError && apiProblemCode(query.error) === 'plugin_unavailable';
+  const error = query.available && query.isError && (
     <LoadFailure
       title={interfaceCopy(selected && !open ? '设备会话读取失败' : '设备列表读取失败')}
       onRetry={query.refetchDirectory}
@@ -188,32 +247,41 @@ export function MobileHomeDevices({
     ) : (
       current && <Check size={16} aria-hidden />
     );
-  const actions = (
-    <>
-      <Link to="/profile/devices?connect=1" onClick={closePicker}>
-        <Plus size={iconSize} aria-hidden />
-        {interfaceCopy('连接设备')}
+  const actions =
+    rail && (!query.available || pluginUnavailable) ? (
+      <Link
+        to={pluginUnavailable ? catalogAccountConnectionHref('devices') : '/profile/devices'}
+        onClick={closePicker}
+      >
+        <MonitorSmartphone size={iconSize} aria-hidden />
+        {interfaceCopy(pluginUnavailable ? '启用织星' : '设备管理')}
       </Link>
-      {(compact || workspace) && (
-        <Button
-          type={compact ? 'primary' : 'link'}
-          mobileAction={compact ? 'primary' : undefined}
-          size="large"
-          icon={<ScanLine size={iconSize} aria-hidden />}
-          onClick={() => {
-            setOpen(false);
-            setScanning(true);
-          }}
-        >
-          {interfaceCopy('扫一扫')}
-        </Button>
-      )}
-    </>
-  );
+    ) : (
+      <>
+        <Link to="/profile/devices?connect=1" onClick={closePicker}>
+          <Plus size={iconSize} aria-hidden />
+          {interfaceCopy('连接设备')}
+        </Link>
+        {(compact || workspace) && (
+          <Button
+            type={compact ? 'primary' : 'link'}
+            mobileAction={compact ? 'primary' : undefined}
+            size="large"
+            icon={<ScanLine size={iconSize} aria-hidden />}
+            onClick={() => {
+              setOpen(false);
+              setScanning(true);
+            }}
+          >
+            {interfaceCopy('扫一扫')}
+          </Button>
+        )}
+      </>
+    );
   const options = (
     <LoadFailureScope summary={interfaceCopy('设备列表读取失败')}>
       {loading}
-      {open && error}
+      {open && !pluginUnavailable && error}
       <nav className="mobile-device-picker keeco-picker-options" aria-label={interfaceCopy('设备')}>
         <ListItemButton
           variant={compact ? 'mobile' : 'navigation'}
@@ -222,12 +290,17 @@ export function MobileHomeDevices({
           onClick={() => choose('')}
         >
           {compact ? (
-            <SpectrumIcon name="mobile" size={37.231} fitArtwork />
+            <SpectrumIcon
+              name={localPlatform === 'web' ? 'browser' : localPlatform}
+              size={37.231}
+              fitArtwork
+            />
           ) : (
-            <LocalIcon size={iconSize} aria-hidden />
+            <DeviceIcon platform={localPlatform} presence={rail ? localPresence : undefined} />
           )}
           <span>
             {localName}
+            {rail && <small>{localStatus}</small>}
             {compact && (
               <small aria-hidden>{interfaceCopy(localLabel?.trim() ? '本机' : '当前设备')}</small>
             )}
@@ -244,10 +317,21 @@ export function MobileHomeDevices({
           >
             {compact ? (
               <span className="mobile-device-computer">
-                <SpectrumIcon name="desktop" size={30.462} fitArtwork />
+                {item.platform ? (
+                  <SpectrumIcon
+                    name={item.platform === 'web' ? 'browser' : item.platform}
+                    size={30.462}
+                    fitArtwork
+                  />
+                ) : (
+                  <MonitorSmartphone size={iconSize} aria-hidden />
+                )}
               </span>
             ) : (
-              <MonitorSmartphone size={iconSize} aria-hidden />
+              <DeviceIcon
+                platform={item.platform}
+                presence={rail ? peerPresence(item, query.isError) : undefined}
+              />
             )}
             <span className="mobile-device-name">
               {item.label}
@@ -260,6 +344,40 @@ export function MobileHomeDevices({
       </nav>
     </LoadFailureScope>
   );
+  const popover = (
+    <PickerPopover
+      trigger={rail ? ['hover', 'click'] : 'click'}
+      mouseEnterDelay={0.15}
+      mouseLeaveDelay={0.2}
+      placement={rail ? 'rightBottom' : variant === 'sidebar' ? 'topLeft' : 'bottomLeft'}
+      align={rail ? { offset: [10, -1] } : { offset: [0, variant === 'sidebar' ? -12 : 4] }}
+      open={open}
+      onOpenChange={setOpen}
+      afterOpenChange={(visible) => {
+        if (visible && document.activeElement === triggerRef.current) activeOption.current?.focus();
+      }}
+      destroyOnHidden
+      content={
+        <PickerPopoverDialog
+          id={dialogId}
+          className="session-device-popover"
+          aria-label={interfaceCopy('设备')}
+          onDismiss={closePicker}
+        >
+          {options}
+        </PickerPopoverDialog>
+      }
+    >
+      {trigger}
+    </PickerPopover>
+  );
+  if (rail)
+    return (
+      <>
+        {popover}
+        {selected && !open && error}
+      </>
+    );
   const Wrapper = variant === 'header' ? 'span' : 'div';
   return (
     <Wrapper
@@ -291,30 +409,7 @@ export function MobileHomeDevices({
           </BottomSheet>
         </>
       ) : (
-        <PickerPopover
-          trigger="click"
-          placement={variant === 'sidebar' ? 'topLeft' : 'bottomLeft'}
-          align={{ offset: [0, variant === 'sidebar' ? -12 : 4] }}
-          open={open}
-          onOpenChange={setOpen}
-          afterOpenChange={(visible) => {
-            if (visible && document.activeElement === triggerRef.current)
-              activeOption.current?.focus();
-          }}
-          destroyOnHidden
-          content={
-            <PickerPopoverDialog
-              id={dialogId}
-              className="session-device-popover"
-              aria-label={interfaceCopy('设备')}
-              onDismiss={closePicker}
-            >
-              {options}
-            </PickerPopoverDialog>
-          }
-        >
-          {trigger}
-        </PickerPopover>
+        popover
       )}
       {scanning && (
         <SystemScanDialog
@@ -326,7 +421,7 @@ export function MobileHomeDevices({
           }}
         />
       )}
-      {!workspace && loading}
+      {!workspace && variant === 'home' && !open && loading}
       {!workspace && !open && (!selected || variant === 'sidebar') && error}
     </Wrapper>
   );

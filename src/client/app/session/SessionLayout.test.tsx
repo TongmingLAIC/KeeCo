@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout from './SessionLayout';
 import { WorkspaceMobileNav } from '../workspace/WorkspaceMobileNav';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
-import type { RemoteSessionGroup } from './useRemoteSessionGroups';
+import type { RemoteSessionGroup } from '../plugins/sessionPeers';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -33,8 +33,8 @@ const historyData = vi.hoisted(() => ({
   nextCursor: undefined as string | undefined,
   pageCursors: [] as string[]
 }));
-vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: () => ({
     available: true,
     enabled: true,
     data: { groups: historyData.remoteGroups }
@@ -562,6 +562,24 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
 });
+it.each(['/?homeDevice=peer', '/session/one?device=peer'])(
+  'does not open a local conversation with K on the mobile device route %s',
+  (entry) => {
+    function LocationProbe() {
+      const location = useLocation();
+      return <output aria-label="当前位置">{location.pathname + location.search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={[entry]}>
+        <SessionLayout navigation={<nav />}>
+          <LocationProbe />
+        </SessionLayout>
+      </MemoryRouter>
+    );
+    fireEvent.keyDown(document.body, { key: 'k' });
+    expect(screen.getByLabelText('当前位置').textContent).toBe(entry);
+  }
+);
 it('requires confirmation before a mobile new conversation can discard a home draft', async () => {
   function DraftHome() {
     const layout = useSharedSessionLayout()!;
@@ -592,22 +610,34 @@ it('requires confirmation before a mobile new conversation can discard a home dr
   expect(await screen.findByText('新会话已打开')).toBeTruthy();
 });
 it('omits the empty remote history toolbar and restores New Session when switching to this device', async () => {
+  function Navigation() {
+    const layout = useSharedSessionLayout()!;
+    return (
+      <nav aria-label="工作区导航">
+        <button onClick={layout.toggleHistory}>收起历史</button>
+        {layout.railDevicePicker}
+      </nav>
+    );
+  }
   appearance.compact = false;
   historyData.remoteGroups = [
     { deviceId: 'peer', pairingId: 'pair', state: 'available', label: '工作电脑', sessions: [] }
   ];
   render(
     <MemoryRouter initialEntries={['/session/one?device=peer']}>
-      <SessionLayout navigation={<nav aria-label="工作区导航" />} />
+      <SessionLayout navigation={<Navigation />} />
     </MemoryRouter>
   );
   const history = screen.getByRole('navigation', { name: '会话历史' });
   expect(within(history).getByRole('region', { name: '工作电脑的会话' })).toBeTruthy();
   expect(history.querySelector('.sess-history-tools')).toBeNull();
 
-  fireEvent.click(within(history).getByRole('button', { name: '工作电脑' }));
+  const rail = screen.getByRole('navigation', { name: '工作区导航' });
+  fireEvent.click(within(rail).getByRole('button', { name: '收起历史' }));
+  expect(history.getAttribute('aria-hidden')).toBe('true');
+  fireEvent.click(within(rail).getByRole('button', { name: /工作电脑/ }));
   const devices = await screen.findByRole('dialog', { name: '设备' });
-  fireEvent.click(within(devices).getByRole('button', { name: '本机' }));
+  fireEvent.click(within(devices).getByRole('button', { name: /当前浏览器/ }));
   expect((await within(history).findByRole('link', { name: '新会话' })).getAttribute('href')).toBe(
     '/'
   );

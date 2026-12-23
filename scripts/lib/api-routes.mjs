@@ -494,7 +494,20 @@ class Evaluator {
       node.expression.name.text === name
         ? node.expression.expression
         : null;
-    const entries = method(method(exports, 'map'), 'sort');
+    const sorted = method(exports, 'map');
+    const mapper = sorted && exports.arguments[0];
+    if (
+      !mapper ||
+      !ts.isArrowFunction(mapper) ||
+      mapper.parameters.length !== 1 ||
+      !ts.isIdentifier(mapper.parameters[0].name) ||
+      !ts.isPropertyAccessExpression(mapper.body) ||
+      mapper.body.name.text !== 'value' ||
+      !ts.isIdentifier(mapper.body.expression) ||
+      findDeclaration(mapper.body.expression) !== mapper.parameters[0].name
+    )
+      return null;
+    const entries = method(sorted, 'sort');
     if (!entries || !ts.isArrayLiteralExpression(entries) || entries.elements.length !== 1)
       return null;
     const entry = entries.elements[0];

@@ -1,6 +1,12 @@
+import {
+  NewDocumentButton,
+  downloadFileEntry as contributedLink,
+  useNativeFileActions
+} from '@keeco/shared/pluginUI/fileActions';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { UnifiedSearchInput } from '@keeco/components/basic';
 import { useFileBrowserNavigation } from '@keeco/shared/pluginUI/fileNavigation';
+import { useDraftFilePanelHref } from '@keeco/shared/pluginUI/filePanels';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
@@ -13,7 +19,6 @@ import { FilePreviewContent } from './FilePreviewContent';
 import { MobileFilesHeader } from './MobileFilesHeader';
 import { MaterialDetailHeader } from './MaterialsCatalog';
 import { useMaterialHistory } from './MaterialsNavigation';
-import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   formatFileSize,
@@ -27,13 +32,11 @@ import type { ComponentProps } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { useNativeFileActions } from '@keeco/plugins/system-shared/desktop-files/client';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { useFileCatalogSync } from './useFileCatalogSync';
-import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
+import { DocumentNavigationGuard } from '@keeco/components/advanced/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
-import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
 import {
   FileEntryArtwork,
   fileAccessFailure,
@@ -94,6 +97,7 @@ export function PersonalFilesBrowser({
   const [clipboard, setClipboard] = useCatalogClipboard();
   const drag = useFileCatalogDrag();
   const readOnly = useFileReadOnlyPresentation();
+  const draftHref = useDraftFilePanelHref();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = useMemo(() => {
@@ -440,8 +444,10 @@ export function PersonalFilesBrowser({
   const hasMoreDeliveries =
     deliveries.isEnabled && deliveries.hasNextPage && !deliveries.isFetching && !deliveries.isError;
   const title = interfaceCopy(type === 'document' ? '文档' : '产物');
+  const downloadFileEntry = contributedLink;
   const native = useNativeFileActions(directory);
-  const canCreate = !readOnly && Boolean(directory?.access?.manage) && type !== 'attachment';
+  const canCreate =
+    !!NewDocumentButton && !readOnly && Boolean(directory?.access?.manage) && type !== 'attachment';
   const canManage = directory?.directoriesReady && directory.access?.manage !== false;
   const operationsLoading = !readOnly && !directory && loading;
   const typeFilter = (
@@ -465,8 +471,10 @@ export function PersonalFilesBrowser({
       }}
     />
   );
-  function newDocument(renderTrigger?: ComponentProps<typeof NewDocumentButton>['renderTrigger']) {
-    if (!canCreate) return null;
+  function newDocument(
+    renderTrigger?: ComponentProps<NonNullable<typeof NewDocumentButton>>['renderTrigger']
+  ) {
+    if (!canCreate || !NewDocumentButton) return null;
     return (
       <NewDocumentButton
         renderTrigger={renderTrigger}
@@ -692,9 +700,9 @@ export function PersonalFilesBrowser({
           : undefined
       }
       onDraft={
-        !compact && !readOnly
+        !compact && !readOnly && draftHref
           ? (selected) =>
-              go('/files?section=templates', {
+              go(draftHref, {
                 state: {
                   materialsReturn: location.pathname + location.search,
                   draftSourceOwner: user?.id,
@@ -715,8 +723,10 @@ export function PersonalFilesBrowser({
               })
           : undefined
       }
-      onDownload={(item) => item.entry && downloadFileEntry(item.entry)}
-      itemMenu={native.enabled ? (item) => native.menu(item?.entry) : undefined}
+      onDownload={
+        downloadFileEntry ? (item) => item.entry && downloadFileEntry(item.entry) : undefined
+      }
+      itemMenu={native?.enabled ? (item) => native.menu(item?.entry) : undefined}
       layout={layout}
       onLayoutChange={(value) => {
         const next = new URLSearchParams(params);
@@ -755,7 +765,7 @@ export function PersonalFilesBrowser({
       directorySearch={directorySearch}
       footer={
         <>
-          {native.feedback}
+          {native?.feedback}
           {drag?.notice && (
             <StatusNotice
               as="span"
@@ -795,7 +805,7 @@ export function PersonalFilesBrowser({
         </div>
       )}
       {explorer}
-      {native.dialog}
+      {native?.dialog}
       {opened && (
         <FilePreviewDialog
           key={`${opened.kind}:${opened.id}`}

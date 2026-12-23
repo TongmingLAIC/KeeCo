@@ -5,14 +5,14 @@
 }
 .sess-delivery > h3 {
   margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-title);
-  line-height: var(--keeco-leading-title);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  line-height: 1.45;
 }
 .sess-delivery-byline {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-medium);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 .sess-media-card {
   box-sizing: border-box;
@@ -21,18 +21,18 @@
   min-width: 0;
   overflow: hidden;
   margin: 0;
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-lg);
+  border: 1px solid var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
-  color: var(--keeco-color-text-body);
+  color: var(--message-ink, var(--keeco-color-text-body));
   text-align: start;
 }
 .sess-media-row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-3) var(--keeco-space-4);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
 }
 .sess-media-row > svg,
 .sess-media-icon {
@@ -42,13 +42,12 @@
 .sess-media-action {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   border-radius: var(--keeco-radius-md);
 }
 .sess-media-icon {
-  background: var(--keeco-color-bg-fill);
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
 }
 .sess-media-info {
   display: grid;
@@ -58,18 +57,20 @@
   overflow-wrap: anywhere;
 }
 .sess-media-info strong {
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--keeco-font-content);
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-body);
 }
 .sess-media-info small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-caption);
 }
 .sess-media-action {
   flex: none;
+  width: 36px;
+  height: 36px;
 }
 .sess-media-action:hover,
 .sess-source-link:hover,
@@ -80,7 +81,7 @@
 .sess-message-markdown a.sess-source-link,
 .sess-message-markdown a.sess-source-link:hover {
   text-decoration: none;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
 }
 .sess-source-item {
   list-style: none;
@@ -135,16 +136,6 @@
 .sess-media-file[data-kind='audio'] .sess-media-row {
   padding-block-end: 0;
 }
-.sess-media-file[data-kind='audio'] .sess-media-icon {
-  background: var(--keeco-color-primary-soft);
-  color: var(--keeco-color-primary-on-soft);
-}
-.sess-source-link .sess-media-icon {
-  background: color-mix(in srgb, var(--keeco-color-success) 12%, var(--keeco-color-bg-container));
-}
-.sess-media-file[data-kind='file'] .sess-media-icon {
-  background: transparent;
-}
 .sess-media-load {
   display: grid;
   place-content: center;
@@ -160,8 +151,8 @@
   width: 44px;
   height: 44px;
   border-radius: var(--keeco-radius-round);
-  background: var(--keeco-color-primary);
-  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-bg-fill);
+  color: var(--message-ink, var(--keeco-color-text-body));
 }
 .sess-media-load[data-kind='video'] .sess-media-request {
   width: 56px;
@@ -211,10 +202,10 @@
   padding: 0;
   overflow: hidden;
   text-align: start;
-  border: 1px solid var(--keeco-color-border);
+  border: 1px solid var(--message-line, var(--keeco-color-split));
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
-  color: var(--keeco-color-text-body);
+  color: var(--message-ink, var(--keeco-color-text-body));
 }
 .sess-gallery-grid .sess-gallery-tile img,
 .sess-attachments[data-gallery='true'] .sess-gallery-tile img {
@@ -228,6 +219,7 @@
 }
 .sess-gallery-tile > span:last-child {
   padding: var(--keeco-space-2);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;

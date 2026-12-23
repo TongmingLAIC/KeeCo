@@ -8,10 +8,10 @@ import { buildTenantNavigation } from '@keeco/plugins/tenant-console/client/navi
 import {
   getAdminMenuLayout,
   findAdminMenuParent
-} from '@keeco/plugins/console-ui/client/shells/AdminConsoleMenu';
+} from '@keeco/plugins/libraries/console/client/shells/AdminConsoleMenu';
 import { createPlatformConsoleRoutes } from '@keeco/plugins/platform-console/client/routes';
 import { createTenantConsoleRoutes } from '@keeco/plugins/tenant-console/client/routes';
-import { testRegistry } from '../app/workspace/menu/fixtures.test-support';
+import { testRegistry } from '../app/workspace/menu/test/fixtures';
 import zhCN from '../shared/locales/zh-CN.json';
 
 const adminRouteChildren = [createPlatformConsoleRoutes(), createTenantConsoleRoutes()].flatMap(

@@ -1,19 +1,11 @@
-import { ContentState } from '@keeco/components/basic/ContentState';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import {
-  memoryKindLabel,
-  memoryScopeHref,
-  scopedMemorySections
-} from '@keeco/plugins/memory/client/sections';
-import type { MemoryScopeView } from '@keeco/contracts';
-import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
-import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
-import { useHostFeature } from '../../shared/host/useHostFeature';
+import { composeContributionHooks, discoverContributions } from '@keeco/shared/pluginUI/discovery';
+import type { MaterialSourcesHook } from '@keeco/shared/pluginUI/materialSources';
 import { useCallback, useEffect, useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Brain, Star } from 'lucide-react';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Star } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -22,15 +14,12 @@ import {
   onServiceRecovered,
   useServiceUnavailable
 } from '@keeco/shared/api/serviceAvailability';
-import { useNativeFileActions } from '@keeco/plugins/system-shared/desktop-files/client';
+import { useNativeFileActions } from '@keeco/shared/pluginUI/fileActions';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { knowledgeApi } from '@keeco/plugins/knowledge/client/api/knowledge';
-import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
-import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { highlightSourcePath } from '../session/HighlightsList';
 import { FileEntryArtwork, type FileEntry, type FileList } from './FileEntries';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
@@ -58,104 +47,24 @@ const views = [
   { key: 'favorites', label: '收藏' },
   { key: 'mine', label: '我的条目' },
   { key: 'shared', label: '与我共享' }
-];
+] as const;
+const useContributedSources = composeContributionHooks(
+  discoverContributions<MaterialSourcesHook>(
+    'workspace.materialSources',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/workspace.materialSources.ts',
+      { eager: true, import: 'default' }
+    )
+  )
+);
+
 type ReadingTarget =
-  | { kind: 'memory'; scope: MemoryScopeView }
-  | { kind: 'knowledge'; scope: KnowledgeScope; id: string }
+  | { kind: 'source'; id: string }
   | { kind: 'result'; result: Result }
   | { kind: 'favorite'; id: string };
-function SourceReader({
-  target,
-  onBack
-}: {
-  target: Extract<ReadingTarget, { kind: 'memory' | 'knowledge' }>;
-  onBack: () => void;
-}) {
-  const { user } = useAuth();
-  const query = useQuery({
-    queryKey: ['material-reading', authSubjectId(user), user?.tenantId, target],
-    retry: false,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    queryFn: async ({ signal }) =>
-      target.kind === 'memory'
-        ? {
-            kind: 'memory' as const,
-            document: await scopedMemoryApi.read(
-              { kind: target.scope.kind, id: target.scope.id },
-              { signal }
-            ),
-            scope: target.scope,
-            title: target.scope.label
-          }
-        : {
-            kind: 'knowledge' as const,
-            base: await knowledgeApi(target.scope).get(target.id),
-            scope: target.scope
-          }
-  });
-  const memoryKind = target.kind === 'memory' ? target.scope.kind : undefined;
-  const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
-  const interrupted = useServiceUnavailable() && isOutageError(query.error);
-  return (
-    <>
-      {(!query.data || query.isError) && (
-        <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
-      )}
-      {query.isPending || interrupted ? (
-        <ContentState busy title={interfaceCopy('正在读取资料…')} />
-      ) : query.isError ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {query.error.message}{' '}
-          <Button onClick={() => void query.refetch()}>{interfaceCopy('重新检查')}</Button>
-        </StatusNotice>
-      ) : query.data?.kind === 'knowledge' ? (
-        <KnowledgeBaseDetail
-          backLabel={interfaceCopy('返回列表')}
-          base={query.data.base}
-          scope={query.data.scope}
-          canManage={false}
-          browseOnly
-          onBack={onBack}
-        />
-      ) : query.data?.kind === 'memory' ? (
-        <>
-          <MaterialDetailHeader
-            title={query.data.title}
-            backLabel={interfaceCopy('返回列表')}
-            onBack={onBack}
-            meta={
-              <>
-                {MemoryIcon && <MemoryIcon size={16} aria-hidden />}
-                {memoryKindLabel(query.data.scope.kind)} ·{' '}
-                {interfaceCopy(query.data.document.enabled ? '用于会话' : '已停用')}
-              </>
-            }
-            actions={
-              <Link to={memoryScopeHref(query.data.scope.kind, query.data.scope.id)}>
-                {interfaceCopy('查看记忆')}
-              </Link>
-            }
-          />
-          {query.data.document.memory.text ? (
-            <FileTextPreview
-              kind="markdown"
-              name={query.data.title}
-              text={query.data.document.memory.text}
-            />
-          ) : (
-            <StatusNotice as="p" tone="neutral">
-              {interfaceCopy('暂无记忆')}
-            </StatusNotice>
-          )}
-        </>
-      ) : null}
-    </>
-  );
-}
+
 export function MaterialsLibrary() {
   const { user } = useAuth();
-  const knowledgeAvailable = useHostFeature('knowledge');
   const owner = [authSubjectId(user), user?.tenantId];
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -193,22 +102,7 @@ export function MaterialsLibrary() {
   });
   useFileCatalogSync(recent || mine ? files.data?.pages[0]?.syncVersion : undefined, refresh);
   const native = useNativeFileActions(files.data?.pages[0]);
-  function baseQuery(scope: KnowledgeScope, enabled: boolean) {
-    return {
-      queryKey: ['material-bases', ...owner, scope],
-      queryFn: () => knowledgeApi(scope).list(),
-      enabled: enabled && knowledgeAvailable,
-      retry: false
-    };
-  }
-  const personal = useQuery(baseQuery('self', recent || mine));
-  const shared = useQuery(baseQuery('tenant', recent || view === 'shared'));
-  const memories = useQuery({
-    queryKey: ['material-scopes', ...owner],
-    queryFn: ({ signal }) => scopedMemoryApi.scopes({ signal }),
-    enabled: recent || mine,
-    retry: false
-  });
+  const contributed = useContributedSources({ view, owner }).flat();
   const favorites = useInfiniteQuery({
     queryKey: ['material-favorites', ...owner, term],
     enabled: recent || view === 'favorites',
@@ -238,30 +132,20 @@ export function MaterialsLibrary() {
           else void openFile?.(entry);
         }
       });
-  for (const [scope, q] of [
-    ['self', personal],
-    ['tenant', shared]
-  ] as const)
-    if (q.isEnabled && canRetainQueryData(q.error))
-      for (const base of q.data ?? [])
-        rows.push({
-          id: scope + ':' + base.id,
-          name: base.name,
-          source: interfaceCopy(scope === 'self' ? '个人知识库' : '团队知识库'),
-          icon: <BookOpen />,
-          date: base.updatedAt,
-          open: () => setSelected({ kind: 'knowledge', scope, id: base.id })
-        });
-  if (memories.isEnabled && canRetainQueryData(memories.error))
-    for (const scope of memories.data ?? [])
-      if (!mine || scope.kind === 'personal')
-        rows.push({
-          id: 'memory:' + scope.kind + ':' + scope.id,
-          name: scope.label,
-          source: interfaceCopy('记忆'),
-          icon: <Brain />,
-          open: () => setSelected({ kind: 'memory', scope })
-        });
+  const sourceEntries = contributed.flatMap(({ query, entries }) =>
+    query.isEnabled && canRetainQueryData(query.error) ? entries : []
+  );
+  const selectedEntry =
+    selected?.kind === 'source' ? sourceEntries.find(({ id }) => id === selected.id) : undefined;
+  for (const { id, name, source, icon, date } of sourceEntries)
+    rows.push({
+      id,
+      name,
+      source,
+      icon,
+      date,
+      open: () => setSelected({ kind: 'source', id })
+    });
   const stars =
     favorites.isEnabled && canRetainQueryData(favorites.error)
       ? (favorites.data?.pages.flatMap((p) => p.highlights) ?? [])
@@ -303,18 +187,17 @@ export function MaterialsLibrary() {
       ...r,
       modified: r.date ? new Date(r.date).toLocaleDateString(interfaceLocale()) : undefined
     }));
-  const sources = [
-    ['产物', files],
-    ['个人知识库', personal],
-    ['共享资料', shared],
-    ['收藏夹', favorites],
-    ['记忆', memories],
-    ['会话交付记录', results]
-  ] as const;
-  const active = sources.filter(([, q]) => q.isEnabled);
+  const active = [
+    { order: 10, label: '产物', query: files },
+    ...contributed,
+    { order: 40, label: '收藏夹', query: favorites },
+    { order: 60, label: '会话交付记录', query: results }
+  ]
+    .filter(({ query }) => query.isEnabled)
+    .sort((a, b) => a.order - b.order);
   const partial =
     results.isEnabled && !results.isError && results.data?.pages.some((p) => p.partial);
-  const failed = active.flatMap(([name, q]) => {
+  const failed = active.flatMap(({ label: name, query: q }) => {
     if (!q.isError && !(q === results && partial)) return [];
     const append = 'isFetchNextPageError' in q && q.isFetchNextPageError && q.hasNextPage;
     return [
@@ -336,7 +219,7 @@ export function MaterialsLibrary() {
     if (partial && interrupted)
       return onServiceRecovered(() => void refetchResults({ cancelRefetch: false }));
   }, [interrupted, partial, refetchResults]);
-  const loading = active.some(([, q]) => q.isPending) || (interrupted && !entries.length);
+  const loading = active.some(({ query: q }) => q.isPending) || (interrupted && !entries.length);
   const appendFailed = failed.length > 0 && failed.every((source) => source.append);
   let error: string | undefined;
   if (failed.length && !interrupted && (entries.length || !loading)) {
@@ -366,56 +249,49 @@ export function MaterialsLibrary() {
       <DocumentBrowser
         preview={{
           onReturn: closePreview,
-          content:
-            selected?.kind === 'memory' || selected?.kind === 'knowledge' ? (
-              <SourceReader target={selected} onBack={closePreview} />
-            ) : selected?.kind === 'result' ? (
-              <ResultPreview key={selected.result.id} row={selected.result} onBack={closePreview} />
-            ) : selected?.kind === 'favorite' && !star ? (
-              <>
-                <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
-                <StatusNotice
-                  as="p"
-                  tone={favorites.isFetching ? 'loading' : 'warning'}
-                  role="status"
-                >
-                  {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
+          content: selectedEntry ? (
+            selectedEntry.preview(closePreview)
+          ) : selected?.kind === 'result' ? (
+            <ResultPreview key={selected.result.id} row={selected.result} onBack={closePreview} />
+          ) : selected?.kind === 'favorite' && !star ? (
+            <>
+              <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
+              <StatusNotice
+                as="p"
+                tone={favorites.isFetching ? 'loading' : 'warning'}
+                role="status"
+              >
+                {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
+              </StatusNotice>
+            </>
+          ) : star ? (
+            <>
+              <MaterialDetailHeader
+                title={star.title}
+                backLabel={interfaceCopy('返回列表')}
+                onBack={closePreview}
+              />
+              {star.source.available ? (
+                <>
+                  {star.excerptDrifted && (
+                    <StatusNotice as="p" tone="warning" role="status">
+                      {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                    </StatusNotice>
+                  )}
+                  <p>{star.excerpt || star.note || star.reason}</p>
+                  {highlightSourcePath(star) && (
+                    <Button variant="outlined" onClick={() => navigate(highlightSourcePath(star)!)}>
+                      {interfaceCopy('打开来源')}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('来源不可用')}
                 </StatusNotice>
-              </>
-            ) : star ? (
-              <>
-                <MaterialDetailHeader
-                  title={star.title}
-                  backLabel={interfaceCopy('返回列表')}
-                  onBack={closePreview}
-                />
-                {star.source.available ? (
-                  <>
-                    {star.excerptDrifted && (
-                      // The stored excerpt can outlive the source text it was
-                      // taken from; the highlights list and page both say so, so
-                      // the library preview must not present it as current.
-                      <StatusNotice as="p" tone="warning" role="status">
-                        {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
-                      </StatusNotice>
-                    )}
-                    <p>{star.excerpt || star.note || star.reason}</p>
-                    {highlightSourcePath(star) && (
-                      <Button
-                        variant="outlined"
-                        onClick={() => navigate(highlightSourcePath(star)!)}
-                      >
-                        {interfaceCopy('打开来源')}
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <StatusNotice as="p" tone="warning" role="status">
-                    {interfaceCopy('来源不可用')}
-                  </StatusNotice>
-                )}
-              </>
-            ) : null
+              )}
+            </>
+          ) : null
         }}
         toolbar={
           <div className="tm-option-pills" role="group" aria-label={interfaceCopy('全部资料筛选')}>
@@ -436,7 +312,7 @@ export function MaterialsLibrary() {
         }
         label={interfaceCopy('全部资料')}
         items={entries}
-        itemMenu={native.enabled ? (row) => native.menu(row?.file) : undefined}
+        itemMenu={native?.enabled ? (row) => native.menu(row?.file) : undefined}
         columns={['source', 'modified']}
         onOpen={(row) => {
           closePreview();
@@ -454,17 +330,14 @@ export function MaterialsLibrary() {
             {interfaceCopy('重试')}
           </Button>
         }
-        onRefresh={() => Promise.all(active.map(([, q]) => q.refetch()))}
+        onRefresh={() => Promise.all(active.map(({ query }) => query.refetch()))}
         emptyText={interfaceCopy(
-          view === 'shared' && !knowledgeAvailable
-            ? '当前设备尚未接入团队知识库'
-            : term
-              ? '没有匹配的资料'
-              : '暂无资料'
+          (!active.length && contributed.find((source) => source.emptyText)?.emptyText) ||
+            (term ? '没有匹配的资料' : '暂无资料')
         )}
         footer={
           <>
-            {native.feedback}
+            {native?.feedback}
             {more.length > 0 && (
               <Button
                 loading={more.some((q) => q.isFetchingNextPage)}
@@ -477,7 +350,7 @@ export function MaterialsLibrary() {
           </>
         }
       />
-      {native.dialog}
+      {native?.dialog}
     </div>
   );
 }

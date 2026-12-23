@@ -51,20 +51,28 @@
 
 ## 保留在应用层的装配
 
-- `app/desktop/TodoHomeSection` 组合首页日历与待办，不实现待办编辑。
-- 知识库路由传入应用布局；领域列表与操作由知识库模块提供。
-- `app/session/ResourceViewer` 负责 Session 固定版本校验与读取；Office 通过 `resource.viewer` 注册查看器。
-- `app/session/ProjectPanels` 按 `project.panel` 列表渲染，不指定具体产品贡献 ID。公开输入及取消信号来自 `@keeco/client-ui`。
-- 白板路由处理窗口关闭、页面离开保护、返回地址和 Session 交接；白板插件处理内容编辑。
-- 项目标签页、导航与关闭保护由应用装配；项目编辑和 Git 操作由项目插件实现。
-- 终端标签页适配器传入可见性、主题和打开回调；插件拥有终端协议及视图。
+- 首页按 `home.dashboardSection` 声明组合内容，插件负责数据加载、交互和可用性。
+- 插件页面由 `client/contributions/route.pages.ts` 导出 `{ value: [{ path, load }] }`，`load` 动态导入插件里的页面。路由可声明 `accountTitle`、`requireAnyPermission`、资源中心布局 `resources` 或市场编辑区 `catalogEditor`。宿主在加载受保护的页面前核验登录态和权限，服务端仍逐次授权。
+- 在同一目录的 `route.application.ts` 声明窗口标识、入口、匹配规则和可选侧栏项 `rail`。资料中心的分区、标题和移动导航由 `route.resourceSection.ts` 声明。
+- 页面声明 `layout: 'session'` 后可用 `useEmbeddedSession()` 嵌入会话。通过 `useSessionDirectory()` 读取或操作会话，通过 `useWorkspaceChrome()` 使用设备选择和文件预览。
+- 运行中的插件通过 `session.extensions` 提供输入控件、时间线、会话顶部与底部面板、变更面板和工作区视图。视图通过 `WorkspaceFileReady` 交付文档或附件，宿主在原标签页展示结果。
+- 随客户端发布的交互放在所属插件的 `client/contributions/<能力名>.ts`，默认导出 `{ value, order? }`。同一目录每种能力一个文件，按 `order`（默认 0）和目录名升序组合。宿主用 Vite 在构建时发现，无须在宿主或导出表追加插件名。用 `optionalContribution<Contract>` 读取独占服务，缺少提供方时返回 `undefined`，多个提供方会触发错误。
+- `runtime.ts` 提供工厂，安装状态、版本和授权仍由运行时核验。共享 Web 投影由插件根目录的 `web-ui.ts` 默认导出，运行 `npm run bundles:build` 刷新生成索引。
+- 运行时依赖写在工厂或安装包的 `keeco.runtime.client.requires`，如 `[{ id: 'example.reviews', version: '^1.0.0', optional: true }]`。内置工厂的标识是 `pluginKey`，安装包使用模块名。工厂用 `create(host, dependencies)` 读取已绑定的模块，在返回的插件上用 `exports` 提供公开接口。安装包把所需模块名同时列入 `external` 后通过 `require(id)` 读取。缺少可选模块时读取结果为 `undefined`。
+- 通过审批的原生客户端按需激活。提供首页等常驻入口的包可声明 `keeco.runtime.client.immediately: true`，启用后随宿主加载，停用或撤销审批时释放。
+- `session.presentation.ts` 提供历史记录与文件预览，`session.interaction.ts` 提供编辑器和输入框绑定，`session.calls.ts` 与 `session.timeline.ts` 提供工具和消息展示。启用前就能读取的声明不能自行执行插件操作。
+- `app/session/ResourceViewer` 向 `resource.viewer` 提供绑定到会话、资源和版本的只读接口。插件验证返回的版本与摘要。
+- 跨插件静态依赖由提供方在 `client/capabilities/<名称>.ts` 明确导出，使用方按名称导入，例如 `import { useSelfSkills } from '@keeco/capabilities/skills.inventory'`。`console.*` 仅面向管理控制台，`portable/capabilities` 同时接受浏览器与服务端检查。
+- 工作区服务提供方在 `client/contributions/workspace.services.ts` 中扩展 `WorkspaceServices` 并导出命名工厂。使用方用独立契约读取 `optionalWorkspaceService<ProjectDirectory>('project.directory')`。缺少服务时隐藏或停用对应操作，授权失败仍交由调用方处理。
+- `workspace.tabs` 声明标签页的展示与存储规则，`workspace.resource` 声明资源视图及生命周期。保存和恢复共用同一个字段白名单，草稿和临时凭据留在内存中。
+- `session.navigation` 提供导航，`project.panel` 提供项目面板，`workspace.materialSources` 提供资料来源，`workspace.search` 提供搜索条目。
 - 插件市场决定安装流程和页面组合；连接、日历等服务模块实现自己的授权与操作。
 
 通用 `PluginVisual` 只展示传入的信息，属于组件；技能档案编辑会调用技能业务接口，属于技能模块。`WorkflowFields` 是通过属性工作的 Flowgram 控件适配，保留在组件层。
 
 ## 依赖与检查
 
-应用通过 `@keeco/plugins/catalog/<domain>/client` 的显式浏览器入口使用业务界面。领域调用直接导入所属模块，不通过 `shared` 或旧页面转发。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
+工作区、桌面和会话通过能力声明装配插件。跨插件协作使用公开契约，禁止直接导入其他插件的实现。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
 
 TypeScript、ESLint、Vitest、Vite 及界面/API 清单自动发现所有内置模块的 `client`。服务端编译排除浏览器实现。架构检查禁止插件反向导入应用、公共组件依赖业务实现，以及 `shared` 导入或转出插件实现。
 

@@ -3,14 +3,15 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 /** Reads a tool call's arguments while the model is still writing them. The
  * text is provisional: the recorded call replaces it, so nothing here is
  * treated as a fact about what the tool did. */
-import { officeCallReceipt, presentCall } from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
+import { fileOperation, presentCall } from './callPresentation';
 
 export interface DraftString {
   /** Nearest property name holding the value (array items use the array's). */
   key?: string;
   value: string;
   complete: boolean;
-  inCommands?: true;
+  inContent?: true;
 }
 
 const ESCAPES: Record<string, string> = {
@@ -51,9 +52,9 @@ function readString(raw: string, start: number): { value: string; end: number; c
 }
 
 /** Every string value in a possibly unterminated JSON text, in order. */
-export function partialJsonStrings(raw: string): DraftString[] {
+export function partialJsonStrings(raw: string, contentKey?: string): DraftString[] {
   const strings: DraftString[] = [];
-  const containers: { kind: 'object' | 'array'; key?: string; inCommands: boolean }[] = [];
+  const containers: { kind: 'object' | 'array'; key?: string; inContent: boolean }[] = [];
   let expectKey = false;
   let key: string | undefined;
   let index = 0;
@@ -70,7 +71,7 @@ export function partialJsonStrings(raw: string): DraftString[] {
           ...((top?.kind === 'array' ? top.key : key) !== undefined
             ? { key: top?.kind === 'array' ? top.key : key }
             : {}),
-          ...(top?.inCommands ? { inCommands: true } : {}),
+          ...(top?.inContent ? { inContent: true } : {}),
           value: read.value,
           complete: read.complete
         });
@@ -82,7 +83,7 @@ export function partialJsonStrings(raw: string): DraftString[] {
     if (char === '{' || char === '[') {
       containers.push({
         kind: char === '{' ? 'object' : 'array',
-        inCommands: top?.inCommands === true || key === 'commands',
+        inContent: top?.inContent === true || (contentKey !== undefined && key === contentKey),
         ...(top?.kind === 'array' ? { key: top.key } : key !== undefined ? { key } : {})
       });
       expectKey = char === '{';
@@ -97,7 +98,7 @@ export function partialJsonStrings(raw: string): DraftString[] {
   return strings;
 }
 
-const ENCODED_KEYS = ['commands', 'arguments', 'input', 'params'];
+const ENCODED_KEYS = ['arguments', 'input', 'params'];
 const NAME_KEYS = ['title', 'sourceName', 'filename', 'fileName', 'name', 'path', 'file_path'];
 const QUERY_KEYS = ['query', 'q', 'url', 'command', 'cmd', 'question'];
 const BODY_KEYS = [
@@ -123,23 +124,21 @@ export interface ToolDraftFacts {
   body?: string;
 }
 
-export function readToolDraft(raw: string, office = false): ToolDraftFacts {
+export function readToolDraft(raw: string, contentKey?: string): ToolDraftFacts {
   const strings: DraftString[] = [];
   let body: string | undefined;
-  const visit = (text: string, depth: number, inCommands = false) => {
-    for (const entry of partialJsonStrings(text)) {
+  const visit = (text: string, depth: number, inContent = false) => {
+    for (const entry of partialJsonStrings(text, contentKey)) {
       const nested = entry.value.trimStart();
-      // Office commands are JSON encoded inside a string argument.
       if (
         depth < 2 &&
         entry.key !== undefined &&
-        ENCODED_KEYS.includes(entry.key) &&
+        (entry.key === contentKey || ENCODED_KEYS.includes(entry.key)) &&
         (nested.startsWith('[') || nested.startsWith('{'))
       )
-        visit(entry.value, depth + 1, inCommands || !!entry.inCommands || entry.key === 'commands');
+        visit(entry.value, depth + 1, inContent || !!entry.inContent || entry.key === contentKey);
       else {
-        // Command operands describe sheet/slide edits; only the envelope identifies the file.
-        if (!office || (!inCommands && !entry.inCommands)) strings.push(entry);
+        if (!inContent && !entry.inContent) strings.push(entry);
         if (entry.key && BODY_KEYS.includes(entry.key) && entry.value.length > (body?.length ?? 0))
           body = entry.value;
       }
@@ -182,6 +181,7 @@ export interface ToolDraftView {
   /** Same icon category as the recorded call. */
   category: string;
   target?: string;
+  showTarget?: boolean;
   body?: string;
   size?: string;
   lines?: number;
@@ -198,8 +198,8 @@ export function describeToolDraft(
     const { label, category } = presentCall({ tool });
     return { headline: interfaceCopy('正在准备{{v0}}', { v0: label }), category };
   }
-  const office = !!officeCallReceipt({ tool });
-  const facts = readToolDraft(raw, office);
+  const draft = tool ? recordedTools.owner(tool)?.draft?.(tool) : undefined;
+  const facts = readToolDraft(raw, draft?.contentKey);
   const { label, category } = presentCall({
     tool,
     status: 'running',
@@ -209,20 +209,12 @@ export function describeToolDraft(
       )
     })
   });
-  const fileWrite =
-    !!tool &&
-    (['office.use', 'plugin.keeco-office'].includes(tool) ||
-      [
-        'files.write',
-        'write_file',
-        'apply_patch',
-        'workspace.files.write',
-        'workspace.files.edit'
-      ].includes(currentCapabilityId(tool)));
+  const operation = tool && fileOperation(currentCapabilityId(tool));
+  const fileWrite = !!tool && (draft?.fileWrite || operation === 'write' || operation === 'edit');
   const target =
     category === 'discovery'
       ? undefined
-      : facts.documentId && office
+      : facts.documentId && draft?.showTarget
         ? nameOf?.(facts.documentId)
         : (facts.name ??
           (facts.documentId ? nameOf?.(facts.documentId) : undefined) ??
@@ -236,6 +228,7 @@ export function describeToolDraft(
       : interfaceCopy('正在准备{{v0}}', { v0: label }),
     category: writing ? 'edit' : category,
     ...(target ? { target } : {}),
+    ...(target && draft?.showTarget ? { showTarget: true } : {}),
     ...(writing
       ? {
           body: facts.body,

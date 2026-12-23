@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/bluetooth';
+export { default } from '../../../../../libraries/devices/bluetooth/client/review';

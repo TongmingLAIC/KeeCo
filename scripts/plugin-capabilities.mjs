@@ -108,6 +108,13 @@ export function collectCapabilities(files) {
   return providers;
 }
 
+export function reexportsContributions(directory, slot) {
+  return (
+    !!slot &&
+    /^export const aggregate = 'reexport';$/m.test(readFileSync(resolve(directory, slot), 'utf8'))
+  );
+}
+
 export function renderCapabilityBinding(directory, { files, group, scope, slot, name, keys }) {
   const output = resolve(directory, bindingDirectories[scope]);
   const paths = files.map((file) =>
@@ -118,10 +125,7 @@ export function renderCapabilityBinding(directory, { files, group, scope, slot, 
   );
   if (group) {
     const contract = slot ? "export type * from '../slots/" + name + ".js';\n" : '';
-    if (
-      slot &&
-      /^export const aggregate = 'reexport';$/m.test(readFileSync(resolve(directory, slot), 'utf8'))
-    )
+    if (reexportsContributions(directory, slot))
       return paths.map((path) => "export * from '" + path + "';\n").join('') || 'export {};\n';
     if (!paths.length)
       return (

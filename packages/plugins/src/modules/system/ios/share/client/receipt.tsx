@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/ShareReceipt';
+export { default } from '../../../../../libraries/devices/share/client/ShareReceipt';

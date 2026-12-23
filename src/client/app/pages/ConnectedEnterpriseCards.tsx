@@ -232,8 +232,8 @@ export function ConnectedEnterpriseCards({
                   variant="outlined"
                   aria-label={interfaceCopy('刷新{{v0}}资源', { v0: enterprise.name })}
                   icon={<RefreshCw size={15} />}
-                  loading={catalog.isFetching}
-                  disabled={!connected}
+                  loading={catalog.isRefetching}
+                  disabled={!connected || catalog.isPending}
                   onClick={() => void catalog.refetch()}
                 />
               </div>

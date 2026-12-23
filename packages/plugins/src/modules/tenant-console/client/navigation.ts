@@ -3,7 +3,7 @@ import {
   type AdminNavigationItemDefinition
 } from '@keeco/shared/menu/consoleNavigation';
 import { tenantRoute } from '@keeco/shared/menu/consoleRoutes';
-import { consoleIconNames } from '../../console-ui/client/iconNames';
+import { consoleIconNames } from '../../../libraries/console/client/iconNames';
 import { tenantApplications, type TenantPageId, type TenantApplicationId } from './applications';
 
 const groups: Record<TenantApplicationId, AdminNavigationItemDefinition['group']> = {

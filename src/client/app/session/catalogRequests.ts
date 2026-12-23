@@ -15,19 +15,26 @@ export type SetupLink = RequestTarget & {
   url: string;
 };
 
+export function catalogSetupLocation(url: string) {
+  if (!/^\/market\/(plugins|skills|mcp|agents)(?:\?|$)/.test(url) || /[\s\\#]/.test(url)) return;
+  const location = new URL(url, 'https://keeco.invalid');
+  if (
+    [...location.searchParams.keys()].every((key) =>
+      ['plugin', 'member', 'panel', 'installation', 'external'].includes(key)
+    )
+  )
+    return location;
+}
+
 function setupLink(row: Record<string, unknown>, target: RequestTarget): SetupLink | undefined {
   const { name, status, url, setup } = row;
   if (typeof name !== 'string' || !name.trim() || typeof url !== 'string') return;
-  if (!/^\/market\/(plugins|skills|mcp|agents)(?:\?|$)/.test(url)) return;
   const routes = { plugin: 'plugins', skill: 'skills', mcp: 'mcp', agent: 'agents' };
-  const location = new URL(url, 'https://keeco.invalid');
+  const location = catalogSetupLocation(url);
   if (
-    location.hash ||
+    !location ||
     (location.pathname !== '/market/' + routes[target.kind] &&
-      !(target.kind === 'skill' && location.pathname === '/market/plugins')) ||
-    [...location.searchParams.keys()].some(
-      (key) => !['plugin', 'member', 'panel', 'installation', 'external'].includes(key)
-    )
+      !(target.kind === 'skill' && location.pathname === '/market/plugins'))
   )
     return;
   if (
@@ -70,7 +77,7 @@ export function catalogRequests(
     const call = record(item.payload);
     if (
       typeof call?.tool !== 'string' ||
-      (call.tool !== 'catalog.search' && !catalogSearchTools.includes(call.tool)) ||
+      !catalogSearchTools.includes(call.tool) ||
       call.status !== 'succeeded' ||
       call.lastEventType !== 'call.updated' ||
       call.runId !== execution.runId ||
@@ -94,13 +101,14 @@ export function catalogRequests(
       Array.isArray(result?.unavailableSources) &&
       result.unavailableSources.includes('catalog')
     ) {
-      setup.clear();
-      targets.clear();
-      review = false;
+      for (const [key, target] of setup)
+        if (call.tool === catalogSearchTool(target.kind)) setup.delete(key);
+      for (const [key, target] of targets)
+        if (call.tool === catalogSearchTool(target.kind)) targets.delete(key);
+      if (params?.reviewRequests === true) review = false;
       continue;
     }
     if (params?.reviewRequests === true) {
-      if (call.tool !== 'catalog.search') continue;
       review = result?.reviewUrl === reviewRequestsUrl(tenantId);
       continue;
     }
@@ -114,11 +122,7 @@ export function catalogRequests(
       const row = record(value);
       if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 512) continue;
       const kind = requestKind.safeParse(row.kind);
-      if (
-        !kind.success ||
-        (call.tool !== 'catalog.search' && call.tool !== catalogSearchTool(kind.data))
-      )
-        continue;
+      if (!kind.success || call.tool !== catalogSearchTool(kind.data)) continue;
       const key = kind.data + ':' + row.id;
       const target = { kind: kind.data, id: row.id };
       const link = setupLink(row, target);

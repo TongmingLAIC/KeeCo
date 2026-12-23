@@ -7,7 +7,7 @@ import type {
   WorkflowGraphSpec,
   WorkflowNodeSpec,
   WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import {
   isUnsetResponseExpression,
   isUnsetTransformExpression,

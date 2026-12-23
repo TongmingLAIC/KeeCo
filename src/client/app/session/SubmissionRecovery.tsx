@@ -4,15 +4,24 @@ import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { ApiError } from '@keeco/shared/api';
 import { waitForRetry } from '@keeco/shared/api/readRecovery';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Check, Clock3, RotateCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionSubmission, useRemoteSession, remoteSessionLink } from './SessionAccess';
 import { AcceptedSessionSubmissionError } from './submission';
 
-/** Recovery is read-only on mount; only the retry gesture submits the saved body. */
+type Recovery = {
+  text: string;
+  goalLaunch?: true;
+  goalLaunchFailed?: true;
+  sessionId?: string;
+  error?: string;
+};
+
+/** Only the retry gesture submits the saved body. */
 export default function SubmissionRecovery({
   submissionKey,
+  currentSessionId,
   busy,
   mobile = false,
   draftText,
@@ -23,6 +32,7 @@ export default function SubmissionRecovery({
 }: {
   embedded?: boolean;
   submissionKey: string | null;
+  currentSessionId?: string | null;
   busy: boolean;
   mobile?: boolean;
   draftText?: string;
@@ -40,30 +50,37 @@ export default function SubmissionRecovery({
     retryPendingSessionSubmission
   } = useSessionSubmission();
   const navigate = useNavigate();
-  const [recovery, setRecovery] = useState<{
-    text: string;
-    goalLaunch?: true;
-    goalLaunchFailed?: true;
-    sessionId?: string;
-    error?: string;
-  } | null>(null);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [retrying, setRetrying] = useState(false);
   const active = useRef(submissionKey);
   active.current = submissionKey;
   const retryLock = useRef(false);
-  const confirmed = useRef(onConfirmed);
-  confirmed.current = onConfirmed;
+  const accept = (key: string, pending: Recovery, sessionId: string) => {
+    acknowledgeRecoveredSubmission(key, sessionId);
+    onAccepted(sessionId, pending.text, pending.goalLaunch === true);
+    setRecovery(null);
+  };
+  const confirm = (key: string, pending: Recovery, sessionId: string) => {
+    if (active.current !== key) return;
+    onConfirmed?.();
+    if (sessionId === currentSessionId && !pending.goalLaunch) {
+      accept(key, pending, sessionId);
+    } else {
+      setRecovery({ ...pending, sessionId, error: undefined });
+    }
+  };
+  const confirmReceipt = useEffectEvent(confirm);
 
   useEffect(() => {
     setRecovery(null);
     if (!submissionKey || busy) return;
     const pending = pendingSessionSubmission(submissionKey);
     if (!pending) return;
-    setRecovery(pending);
     if (pending.sessionId) {
-      confirmed.current?.();
+      confirmReceipt(submissionKey, pending, pending.sessionId);
       return;
     }
+    setRecovery(pending);
     let received = false;
     const check = async (signal: AbortSignal) => {
       if (received) return;
@@ -82,8 +99,7 @@ export default function SubmissionRecovery({
           if (mobile && status?.status === 'pending') continue;
           if (status?.status === 'accepted' && status.sessionId) {
             received = true;
-            confirmed.current?.();
-            setRecovery({ ...pending, sessionId: status.sessionId });
+            confirmReceipt(submissionKey, pending, status.sessionId);
           }
         } catch (error) {
           if (mobile && error instanceof ApiError && error.status === 503) continue;
@@ -106,10 +122,9 @@ export default function SubmissionRecovery({
   const key = submissionKey;
   const open = (sessionId: string) => {
     if (active.current !== key) return;
-    acknowledgeRecoveredSubmission(key, sessionId);
-    onAccepted(sessionId, recovery.text, recovery.goalLaunch === true);
-    setRecovery(null);
-    if (!embedded)
+    if (!recovery.sessionId) onConfirmed?.();
+    accept(key, recovery, sessionId);
+    if (!embedded && sessionId !== currentSessionId)
       navigate(
         remote
           ? remoteSessionLink({ ...remote, sessionId })
@@ -126,8 +141,7 @@ export default function SubmissionRecovery({
     } catch (error) {
       if (active.current !== key) return;
       if (error instanceof AcceptedSessionSubmissionError) {
-        confirmed.current?.();
-        setRecovery({ ...recovery, error: undefined, sessionId: error.sessionId });
+        confirm(key, recovery, error.sessionId);
       } else if (onRefused && !pendingSessionSubmission(key)) {
         setRecovery(null);
         onRefused(presentSessionSubmissionError(error));
@@ -196,7 +210,9 @@ export default function SubmissionRecovery({
       </span>
       {recovery.sessionId && (
         <ControlButton htmlType="button" onClick={() => open(recovery.sessionId!)}>
-          {interfaceCopy('打开会话')}
+          {recovery.sessionId === currentSessionId
+            ? interfaceCopy('关闭')
+            : interfaceCopy('打开会话')}
         </ControlButton>
       )}
       {!recovery.sessionId || recovery.goalLaunch ? (

@@ -25,7 +25,8 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/plugins/sessions/client';
+import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
+import type { ComponentType, ReactNode } from 'react';
 import { useBranding } from '@keeco/shared/branding';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';
@@ -42,7 +43,7 @@ import { AppSidebar } from './AppSidebar';
 import { appSidebarCollapsedStorageKey } from './appNav';
 import { AppHeaderSearchProvider, AppHeaderSearchSlot } from './AppHeaderSearch';
 import { isSandboxWorkspacePath } from './sandboxWorkspaceRoutes';
-import { isDesktopHome } from '../desktop/isDesktopHome';
+import { isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 
@@ -113,6 +114,23 @@ interface SandboxMenuDragState {
   startClientY: number;
   startTop: number;
   moved: boolean;
+}
+
+const docks = contributionEntries<{
+  Provider: ComponentType<{ children: ReactNode }>;
+  Dock: ComponentType<{ hidden?: boolean }>;
+}>(
+  'workspace.dock',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.dock.ts',
+    { eager: true, import: 'default' }
+  )
+);
+function DockProviders({ children }: { children: ReactNode }) {
+  return docks.reduceRight<ReactNode>(
+    (child, { value: { Provider } }) => <Provider>{child}</Provider>,
+    children
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -551,7 +569,7 @@ export default function AppLayout() {
 
   return (
     <AppHeaderSearchProvider>
-      <AgentWorkspaceProvider>
+      <DockProviders>
         <AppFrameProvider>
           <Layout
             className={`app-site-shell app-header-shell bg-transparent${
@@ -739,15 +757,18 @@ export default function AppLayout() {
                 </PageErrorBoundary>
               </Content>
             </div>
-            <AgentWorkspaceDock
-              hidden={
-                windowContext?.navigationProvided ||
-                isOsDesktop ||
-                isWorkspaceHome ||
-                isSessionSurface ||
-                !user
-              }
-            />
+            {docks.map(({ owner, value: { Dock } }) => (
+              <Dock
+                key={owner}
+                hidden={
+                  windowContext?.navigationProvided ||
+                  isOsDesktop ||
+                  isWorkspaceHome ||
+                  isSessionSurface ||
+                  !user
+                }
+              />
+            ))}
             <PlatformFeedback variant="host" open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <Modal
               title={appSiteConfig.header.signOut}
@@ -762,7 +783,7 @@ export default function AppLayout() {
             </Modal>
           </Layout>
         </AppFrameProvider>
-      </AgentWorkspaceProvider>
+      </DockProviders>
     </AppHeaderSearchProvider>
   );
 }

@@ -643,29 +643,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   --agent-message-soft: var(--coll-soft);
   font-size: var(--coll-message-font-size);
 }
-.collaboration-experience-active .agent-message-markdown :is(h1, h2, h3, h4) {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.65;
-  margin: 22px 0 10px;
-}
-.collaboration-experience-active .agent-message-markdown > :first-child {
-  margin-top: 0;
-}
-.collaboration-experience-active .agent-message-markdown :is(p, li) {
-  line-height: 1.85;
-}
-.collaboration-experience-active .agent-message-markdown ul:not(.contains-task-list) {
-  list-style: disc;
-}
-.collaboration-experience-active .agent-message-markdown ol {
-  list-style: decimal;
-}
-.collaboration-experience-active .agent-message-table {
-  border-radius: 10px;
-  box-shadow: none;
-}
-
 .collaboration-experience-active .collaboration-interaction-row {
   margin: 8px 0 4px;
 }

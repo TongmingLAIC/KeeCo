@@ -1,15 +1,17 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
-import { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
 import { useProjectReferences } from './useProjectReferences';
+import { snapshot } from './projectSnapshot';
 import { readProjectReference } from './readProjectReference';
 import { materialStatus } from './ProjectReferenceManager';
 import './ProjectReferences.css';
+
+const SnapshotContent = snapshot && lazy(snapshot.load);
 
 export function ProjectReferencePreview({
   projectId,
@@ -105,8 +107,8 @@ export function ProjectReferencePreview({
         <StatusNotice as="p" tone="info" role="status">
           {interfaceCopy('读取引用版本…')}
         </StatusNotice>
-      ) : ['docx', 'pptx', 'xlsx'].includes(view.format ?? '') ? (
-        <OfficeSnapshotContent view={view} read={read} />
+      ) : SnapshotContent && snapshot?.supports(view.format) ? (
+        <SnapshotContent view={view} read={read} />
       ) : view.result?.inspect?.text !== undefined ? (
         <>
           <pre>{view.result.inspect.text}</pre>

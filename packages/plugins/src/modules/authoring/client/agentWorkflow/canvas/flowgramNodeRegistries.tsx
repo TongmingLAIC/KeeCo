@@ -19,7 +19,7 @@ import {
   WORKFLOW_NATIVE_NODE_KINDS,
   type WorkflowNativeNodeKind,
   type WorkflowNodeSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import { canvasCatalogKinds, nativeNodeMaterials, nodeTitle } from '../components/NodeCatalog';
 import { createCatalogNode } from '../model/agentDraftFactory';
 import { controlInputPorts, controlOutputPorts } from '../model/workflowPorts';

@@ -7,6 +7,7 @@ import { App, ComponentsProvider } from '@keeco/components/basic';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { UserTaskDefaultsSettingsPage } from './UserTaskDefaultsSettings';
+import { ClientUpdateProvider } from '../components/ClientUpdates';
 import { AppFrameProvider } from './AppFrame';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { readDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
@@ -57,7 +58,11 @@ afterEach(() => {
 
 function renderSettings(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <ClientUpdateProvider>{ui}</ClientUpdateProvider>
+    </QueryClientProvider>
+  );
 }
 
 it('saves document handling for the signed-in user and restores it when settings reopen', async () => {
@@ -127,6 +132,49 @@ it.each([true, false])(
       expect(Boolean(screen.queryByRole('link', { name }))).toBe(!native);
   }
 );
+
+it('loads release history on demand and offers only verified downloads from the configured publisher', async () => {
+  const origin = 'https://publisher.example';
+  const url = origin + '/downloads/desktop/v1.2.0/KeeCo-1.2.0-win-x64.exe';
+  const history = (href: string) =>
+    Response.json({
+      schemaVersion: 1,
+      channel: 'stable',
+      records: [
+        {
+          publishedAt: '2026-12-01T00:00:00Z',
+          version: '1.2.0',
+          notes: '更新说明示例',
+          downloads: [{ platform: 'win32', format: 'exe', arch: 'x64', url: href }]
+        }
+      ]
+    });
+  const publisher = () => Response.json({ publisher: { origin, channel: 'stable' } });
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce(publisher())
+    .mockResolvedValueOnce(history('https://other.example/app.exe'))
+    .mockResolvedValueOnce(publisher())
+    .mockResolvedValueOnce(history(url));
+  vi.stubGlobal('fetch', get);
+  renderSettings(
+    <MemoryRouter>
+      <UserTaskDefaultsSettingsPage section="about" />
+    </MemoryRouter>
+  );
+  expect(get).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '版本历史与下载' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText('无法读取版本历史。')).toBeTruthy();
+  expect(dialog.queryByRole('link', { name: /Windows/ })).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: '重试' }));
+  expect(await dialog.findByText('更新说明示例')).toBeTruthy();
+  expect(dialog.getByRole('link', { name: /Windows/ }).getAttribute('href')).toBe(url);
+  expect(get).toHaveBeenCalledWith(
+    origin + '/downloads/desktop/channels/stable/history.json',
+    expect.objectContaining({ credentials: 'omit' })
+  );
+});
 
 it.each(['opened', 'cancelled', 'failed'] as const)(
   'handles a native documentation request that was %s',

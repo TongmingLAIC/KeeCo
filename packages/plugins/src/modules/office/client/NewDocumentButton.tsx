@@ -8,6 +8,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { fetchOfficeCapabilities, invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeCapabilities } from '@keeco/shared/api/types/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import { useDraftFilePanelHref } from '@keeco/shared/pluginUI/filePanels';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
@@ -34,6 +35,7 @@ export function NewDocumentButton({
   onOpen(entry: FileEntry): boolean | Promise<boolean>;
 }) {
   const location = useLocation();
+  const draftHref = useDraftFilePanelHref();
   const readOnly = useFileReadOnlyPresentation();
   const [open, setOpen] = useState(false),
     [title, setTitle] = useState(''),
@@ -171,9 +173,9 @@ export function NewDocumentButton({
           if (!busy) setOpen(false);
         }}
       >
-        {!busy && !pending.current && (
+        {draftHref && !busy && !pending.current && (
           <Link
-            to="/files?section=templates"
+            to={draftHref}
             state={{ materialsReturn: location.pathname + location.search }}
             onClick={() => setOpen(false)}
           >

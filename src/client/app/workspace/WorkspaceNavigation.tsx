@@ -10,19 +10,22 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { WorkspacePluginSlot } from './WorkspacePluginSlot';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
+import { workspaceHomeEntry, availableWorkspaceNavEntries } from './workspaceNavEntries';
+import { useQueryClient } from '@tanstack/react-query';
+import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { standardPluginPackageOptions } from '../pages/standardPluginPackages';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import './WorkspacePanels.css';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { capabilitySection } from './capabilitySections';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 export function WorkspaceNavigation({
   surfaces,
@@ -39,14 +42,11 @@ export function WorkspaceNavigation({
   const location = useLocation();
   const mobile = useMobileForm();
   const tablet = useTabletForm();
-  const entries = workspaceNavEntries.filter(
-    ({ key }) =>
-      (key !== 'kee' || hostCapability('keeApplication')) &&
-      (key !== 'automation' || hostCapability('automationTasks'))
-  );
+  const entries = availableWorkspaceNavEntries();
   // The rail can display the cached badge without starting a background catalog poll.
   const updates = usePluginUpdates(false);
   const { status, user } = useAuth();
+  const client = useQueryClient();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
   const surfaceSidebar = useWorkspaceSidebar(
@@ -170,6 +170,17 @@ export function WorkspaceNavigation({
                     active={active}
                     to={retained?.location ?? href}
                     state={retained?.location.state}
+                    onOpen={() => {
+                      const owner = authSubjectId(user);
+                      if (
+                        status === 'authenticated' &&
+                        owner &&
+                        (retained?.location.pathname ?? href) === marketPluginsPath
+                      )
+                        void client.prefetchQuery(
+                          standardPluginPackageOptions(owner, user?.tenantId)
+                        );
+                    }}
                     updateCount={updates.data?.packageKeys.length ?? 0}
                   />
                 );
@@ -189,6 +200,7 @@ export function WorkspaceNavigation({
             })}
         </div>
         <div className="workspace-rail-utilities">
+          <DesktopUpdateButton collapsed />
           <Tooltip
             {...workspaceRailTooltipProps}
             destroyOnHidden={false}
@@ -204,6 +216,7 @@ export function WorkspaceNavigation({
               <NavigationIcon name="search" active={searchOpen} />
             </SidebarRailButton>
           </Tooltip>
+          {history?.railDevicePicker}
           <WorkspacePluginSlot beforeNavigate={history?.beforeNavigate} />
           <WorkspaceAccountMenu rail />
         </div>

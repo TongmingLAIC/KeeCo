@@ -1,3 +1,6 @@
+import { agentGrants } from '@keeco/shared/pluginUI/agentGrants';
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
@@ -7,11 +10,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import type { AgentVisibilityScope } from '@keeco/shared/api';
-import {
-  useAgentReleaseCatalog,
-  useCreateAgentGrant
-} from '@keeco/plugins/agents/client/hooks/catalog';
-import { presentReleaseChannel } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
+
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { useUsers } from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
@@ -30,6 +29,10 @@ export function AgentGrantCreatePanel({
   /** Where this agent can be published; omitted when the console cannot publish it. */
   publishHref?: string;
 }) {
+  if (!agentGrants || !agentAuthoring) return <UnavailableSurface />;
+  const { useAgentReleaseCatalog, useCreateAgentGrant } = agentGrants;
+  const { presentReleaseChannel } = agentAuthoring;
+
   const { message } = App.useApp();
   const releasesQuery = useAgentReleaseCatalog();
   const createGrant = useCreateAgentGrant();

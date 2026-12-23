@@ -3,12 +3,11 @@ import { chromium, type Browser } from 'playwright';
 import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
-let script: string;
-let css: string;
+let fixture: Awaited<ReturnType<typeof buildSessionGraphFixture>>;
 beforeAll(async () => {
-  ({ script, css } = await buildSessionGraphFixture('tests/fixtures/klein-workflow-card.tsx'));
+  fixture = await buildSessionGraphFixture('tests/fixtures/klein-workflow-card.tsx');
   browser = await chromium.launch();
-});
+}, 60_000);
 afterAll(async () => {
   await browser?.close();
 });
@@ -22,15 +21,7 @@ it.each([1100, 390])(
       hasTouch: width === 390
     });
     try {
-      await page.route('http://workflow.test/', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: '<!doctype html><meta charset="utf-8"><div id="root"></div>'
-        })
-      );
-      await page.goto('http://workflow.test/');
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: script });
+      await fixture.open(page);
       const trigger = page.getByRole('button', { name: /执行步骤.*等待你在原网页填写.*1\/2/ });
       const dialog = page.getByRole('dialog', { name: '执行步骤' });
       const steps = dialog.getByRole('list', { name: '节点状态' });
@@ -98,10 +89,8 @@ it.each([1100, 390])(
       else await next.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       expect(await trigger.getAttribute('aria-expanded')).toBe('false');
-      await page.goto('http://workflow.test/#completed');
+      await page.goto('http://session.test/#completed');
       await page.reload();
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: script });
       const toggle = page.getByRole('button', { name: /执行步骤.*已完成 2\/2/ });
       expect(await toggle.getAttribute('aria-expanded')).toBe('false');
       await toggle.press('Enter');

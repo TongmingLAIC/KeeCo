@@ -1,18 +1,16 @@
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
+import { experienceConversion } from '@keeco/shared/pluginUI/experienceConversion';
+const { conversionApi } = experienceConversion!;
 import { type ExperienceSnapshot, type ConversionJob } from '@keeco/shared/api/types/conversion';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 
 const actor = vi.hoisted(() => ({ tenantId: 'tenant-a', id: 'user-a' }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: () => actor }));
 
-vi.mock('@keeco/plugins/conversion/client/api/conversion', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@keeco/plugins/conversion/client/api/conversion')>();
-  return {
-    ...actual,
+vi.mock('@keeco/shared/pluginUI/experienceConversion', () => ({
+  experienceConversion: {
     conversionApi: {
       previewExperience: vi.fn(),
       createJob: vi.fn(),
@@ -20,8 +18,8 @@ vi.mock('@keeco/plugins/conversion/client/api/conversion', async (importOriginal
       getSkillDraft: vi.fn(),
       saveSkillDraft: vi.fn()
     }
-  };
-});
+  }
+}));
 
 const snapshot: ExperienceSnapshot = {
   version: 1,

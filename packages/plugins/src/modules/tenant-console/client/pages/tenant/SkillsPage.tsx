@@ -1,3 +1,6 @@
+import { skillEditors } from '@keeco/shared/pluginUI/skillEditors';
+import { skillInventory } from '@keeco/shared/pluginUI/skillInventory';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
@@ -13,10 +16,7 @@ import {
   Select,
   Tag
 } from '@keeco/components/basic';
-import {
-  byteSize,
-  SKILL_INSTRUCTION_LIMIT_BYTES
-} from '@keeco/plugins/skills/client/skillRevisionDraft';
+
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
@@ -27,8 +27,7 @@ import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 import { TenantCatalogRefresh, TenantCatalogRows, TenantListToolbar } from './TenantListToolbar';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
-import { useCreateTenantSkill, useTenantSkills } from '@keeco/plugins/skills/client/hooks/skills';
-import { OpenSkillImportDrawer } from '@keeco/plugins/skills/client/OpenSkillImportDrawer';
+
 import { ProPageContainer } from '@keeco/components/advanced';
 import SkillDetail from './SkillDrawer';
 import {
@@ -48,6 +47,11 @@ interface CreateSkillForm extends Omit<AssetLocalization, 'name' | 'description'
 }
 
 export default function SkillsPage() {
+  if (!skillInventory || !skillEditors) return <UnavailableSurface />;
+  const { useTenantSkills } = skillInventory;
+  const { useCreateTenantSkill, SKILL_INSTRUCTION_LIMIT_BYTES, byteSize, OpenSkillImportDrawer } =
+    skillEditors;
+
   const { tid: tenantId } = useAdminRouteQuery();
   const { message } = App.useApp();
   const compact = useMobileForm();

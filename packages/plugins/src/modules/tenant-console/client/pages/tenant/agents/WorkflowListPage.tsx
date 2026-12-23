@@ -1,3 +1,10 @@
+import {
+  workflowLibrary,
+  type WorkflowAttentionFilter,
+  type WorkflowReleaseFilter
+} from '@keeco/shared/pluginUI/workflowLibrary';
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { TableActionGroup } from '@keeco/components';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import type { ProColumns } from '@keeco/components/advanced/ProControls';
@@ -15,23 +22,6 @@ import {
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { RecordOverlayTitle } from '../RecordOverlayTitle';
 import { TenantListToolbar } from '../TenantListToolbar';
-import '@keeco/plugins/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
-import { WorkflowCreateModal } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal';
-import {
-  presentWorkflowActor,
-  presentWorkflowDescription,
-  presentWorkflowDraft,
-  presentWorkflowGraphLines,
-  presentWorkflowReleaseStatus,
-  presentWorkflowUpdatedLine,
-  presentWorkflowUsage,
-  workflowMatchesDirectory,
-  workflowUsersById,
-  type WorkflowAttentionFilter,
-  type WorkflowReleaseFilter
-} from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation';
-import { useWorkflows } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
-import { ExternalWorkflowImportForm } from '@keeco/plugins/authoring/client/workflowImport';
 import type { Workflow } from '@keeco/shared/api/types/workflow';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { formatActivityDateTime } from '@keeco/shared/format';
@@ -52,6 +42,9 @@ function isInteractiveTableTarget(event: { target: EventTarget | null }) {
 }
 
 export function WorkflowIdentityCell({ workflow, href }: { workflow: Workflow; href?: string }) {
+  if (!workflowLibrary) return <UnavailableSurface />;
+  const { presentWorkflowDescription } = workflowLibrary;
+
   const name = workflow.name.trim() || workflow.id;
   const description = presentWorkflowDescription(workflow.description);
 
@@ -69,6 +62,9 @@ export function WorkflowIdentityCell({ workflow, href }: { workflow: Workflow; h
 }
 
 export function WorkflowDraftCell({ workflow }: { workflow: Workflow }) {
+  if (!workflowLibrary) return <UnavailableSurface />;
+  const { presentWorkflowDraft } = workflowLibrary;
+
   const draft = presentWorkflowDraft(workflow);
   return (
     <Space size={2} orientation="vertical">
@@ -80,6 +76,9 @@ export function WorkflowDraftCell({ workflow }: { workflow: Workflow }) {
 }
 
 function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
+  if (!workflowLibrary) return <UnavailableSurface />;
+  const { presentWorkflowGraphLines } = workflowLibrary;
+
   const graph = presentWorkflowGraphLines(workflow.graph);
   return (
     <Space size={2} orientation="vertical">
@@ -90,7 +89,8 @@ function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
 }
 
 export function WorkflowUsageCell({ workflow }: { workflow: Workflow }) {
-  const usage = presentWorkflowUsage(workflow.usage);
+  if (!workflowLibrary) return <UnavailableSurface />;
+  const usage = workflowLibrary.presentWorkflowUsage(workflow.usage);
   return (
     <Space size={2} orientation="vertical">
       <Text type={usage.color === 'error' ? 'danger' : undefined}>{usage.label}</Text>
@@ -121,6 +121,18 @@ function optionValue<T extends string>(options: { value: T }[], value: string | 
 }
 
 export default function WorkflowListPage() {
+  if (!agentAuthoring || !workflowLibrary) return <UnavailableSurface />;
+  const { useWorkflows } = agentAuthoring;
+  const {
+    workflowUsersById,
+    workflowMatchesDirectory,
+    presentWorkflowReleaseStatus,
+    presentWorkflowActor,
+    presentWorkflowUpdatedLine,
+    WorkflowCreateModal,
+    ExternalWorkflowImportForm
+  } = workflowLibrary;
+
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();

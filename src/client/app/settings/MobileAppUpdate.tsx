@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import {
   createMobileNativeBridge,
   mobileUpdateStateSchema,
@@ -8,15 +16,29 @@ import {
 import { Button } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { useSkippedVersion } from '@keeco/shared/host/useSkippedVersion';
 import './MobileAppUpdate.css';
 
-export function useMobileAppUpdate(enabled: boolean) {
+const checkIntervalMs = 6 * 60 * 60 * 1000;
+
+function canCheck(state: MobileUpdateState) {
+  return (
+    state.phase === 'idle' ||
+    state.phase === 'current' ||
+    state.phase === 'available' ||
+    (state.phase === 'error' && (state.error === 'check' || state.error === 'unavailable'))
+  );
+}
+
+function useMobileUpdateController(enabled: boolean) {
   const [state, setState] = useState<MobileUpdateState>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const checkedAt = useRef<number | null>(null);
   const act = useCallback(
-    async (action: MobileUpdateAction, initial = false) => {
+    async (action: MobileUpdateAction | 'resume' | 'retry') => {
       if (!enabled || request.current) return;
       const controller = new AbortController();
       request.current = controller;
@@ -29,6 +51,7 @@ export function useMobileAppUpdate(enabled: boolean) {
         if (!description.capabilities.verified_mobile_runtime || protocol.minor < 31)
           throw new Error('update_unavailable');
         const run = async (command: MobileUpdateAction) => {
+          if (command === 'check') checkedAt.current = Date.now();
           const result = await bridge.request(
             'app.update',
             { action: command },
@@ -38,8 +61,16 @@ export function useMobileAppUpdate(enabled: boolean) {
           if (!signal.aborted) setState(next);
           return next;
         };
-        const next = await run(action);
-        if (initial && next.phase === 'idle' && !signal.aborted) await run('check');
+        const refresh = action === 'resume' || action === 'retry';
+        const next = await run(refresh ? 'status' : action);
+        if (refresh && !signal.aborted && !document.hidden) {
+          const due =
+            action === 'retry' || checkedAt.current === null
+              ? next.phase === 'idle'
+              : Date.now() - checkedAt.current >= checkIntervalMs;
+          checkedAt.current ??= Date.now();
+          if (due && canCheck(next)) await run('check');
+        }
       } catch {
         if (!signal.aborted) setFailed(true);
       } finally {
@@ -54,10 +85,10 @@ export function useMobileAppUpdate(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
-    void act('status', true);
     const refresh = () => {
-      if (!document.hidden) void act('status');
+      if (!document.hidden) void act('resume');
     };
+    refresh();
     document.addEventListener('visibilitychange', refresh);
     return () => {
       document.removeEventListener('visibilitychange', refresh);
@@ -69,15 +100,50 @@ export function useMobileAppUpdate(enabled: boolean) {
   const busy = state?.phase === 'checking' || state?.phase === 'downloading';
   useEffect(() => {
     if (!enabled || !busy || pending || failed || document.hidden) return;
-    const timer = setTimeout(() => void act('status'), 800);
+    const timer = setTimeout(() => {
+      if (!document.hidden) void act('status');
+    }, 800);
     return () => clearTimeout(timer);
   }, [act, enabled, busy, pending, failed, state]);
 
-  return { state, pending, busy, failed, act };
+  const releaseKey =
+    enabled && state?.phase === 'available' && state.version
+      ? [state.platform, state.channel, state.version, state.build].join(':')
+      : null;
+  const [skipped, setSkipped] = useSkippedVersion('mobile', releaseKey);
+  const noticeVersion =
+    !skipped && (state?.phase === 'available' || state?.phase === 'downloaded')
+      ? state.version
+      : undefined;
+  return { state, pending, busy, failed, act, noticeVersion, skipped, setSkipped };
 }
 
-export function MobileAppUpdate({ update }: { update: ReturnType<typeof useMobileAppUpdate> }) {
-  const { state, pending, busy, failed, act } = update;
+type Update = ReturnType<typeof useMobileUpdateController>;
+const MobileUpdateContext = createContext<Update | null>(null);
+const MobileUpdateAvailableContext = createContext(false);
+
+export function MobileAppUpdateProvider({ children }: { children: ReactNode }) {
+  const native = hostCapability('mobileRuntime');
+  const update = useMobileUpdateController(native);
+  return (
+    <MobileUpdateContext.Provider value={native ? update : null}>
+      <MobileUpdateAvailableContext.Provider value={native && Boolean(update.noticeVersion)}>
+        {children}
+      </MobileUpdateAvailableContext.Provider>
+    </MobileUpdateContext.Provider>
+  );
+}
+
+export function useMobileAppUpdate() {
+  return useContext(MobileUpdateContext);
+}
+
+export function useMobileUpdateAvailable() {
+  return useContext(MobileUpdateAvailableContext);
+}
+
+export function MobileAppUpdate({ update }: { update: Update }) {
+  const { state, pending, busy, failed, act, skipped, setSkipped } = update;
   const phase = state?.phase;
   const ios = state?.platform === 'ios';
   const store = state?.channel === 'beta' ? 'TestFlight' : 'App Store';
@@ -94,10 +160,10 @@ export function MobileAppUpdate({ update }: { update: ReturnType<typeof useMobil
             : state.error === 'unavailable'
               ? interfaceCopy('当前更新通道暂未提供版本信息，请稍后重试。')
               : interfaceCopy('检查更新失败，请稍后重试。');
-  let action: MobileUpdateAction = 'check';
+  let action: MobileUpdateAction | 'retry' = 'check';
   let label = interfaceCopy('检查更新');
   if (failed) {
-    action = 'status';
+    action = 'retry';
     label = interfaceCopy('重试');
   } else if (phase === 'checking') {
     label = interfaceCopy('检查中…');
@@ -148,11 +214,7 @@ export function MobileAppUpdate({ update }: { update: ReturnType<typeof useMobil
           {error}
         </StatusNotice>
       )}
-      <Button
-        block
-        disabled={pending || (busy && !failed)}
-        onClick={() => void act(action, failed)}
-      >
+      <Button block disabled={pending || (busy && !failed)} onClick={() => void act(action)}>
         {label}
       </Button>
       {!failed && !busy && action !== 'check' && (
@@ -160,10 +222,16 @@ export function MobileAppUpdate({ update }: { update: ReturnType<typeof useMobil
           {interfaceCopy('重新检查')}
         </Button>
       )}
+      {!failed && phase === 'available' && state?.version && (
+        <Button block type="text" disabled={pending} onClick={() => setSkipped(!skipped)}>
+          {skipped ? interfaceCopy('恢复提醒') : interfaceCopy('跳过此版本')}
+        </Button>
+      )}
     </div>
   );
 }
 
 export function TabletAppUpdate() {
-  return <MobileAppUpdate update={useMobileAppUpdate(true)} />;
+  const update = useMobileAppUpdate();
+  return update && <MobileAppUpdate update={update} />;
 }

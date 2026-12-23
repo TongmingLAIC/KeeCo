@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { readConnectionCode } from '@keeco/contracts';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 import ConnectionCardPage from './ConnectionCardPage';
 const state = vi.hoisted(() => ({
   mode: 'local',
@@ -57,11 +58,16 @@ const ready = {
   pairs: [],
   settings: null
 };
-const mount = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
+const mount = (
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  session: AuthContextValue | null = null
+) =>
   render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <ConnectionCardPage />
+        <AuthContext.Provider value={session}>
+          <ConnectionCardPage />
+        </AuthContext.Provider>
       </QueryClientProvider>
     </MemoryRouter>
   );
@@ -71,6 +77,19 @@ beforeEach(() => {
   state.copy.mockReset().mockResolvedValue(true);
   state.invite = false;
   state.request.mockReset();
+});
+it('opens enterprise sign-in from the local card without navigating to management', async () => {
+  const origin = 'https://enterprise.example.test';
+  state.request.mockImplementation(async (path: string) =>
+    path.endsWith('/status') ? ready : { mode: 'local', connections: [] }
+  );
+  mount(undefined, {
+    user: { kind: 'local-owner', defaultEnterpriseOrigin: origin }
+  } as AuthContextValue);
+  fireEvent.click(await screen.findByRole('button', { name: '连接企业' }));
+  await screen.findByRole('button', { name: '登录并确认', busy: false });
+  expect(screen.getByText(origin)).toBeTruthy();
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/start'))).toBe(false);
 });
 it('offers one account retry if a refresh fails after the local card and enterprise summary loaded', async () => {
   const client = new QueryClient();

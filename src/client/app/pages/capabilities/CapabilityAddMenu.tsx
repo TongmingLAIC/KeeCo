@@ -24,7 +24,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { marketAgentEditorHref } from '@keeco/shared/menu/marketRoutes';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import type { CatalogCategory } from '../../workspace/capabilitySections';
-import { SessionSkillInstall } from '@keeco/plugins/skills/client/SessionSkillInstall';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import type { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { CapabilityChoiceMenu, type CapabilityChoice } from './CapabilityChoiceMenu';
 import { AgentProtocolDialog } from './ProtocolAgents';
@@ -58,6 +58,20 @@ function menuItem(
   };
 }
 
+const SessionSkillInstall = optionalContribution<
+  import('react').ComponentType<{
+    start: 'search';
+    additionalSource: import('react').ReactNode;
+    scope: string;
+    onClose: () => void;
+  }>
+>(
+  'catalog.skillInstall',
+  import.meta.glob(
+    '../../../../../packages/plugins/src/modules/**/client/contributions/catalog.skillInstall.ts',
+    { eager: true, import: 'default' }
+  )
+);
 export function CapabilityAddMenu({
   category,
   busy,
@@ -161,9 +175,11 @@ export function CapabilityAddMenu({
     case 'skills':
       items = [
         localImport,
-        menuItem('external', '外部导入', Download, '从外部来源导入', () =>
-          launch(() => setDialog('skill-import'))
-        ),
+        SessionSkillInstall
+          ? menuItem('external', '外部导入', Download, '从外部来源导入', () =>
+              launch(() => setDialog('skill-import'))
+            )
+          : null,
         onDiscoverSkills
           ? menuItem(
               'discover-skills',
@@ -268,7 +284,7 @@ export function CapabilityAddMenu({
           />
         </Modal>
       )}
-      {dialog === 'skill-import' && (
+      {SessionSkillInstall && dialog === 'skill-import' && (
         <SessionSkillInstall
           start="search"
           additionalSource={

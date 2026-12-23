@@ -7,9 +7,8 @@ import {
   MOBILE_SELECTION_MAX_FILES,
   type MobileDeviceAction
 } from '@keeco/contracts/mobile-device';
-import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import type { AttachmentSource, AttachmentNotice } from '@keeco/shared/pluginUI/deviceAttachments';
-import { deviceAttachments, type AttachmentRequest } from '../plugins/deviceAttachments';
+import { currentDeviceAttachments, type AttachmentRequest } from '../plugins/deviceAttachments';
 import { getSessionGeneration, isSessionAttemptPending } from '../../shared/api/session';
 import type { SessionAttachmentRef } from './types';
 
@@ -47,9 +46,7 @@ export function useMobileMediaPicker(
     onShareError?: (message?: string) => void;
   } = {}
 ) {
-  const { inbox, sources, batches } = androidPresentation()
-    ? deviceAttachments.android
-    : deviceAttachments.ios;
+  const { inbox, sources, batches } = currentDeviceAttachments();
   const granted = useRef<{ actions: MobileDeviceAction[]; multiShare: boolean } | undefined>(
     undefined
   );

@@ -115,7 +115,7 @@ export function CapabilitiesWorkspace({
   editor
 }: {
   children: ReactNode;
-  editor?: 'agents' | 'workflows';
+  editor?: string;
 }) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);

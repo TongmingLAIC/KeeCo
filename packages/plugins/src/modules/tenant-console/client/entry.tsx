@@ -1,2 +1,2 @@
-import '@keeco/plugins/console-ui/client/styles.css';
+import '@keeco/plugins/libraries/console/client/styles.css';
 export { createTenantConsoleRoutes as createRoutes } from './routes';

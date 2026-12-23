@@ -300,8 +300,8 @@ const webUI = [];
 for (const { name, packageFile } of shipped) {
   const directory = dirname(resolve(root, packageFile));
   if (!existsSync(resolve(directory, 'web-ui.ts'))) continue;
-  if (!webBundles.has(name))
-    throw new Error('Shared Web UI requires a shipped Web plugin: ' + name);
+  if (!webBundles.has(name) || !existsSync(resolve(directory, 'client/contributions/runtime.ts')))
+    throw new Error('Shared Web UI requires a shipped Web plugin and runtime: ' + name);
   webUI.push({
     path: '../modules/' + relative(modules, directory).replaceAll('\\', '/') + '/web-ui.js',
     packageKey: records[name].supply.packageKey

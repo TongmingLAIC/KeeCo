@@ -26,7 +26,7 @@ vi.mock('@keeco/shared/auth/subject', () => ({
   isLocalOwner: () => true
 }));
 vi.mock('@keeco/shared/pluginUI/workspaceServices', () => ({
-  workspaceService: () => ({ useResourceChoices: () => ({ data: undefined }) })
+  optionalWorkspaceService: () => ({ useResourceChoices: () => ({ data: undefined }) })
 }));
 vi.mock('../client/KnowledgeSourceDialog', () => ({ KnowledgeSourceDialog: () => null }));
 vi.mock('@keeco/components/advanced/market/PluginDetailLayout', () => ({

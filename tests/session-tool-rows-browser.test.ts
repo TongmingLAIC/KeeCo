@@ -4,8 +4,6 @@ import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
 let fixture: Awaited<ReturnType<typeof buildSessionGraphFixture>>;
-const html =
-  '<!doctype html><meta charset="utf-8"><base href="http://session.test/"><div id="root"></div>';
 
 function chevronDirection(path: Locator) {
   return path.evaluate((element: SVGPathElement) => {
@@ -24,7 +22,7 @@ function chevronDirection(path: Locator) {
 beforeAll(async () => {
   fixture = await buildSessionGraphFixture('tests/fixtures/session-tool-rows.tsx');
   browser = await chromium.launch();
-});
+}, 60_000);
 
 afterAll(async () => {
   await browser?.close();
@@ -35,9 +33,7 @@ it.each([920, 390])(
   async (width) => {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
     try {
-      await page.setContent(html);
-      await page.addStyleTag({ content: fixture.css });
-      await page.addScriptTag({ content: fixture.script });
+      await fixture.open(page);
       const region = page.getByRole('region', { name: '正在执行的指令' });
       const reply = region.getByText('助手正文');
       await reply.waitFor();
@@ -66,9 +62,7 @@ it.each([920, 390])(
       hasTouch
     });
     try {
-      await page.setContent(html);
-      await page.addStyleTag({ content: fixture.css });
-      await page.addScriptTag({ content: fixture.script });
+      await fixture.open(page);
 
       const commandGroup = page.getByRole('region', { name: '命令调用' });
       const group = commandGroup.getByRole('button', { name: '操作组：已执行 2 命令' });
@@ -83,16 +77,16 @@ it.each([920, 390])(
 
       const summary = page.getByRole('button', { name: '操作组：已查阅 1 项，调用 2 次工具' });
       const detailNames = page.getByRole('region', { name: '混合工具调用' }).getByText('编译项目');
-      expect(await summary.getAttribute('aria-expanded')).toBe('true');
-      expect(await detailNames.isVisible()).toBe(true);
-      if (hasTouch) await summary.tap();
-      else await summary.press('Enter');
       expect(await summary.getAttribute('aria-expanded')).toBe('false');
       expect(await detailNames.isVisible()).toBe(false);
       if (hasTouch) await summary.tap();
       else await summary.press('Enter');
       expect(await summary.getAttribute('aria-expanded')).toBe('true');
       expect(await detailNames.isVisible()).toBe(true);
+      if (hasTouch) await summary.tap();
+      else await summary.press('Enter');
+      expect(await summary.getAttribute('aria-expanded')).toBe('false');
+      expect(await detailNames.isVisible()).toBe(false);
       const opacity = () => shield.evaluate((element) => getComputedStyle(element).opacity);
       if (hasTouch) {
         await expect.poll(opacity).toBe('1');

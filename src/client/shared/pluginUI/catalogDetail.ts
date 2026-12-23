@@ -133,3 +133,13 @@ export type ProductDisplayProvider = (identity: {
   sourceNamespace: string;
   packageKey: string;
 }) => ProductDisplayContribution | undefined;
+
+export interface CatalogDetailRegistration {
+  detail: CatalogDetailProvider;
+  ownsLifecycle?(pkg: Pick<CatalogDetailContext['pkg'], 'builtin'>): boolean;
+}
+
+export interface CatalogCommand {
+  command: string;
+  operationLabel?(operation: string): string | undefined;
+}

@@ -222,6 +222,60 @@ it.each([true, false])(
   }
 );
 
+it('rereads the original binary after a workspace change and on manual refresh', async () => {
+  const actions = document.createElement('div');
+  document.body.append(actions);
+  try {
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:project'),
+      revokeObjectURL: vi.fn()
+    });
+    const image = (version: number) => ({
+      file: { ...file, path: 'image.png', version, digest: String(version) },
+      formatClass: 'binary' as const,
+      contentLength: 5,
+      note: 'binary'
+    });
+    vi.mocked(readProjectFileContent).mockResolvedValue(image(4));
+    vi.mocked(readProjectFileBlob).mockResolvedValue(new Blob(['image']));
+    render(
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path="image.png"
+          tabKey="p:image.png"
+          actionsContainer={actions}
+          registerGuard={vi.fn()}
+        />
+      </App>
+    );
+    await screen.findByRole('img');
+    vi.mocked(readProjectFileContent).mockResolvedValue(image(5));
+    fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+    await waitFor(() =>
+      expect(readProjectFileBlob).toHaveBeenLastCalledWith(
+        'p',
+        'image.png',
+        5,
+        expect.any(AbortSignal)
+      )
+    );
+    vi.mocked(readProjectFileContent).mockResolvedValue(image(6));
+    fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+    await waitFor(() =>
+      expect(readProjectFileBlob).toHaveBeenLastCalledWith(
+        'p',
+        'image.png',
+        6,
+        expect.any(AbortSignal)
+      )
+    );
+    expect(writeProjectFile).not.toHaveBeenCalled();
+  } finally {
+    actions.remove();
+  }
+});
+
 it('reads on a phone without mounting an editor, restoring drafts or saving via keyboard', async () => {
   presentation.readOnly = true;
   const guard = vi.fn();
@@ -385,7 +439,7 @@ it('refreshes an agent-written file, but keeps concurrent typing and its baselin
 
 it('preserves a durable draft when a confirmed reload fails', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('@keeco/plugins/documents/client/editorDraftStorage');
+    await import('@keeco/shared/pluginUI/editorDraftStorage');
   localStorage.clear();
   const actions = document.createElement('div');
   document.body.append(actions);
@@ -465,7 +519,7 @@ it('preserves a conflicting draft and guards closing until the user decides to d
 
 it('recovers failed-save content after remount, keeps the old baseline and blocks conflicting overwrite', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('@keeco/plugins/documents/client/editorDraftStorage');
+    await import('@keeco/shared/pluginUI/editorDraftStorage');
   localStorage.clear();
   const view = () => (
     <App>

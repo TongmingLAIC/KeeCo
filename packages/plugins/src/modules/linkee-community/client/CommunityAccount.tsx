@@ -4,7 +4,7 @@ import { CommunityCapabilityContribution } from './CommunityCapabilityContributi
 import { useState } from 'react';
 import { Button, Drawer, Space } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { SkillCommunityContribution } from '@keeco/plugins/skills/client';
+import { SkillCommunityContribution } from './SkillCommunityContribution';
 import { type Connection, type HubKind, canContribute, useCommunityTime } from './connection';
 
 export function CommunityAccount({

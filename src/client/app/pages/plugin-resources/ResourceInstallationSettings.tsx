@@ -27,10 +27,7 @@ import {
   resourceConfigurationLabel,
   readAppStoreConfiguration
 } from './ResourceConfigurationFields';
-import {
-  CredentialReferenceField,
-  useAppStoreCredentialPending
-} from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { CredentialReferenceField, useAppStoreCredentialPending } from './credentialField';
 
 const copy = (value: string) => interfaceCopy(value);
 type Props = {

@@ -1,10 +1,11 @@
+import { requirementPresentation } from './requirementPresentation';
 import { MobileTaskSettings } from './MobileAutomation';
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
-import { listProjects } from '@keeco/plugins/projects/client/projectApi';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import type { ProjectDirectory } from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
@@ -26,6 +27,7 @@ import {
 } from './AutomationDirectory';
 
 const { Text, Title } = Typography;
+const listProjects = optionalWorkspaceService<ProjectDirectory>('project.directory')?.listProjects;
 
 export interface AutomationTaskDetailProps {
   mobile?:
@@ -77,7 +79,7 @@ export function AutomationTaskDetail({
   const { user } = useAuth();
   const projects = useQuery({
     queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
-    enabled: !!task.projectId && !!user,
+    enabled: !!listProjects && !!task.projectId && !!user,
     queryFn: listProjects,
     retry: false,
     staleTime: 30_000
@@ -208,7 +210,9 @@ export function AutomationTaskDetail({
           </header>
 
           <SystemCard title={interfaceCopy('任务内容')} footer={actions}>
-            <p className="automation-detail-prompt">{presentKeeTaskRequirement(task.prompt)}</p>
+            <p className="automation-detail-prompt">
+              {requirementPresentation.present(task.prompt)}
+            </p>
             <dl className="automation-detail-fields">
               <div>
                 <dt>{interfaceCopy('触发条件')}</dt>

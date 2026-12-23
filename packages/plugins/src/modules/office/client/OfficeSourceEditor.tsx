@@ -14,7 +14,7 @@ import {
 import type { CodeEditorFocus } from './OfficeCodeEditor';
 import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
 import './OfficeSourceEditor.css';
-import { FileTabActions } from './FileTabActions';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import { sourceEditorText, sourceTextSelection, sourceWindowPatch } from './sourceTextPatch';
 import type { OfficeSession } from './useOfficeSession';
 import { HtmlArtifactFrame } from '@keeco/components/advanced/resourceDocument/HtmlArtifactPreview';

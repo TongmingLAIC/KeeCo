@@ -1,5 +1,5 @@
 import { createContext, type ComponentType, type ReactNode } from 'react';
-import type { McpConnectionInfo } from '@keeco/contracts';
+import type { McpConnectionInfo, ManagedMcpConnection } from '@keeco/contracts';
 export type ManagedMcpComponent = {
   id: string;
   name: string;
@@ -18,8 +18,7 @@ export type ManagedMcpComponent = {
 export type ManagedPluginSnapshot = {
   localFilesRemovable?: boolean;
   standaloneMcp?: true;
-  memoryEndpoint?: string;
-  managedRevisionDigest?: string;
+  managedConnection?: ManagedMcpConnection;
   codeApproved?: boolean;
   installation: {
     id: string;
@@ -85,3 +84,37 @@ export type McpManagementContentProps = { packageKey: string; installationId: st
 );
 export const McpManagementContentContext =
   createContext<ComponentType<McpManagementContentProps> | null>(null);
+
+type InstallationSummary = Pick<ManagedPluginSnapshot, 'managedConnection'> & {
+  revision: { packageKey: string };
+};
+export interface CatalogMemberIdentity {
+  alias?: { packageKey: string; name: string };
+  embeddedService?: string;
+  embedded?: boolean;
+}
+
+export interface CatalogManagementProvider {
+  embeddedPackage?(serviceKey: string): string | undefined;
+  refreshKeys?(pkg?: { builtin?: string }): readonly (readonly unknown[])[];
+  connection?(packageKey: string, componentId: string): CatalogConnectionPresentation | undefined;
+  connectionHref?(
+    packageKey: string,
+    componentId: string,
+    installationId: string
+  ): string | undefined;
+  mcp?(packageKey: string, componentId: string): CatalogMcpPresentation | undefined;
+  memberIdentity?(
+    pkg: { packageKey: string; builtin?: string },
+    installation?: Pick<ManagedPluginSnapshot, 'managedConnection'>
+  ): CatalogMemberIdentity;
+  packageSelection?(
+    requested: string | null,
+    panel: string | null,
+    installationId: string | null,
+    installations: readonly (InstallationSummary & { installation: { id: string } })[]
+  ): string | null;
+  hiddenPackages?(installations: readonly InstallationSummary[]): readonly string[];
+  accountConnectionHref?(section: 'devices' | 'enterprise'): string | undefined;
+  packageRedirect?(packageKey: string): string | undefined;
+}

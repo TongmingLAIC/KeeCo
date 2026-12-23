@@ -1236,7 +1236,7 @@
     "hub_http_error": "The community request failed. Retry later.",
     "hub_business_error": "The community could not complete this operation. Check and retry.",
     "hub_protocol_error": "The community response format is incompatible.",
-    "hub_redirect_refused": "The community address redirected unexpectedly. Check the source configuration.",
+    "hub_redirect_refused": "The skill source resolved to a restricted address or redirected to a blocked destination. Check your proxy, DNS and source settings.",
     "hub_package_too_large": "The skill package is too large to install or publish.",
     "hub_digest_mismatch": "The skill package does not match its checksum. Fetch it again.",
     "hub_archive_unsafe": "The skill package contains unsafe or damaged files and was rejected.",

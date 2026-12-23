@@ -10,7 +10,7 @@ import {
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MobileSessionDelete } from './MobileSessionDelete';
-import { useSessionPins } from './sessionOrganization';
+import { useSessionPins } from '@keeco/shared/hooks/sessionOrganization';
 
 const api = vi.hoisted(() => ({
   owner: 'owner',

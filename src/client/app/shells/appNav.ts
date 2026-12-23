@@ -1,76 +1,45 @@
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import type { LucideIcon } from 'lucide-react';
-import { applicationCatalog, type ApplicationId } from '../../shared/applications/catalog';
+import type { ApplicationIdentity } from '@keeco/shared/applications/catalog';
+import type { WorkspaceApplication } from '@keeco/shared/pluginUI/routes';
+import { workspaceApplications } from '../plugins/workspaceApplications';
+import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { materialArea } from '../workspace/materialSections';
 
-export type AppRootNavAction = 'automation';
-
-export interface AppRootNavItem {
+type Sidebar = NonNullable<WorkspaceApplication['sidebar']>;
+export type AppRootNavItem = Sidebar & {
   key: string;
   label: string;
   description: string;
-  icon: LucideIcon;
-  to?: string;
-  action?: AppRootNavAction;
-}
-
-const rootApplications = [
-  'kee',
-  'session',
-  'files',
-  'knowledge',
-  'automation'
-] as const satisfies readonly ApplicationId[];
-export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
-  const application = applicationCatalog[key];
-  return {
-    key,
+  icon: ApplicationIdentity['icon'];
+  to: string;
+};
+const roots: { id: string; identity: ApplicationIdentity; sidebar: Sidebar }[] = [
+  { id: 'session', identity: applicationCatalog.session, sidebar: { order: 20 } },
+  { id: 'files', identity: applicationCatalog.files, sidebar: { order: 30 } },
+  { id: 'knowledge', identity: applicationCatalog.knowledge, sidebar: { order: 40 } },
+  ...workspaceApplications.flatMap(({ id, identity, sidebar }) =>
+    sidebar ? [{ id, identity, sidebar }] : []
+  )
+];
+export const appNavItems: AppRootNavItem[] = roots
+  .sort((a, b) => a.sidebar.order - b.sidebar.order)
+  .map(({ id, identity, sidebar }) => ({
+    ...sidebar,
+    key: id,
     get label() {
-      return application.name;
+      return identity.name;
     },
     get description() {
-      return application.description;
+      return identity.description;
     },
-    icon: application.icon,
-    to: application.href,
-    ...(key === 'automation' ? { action: 'automation' as const } : {})
-  };
-});
-
-export const appNavPlanningCopy: Record<AppRootNavAction, string> = {
-  get automation() {
-    return interfaceCopy('打开{{v0}}', { v0: applicationCatalog.automation.name });
-  }
-};
-
-export function isAppRootNavActive(item: AppRootNavItem, pathname: string, search = ''): boolean {
-  if (item.key === 'desktop') return (pathname === '/' || pathname === '/desktop') && !search;
-  if (item.key === 'session') {
-    return pathname === '/session' || pathname.startsWith('/session/');
-  }
+    icon: identity.icon,
+    to: identity.href
+  }));
+export function isAppRootNavActive(item: AppRootNavItem, pathname: string, search = '') {
   if (item.key === 'files' || item.key === 'knowledge')
     return materialArea(pathname, search) === item.key;
-  const purpose = new URLSearchParams(search).get('purpose')?.trim();
-  if (item.key === 'automation' && pathname === '/' && purpose === 'automation') return true;
-  if (item.key === 'market') {
-    return (
-      pathname === '/market' ||
-      pathname.startsWith('/market/') ||
-      pathname === '/aaas' ||
-      pathname.startsWith('/aaas/') ||
-      pathname.startsWith('/skills') ||
-      pathname.startsWith('/plugins')
-    );
-  }
-  if (item.key === 'conversion') {
-    return (
-      (pathname === '/' && purpose === 'conversion') ||
-      pathname === '/asset-conversion' ||
-      pathname.startsWith('/asset-conversion/')
-    );
-  }
-  if (!item.to) return false;
-  return pathname === item.to || pathname.startsWith(`${item.to}/`);
+  return (
+    item.matches?.(pathname, search) || pathname === item.to || pathname.startsWith(item.to + '/')
+  );
 }
 
 export function appNavSelectedKey(pathname: string, search = ''): string | undefined {

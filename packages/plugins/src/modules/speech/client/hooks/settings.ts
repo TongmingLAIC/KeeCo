@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import type { ApiError } from '@keeco/shared/api';
 import type { AsrSettings, UpdateAsrSettingsRequest } from '@keeco/shared/api/types/asrSettings';
-import { asrSettingsApi } from '@keeco/plugins/speech/client/api/asrSettings';
+import { asrSettingsApi } from '../api/asrSettings';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 

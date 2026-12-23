@@ -1,12 +1,16 @@
+import { workspaceApplications } from '../plugins/workspaceApplications';
+import { useSessionHome } from '../plugins/sessionHome';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { homeTasks, useTaskPage } from '@keeco/shared/pluginUI/workspaceTodos';
 import { TodoHomeSection } from './TodoHomeSection';
 import { MobileHome } from './MobileHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { isHomePluginDraft } from '@keeco/shared/menu/homeDevice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { publicWordmarkLightUrl, publicWordmarkUrl } from '@keeco/shared/productBrand';
 import { useTranslation } from 'react-i18next';
-import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
+
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
@@ -15,21 +19,18 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import {
-  OfficePreviewProvider,
-  useOfficePreview
-} from '@keeco/plugins/documents/client/OfficePreview';
-import { readOpenOfficeDocument } from '@keeco/plugins/documents/client/openOfficeDocument';
+import { sessionInteractions } from '../plugins/sessionInteractions';
 import { useSessionExtensions } from '../session/useSessionExtensions';
 import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
 import { useSessionView } from '../session/useSessionView';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
+import { hasConsumedSessionLaunch, readPluginDraft } from '../session/sessionLaunchContext';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { InsetComposerContext } from '@keeco/components/advanced/AgentInputComposer';
@@ -42,15 +43,14 @@ import './DesktopHome.css';
 import './HomeOverview.css';
 import '../session/session.css';
 import '../session/conversation.css';
-import '../session/projects.css';
 
-const apps = (
-  ['files', 'knowledge', 'memory', 'highlights', 'agents', 'automation', 'market'] as const
-).map((id) => ({
-  ...applicationCatalog[id],
-  short: applicationCatalog[id].name,
-  to: applicationCatalog[id].href
-}));
+const mobileApplications = [
+  { identity: applicationCatalog.files },
+  { identity: applicationCatalog.knowledge },
+  ...workspaceApplications.flatMap(({ identity, mobileHome }) =>
+    mobileHome ? [{ identity, ...mobileHome }] : []
+  )
+];
 
 interface DesktopHomeProps {
   unified?: boolean;
@@ -65,11 +65,27 @@ interface DesktopHomeProps {
 export default function DesktopHome(props: DesktopHomeProps) {
   useInterfaceLanguage();
   useTranslation();
-  const { user } = useAuth();
+  const { user, status } = useAuth();
+  const subjectId = authSubjectId(user);
+  useEffect(() => {
+    if (status !== 'authenticated' || !subjectId) return;
+    try {
+      localStorage.removeItem(
+        `keeco.home-recent-usage.v1:${JSON.stringify([subjectId, user?.tenantId])}`
+      );
+    } catch {
+      // Storage may be unavailable in a restricted webview.
+    }
+  }, [status, subjectId, user?.tenantId]);
+
   return (
-    <OfficePreviewProvider key={authSubjectId(user) ?? user?.id ?? 'guest'}>
+    <sessionInteractions.Root
+      surface="home"
+      key={subjectId ?? user?.id ?? 'guest'}
+      accountScope={user ? `${user.tenantId}:${subjectId ?? user.id}` : 'guest'}
+    >
       <HomeSession {...props} />
-    </OfficePreviewProvider>
+    </sessionInteractions.Root>
   );
 }
 
@@ -80,46 +96,7 @@ function HomeSession(props: DesktopHomeProps) {
   const location = useLocation();
   const session = useSessionView(null);
   const navigate = useNavigate();
-  const [drawingError, setDrawingError] = useState('');
-  const [drawing, setDrawing] = useState<{ id: string; title: string }>();
-  const [drawingPrefill, setDrawingPrefill] = useState<{
-    text: string;
-    files?: File[];
-    attachmentIds?: string[];
-    key: string;
-  }>();
-  const drawingSequence = useRef(0);
-  useEffect(() => {
-    const request = location.state?.whiteboardPrefill;
-    if (!request || typeof request.text !== 'string') return;
-    setDrawingPrefill({ ...request, key: `whiteboard-route-${++drawingSequence.current}` });
-    const state = { ...location.state };
-    delete state.whiteboardPrefill;
-    void navigate(location.pathname + location.search, { replace: true, state });
-  }, [location.pathname, location.search, location.state, navigate]);
-  const whiteboard = useWhiteboardCommands({
-    enabled: Boolean(user),
-    scope: (authSubjectId(user) ?? user?.id ?? 'guest') + ':new',
-    onOpen: (board) => {
-      setDrawingError('');
-      setDrawing(board);
-    },
-    onError: setDrawingError
-  });
-  const office = useOfficePreview();
-  const openedDocument = useRef<string | null>(null);
-  useEffect(() => {
-    const file = readOpenOfficeDocument(location.state);
-    if (!file || openedDocument.current === file.documentId) return;
-    openedDocument.current = file.documentId;
-    const rest = { ...(location.state as Record<string, unknown>) };
-    delete rest.openOfficeDocument;
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: rest }
-    );
-    void office.openOfficePreview(file);
-  }, [location.pathname, location.search, location.state, navigate, office.openOfficePreview]);
+  const home = useSessionHome();
   const [generation, setGeneration] = useState(0);
   const contributions = useSessionExtensions({
     scopeKey: `home:${authSubjectId(user) ?? 'guest'}:${generation}`
@@ -129,14 +106,24 @@ function HomeSession(props: DesktopHomeProps) {
   );
   const params = new URLSearchParams(location.search);
   const homeActive = !props.background && !props.composerHidden && !params.has('homeDevice');
-  const todoView = params.get('homeView') === 'todos' || params.get('homeTab') === 'todos';
+  const launch =
+    homeActive &&
+    user &&
+    isHomePluginDraft(location.state) &&
+    !hasConsumedSessionLaunch(user.id, 'new', location.key)
+      ? location.state
+      : undefined;
+  const pluginDraft = readPluginDraft(launch?.pluginDraft);
+  useEffect(() => {
+    if (pluginDraft && home.prefill) home.clear();
+  }, [pluginDraft, home]);
+  const todoView = homeTasks?.requested(params);
   return (
     <>
       {contributions.surface}
       <SessionComposerAdapter
         modelSelectionActive={homeActive && !(mobile && props.unified && todoView)}
         promptForModelSetup={homeActive}
-        loadPluginMentions={homeActive && !todoView}
         contributions={contributions.composer}
         key={generation}
         scope="new"
@@ -146,9 +133,13 @@ function HomeSession(props: DesktopHomeProps) {
             ? location.key
             : undefined
         }
-        workspaceCommands={whiteboard.commands}
-        workspaceCommandError={drawingError}
-        prefill={drawingPrefill}
+        workspaceCommands={home.commands}
+        workspaceCommandError={home.error}
+        prefill={
+          pluginDraft && launch
+            ? { pluginDraft, text: launch.launchPrompt, key: location.key, oncePerNavigation: true }
+            : home.prefill
+        }
         session={session}
         agentId={agent?.id}
         agentInstallationId={agent?.installationId}
@@ -164,7 +155,7 @@ function HomeSession(props: DesktopHomeProps) {
             if (id) navigate('/session?project=' + encodeURIComponent(id) + '&compose=1');
           },
           onRestore: () => {
-            setDrawingPrefill(undefined);
+            home.clear();
             setGeneration((current) => current + 1);
           }
         }}
@@ -176,20 +167,7 @@ function HomeSession(props: DesktopHomeProps) {
           />
         )}
       />
-      {drawing && (
-        <WhiteboardDialog
-          boardId={drawing.id}
-          onClose={() => setDrawing(undefined)}
-          onAsk={(text, files, attachmentIds) =>
-            setDrawingPrefill({
-              text,
-              files,
-              attachmentIds,
-              key: `whiteboard-use-${++drawingSequence.current}`
-            })
-          }
-        />
-      )}
+      {home.overlay}
     </>
   );
 }
@@ -215,15 +193,7 @@ function DesktopHomeShell({
   const signedIn = status === 'authenticated';
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
-  const [homeParams, setHomeParams] = useSearchParams();
-  useEffect(() => {
-    if (homeParams.get('homeTab') !== 'todos') return;
-    const next = new URLSearchParams(homeParams);
-    next.delete('homeTab');
-    if (!next.has('homeView')) next.set('homeView', 'todos');
-    setHomeParams(next, { replace: true });
-  }, [homeParams, setHomeParams]);
-  const todoPage = homeParams.get('homeView') === 'todos';
+  const todoPage = useTaskPage();
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
   const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
@@ -360,11 +330,7 @@ function DesktopHomeShell({
     pendingText ? (
       <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
     ) : (
-      <HomeWelcome
-        active={active}
-        composer={composer}
-        pluginMentions={active ? surface.pluginMentions : undefined}
-      />
+      <HomeWelcome active={active} composer={composer} />
     );
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
@@ -522,16 +488,12 @@ function MobileNavigation() {
         <SharedApplicationGlyph icon={applicationCatalog.desktop.icon} size={22} />
         <span>{applicationCatalog.desktop.name}</span>
       </Link>
-      {apps
-        .filter(
-          (app, i) =>
-            [0, 1, 4, 5].includes(i) &&
-            (app.to !== applicationCatalog.automation.href || hostCapability('automationTasks'))
-        )
-        .map((app) => (
-          <Link key={app.name} to={app.to}>
-            <SharedApplicationGlyph icon={app.icon} size={22} />
-            <span>{app.short}</span>
+      {mobileApplications
+        .filter((app) => !('requires' in app) || !app.requires || hostCapability(app.requires))
+        .map(({ identity }) => (
+          <Link key={identity.href} to={identity.href}>
+            <SharedApplicationGlyph icon={identity.icon} size={22} />
+            <span>{identity.name}</span>
           </Link>
         ))}
     </nav>

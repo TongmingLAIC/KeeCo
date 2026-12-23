@@ -18,11 +18,8 @@ import {
   type WorkflowNodeRunView,
   type WorkflowWaitSubscriptionView
 } from '@keeco/shared/api';
-import {
-  useAnswerRuntimeWorkflowQuestion,
-  useDecideRuntimeHumanTask,
-  useSignalRuntimeExecution
-} from '@keeco/plugins/sessions/client/hooks/executions';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   createEventSignalEvidence,
@@ -84,20 +81,27 @@ interface WorkflowPendingActionsProps {
  * concern. Keep the same evidence-backed actions reusable in both trial runs
  * and the long-form execution inspector.
  */
-export function WorkflowPendingActions({
+type WorkflowPendingActionsViewProps = WorkflowPendingActionsProps;
+export const WorkflowPendingActions = optionalSurface<
+  ExecutionHooks,
+  WorkflowPendingActionsViewProps
+>(SessionExecutions, WorkflowPendingActionsView);
+
+function WorkflowPendingActionsView({
+  provided: SessionExecutions,
   executionId,
   nodeRuns,
   waits,
   humanTasks,
   readOnly = false,
   onActionSettled
-}: WorkflowPendingActionsProps) {
+}: WorkflowPendingActionsViewProps & { provided: ExecutionHooks }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
-  const signalMutation = useSignalRuntimeExecution();
-  const decisionMutation = useDecideRuntimeHumanTask();
-  const answerMutation = useAnswerRuntimeWorkflowQuestion();
+  const signalMutation = SessionExecutions.useSignalRuntimeExecution();
+  const decisionMutation = SessionExecutions.useDecideRuntimeHumanTask();
+  const answerMutation = SessionExecutions.useAnswerRuntimeWorkflowQuestion();
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
   const pendingWaits = waits.filter((item) => item.status === 'pending');

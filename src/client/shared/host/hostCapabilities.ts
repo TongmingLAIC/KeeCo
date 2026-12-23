@@ -119,15 +119,18 @@ export function resolveHostProfile(probes: {
   return probes.localOwner ? 'desktop' : 'web';
 }
 
+export function currentHostProfile(principal: AuthUser | null | undefined): HostProfile {
+  return resolveHostProfile({
+    nativeCarrier: hasMobileNativeCarrier(),
+    localOwner: isLocalOwner(principal)
+  });
+}
+
 export function hostCapability(capability: PrincipalFreeCapability): boolean;
 export function hostCapability(
   capability: HostCapability,
   principal: AuthUser | null | undefined
 ): boolean;
 export function hostCapability(capability: HostCapability, principal?: AuthUser | null): boolean {
-  const profile = resolveHostProfile({
-    nativeCarrier: hasMobileNativeCarrier(),
-    localOwner: isLocalOwner(principal)
-  });
-  return HOST_CAPABILITIES[profile][capability];
+  return HOST_CAPABILITIES[currentHostProfile(principal)][capability];
 }

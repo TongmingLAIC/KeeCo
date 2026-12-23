@@ -1,5 +1,6 @@
+import { sessionHistory } from '../plugins/sessionHistory';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { BrowserActivityRow } from './BrowserActivityIndicator';
+import { SessionActivityRow } from '../plugins/sessionActivity';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { SidebarLoading } from './SidebarLoading';
@@ -11,10 +12,10 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { ApiError } from '@keeco/shared/api';
 import { Pin } from 'lucide-react';
 import { getSessionDetail } from './sessionApi';
-import { useSessionPins } from './sessionOrganization';
-import { SessionProjectMenu } from './SessionProjectMenu';
+import { useSessionPins } from '@keeco/shared/hooks/sessionOrganization';
+import { sessionNavigation } from '../plugins/sessionNavigation';
 import type { SessionSummary } from './types';
-import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 
 export function PinnedSessions({
   heading,
@@ -140,8 +141,8 @@ export function PinnedSessions({
               </Fragment>
             );
           return (
-            <SessionProjectMenu key={id} session={session}>
-              <BrowserActivityRow sessionId={id}>
+            <sessionNavigation.Menu key={id} session={session}>
+              <SessionActivityRow sessionId={id}>
                 <SidebarLink
                   draggable={false}
                   className="sess-history-entry"
@@ -152,15 +153,15 @@ export function PinnedSessions({
                   <Pin size={14} />
                   <NativeAgentBadge
                     iconOnly
-                    fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                    fallback={sessionHistory(session)?.badge ?? 'keeco'}
                     source={session.externalAgent}
                   />
                   <SessionHistoryLabel session={session} />
                   <SessionActivityIndicator sessionId={session.id} />
                   {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
                 </SidebarLink>
-              </BrowserActivityRow>
-            </SessionProjectMenu>
+              </SessionActivityRow>
+            </sessionNavigation.Menu>
           );
         })}
       </div>

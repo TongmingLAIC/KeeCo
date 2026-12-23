@@ -1,14 +1,7 @@
 import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
 
-/** Positions and times describe capture transport, never data entity identities. */
-export interface AudioCheckpoint {
-  sequence: number;
-  startMs: number;
-  endMs: number;
-  complete: boolean;
-  blob: Blob;
-}
-
+import type { AudioCheckpoint } from '@keeco/shared/pluginUI/speechCapture';
+export type { AudioCheckpoint };
 /** Each segment is independently playable. Rotation never restarts the ASR graph. */
 export class SegmentedAudioRecorder {
   private current: MediaRecorder | null = null;

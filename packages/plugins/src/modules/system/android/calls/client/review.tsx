@@ -1,4 +1,4 @@
-import { type Reviews, plain, timeWindow } from '../../../../system-shared/client/reviews/core';
+import { type Reviews, plain, timeWindow } from '../../../../../libraries/devices/client/core';
 
 export default {
   'calls.read': {

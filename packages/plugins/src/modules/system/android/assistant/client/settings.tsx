@@ -1,7 +1,7 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
-import { Buttons } from '../../../../system-shared/client/DeviceControls';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { Buttons } from '../../../../../libraries/devices/client/DeviceControls';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 
 export default deviceSettings({
   title: '默认数字助理',

@@ -24,7 +24,7 @@ import { FieldGrid } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { EnterpriseResult } from './EnterpriseResult';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';

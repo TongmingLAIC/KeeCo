@@ -1,6 +1,6 @@
 import { useSessionApi } from './SessionAccess';
 import { useCallback, useEffect, useRef } from 'react';
-import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
+import type { SessionDocumentFile } from '@keeco/shared/pluginUI/sessionDocuments';
 
 export type OpenSessionArtifact = (
   resourceId: string,
@@ -14,7 +14,7 @@ export function useOpenSessionArtifact(options: {
   scope: string;
   revoked: boolean;
   isCurrent: () => boolean;
-  openDocument: (file: PreviewFile) => boolean | Promise<boolean>;
+  openDocument: (file: SessionDocumentFile) => boolean | Promise<boolean>;
   openSnapshot: (resourceId: string, versionRef: string) => void;
   onError: (message: string) => void;
 }): OpenSessionArtifact {

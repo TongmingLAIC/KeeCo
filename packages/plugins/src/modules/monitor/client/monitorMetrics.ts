@@ -30,6 +30,29 @@ function usage(runs: MonitorRunMetrics[]) {
   };
 }
 
+function withoutUsage({ effort: source, ...run }: MonitorRunMetrics): MonitorRunMetrics {
+  const effort = source ? { ...source } : undefined;
+  if (effort) {
+    delete effort.costs;
+    delete effort.unpricedRequests;
+  }
+  return {
+    ...run,
+    tokens: null,
+    costs: [],
+    ...(effort && {
+      effort: {
+        ...effort,
+        resends: null,
+        unmetered: null,
+        inputTokens: null,
+        outputTokens: null,
+        cachedTokens: null
+      }
+    })
+  };
+}
+
 export function combineReports(
   pages?: MonitorPerformance[],
   agent?: string | null
@@ -47,7 +70,7 @@ export function combineReports(
       seen.add(runId);
       return true;
     })
-    .map((run) => (restricted ? { ...run, tokens: null, costs: [] } : run));
+    .map((run) => (restricted ? withoutUsage(run) : run));
   const completed = runs.filter((row) => finished(row.status));
   const sum = (key: 'modelCalls' | 'toolCalls' | 'failedTools' | 'readCalls' | 'repeatedReads') =>
     runs.reduce((n, row) => n + row[key], 0);
@@ -73,7 +96,26 @@ export function combineReports(
   };
 }
 
-export type Dimension = 'period' | 'agent' | 'model' | 'tool' | 'strategy' | 'version';
+export type Dimension = 'period' | 'agent' | 'model' | 'tool' | 'strategy' | 'version' | 'result';
+
+/** A capability always has a dot, so neither fixed key can collide with one. */
+export function resultKey({ effort }: MonitorRunMetrics) {
+  if (!effort) return;
+  const { result } = effort;
+  return !result ? 'none' : result.kind === 'reply' ? 'reply' : result.name;
+}
+
+function effortSummary(runs: MonitorRunMetrics[]) {
+  const median = (key: 'requestsToResult' | 'closingRequests') =>
+    distribution(runs.flatMap(({ effort }) => effort?.[key] ?? [])).p50Ms;
+  const changed = runs.filter((run) => run.status === 'succeeded' && run.effort?.verified != null);
+  return {
+    toResult: median('requestsToResult'),
+    closing: median('closingRequests'),
+    changed: changed.length,
+    verified: changed.filter((run) => run.effort!.verified).length
+  };
+}
 
 const timeKey = (date: string, hourly: boolean) =>
   formatDateTime(date).slice(0, hourly ? 13 : 10) + (hourly ? ':00' : '');
@@ -121,7 +163,9 @@ export function compareRuns(runs: MonitorRunMetrics[], dimension: Dimension, hou
           ? timeKey(run.createdAt, hourly)
           : dimension === 'agent'
             ? agentKey(run.agentProfile)
-            : run[dimension];
+            : dimension === 'result'
+              ? resultKey(run)
+              : run[dimension];
       add(key, run.elapsedMs, run.toolCalls, run.failedTools);
     }
   }
@@ -132,7 +176,9 @@ export function compareRuns(runs: MonitorRunMetrics[], dimension: Dimension, hou
     completed: durations.length,
     ...distribution(durations),
     // A single task can use several tools. Model usage belongs to the task, not each tool.
-    ...(dimension === 'tool' ? { costs: [], tokens: null } : usage(rest.runs))
+    ...(dimension === 'tool'
+      ? { costs: [], tokens: null, toResult: null, closing: null, changed: 0, verified: 0 }
+      : { ...usage(rest.runs), ...effortSummary(rest.runs) })
   })).sort((a, b) =>
     dimension === 'period' ? a.label!.localeCompare(b.label!) : (b.p95Ms ?? -1) - (a.p95Ms ?? -1)
   );

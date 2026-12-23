@@ -151,6 +151,16 @@ const PROTOCOL_DETAILS: Record<ModelProtocol, { label: string; endpoint: string;
     endpoint: '',
     note: '由本机宿主直接调用，不经网关转发；在「模型」里按语音合成添加即可。'
   },
+  'dashscope.tts.http': {
+    label: '阿里云百炼 Qwen-TTS',
+    endpoint: '',
+    note: '由本机宿主直接调用，不经网关转发；在「模型」里按语音合成添加即可。'
+  },
+  'dashscope.audio-tts.http': {
+    label: '阿里云百炼 Qwen-Audio-TTS',
+    endpoint: '',
+    note: '由本机宿主直接调用，不经网关转发；在「模型」里按语音合成添加即可。'
+  },
 
   ...(Object.fromEntries(
     MEDIA_INFERENCE_INTERFACES.map(({ protocol, label, path }) => [

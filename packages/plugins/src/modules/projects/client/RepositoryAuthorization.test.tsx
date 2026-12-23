@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { ApiError } from '@keeco/shared/api/errors';
 import { RepositoryAuthorization } from './RepositoryAuthorization';
 const state = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('@keeco/shared/api', () => ({ apiGet: state.get, apiCommand: state.command }));
@@ -8,95 +10,107 @@ beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue(null);
 });
 afterEach(cleanup);
-it('offers a personal access token fallback when web authorization is unavailable', async () => {
-  state.get.mockResolvedValue({ available: false, phase: 'idle' });
-  render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);
-  await screen.findByText('此服务的网页授权尚未启用。');
-  expect(screen.queryByRole('button', { name: '连接 GitHub' })).toBeNull();
-  // 网页授权不可用时提供令牌降级通道（密码框，不暴露为明文 textbox）。
-  expect(await screen.findByLabelText('GitHub 个人访问令牌')).toBeTruthy();
-  expect(screen.queryByRole('textbox')).toBeNull();
-  state.get.mockResolvedValue({
-    title: 'GitHub',
-    authorizationEndpoint: 'https://github.com/login/oauth/authorize',
-    permissionSummary: 'Read repositories',
-    available: true,
-    phase: 'idle'
-  });
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  expect(await screen.findByRole('button', { name: '连接 GitHub' })).toBeTruthy();
-  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
-  expect(state.command).not.toHaveBeenCalled();
-});
-it('connects with a pasted access token when web authorization is unavailable', async () => {
-  state.get.mockResolvedValue({ available: false, phase: 'idle' });
-  const onConnected = vi.fn();
-  const connection = {
-    kind: 'service' as const,
-    connectionId: 'conn-token',
-    connectorId: 'github',
-    visibility: 'personal' as const,
-    accountLabel: 'GitHub · octocat',
-    grantedOperations: ['repositories', 'repository', 'branches'],
-    status: 'active' as const,
-    connectedAt: '2026-11-23T00:00:00.000Z',
-    expiresAt: null,
-    ownerAccountId: 'acct:test'
-  };
-  state.command.mockResolvedValue({ connection });
-  render(<RepositoryAuthorization provider="github" onConnected={onConnected} />);
-  const input = await screen.findByLabelText('GitHub 个人访问令牌');
-  fireEvent.change(input, { target: { value: 'ghp_validtoken1234' } });
-  fireEvent.submit(input.closest('form')!);
-  await waitFor(() =>
-    expect(state.command).toHaveBeenCalledWith('/api/v1/connections', {
-      connectorId: 'github',
-      visibility: 'personal',
-      account: {
-        accessToken: 'ghp_validtoken1234',
-        operations: ['repositories', 'repository', 'branches']
-      }
-    })
+it('opens the owning plugin when authorization cannot start', async () => {
+  state.get.mockResolvedValue({ available: true, mode: 'github-app', phase: 'idle' });
+  state.command.mockRejectedValueOnce(
+    new ApiError(503, '插件暂不可用', { error: { code: 'plugin_unavailable' } })
   );
-  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
-  expect((input as HTMLInputElement).value).toBe('');
-});
-it('updates the token of the selected connection when reauthorizing', async () => {
-  state.get.mockResolvedValue({ available: false, phase: 'idle' });
-  const onConnected = vi.fn();
-  const connection = { connectionId: 'existing-connection', connectorId: 'github' };
-  state.command.mockResolvedValue({ connection });
+  const onClose = vi.fn();
+  const navigate = vi.fn();
   render(
-    <RepositoryAuthorization
-      provider="github"
-      connectionId={connection.connectionId}
-      onConnected={onConnected}
-    />
+    <MemoryRouter>
+      <RepositoryAuthorization
+        provider="github"
+        review={{ logo: null, onClose, authorizationWindow: { navigate, cancel: vi.fn() } }}
+        onConnected={vi.fn()}
+      />
+    </MemoryRouter>
   );
-  const input = await screen.findByLabelText('GitHub 个人访问令牌');
-  fireEvent.change(input, { target: { value: 'fixture-token' } });
-  fireEvent.submit(input.closest('form')!);
-  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
-  expect(state.command).toHaveBeenCalledExactlyOnceWith(
-    '/api/v1/connections/existing-connection/credential',
-    { accessToken: 'fixture-token' }
-  );
+  const link = await screen.findByRole('link', { name: '查看插件 GitHub' });
+  expect(link.getAttribute('href')).toBe('/market/plugins?plugin=%40keeco%2Fplugins%2Fgithub');
+  expect(screen.queryByText('请使用新链接')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重新授权' })).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+  fireEvent.click(link);
+  expect(onClose).toHaveBeenCalledOnce();
 });
-it('lets users switch to a token when web authorization is available and switch back', async () => {
-  state.get.mockResolvedValue({ available: true, phase: 'idle' });
-  render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);
-  // 网页授权可用时默认只显示 OAuth 按钮，不显示令牌框。
-  await screen.findByRole('button', { name: '连接 GitHub' });
-  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
-  // 主动切换到令牌方式：出现令牌框，OAuth 按钮隐去。
-  fireEvent.click(screen.getByRole('button', { name: '改用个人访问令牌' }));
-  expect(await screen.findByLabelText('GitHub 个人访问令牌')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '连接 GitHub' })).toBeNull();
-  // 返回网页授权：令牌框消失，OAuth 按钮恢复。
-  fireEvent.click(screen.getByRole('button', { name: '返回网页授权' }));
-  expect(await screen.findByRole('button', { name: '连接 GitHub' })).toBeTruthy();
-  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
-});
+it.each([
+  { provider: 'github', name: 'GitHub', catalog: false, mode: undefined, connect: '连接 GitHub' },
+  { provider: 'github', name: 'GitHub', catalog: true, mode: 'github-app', connect: '连接 GitHub' },
+  {
+    provider: 'gitee',
+    name: 'Gitee',
+    catalog: true,
+    mode: 'gitee-selection',
+    connect: '连接 Gitee'
+  }
+])(
+  'rechecks $name web authorization without requesting credentials (catalog $catalog)',
+  async ({ provider, name, catalog, mode, connect }) => {
+    state.get.mockResolvedValue({ available: false, phase: 'idle' });
+    const { container } = render(
+      <RepositoryAuthorization
+        provider={provider}
+        review={catalog ? { logo: null, onClose: vi.fn() } : undefined}
+        onConnected={vi.fn()}
+      />
+    );
+    await screen.findByText('此服务的网页授权尚未启用。');
+    expect(screen.getByText(`请在服务端配置 ${name} 网页授权，然后重试。`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: connect })).toBeNull();
+    expect(container.querySelector('input')).toBeNull();
+    expect(container.textContent).not.toContain('令牌');
+    state.get.mockResolvedValue({ available: true, mode, phase: 'idle' });
+    fireEvent.click(screen.getByRole('button', { name: catalog ? '重新检查网页授权' : '重试' }));
+    await screen.findByRole('button', { name: connect });
+    expect(container.textContent).not.toContain('令牌');
+    expect(window.open).not.toHaveBeenCalled();
+    expect(state.command).not.toHaveBeenCalled();
+  }
+);
+it.each([
+  {
+    provider: 'github',
+    name: 'GitHub',
+    authorizeUrl: 'https://github.com/login/oauth/authorize?state=fixture'
+  },
+  {
+    provider: 'gitee',
+    name: 'Gitee',
+    authorizeUrl: 'https://gitee.com/oauth/authorize?state=fixture'
+  }
+])(
+  'reauthorizes an existing $name connection only through web consent',
+  async ({ provider, name, authorizeUrl }) => {
+    state.get.mockResolvedValue({ available: false, phase: 'idle' });
+    const { container } = render(
+      <RepositoryAuthorization provider={provider} connectionId="target" onConnected={vi.fn()} />
+    );
+    await screen.findByText('此服务的网页授权尚未启用。');
+    expect(container.querySelector('input')).toBeNull();
+    expect(container.textContent).not.toContain('令牌');
+    const status = {
+      available: true,
+      mode: provider === 'gitee' ? 'gitee-selection' : undefined
+    };
+    state.get.mockResolvedValue({ ...status, phase: 'idle' });
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    const start = await screen.findByRole('button', { name: `重新授权 ${name}` });
+    const grant = { authorizeUrl, attemptId: 'grant' };
+    state.get.mockResolvedValue({ ...status, ...grant, connectionId: 'target', phase: 'pending' });
+    state.command.mockResolvedValue(grant);
+    fireEvent.click(start);
+    const link = await screen.findByRole('link', { name: `打开 ${name} 授权` });
+    expect(link.getAttribute('href')).toBe(authorizeUrl);
+    expect(state.command).toHaveBeenCalledExactlyOnceWith(
+      `/api/v1/connectors/${provider}/authorization`,
+      {
+        action: 'start',
+        connectionId: 'target'
+      }
+    );
+  }
+);
 it('opens only the official consent URL, cancels the pending flow and allows another attempt', async () => {
   let phase = 'idle';
   const authorizeUrl = 'https://gitee.com/oauth/authorize?state=fixture';
@@ -170,10 +184,11 @@ it('cancels abandoned browser consent when the entry unmounts', async () => {
   );
 });
 
-it('opens GitHub repository selection and completes the installed app without token input', async () => {
+it('detects GitHub repository access on a timer and finishes once without another click', async () => {
   const installationUrl = 'https://github.com/apps/keeco-test/installations/new';
   const connection = { connectionId: 'github-managed', connectorId: 'github' };
   let phase = 'installation';
+  let installed = false;
   state.get.mockImplementation(async () => ({
     available: true,
     mode: 'github-app',
@@ -183,19 +198,196 @@ it('opens GitHub repository selection and completes the installed app without to
   }));
   state.command.mockImplementation(async (_path, body) => {
     if (body.action === 'check-installation') {
-      phase = 'ready';
-      return { installed: true };
+      if (installed) phase = 'ready';
+      return { installed };
     }
     phase = 'connected';
     return { connection };
   });
   const onConnected = vi.fn();
-  render(<RepositoryAuthorization provider="github" onConnected={onConnected} />);
-  const installation = await screen.findByRole('link', { name: '在 GitHub 选择仓库' });
-  expect(installation.getAttribute('href')).toBe(installationUrl);
-  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '检查仓库访问权限' }));
-  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      render(
+        <RepositoryAuthorization
+          provider="github"
+          review={{ logo: null, onClose: vi.fn() }}
+          onConnected={onConnected}
+        />
+      );
+    });
+    expect(screen.getByRole('link', { name: '重新打开' }).getAttribute('href')).toBe(
+      installationUrl
+    );
+    expect(screen.getByRole('status').textContent).toContain('选好仓库后，KeeCo 会自动完成连接。');
+    expect(screen.queryByRole('button', { name: '检查仓库访问权限' })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(onConnected).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    installed = true;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(onConnected).toHaveBeenCalledExactlyOnceWith(connection);
+    expect(state.command.mock.calls.map(([, body]) => body.action)).toEqual([
+      'check-installation',
+      'check-installation',
+      'complete'
+    ]);
+    expect(window.open).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const checkingGithub = {
+  available: true,
+  mode: 'github-app',
+  phase: 'installation',
+  attemptId: 'checking',
+  installationUrl: 'https://github.com/apps/keeco-test/installations/new'
+};
+
+it('shows a failed repository check without reopening GitHub and retries the same attempt immediately', async () => {
+  const authorizationWindow = { navigate: vi.fn(), cancel: vi.fn() };
+  const onConnected = vi.fn();
+  const connection = { connectionId: 'github-verified', connectorId: 'github' };
+  const reason = '仓库服务的请求额度已用完，请稍后重试。';
+  state.get.mockResolvedValue({ ...checkingGithub, error: reason });
+  let finish!: () => void;
+  const check = new Promise((resolve) => {
+    finish = () => resolve({ installed: true });
+  });
+  state.command.mockImplementation(async (_path, body) =>
+    body.action === 'check-installation' ? check : { connection }
+  );
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose: vi.fn(), authorizationWindow }}
+      onConnected={onConnected}
+    />
+  );
+  await screen.findByRole('heading', { name: '暂时无法确认仓库权限' });
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '重新打开' })).toBeNull();
+  expect(authorizationWindow.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  fireEvent.focus(window);
+  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/connectors/github/authorization', {
+    action: 'check-installation',
+    attemptId: 'checking'
+  });
+  state.get
+    .mockResolvedValueOnce({ ...checkingGithub, phase: 'ready' })
+    .mockResolvedValue({ ...checkingGithub, phase: 'connected', connection });
+  await act(async () => finish());
+  expect(onConnected).toHaveBeenCalledExactlyOnceWith(connection);
+  expect(state.command.mock.calls.map(([, body]) => body.action)).toEqual([
+    'check-installation',
+    'complete'
+  ]);
+});
+
+it('distinguishes a failed check from a confirmed empty repository selection', async () => {
+  state.get.mockResolvedValueOnce(checkingGithub).mockRejectedValueOnce(new Error('offline'));
+  const reason = '无法连接 GitHub 仓库服务，请稍后重试。';
+  state.command
+    .mockRejectedValueOnce(new ApiError(502, reason))
+    .mockResolvedValue({ installed: false });
+  render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);
+  await screen.findByRole('link', { name: '在 GitHub 选择仓库' });
+  fireEvent.focus(window);
+  expect((await screen.findByRole('alert')).textContent).toContain('暂时无法确认仓库权限');
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('link', { name: '在 GitHub 选择仓库' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(state.command).toHaveBeenCalledTimes(2);
+});
+
+it('uses the host check result when saving needs another repository lookup', async () => {
+  const ready = { ...checkingGithub, phase: 'ready' };
+  const reason = '仓库服务的请求额度已用完，请稍后重试。';
+  state.get
+    .mockResolvedValueOnce(ready)
+    .mockResolvedValueOnce(ready)
+    .mockResolvedValue({ ...checkingGithub, error: reason });
+  state.command
+    .mockRejectedValueOnce(new ApiError(502, 'request failed'))
+    .mockResolvedValue({ installed: false });
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose: vi.fn() }}
+      onConnected={vi.fn()}
+    />
+  );
+  await screen.findByRole('heading', { name: '暂时无法确认仓库权限' });
+  expect(screen.getByRole('alert').textContent).toContain(reason);
+  expect(screen.queryByText('request failed')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('heading', { name: '在 GitHub 选择仓库' });
+  expect(state.command.mock.calls.map(([, body]) => body.action)).toEqual([
+    'complete',
+    'check-installation'
+  ]);
+});
+
+it('stops checking when the host reports expired authorization', async () => {
+  state.get
+    .mockResolvedValueOnce(checkingGithub)
+    .mockResolvedValue({ ...checkingGithub, phase: 'failed', error: '授权已失效，请重新授权。' });
+  state.command.mockRejectedValueOnce(new ApiError(409, 'authorization expired'));
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose: vi.fn() }}
+      onConnected={vi.fn()}
+    />
+  );
+  await screen.findByRole('heading', { name: '在 GitHub 选择仓库' });
+  fireEvent.focus(window);
+  await screen.findByRole('button', { name: '重新授权' });
+  fireEvent.focus(window);
+  expect(state.command).toHaveBeenCalledTimes(1);
+});
+
+it('ignores a repository check that finishes after the user cancels', async () => {
+  const onConnected = vi.fn();
+  const onClose = vi.fn();
+  let finish!: () => void;
+  const probe = new Promise((resolve) => {
+    finish = () => resolve({ installed: true });
+  });
+  state.get.mockResolvedValue({
+    available: true,
+    phase: 'installation',
+    mode: 'github-app',
+    attemptId: 'abandoned'
+  });
+  state.command.mockImplementation(async (_path, body) =>
+    body.action === 'check-installation' ? probe : { cancelled: true }
+  );
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose }}
+      onConnected={onConnected}
+    />
+  );
+  await screen.findByRole('heading', { name: '在 GitHub 选择仓库' });
+  const cancel = screen.getByRole('button', { name: '取消' });
+  fireEvent.focus(window);
+  fireEvent.focus(window);
+  fireEvent.click(cancel);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  state.get.mockResolvedValue({ available: true, phase: 'ready', attemptId: 'abandoned' });
+  await act(async () => finish());
+  expect(state.command.mock.calls.map(([, body]) => body.action)).toEqual([
+    'check-installation',
+    'cancel'
+  ]);
+  expect(onConnected).not.toHaveBeenCalled();
 });
 
 it('saves only checked Gitee repositories across pagination', async () => {
@@ -241,7 +433,7 @@ it('saves only checked Gitee repositories across pagination', async () => {
   });
 });
 
-it('delivers verified consent once when the user checks the status before the next poll', async () => {
+it('delivers verified consent once when KeeCo regains focus before the next poll', async () => {
   const onConnected = vi.fn();
   const status = {
     available: true,
@@ -258,52 +450,14 @@ it('delivers verified consent once when the user checks the status before the ne
       onConnected={onConnected}
     />
   );
-  const check = await screen.findByRole('button', { name: '检查状态' });
+  await screen.findByText('正在连接 GitHub');
+  expect(screen.queryByRole('button', { name: '检查状态' })).toBeNull();
   await waitFor(() => expect(state.get).toHaveBeenCalledTimes(2));
   const connection = { connectionId: 'verified' };
   state.get.mockResolvedValue({ ...status, phase: 'connected', connection });
-  fireEvent.click(check);
+  fireEvent.focus(window);
   await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
   expect(onConnected).toHaveBeenCalledTimes(1);
-  expect(state.command).not.toHaveBeenCalled();
-});
-
-it('keeps private token entry behind the catalog permission review', async () => {
-  state.get.mockResolvedValue({ available: false, permissionSummary: '仓库读写', phase: 'idle' });
-  render(
-    <RepositoryAuthorization
-      provider="github"
-      review={{ logo: null, onClose: vi.fn() }}
-      onConnected={vi.fn()}
-    />
-  );
-  await screen.findByText('仓库读写');
-  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '使用访问令牌' }));
-  const input = await screen.findByLabelText('GitHub 个人访问令牌');
-  const submit = screen.getByRole('button', { name: '使用令牌连接' }) as HTMLButtonElement;
-  expect(input.getAttribute('type')).toBe('password');
-  expect(submit.disabled).toBe(true);
-  expect(submit.form).toBe(input.closest('form'));
-  expect(window.open).not.toHaveBeenCalled();
-  expect(state.command).not.toHaveBeenCalled();
-});
-
-it('rechecks catalog OAuth availability without starting consent', async () => {
-  state.get.mockResolvedValue({ available: false, phase: 'idle' });
-  render(
-    <RepositoryAuthorization
-      provider="github"
-      review={{ logo: null, onClose: vi.fn() }}
-      onConnected={vi.fn()}
-    />
-  );
-  const retry = await screen.findByRole('button', { name: '重新检查网页授权' });
-  state.get.mockResolvedValue({ available: true, mode: 'github-app', phase: 'idle' });
-  fireEvent.click(retry);
-  await screen.findByRole('button', { name: '选择仓库' });
-  expect(screen.queryByRole('button', { name: '使用访问令牌' })).toBeNull();
-  expect(window.open).not.toHaveBeenCalled();
   expect(state.command).not.toHaveBeenCalled();
 });
 

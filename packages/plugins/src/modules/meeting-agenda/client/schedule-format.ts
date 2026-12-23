@@ -141,7 +141,8 @@ export function dateNumber(key: string) {
   return String(civilDate(key).getUTCDate());
 }
 
-export function eventDateKey(event: AgendaEvent, zone: string) {
+type AgendaWhen = Pick<AgendaEvent, 'startsAt' | 'endsAt' | 'allDay' | 'calendarDates'>;
+export function eventDateKey(event: AgendaWhen, zone: string) {
   if (event.calendarDates) return event.calendarDates.start;
   if (!event.startsAt) return null;
   return todoWallTime(event.startsAt, zone).slice(0, 10);
@@ -158,7 +159,7 @@ export function observedLabel(iso: string | undefined, zone: string) {
   return `${monthDay(date!)} ${time!.slice(0, 5)}`;
 }
 
-export function detailWhen(event: AgendaEvent, zone: string) {
+export function detailWhen(event: AgendaWhen, zone: string) {
   const key = eventDateKey(event, zone);
   if (!key) return interfaceCopy('时间待确认');
   const weekday = new Intl.DateTimeFormat(language(), { weekday: 'short', timeZone: 'UTC' }).format(
@@ -174,6 +175,14 @@ export function detailWhen(event: AgendaEvent, zone: string) {
     ? (endDay && endDay !== key ? monthDay(endDay) + ' ' : '') + clock(event.endsAt, zone)
     : '';
   return `${monthDay(key)} ${weekday} · ${start}${end ? `—${end}` : ''}`;
+}
+
+export function reminderLabel(value: number | null | undefined) {
+  if (value === null) return interfaceCopy('不提醒');
+  const minutes = value ?? 5;
+  if (minutes === 0) return interfaceCopy('日程开始时');
+  if (minutes === 1440) return interfaceCopy('提前 1 天');
+  return interfaceCopy('提前 {{count}} 分钟', { count: minutes });
 }
 
 /** Editable zone values stay stable while read-only captions follow the interface language. */

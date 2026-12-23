@@ -1,8 +1,8 @@
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
-import { type Review, type Reviews } from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/location';
+import { type Review, type Reviews } from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/location/client/review';
 const mapSearch: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('在地图中搜索地点');
   const result = mobileDeviceActions['maps.search'].safeParse(input);
