@@ -40,7 +40,10 @@ describe('presentMonitorEvent', () => {
     ['knowledge.brief.published', '快报已发布'],
     ['plugin.delivery', '插件交付'],
     ['plugin.progress', '插件进度'],
-    ['session.memory.updated', '会话记忆已更新']
+    ['session.memory.updated', '会话记忆已更新'],
+    // Session membership changes are appended to the same session log.
+    ['member.invited', '邀请会话成员'],
+    ['member.removed', '移除会话成员']
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });

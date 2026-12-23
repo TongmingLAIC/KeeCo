@@ -87,7 +87,9 @@ const names: Record<string, string> = {
   'knowledge.brief.published': '快报已发布',
   'plugin.delivery': '插件交付',
   'plugin.progress': '插件进度',
-  'session.memory.updated': '会话记忆已更新'
+  'session.memory.updated': '会话记忆已更新',
+  'member.invited': '邀请会话成员',
+  'member.removed': '移除会话成员'
 };
 export const states: Record<string, string> = {
   pending: '等待',
