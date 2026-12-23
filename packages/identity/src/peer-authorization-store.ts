@@ -41,7 +41,8 @@ export class PeerAuthorizationStore {
     };
   }
 
-  private async grantById(pairingId: string, grantId: string): Promise<PeerGrant | null> {
+  /** Reads one grant by id; unlike `grants()` this is not limited to the newest rows. */
+  async grantById(pairingId: string, grantId: string): Promise<PeerGrant | null> {
     const row = (
       await this.trust.engine.query(
         'SELECT * FROM identity_peer_grants WHERE id=? AND pairing_id=?',
