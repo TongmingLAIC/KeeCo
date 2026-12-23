@@ -75,7 +75,7 @@ it('says a task has not run yet when it carries no last run', () => {
 it('shows when a change-triggered task last checked its source', () => {
   const checkedAt = '2026-12-20T01:30:00.000Z';
   const { container } = show({
-    frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+    frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai', time: '09:00' },
     observation: { status: 'waiting', checkedAt }
   });
   // A change task's "下次执行" only says it is waiting on the source; the engine

@@ -13,6 +13,7 @@ import {
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
 import { officeThemeLayoutNames } from './officeThemeLayoutNames';
+import type { WordPageStoryParagraph } from '@keeco/client-ui/office';
 
 type Entry = { label: string; content: string; format?: string };
 type Change = {
@@ -1079,6 +1080,26 @@ function paragraphStoryText(paragraph: WordPageStoryParagraph): string {
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
   if (!view) return result;
+  view.styles?.forEach((style) =>
+    result.set(`word-style:${style.id}`, {
+      label: interfaceCopy('Word 样式 · {{v0}}', { v0: style.name }),
+      content: `${style.name}${style.default ? '（默认）' : ''}：${describe(style.format ?? {}).replaceAll('\n', '、')}`
+    })
+  );
+  view.numbering?.forEach((definition) =>
+    definition.levels.forEach((level) =>
+      result.set(`word-list:${definition.numId}:${level.level}`, {
+        label: interfaceCopy('Word 列表 · {{v0}}', { v0: definition.numId }),
+        content: `列表 ${definition.numId} · 第 ${level.level + 1} 级：${level.text} · ${listFormatValues[level.format] ?? level.format}`
+      })
+    )
+  );
+  view.tableStyles?.forEach((style) =>
+    result.set(`word-table-style:${style.styleId}`, {
+      label: interfaceCopy('Word 表格样式 · {{v0}}', { v0: style.name }),
+      content: `${style.name}${style.note ? `：${style.note}` : ''}`
+    })
+  );
   // Document identity and totals: a renamed title or a changed page/character
   // count is a real change but belongs to no slide, block, sheet or page.
   const meta = [

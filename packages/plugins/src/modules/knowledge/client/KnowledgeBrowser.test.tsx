@@ -16,6 +16,7 @@ const base: KnowledgeBase = {
   name: '产品手册',
   description: '',
   kind: 'vector',
+  visibility: 'tenant',
   config: {},
   engineType: 'ragflow',
   engineDatasetId: 'ds-1',

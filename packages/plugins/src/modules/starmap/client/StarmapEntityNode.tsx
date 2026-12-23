@@ -359,7 +359,7 @@ function AgentCluster({
       )}
       {members.map(({ entry, point, width: memberWidth }) => (
         <ListItemButton
-          variant={current && !open ? 'media-row' : 'row'}
+          variant={!open ? 'media-row' : 'row'}
           key={entry.node.id}
           className="starmap-member nodrag nopan"
           aria-label={topologyNodeLabel(entry.node)}

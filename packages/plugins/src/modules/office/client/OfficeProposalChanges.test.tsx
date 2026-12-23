@@ -399,6 +399,7 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [{ cell: 'A1', value: 'x', format: { locked: true, readingOrder: 0 } }]
       }
@@ -408,6 +409,7 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [
           {
@@ -531,6 +533,7 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [{ cell: 'A1', value: 'x', format: { wrapText: true, vertAlign: 'superscript' } }]
       }
@@ -540,6 +543,7 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [
           {
@@ -801,6 +805,7 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '表',
         cells: [{ cell: 'A1', value: '1', format: { border: 'thin' } }]
       }
@@ -811,6 +816,7 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '表',
         cells: [{ cell: 'A1', value: '1', format: { border: 'double' } }]
       }
@@ -1007,12 +1013,13 @@ it('shows workbook named ranges, calculation mode and cell styles in Chinese', (
 
 it('shows spreadsheet print-setup changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '表', cells: [] }]
+    sheets: [{ sheetId: 's1', name: '表', rowCount: 1, cells: [] }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '表',
         cells: [],
         pageOrientation: 'landscape',
@@ -1056,12 +1063,13 @@ it('shows spreadsheet print-setup changes in Chinese', () => {
 
 it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '数据', cells: [], tabColor: '#FF0000' }]
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [], tabColor: '#FF0000' }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [],
         tabColor: '#00FF00',
@@ -1083,6 +1091,7 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://a.example' }]
       }
@@ -1092,6 +1101,7 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
+        rowCount: 1,
         name: '数据',
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://b.example' }]
       }

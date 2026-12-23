@@ -193,7 +193,6 @@ export function KnowledgeDelivery({
       {video && (
         <VideoComposer
           fixedBrief
-          brief={document}
           latest={{
             id: delivery.artifactId,
             sessionId: delivery.sessionId,

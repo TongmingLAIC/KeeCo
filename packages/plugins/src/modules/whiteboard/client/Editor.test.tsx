@@ -121,7 +121,24 @@ it('shows when each change was made in the history panel', async () => {
       at: '2026-12-03T09:30:00.000Z',
       source: 'human',
       before: [],
-      after: [{ id: 'object-1', version: 1, kind: 'rect', x: 0, y: 0, width: 10, height: 10 }]
+      after: [
+        {
+          id: 'object-1',
+          version: 1,
+          kind: 'rect',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          text: '',
+          stroke: '#334155',
+          fill: 'none',
+          lineWidth: 2,
+          fontSize: 18,
+          points: [],
+          locked: false
+        }
+      ]
     }
   ];
   answerWith(history);

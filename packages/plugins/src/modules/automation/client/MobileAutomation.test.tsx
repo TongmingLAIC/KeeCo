@@ -114,7 +114,12 @@ it('shows when a change-triggered task last checked its source on the phone', ()
         <MobileTaskSettings
           task={{
             ...task,
-            frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+            frequency: {
+              kind: 'change',
+              source: 'feishu',
+              timezone: 'Asia/Shanghai',
+              time: '09:00'
+            },
             observation: { status: 'waiting', checkedAt }
           }}
           manage={false}

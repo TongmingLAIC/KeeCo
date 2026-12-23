@@ -275,7 +275,6 @@ it('names the fact that replaced a superseded one', () => {
       sourceRef: 'message-1',
       recordedAt: '2026-09-01T10:00:00Z',
       occurredAt: '2026-09-01T08:00:00Z',
-      recordedById: 'owner',
       validity: 'superseded'
     },
     {
@@ -285,7 +284,6 @@ it('names the fact that replaced a superseded one', () => {
       sourceRef: 'message-12',
       recordedAt: '2026-09-06T10:00:00Z',
       occurredAt: '2026-09-05T08:00:00Z',
-      recordedById: 'owner',
       validity: 'effective',
       supersedes: 'fact-old'
     }

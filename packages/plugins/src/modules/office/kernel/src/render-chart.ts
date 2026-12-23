@@ -985,7 +985,7 @@ function seriesOf(
       const name =
         cacheValues(tx && elementsByNs(tx, NS.chart, 'strCache')[0], 'v')[0] ||
         xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ||
-        titleText(tx) ||
+        titleText(tx && directChildren(tx, NS.chart, 'rich')[0]) ||
         `系列 ${index + 1}`;
       // A `#REF!` in a series value or category reference means the source
       // range is gone - usually the worksheet it read was deleted. Excel keeps
