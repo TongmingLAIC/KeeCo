@@ -265,7 +265,11 @@ const LEDGER_EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   'run.refused': '执行被拒绝',
   'run.rewound': '回退执行',
   'input.steered': '追加输入',
-  'input.tool_boundary': '工具边界输入'
+  'input.tool_boundary': '工具边界输入',
+  'call.settled': '调用结束',
+  'call.failed': '调用失败',
+  'call.re-dispatched': '重新派发',
+  'call.side-effect-unknown': '调用结果不确定'
 };
 
 /**
@@ -303,6 +307,10 @@ export function workflowObservationTimelineDetail(
     if (type === 'run.rewound') return '已回退到保存点';
     if (type === 'input.steered') return '已追加输入';
     if (type === 'input.tool_boundary') return '已在工具调用边界送达输入';
+    if (type === 'call.settled') return '本次调用已结束';
+    if (type === 'call.failed') return '本次调用失败';
+    if (type === 'call.re-dispatched') return '已重新派发本次调用';
+    if (type === 'call.side-effect-unknown') return '本次调用可能已产生外部影响';
   }
   if (kind === 'execution') return '已创建本次执行';
   if (kind === 'node_run') return workflowNodeKindLabel(detail ?? '');
