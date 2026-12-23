@@ -1731,6 +1731,9 @@ export default function AgentObservabilityPage() {
       ownerName: item.ownerName,
       ownerEmail: item.ownerEmail,
       round: item.sessionRound,
+      // The workflow rows name a failure from failureCode; a failed session row
+      // carries the same field and must not fall through to 未记录.
+      reason: item.failureCode ? workflowFailurePresentation(item.failureCode).title : undefined,
       attention: item.awaitsAnswer || item.awaitsApproval || status === 'failed',
       awaitsApproval: item.awaitsApproval,
       awaitsAnswer: item.awaitsAnswer

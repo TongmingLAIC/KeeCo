@@ -6,9 +6,10 @@ import { ApiError, type WorkflowExecutionView } from '@keeco/shared/api';
 
 const uploaded = vi.hoisted(() => vi.fn());
 
+const sessionRuns = vi.hoisted(() => ({ items: [] as Array<Record<string, unknown>> }));
 vi.mock('./useSessionMonitorRuns', () => ({
   useSessionMonitorRuns: () => ({
-    items: [],
+    items: sessionRuns.items,
     hasNextPage: false,
     isLoading: false,
     error: null,
@@ -166,6 +167,7 @@ describe('AgentObservabilityPage', () => {
       }
     ];
     observation.nodeRuns = [];
+    sessionRuns.items = [];
     refetch.mockReset();
     fetchNextPage.mockReset();
     nextPageError = false;
@@ -576,6 +578,37 @@ describe('AgentObservabilityPage', () => {
     );
     expect(screen.getByText('会话调用')).toBeTruthy();
     expect(screen.queryByText('agentCall')).toBeNull();
+  });
+
+  it('names a failed session run reason in the list instead of dropping its failure code', () => {
+    // A failed workflow row surfaces its failure title through workflowFailurePresentation;
+    // a failed session row must name the same reason, not fall through to 未记录.
+    executions = [];
+    sessionRuns.items = [
+      {
+        id: 'run-failed',
+        sessionId: 'session-1',
+        title: '失败的会话',
+        status: 'failed',
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:01:00Z',
+        runtimeRevisionId: 'revision-1',
+        failureCode: 'model_provider_timeout',
+        awaitsAnswer: false,
+        awaitsApproval: false,
+        sessionRound: 1
+      }
+    ];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('失败的会话')).toBeTruthy();
+    expect(document.body.textContent).toContain('模型调用超时');
+    expect(document.body.textContent).not.toContain('未记录');
   });
 
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
