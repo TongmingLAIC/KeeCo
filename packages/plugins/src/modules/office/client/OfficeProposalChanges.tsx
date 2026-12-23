@@ -764,7 +764,12 @@ const readOnlyCodeValues: Record<string, string> = {
   protected_worksheet: '工作表受保护',
   protected_workbook: '工作簿受保护',
   structured_workbook: '结构化工作簿',
-  sparse_range_exceeded: '稀疏范围过大'
+  sparse_range_exceeded: '稀疏范围过大',
+  // PDF read-only codes from pdf-edits.ts (see OfficePdfEditor for the copy).
+  encrypted: '加密 PDF 仅预览',
+  signed: '已签名 PDF 仅预览',
+  unsupported: '此 PDF 当前仅支持阅读',
+  resource_budget: '文件资源超出编辑预算'
 };
 const capabilityValues: Record<string, string> = {
   preserveOnly: '仅保留',

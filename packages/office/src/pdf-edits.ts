@@ -63,7 +63,7 @@ function writeState(pdf: PDFDocument): PdfWriteState {
         return {
           editable: false,
           readOnlyCode: 'signed',
-          readOnlyReason: 'Signed PDF files are read-only.'
+          readOnlyReason: '已签名 PDF 仅支持阅读，避免编辑破坏签名。'
         };
       for (const value of object.values()) pending.push(value);
     } else if (object instanceof PDFArray) {
@@ -83,8 +83,8 @@ export async function pdfWriteState(content: Uint8Array): Promise<PdfWriteState>
       readOnlyCode: error instanceof EncryptedPDFError ? 'encrypted' : 'unsupported',
       readOnlyReason:
         error instanceof EncryptedPDFError
-          ? 'Encrypted PDF files are read-only.'
-          : 'This PDF can be read but cannot be safely edited.'
+          ? '加密 PDF 仅支持阅读，编辑前请提供有权修改的未加密副本。'
+          : '此 PDF 可以阅读，但无法安全写入。'
     };
   }
 }
