@@ -12,8 +12,7 @@ import {
   type ReadBack,
   type ResultCoverage
 } from '@keeco/contracts';
-import { personalTodoTools } from '@keeco/plugins/todos';
-import { PersonalTodos } from '@keeco/plugins/todos';
+import { personalTodoTools, PersonalTodos } from '@keeco/plugins/todos';
 import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { expectDeclared } from './helpers/declared-output.js';
 const cleanups: (() => Promise<unknown>)[] = [];

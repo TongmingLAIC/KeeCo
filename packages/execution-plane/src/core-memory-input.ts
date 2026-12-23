@@ -2,7 +2,6 @@ import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-
 import { toolFailureGuidance } from '@keeco/harness/runtime/tools';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
-  historyContentDigest,
   nativeToolReceiptLocator,
   readRunScope,
   sessionToolEvidence,
@@ -10,7 +9,10 @@ import {
   type RunToolEvidence
 } from '@keeco/agent-runtime/portable';
 import { parseResourceMemoryMaterials } from '@keeco/memory/portable';
-import { evidencePage, recordedEvidenceParameters } from '@keeco/plugins/composition/evidence-page';
+import {
+  recordedEvidenceParameters,
+  runEvidencePage
+} from '@keeco/plugins/composition/evidence-page';
 import { validateAgentResultIndex } from '@keeco/plugins/composition/libraries/evidence/result-index';
 import { toolFailureReadbackSupported } from '@keeco/plugins/composition/libraries/evidence/failure-readback';
 import {
@@ -517,32 +519,12 @@ export function coreMemoryInputGuard(
             throw new Error('core_memory_input_copy_unavailable');
           if (part === 'failure' && !toolFailureReadbackSupported(source.tool))
             throw new Error('core_memory_input_copy_unavailable');
-          const original =
-            part === 'result' || part === 'failure'
-              ? source.result
-              : part === 'arguments'
-                ? source.arguments
-                : null;
-          if (!original) throw new Error('core_memory_input_copy_invalid');
-          if (
-            !isDeepStrictEqual(
-              copy,
-              evidencePage(
-                original.content,
-                recordedEvidenceParameters(parameters, copy),
-                'core_memory_input_copy_invalid',
-                {
-                  callId: source.callId,
-                  tool: source.tool,
-                  part,
-                  ...(part === 'failure' ? { outcome: 'failed' } : {}),
-                  contentDigest: historyContentDigest(original.content),
-                  encoding: original.encoding,
-                  rangeUnit: 'utf16-code-units'
-                }
-              )
-            )
-          )
+          const expected = runEvidencePage(source, recordedEvidenceParameters(parameters, copy), {
+            invalidPart: 'core_memory_input_copy_invalid',
+            invalidRange: 'core_memory_input_copy_invalid',
+            digestMismatch: 'core_memory_input_copy_mismatch'
+          });
+          if (!isDeepStrictEqual(copy, expected))
             throw new Error('core_memory_input_copy_mismatch');
           if (
             part === 'failure' &&

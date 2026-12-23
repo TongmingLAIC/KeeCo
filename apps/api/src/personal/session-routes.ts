@@ -25,7 +25,7 @@ import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
 import { memoryLibraryUIBindings } from '../memory-library-content.js';
 import { LocalNativeRunningAgents } from '../native-running-agents.js';
 import { RunningAgents } from '../running-agents.js';
-import { catalogActor, readySessionSelections } from '../session-catalog.js';
+import { catalogActor, readySessionSelections, selectedPluginSkills } from '../session-catalog.js';
 import type { Principal } from '@keeco/contracts';
 import { isRegisteredAgent } from '@keeco/contracts';
 import {
@@ -48,7 +48,7 @@ import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@kee
 import { SqlRunToolApprovalPort, StandardPluginError } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
 import { permissionSource } from '@keeco/plugins/catalog';
-import { isDataSelection } from '@keeco/plugins/composition/libraries/analysis/binding';
+import { isDataSelection } from '../personal-analysis.js';
 
 import {
   SessionEventReader,
@@ -545,6 +545,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                       () => d.localDelegates(principal),
                       30_000
                     ),
+              pluginSkills: selectedPluginSkills((actor) => d.sessionSkills.list(actor)),
               onDemandPluginContext: true,
               namedSkill: async (principal, reference) =>
                 (await d.sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]

@@ -1,4 +1,8 @@
 import { CoreMemoryError } from '@keeco/memory/portable';
+import { Context } from '@keeco/cordis';
+import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
+import { evidenceFixture } from './fixtures/session-evidence.js';
 import { migrateToolDisplay } from '@keeco/contracts';
 /** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
 import { describe, expect, it, vi } from 'vitest';
@@ -9,6 +13,10 @@ import {
   AgentRunBridge,
   HarnessBootstrap,
   NativeAgentTools,
+  SessionModelMessages,
+  coreMemoryInputGuard,
+  nativeSessionHistoryContext,
+  officeHistoryInputGuard,
   defineNativeToolDefinitions,
   type NativeToolSpec
 } from '@keeco/execution-plane';
@@ -22,7 +30,14 @@ import {
 import { registerDiscoveryFilter } from '../packages/execution-plane/dist/harness/tool-visibility.js';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
-import { buildExecutionBinding, historyContentDigest, type RunRecord } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  historyContentDigest,
+  nativeToolEvidence,
+  runHistorySource,
+  type RunRecord,
+  type RunToolEvidence
+} from '@keeco/agent-runtime';
 import type { SessionTaskMode } from '@keeco/contracts';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import {
@@ -191,6 +206,141 @@ const controlParameters = {
 };
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it.each(['result', 'arguments', 'failure'] as const)(
+    'revalidates native %s pages in the next turn before dispatch',
+    async (part) => {
+      const f = await evidenceFixture();
+      f.run.status = 'running';
+      const previous = {
+        ...f.run,
+        id: 'tool-run',
+        binding: { ...f.run.binding!, sessionContinuityVersion: 1 as const },
+        input: { ...f.run.input, sessionContext: { ...f.run.input.sessionContext!, sections: [] } }
+      };
+      const original = nativeToolEvidence({
+        callId: 'tool:source',
+        tool: 'project.process.run',
+        arguments: { command: 'test' },
+        value: { text: 'original' }
+      });
+      const source = {
+        ...original,
+        result:
+          part === 'failure'
+            ? { content: 'Error: original failure', encoding: 'text' as const }
+            : { ...original.result },
+        arguments: { ...original.arguments! }
+      };
+      const receipts = new Map<string, RunToolEvidence>();
+      if (part !== 'failure') receipts.set(source.callId, source);
+      let authorized = true;
+      const runs = {
+        getRun: async () => f.run,
+        getHistorySource: async (id: string) =>
+          id === previous.id ? runHistorySource(previous) : null,
+        revalidateSessionRun: async () =>
+          authorized
+            ? { ok: true as const }
+            : { ok: false as const, reason: 'revoked', message: 'revoked' },
+        listCalls: async () => [],
+        readToolEvidence: async (run: string, id: string) =>
+          run === previous.id ? structuredClone(receipts.get(id) ?? null) : null,
+        readNativeToolFailure: async (run: string, id: string) =>
+          run === previous.id && id === source.callId && part === 'failure'
+            ? structuredClone(source)
+            : null
+      };
+      const tool = agentRuntimeTools({
+        store: runs,
+        catalog: { describeCapability: () => null }
+      }).find((entry) => entry.id === 'agent.result')!;
+      const defs = defineNativeToolDefinitions({
+        specs: [
+          {
+            id: tool.id,
+            description: tool.description,
+            sideEffect: 'none',
+            schema: z.toJSONSchema(tool.schema, { io: 'input' })
+          }
+        ],
+        runFor: async () => previous,
+        invoke: async (_, args, run) => tool.run(tool.schema.parse(args), run)
+      });
+      const h = await fixture('execute', [...defs], undefined, undefined, true);
+      try {
+        const messages = new SessionModelMessages(
+          {
+            boundRunIds: async (_, __, ids) => ids.filter((id) => id === previous.id),
+            loadLegacyCalls: async () => [],
+            loadLegacyCallsBatch: async () => [],
+            runsAwaitingProjection: async () => [],
+            terminalModelCalls: async () => []
+          },
+          h.ledger,
+          f.store
+        );
+        const sections = [];
+        const { agent } = h.run;
+        agent.session.append('turn/start', { turn: 1 });
+        const material = part === 'arguments' ? source.arguments : source.result;
+        for (const offset of [0, 6]) {
+          const args = {
+            callId: source.callId,
+            part,
+            offset,
+            maxCharacters: 6,
+            ...(offset > 0 && { expectedDigest: historyContentDigest(material.content) })
+          };
+          const result = await h.tools.execute({
+            callId: ToolCallId('page-' + offset),
+            name: tool.id,
+            arguments: args,
+            agent,
+            signal: new AbortController().signal
+          });
+          expect(result.value).toMatchObject({
+            content: material.content.slice(offset, offset + 6)
+          });
+          const callId = 'tool:page-' + offset;
+          const trace = await messages.getCall('tenant', 'session', previous.id, callId);
+          expect(trace).toMatchObject({ result: { observation: expect.any(String) } });
+          receipts.set(
+            callId,
+            nativeToolEvidence({ callId, tool: tool.id, arguments: args, value: result.value })
+          );
+          sections.push({
+            role: 'notice' as const,
+            inputId: null,
+            text: JSON.stringify({
+              traceReference: 'native-call:tool-run:' + callId,
+              trace,
+              truncated: false
+            })
+          });
+        }
+        agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+        f.run.input.sessionContext!.sections = sections;
+        const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
+        const reader = () => f.reader;
+        composer.addInputGuard(coreMemoryInputGuard(runs, () => null, reader));
+        composer.addInputGuard(officeHistoryInputGuard(runs, reader, { runs, reader }));
+        const assembled = await nativeSessionHistoryContext(runs, composer).assemble({
+          runId: f.run.id,
+          snapshot: f.run.input.sessionContext!,
+          tools: []
+        });
+        await assembled.validate();
+        authorized = false;
+        await expect(assembled.validate()).rejects.toThrow('native_history_context_unauthorized');
+        authorized = true;
+        await assembled.validate();
+        material.content = material.content.replace(/\w(?=\W*$)/u, 'X');
+        await expect(assembled.validate()).rejects.toThrow('memory_lineage_copy_mismatch');
+      } finally {
+        await h.close();
+      }
+    }
+  );
   it.each([2, 3] as const)(
     'preserves the original web receipts under guidance v%s',
     async (version) => {

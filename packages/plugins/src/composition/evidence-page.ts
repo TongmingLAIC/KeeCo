@@ -1,4 +1,8 @@
-import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
+import {
+  historyContentDigest,
+  SESSION_TOOL_RESULT_BYTES,
+  type RunToolEvidence
+} from '@keeco/agent-runtime/portable';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { z } from 'zod';
 import { toolReadback } from './tool-readback.js';
@@ -175,6 +179,42 @@ export function evidencePage(
     totalCharacters: original.length,
     nextOffset: end < original.length ? end : null
   };
+}
+
+/** Format already authorized material identically at dispatch and on replay. */
+export function runEvidencePage(
+  evidence: RunToolEvidence,
+  parameters: Record<string, unknown>,
+  options: {
+    sourceRunId?: string;
+    invalidPart?: string;
+    invalidRange?: string;
+    digestMismatch?: string;
+  } = {}
+) {
+  const part = parameters.part ?? 'result';
+  const material =
+    part === 'result' || part === 'failure'
+      ? evidence.result
+      : part === 'arguments'
+        ? evidence.arguments
+        : null;
+  if (!material) throw new Error(options.invalidPart ?? 'tool_arguments_unavailable');
+  const contentDigest = historyContentDigest(material.content);
+  if (parameters.expectedDigest !== undefined && parameters.expectedDigest !== contentDigest)
+    throw new Error(options.digestMismatch ?? 'tool_evidence_digest_mismatch');
+  return evidencePage(material.content, parameters, options.invalidRange, {
+    callId: evidence.callId,
+    tool: evidence.tool,
+    part,
+    ...(part === 'failure' ? { outcome: 'failed' } : {}),
+    ...(options.sourceRunId !== undefined
+      ? { sourceRunId: options.sourceRunId, historical: true }
+      : {}),
+    contentDigest,
+    encoding: material.encoding,
+    rangeUnit: 'utf16-code-units'
+  });
 }
 
 /** Before the 4096-unit default, an omitted limit returned the entire remainder.

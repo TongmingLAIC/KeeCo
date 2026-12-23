@@ -2180,6 +2180,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
 
         goalBudget
       };
+      const authoringCredentials = new ProviderCredentialResolver(await secrets.box());
       const connectedAuthoring = connectedAuthoringModels(d.connectedModels, authoringGovernance);
       const authoringModelCall = connectedAuthoring.wrap(
         createGovernedAdHocModelCall({
@@ -2189,7 +2190,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             d.runtime.context.personalLocalModelCatalog.catalog,
             async (principal) => [principal]
           ),
-          credentials: new ProviderCredentialResolver(await secrets.box()),
+          credentials: authoringCredentials,
           ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
         })
       );
@@ -2212,6 +2213,20 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           if (tools.length) d.localTools?.registerOwnedContributions(tools);
           sessionPluginContexts.invalidate();
         },
+        ...(d.localModelService
+          ? {
+              assist: {
+                modelService: d.localModelService,
+                catalog: d.runtime.context.personalLocalModelCatalog.catalog,
+                connectedModels: d.connectedModels,
+                credentials: authoringCredentials,
+                modelGovernance: authoringGovernance,
+                ...(delegationBilling.billing
+                  ? { billingWrap: delegationBilling.billing.wrap }
+                  : {})
+              }
+            }
+          : {}),
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
           connectedModels: d.connectedModels,

@@ -1,3 +1,7 @@
+import {
+  registerLocalAgentAuthoringAssistRoutes,
+  type LocalAgentAuthoringAssistOptions
+} from './local-agent-authoring-assist.js';
 import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
 import { computerIntegration } from '@keeco/plugins/composition/libraries/computer-integration';
 import { createAuthoringRegistries } from '@keeco/plugins/composition/libraries/authoring/registries';
@@ -116,6 +120,7 @@ export async function openLocalAuthoring(options: {
   creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
   ako: { store: SqlAkoStore; service: AkoService };
+  assist?: Omit<LocalAgentAuthoringAssistOptions, 'resolveCurrentActor'>;
   creationWorkspace?: {
     workspaceId: string;
     connectedModels: Pick<LocalConnectedModels, 'completeText'>;
@@ -143,6 +148,11 @@ export async function openLocalAuthoring(options: {
     const previous = await options.controls.view(keecoCreationPlugin.uiKey);
     await materials.seed(previous.enabled && previous.phase === 'idle');
     const available = async () => creationAvailable() && !!(await materials.current());
+    if (options.assist)
+      registerLocalAgentAuthoringAssistRoutes(app, {
+        ...options.assist,
+        resolveCurrentActor: async () => ((await available()) ? options.actor() : null)
+      });
     const publisher = keecoCreationPublisher({
       skills: options.skills.service,
       agents: options.agents,
@@ -788,7 +798,7 @@ export async function openLocalAuthoring(options: {
   return {
     ...host,
     ...development,
-    ...(options.creationWorkspace
+    ...(options.creationWorkspace && ownKeeCoCreationTools
       ? { commands: { ...development.commands, resolve: async () => null } }
       : {}),
     async contextNotices(principal: ExecutionPrincipal, sessionId: string) {

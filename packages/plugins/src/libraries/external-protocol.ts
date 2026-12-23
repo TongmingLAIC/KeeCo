@@ -11,7 +11,7 @@ import type {
 import type { ProjectActor as Actor } from '@keeco/session';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
-type DirectoryProvider = import('zod').infer<
+type DirectoryProvider = z.infer<
   typeof import('@keeco/contracts').externalAgentDirectoryProviderSchema
 >;
 import { z } from 'zod';

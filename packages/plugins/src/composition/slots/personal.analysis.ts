@@ -10,6 +10,7 @@ import type { ToolCapability } from '@keeco/agent-runtime';
 
 export interface PersonalAnalysis {
   packageKey: string;
+  matches(selection: import('@keeco/contracts').SessionPluginSelection): boolean;
   destination: string;
   capabilities: readonly ToolCapability[];
   initialize(db: AnalysisOptions['db']): Promise<void>;

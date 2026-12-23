@@ -36,7 +36,8 @@ import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import {
   boundedEvidenceParameters,
   defaultEvidenceCharacters,
-  evidencePage
+  evidencePage,
+  runEvidencePage
 } from './evidence-page.js';
 import { agentResultIndex } from './result-index.js';
 import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
@@ -968,15 +969,8 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
         )
           throw new Error('tool_evidence_changed_or_unavailable');
         signal?.throwIfAborted();
-        const part = input['part'] as 'result' | 'arguments' | 'failure';
-        const material = part === 'failure' ? evidence.result : evidence[part];
-        if (!material) throw new Error('tool_arguments_unavailable');
-        const text = material.content;
-        const contentDigest = historyContentDigest(text);
-        if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
-          throw new Error('tool_evidence_digest_mismatch');
         const readback =
-          parameters.maxBytes === undefined && part === 'result'
+          parameters.maxBytes === undefined && parameters.part === 'result'
             ? toolReadback(evidence.tool)
             : undefined;
         const page = readback?.applies(evidence.tool, evidence.arguments?.content)
@@ -988,15 +982,7 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
               )
             }
           : parameters;
-        return evidencePage(text, page, undefined, {
-          callId: evidence.callId,
-          tool: evidence.tool,
-          part,
-          ...(failure ? { outcome: 'failed' as const } : {}),
-          contentDigest,
-          encoding: material.encoding,
-          rangeUnit: 'utf16-code-units'
-        });
+        return runEvidencePage(evidence, page);
       }
     }
   ];

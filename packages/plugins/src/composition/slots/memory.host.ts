@@ -41,7 +41,7 @@ export interface MemoryRouteContext {
   selection(): Pick<ContextPolicyService, 'select'> | undefined;
 }
 
-type Target = {
+export type MemoryTargetRecord = {
   installation: string;
   tenant: string;
   subject: string;
@@ -50,8 +50,12 @@ type Target = {
   serve_local: number;
   client_installation: string | null;
 };
-type ExistingClient = (actor: StandardActor, installation: string, url: string) => Promise<string>;
-type Scan = () => Promise<{
+export type ExistingMemoryClient = (
+  actor: StandardActor,
+  installation: string,
+  url: string
+) => Promise<string>;
+export type MemoryListenerScan = () => Promise<{
   listeners: DiscoveredMcpService[];
   scanFailed: boolean;
 }>;
@@ -71,16 +75,16 @@ export type MemoryTarget = {
   restore: (
     actor: StandardActor,
     installation: string,
-    existingClient: ExistingClient
-  ) => Promise<Target | undefined>;
-  selected(actor: StandardActor): Target | undefined;
+    existingClient: ExistingMemoryClient
+  ) => Promise<MemoryTargetRecord | undefined>;
+  selected(actor: StandardActor): MemoryTargetRecord | undefined;
   select(
     actor: StandardActor,
     installation: string,
-    scan: Scan,
-    existingClient: ExistingClient,
+    scan: MemoryListenerScan,
+    existingClient: ExistingMemoryClient,
     expectedUrl?: string
-  ): Promise<Target | undefined>;
+  ): Promise<MemoryTargetRecord | undefined>;
   resolve(context: StandardResourceContext):
     | {
         url: string;
@@ -89,7 +93,7 @@ export type MemoryTarget = {
     | null
     | undefined;
   clientStatus(
-    target: Target,
+    target: MemoryTargetRecord,
     connected: boolean,
     issue?: 'connection' | 'authorization'
   ): MemoryServerStatus;

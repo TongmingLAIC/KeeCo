@@ -51,6 +51,7 @@ import {
   type WriterClaim
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { loadModelInputs, storeModelInput } from './model-input-parts.js';
 import { unknownSideEffectFailure } from './unknown-effect.js';
 
 /**
@@ -140,6 +141,8 @@ export interface SqlRunLedgerOptions {
   readonly now?: () => Date;
   /** Runs once before the first dispatch, for schema the host applies lazily. */
   readonly prepare?: () => Promise<void>;
+  /** The host's schema has `agent_model_input_parts`; new model inputs share their parts. */
+  readonly modelInputParts?: boolean;
 }
 
 type Row = Record<string, EngineValue>;
@@ -158,6 +161,8 @@ interface CorrelationRow {
   readonly receipt: unknown;
   readonly intent: ToolDispatchIntent | ModelDispatchInput | null;
   readonly intentProof?: string;
+  /** The model intent as the row holds it, for updates that leave its request alone. */
+  readonly stored?: ModelDispatchInput;
 }
 
 interface RunInputRow {
@@ -294,6 +299,7 @@ export class SqlRunLedger implements RunLedgerPort {
   private readonly clock: (() => Date) | undefined;
   private readonly prepare: (() => Promise<void>) | undefined;
   private prepared: Promise<void> | undefined;
+  private readonly modelInputParts: boolean;
   private readonly intentProofs = new WeakMap<
     ModelDispatchInput['request'],
     { digest: string; envelope: string }
@@ -309,6 +315,7 @@ export class SqlRunLedger implements RunLedgerPort {
     this.expiredLeaseRefuses = options.expiredLeaseRefuses;
     this.clock = options.now;
     this.prepare = options.prepare;
+    this.modelInputParts = options.modelInputParts === true;
     if (options.canCommitResource) {
       this.canCommitResource = options.canCommitResource;
       this.resourceCommitProtocol = 'pg-atomic-v1';
@@ -323,6 +330,14 @@ export class SqlRunLedger implements RunLedgerPort {
       this.prepared = undefined;
       throw error;
     }));
+  }
+
+  private async storedInput(
+    tx: StorageTransaction,
+    runId: string,
+    input: ModelDispatchInput
+  ): Promise<object> {
+    return this.modelInputParts ? storeModelInput(tx, runId, input) : input;
   }
 
   /** The ledger clock: the host's when it supplies one, else the database's. */
@@ -418,7 +433,10 @@ export class SqlRunLedger implements RunLedgerPort {
     if (prior && row['intent'] === null && row['missing'] === 0)
       return { ...current, intent: { ...JSON.parse(prior.envelope), request } };
     const digest = row['intent_proof'];
-    return typeof digest === 'string' ? { ...current, intentProof: digest } : current;
+    const proven = typeof digest === 'string' ? { ...current, intentProof: digest } : current;
+    if (current.kind !== 'model' || !current.intent) return proven;
+    const [intent] = await loadModelInputs(on, runId, [current.intent]);
+    return { ...proven, intent: intent!, stored: current.intent as ModelDispatchInput };
   }
 
   private leaseLive(leaseExpiresAt: string | null, now: Date): boolean {
@@ -740,7 +758,7 @@ export class SqlRunLedger implements RunLedgerPort {
       await this.assertLiveHold(tx, ownership);
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
-        [json(revised), ownership.runId, input.callId],
+        [json(await this.storedInput(tx, ownership.runId, revised)), ownership.runId, input.callId],
         'ledger.replacePrepared'
       );
       return true;
@@ -780,7 +798,7 @@ export class SqlRunLedger implements RunLedgerPort {
         !(await this.modelBoundaryExists(tx, ownership, input.callId, intent))
       )
         return false;
-      const entered = { ...intent, entry: { ...intent.entry, phase: 'entered' as const } };
+      const entered = { ...row.stored, entry: { ...row.stored!.entry, phase: 'entered' } };
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
         [json(entered), ownership.runId, input.callId],
@@ -997,9 +1015,9 @@ export class SqlRunLedger implements RunLedgerPort {
           )
             return { state: 'refused', reason: 'budget_exhausted' };
           const recovered = {
-            ...recorded,
+            ...row.stored,
             entry: {
-              ...recorded.entry,
+              ...row.stored!.entry,
               attempts: recorded.entry.attempts + 1,
               priorAttempts: [
                 ...recorded.entry.priorAttempts,
@@ -1152,7 +1170,13 @@ export class SqlRunLedger implements RunLedgerPort {
           input.kind,
           ownership.writerFence,
           (await this.now(tx)).toISOString(),
-          evidence ? json(evidence) : null
+          evidence
+            ? json(
+                input.modelInput
+                  ? await this.storedInput(tx, ownership.runId, evidence as ModelDispatchInput)
+                  : evidence
+              )
+            : null
         ],
         input.kind === 'model' ? 'ledger.beginModel' : 'ledger.beginTool'
       );
@@ -1168,7 +1192,10 @@ export class SqlRunLedger implements RunLedgerPort {
           `UPDATE agent_call_correlations SET dispatch_state = 'superseded', intent = ?
             WHERE run_id = ? AND call_id = ?`,
           [
-            json({ ...replaced, entry: { ...replaced.entry, supersededBy: input.callId } }),
+            json({
+              ...superseded.stored,
+              entry: { ...superseded.stored!.entry, supersededBy: input.callId }
+            }),
             ownership.runId,
             superseded.call_id
           ]
@@ -1442,8 +1469,21 @@ export class SqlRunLedger implements RunLedgerPort {
             `ledger.${view}Calls`
           )
         ).rows;
+        const intents = new Map<Row, CorrelationRow['intent']>();
+        for (const runId of new Set(batch.map((call) => call.runId))) {
+          const own = rows.filter((row) => row['run_id'] === runId && row['kind'] === 'model');
+          const inputs = await loadModelInputs(
+            this.engine,
+            runId,
+            own.map((row) => parse<ModelDispatchInput>(row['intent']))
+          );
+          own.forEach((row, index) => intents.set(row, inputs[index]!));
+        }
         for (const row of rows) {
-          const record = this.toRecord(correlation(row));
+          const current = correlation(row);
+          const record = this.toRecord(
+            intents.has(row) ? { ...current, intent: intents.get(row)! } : current
+          );
           const purpose = row['request_purpose'];
           records.push(
             typeof purpose === 'string' ? { ...record, requestPurpose: purpose } : record

@@ -38,8 +38,7 @@ export function agentPublication(
     },
     attachAgentHost(host) {
       const skillSource = skills();
-      if (scope.disposed() || current || !source || !skillSource)
-        throw new AppStoreError('app_store_unavailable');
+      if (scope.disposed() || current || !source) throw new AppStoreError('app_store_unavailable');
       current = new AgentInstallationHost(
         scope.catalog,
         scope.installations,

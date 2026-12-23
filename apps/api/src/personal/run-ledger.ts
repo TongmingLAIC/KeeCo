@@ -41,7 +41,7 @@ import {
 } from '@keeco/model-gateway';
 import { SqlRunToolApprovalPort, type LocalRunLedger } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
-import { isDataSelection } from '@keeco/plugins/composition/libraries/analysis/binding';
+import { isDataSelection } from '../personal-analysis.js';
 import { SessionPreviewHub } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { resolveSealedSessionModule } from '../cordis-session-binding.js';
@@ -572,55 +572,53 @@ export async function composeRunRouting(
         return () => lifetime.signal.removeEventListener('abort', callback);
       }
     };
-    // Installed Agents resolve their skills through the skill source.
-    if (store.attachSkillSource)
-      store.attachAgentHost?.({
-        owner: { kind: 'local-owner', id: applicationOwner.ownerId },
-        target: { kind: 'local-device', host: 'desktop', hostId: applicationOwner.deviceId },
-        tenantId: applicationOwner.tenantId,
-        async authorize(principal) {
-          const actor = await resolveActor();
-          return (
-            lifecycle.active &&
-            !principal.peerAccess &&
-            principal.subject.kind === 'user' &&
-            !!actor &&
-            actor.ownerId === applicationOwner.ownerId &&
-            actor.tenantId === principal.tenantId &&
-            actor.userId === principal.subject.id &&
-            (await connectionActorActive(principal))
-          );
-        },
-        async probe() {
-          const owner = await d.owners.current();
-          const entry = d.runtime.composition
-            .snapshot()
-            .find((entry) => entry.id === 'personal-local-runs');
-          if (
-            !lifecycle.active ||
-            !owner ||
-            owner.ownerId !== applicationOwner.ownerId ||
-            owner.deviceId !== applicationOwner.deviceId ||
-            d.runtime.context.pluginResources !== store ||
-            d.localSkills !== skills ||
-            d.localAgents !== agents ||
-            d.bridge !== executor ||
-            d.runtime.context.personalLocalRuns !== runs ||
-            !entry?.active ||
-            d.runtime.composition.healthIssues(
-              profileEntries('local.skill-check').map((entry) => entry.id)
-            ).length ||
-            !(await runs.agent())
-          )
-            throw new Error('app_store_host_unavailable');
-          if (!lifecycle.active) throw new Error('app_store_host_unavailable');
-          return { service: skills.service, incarnation };
-        },
-        withRuntime: (hostLifecycle, task) =>
-          d.database.withLifecycleCommitGuard(lifecycle, () =>
-            d.database.withLifecycleCommitGuard(hostLifecycle, task)
-          )
-      });
+    store.attachAgentHost?.({
+      owner: { kind: 'local-owner', id: applicationOwner.ownerId },
+      target: { kind: 'local-device', host: 'desktop', hostId: applicationOwner.deviceId },
+      tenantId: applicationOwner.tenantId,
+      async authorize(principal) {
+        const actor = await resolveActor();
+        return (
+          lifecycle.active &&
+          !principal.peerAccess &&
+          principal.subject.kind === 'user' &&
+          !!actor &&
+          actor.ownerId === applicationOwner.ownerId &&
+          actor.tenantId === principal.tenantId &&
+          actor.userId === principal.subject.id &&
+          (await connectionActorActive(principal))
+        );
+      },
+      async probe() {
+        const owner = await d.owners.current();
+        const entry = d.runtime.composition
+          .snapshot()
+          .find((entry) => entry.id === 'personal-local-runs');
+        if (
+          !lifecycle.active ||
+          !owner ||
+          owner.ownerId !== applicationOwner.ownerId ||
+          owner.deviceId !== applicationOwner.deviceId ||
+          d.runtime.context.pluginResources !== store ||
+          d.localSkills !== skills ||
+          d.localAgents !== agents ||
+          d.bridge !== executor ||
+          d.runtime.context.personalLocalRuns !== runs ||
+          !entry?.active ||
+          d.runtime.composition.healthIssues(
+            profileEntries('local.skill-check').map((entry) => entry.id)
+          ).length ||
+          !(await runs.agent())
+        )
+          throw new Error('app_store_host_unavailable');
+        if (!lifecycle.active) throw new Error('app_store_host_unavailable');
+        return { service: skills.service, incarnation };
+      },
+      withRuntime: (hostLifecycle, task) =>
+        d.database.withLifecycleCommitGuard(lifecycle, () =>
+          d.database.withLifecycleCommitGuard(hostLifecycle, task)
+        )
+    });
   }
   // A durable admission wakes the session loop and asks the bridge to route
   // the run. A failed route is retried by the loop's adoption pass.
