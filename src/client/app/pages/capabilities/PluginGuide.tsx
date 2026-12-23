@@ -524,9 +524,9 @@ export function GuideContent({
           ? copy('{{name}} · 用法', { name: entry.name })
           : panel?.kind === 'scope'
             ? copy('查看范围')
-          : panel?.kind === 'examples'
-            ? copy('更多使用示例')
-            : all;
+            : panel?.kind === 'examples'
+              ? copy('更多使用示例')
+              : all;
   const HeadingIcon =
     panel?.kind === 'examples'
       ? MessageSquare
@@ -534,9 +534,9 @@ export function GuideContent({
         ? BookOpen
         : panel?.kind === 'scope'
           ? AccessIcon
-        : panel?.kind === 'item' && skills?.includes(panel.item)
-          ? Sparkles
-          : LayoutGrid;
+          : panel?.kind === 'item' && skills?.includes(panel.item)
+            ? Sparkles
+            : LayoutGrid;
   const close = () => {
     show(undefined);
     onCloseUsage?.();
