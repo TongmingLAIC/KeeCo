@@ -406,6 +406,31 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
   return calculated;
 }
 
+/** The number a typed date or percentage stands for in a cell formatted to show one, as
+ * spreadsheets store it. Any other text is returned unchanged. */
+export function typedSheetValue(
+  format: string | number | undefined,
+  value: string,
+  date1904 = false
+): string | number {
+  const code = typeof format === 'number' ? FormulaParser.SSF.get_table()[format] : format;
+  if (!code) return value;
+  const percent = /^([+-]?\d{1,12}(?:\.\d+)?)[%％]$/.exec(value.trim());
+  if (percent && code.includes('%')) return Number(`${percent[1]}e-2`);
+  const date = /^(\d{4})(?:[-/.](\d{1,2})[-/.](\d{1,2})|年(\d{1,2})月(\d{1,2})日)$/.exec(
+    value.trim()
+  );
+  if (!date || !FormulaParser.SSF.is_date(quoteLiteralText(code))) return value;
+  const month = Number(date[2] ?? date[4]);
+  const day = Number(date[3] ?? date[5]);
+  const time = Date.UTC(Number(date[1]), month - 1, day);
+  const parsed = new Date(time);
+  if (parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return value;
+  const serial = time / 86_400_000 + 25_569 - (date1904 ? 1_462 : 0);
+  // The 1900 date system counts a 29 February 1900 that never was.
+  return serial < (date1904 ? 0 : 61) ? value : serial;
+}
+
 /** SSF reads only its ASCII alphabet outside quotes and brackets. Excel also takes
  * other characters there as literal text, as in `¥#,##0.00` or `yyyy年m月d日`. */
 function quoteLiteralText(format: string): string {

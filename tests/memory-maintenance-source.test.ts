@@ -9,6 +9,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { openSqliteProjects } from '@keeco/session';
 import { openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
+import { memoryTools } from '@keeco/plugins/memory';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -266,8 +267,12 @@ it('reads writable memory scopes together under the current Run authority', asyn
   const labels: string[] = [];
   const stop = w.db.observeOperations(({ label }) => labels.push(label));
   expect((await provider.writePolicy(request)).scopes).toEqual([
-    { kind: 'personal', id: w.owner.ownerId, enabled: true },
-    { ...w.scope, enabled: true }
+    { kind: 'personal', id: w.owner.ownerId, enabled: true, document: { revision: 0, parts: 0 } },
+    {
+      ...w.scope,
+      enabled: true,
+      document: { recordId: w.recorded.materials[0]!.source.id, revision: 1, parts: 1 }
+    }
   ]);
   stop();
   for (const label of ['session.memoryScope', 'project.ownership', 'project.sessionMemory'])
@@ -289,6 +294,66 @@ it('reads writable memory scopes together under the current Run authority', asyn
   expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(false);
   await w.memory.core.forget(w.actor, { scope: w.scope, commandId: 'forget' });
   expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(true);
+});
+
+it('rejects stale Markdown and forget commands, retains replay receipts and allows a fresh start after erasure', async () => {
+  const { w, request, principal, provider } = await writableProject();
+  const { run } = await evidenceFixture();
+  run.id = request.runId;
+  run.tenantId = principal.tenantId;
+  run.workspaceId = principal.workspaceId;
+  run.input = {
+    ...run.input,
+    principal,
+    sessionContext: { ...run.input.sessionContext!, sessionId: request.sessionId }
+  };
+  const [read, write] = memoryTools({ memory: () => provider, memoryCommands: () => provider });
+  const snapshot = () => read!.run({}, structuredClone(run));
+  const change = (text: string | null, callId = newEntityId()) =>
+    write!.run(
+      { scope: w.scope.kind, ...(text === null ? { forget: true } : { text }) },
+      run,
+      undefined,
+      { callId }
+    );
+  const conflict = { code: 'memory_conflict' };
+  await expect(change('blind')).rejects.toMatchObject(conflict);
+  const create = (text: string) => write!.run({ text }, run, undefined, { callId: newEntityId() });
+  const created = await Promise.allSettled([create('one'), create('two')]);
+  expect(created.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+  expect(created.find((result) => result.status === 'rejected')).toMatchObject({
+    reason: conflict
+  });
+  await snapshot();
+  await w.save(true, 'concurrent', 'A');
+  await expect(change('B')).rejects.toMatchObject(conflict);
+  await expect(change(null)).rejects.toMatchObject(conflict);
+  expect(await provider.readDocument(request, 'project')).toMatchObject({ text: 'A', revision: 2 });
+  await snapshot();
+  const id = newEntityId();
+  await change('A + B', id);
+  await w.memory.dispose();
+  await w.memory.reopen();
+  await expect(change('A + B', id)).resolves.toMatchObject({ replayed: true });
+  await expect(change('different', id)).rejects.toMatchObject(conflict);
+  await snapshot();
+  await change(null);
+  await expect(change('A + B')).rejects.toMatchObject(conflict);
+  expect(await provider.readDocument(request, 'project')).toMatchObject({ text: '', revision: 4 });
+  await snapshot();
+  await change('');
+  await snapshot();
+  await change('fresh');
+  expect(await provider.readDocument(request, 'project')).toMatchObject({
+    text: 'fresh',
+    revision: 6
+  });
+  await snapshot();
+  await w.save(true, 'same-text', 'fresh');
+  await expect(change('stale')).rejects.toMatchObject(conflict);
+  await w.save(false, 'disabled');
+  await snapshot();
+  await expect(change(null)).rejects.toThrow('memory_document_disabled');
 });
 
 it('rechecks project migration on reopen, retries failures and keeps identity checks live', async () => {

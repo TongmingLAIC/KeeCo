@@ -105,6 +105,24 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   previewtemplate: 'template variant'
 };
 
+export const WORD_INSPECT_PARAMETERS = {
+  offset: {
+    type: 'integer',
+    minimum: 0,
+    description:
+      'Unscoped DOCX block or PPTX slide index, starting at 0. Use 0 to verify text. Continue with next.input only for missing text. Omit for edit details.'
+  },
+  contentOffset: {
+    type: 'integer',
+    minimum: 0,
+    description: 'Use only with offset as returned by next.input for a long paragraph or slide.'
+  },
+  target: {
+    type: 'object',
+    description: 'Unscoped Word inspect: {blockId} reads one paragraph or the cells of one table.'
+  }
+};
+
 /** Native tool schemas are projections of the parser's operation field authority.
  * Shared plugin callers retain the operation envelope; no operation may acquire
  * another operation's controls just because both use OfficeArguments. */
@@ -195,8 +213,6 @@ export function officeOperationArgumentSchema(
     slideId: nonempty,
     target: { type: 'object' },
     preflight: { type: 'boolean', const: true },
-    offset: { type: 'integer', minimum: 0 },
-    contentOffset: { type: 'integer', minimum: 0 },
     sourceOffset: { type: 'integer', minimum: 0 },
     sourceSearch: { type: 'string', minLength: 1, maxLength: 256 },
     textSearch: { type: 'string', minLength: 1, maxLength: 256 },
@@ -240,6 +256,7 @@ export function officeOperationArgumentSchema(
     themeId: { type: 'string', maxLength: 80 },
     variant: { type: 'string', minLength: 1, maxLength: 40 },
     ...commonProperties,
+    ...(operation === 'inspect' ? WORD_INSPECT_PARAMETERS : {}),
     documentId: { ...(commonProperties.documentId as object), ...nonempty },
     baseDigest: {
       type: 'string',

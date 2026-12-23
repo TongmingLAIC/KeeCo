@@ -10,7 +10,7 @@ import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
+import { ProjectError, type ProjectActor, type SqlProjects } from '@keeco/session';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
@@ -23,9 +23,9 @@ import {
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
-import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames } from '../system-shared/local-path-names.js';
-import type { LocalPathQuery } from '../system-shared/local-path-search.js';
+import { gitNullDevice, localGitMetadata } from '../../libraries/workspace/local-git-metadata.js';
+import { searchLocalPathNames } from './local-path-names.js';
+import type { LocalPathQuery } from '../../libraries/desktop/path-query.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -47,10 +47,13 @@ async function requireNoWorktreeConfig(gitDir: string) {
   );
 }
 
-type Folder = { path: string; device: string; inode: string };
-type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
-type SavedAuxiliary = { id: string; access: 'read' | 'write' };
-export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
+import type {
+  Folder,
+  LocalCloneDirectoryReceipt,
+  SavedAuxiliary,
+  SelectedAuxiliary
+} from '../../libraries/workspace/folders.js';
+export type { LocalCloneDirectoryReceipt } from '../../libraries/workspace/folders.js';
 type Selection = {
   purpose: 'project' | 'session' | 'auxiliary';
   actor: string;
@@ -725,7 +728,7 @@ export class LocalProjectFolders {
   async withGit<T>(
     actor: ProjectActor,
     id: string,
-    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    work: (port: import('@keeco/session').ProjectGitIndexPort) => Promise<T>,
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
@@ -761,7 +764,7 @@ export class LocalProjectFolders {
   private async gitPort<T>(
     actor: ProjectActor,
     id: string,
-    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    work: (port: import('@keeco/session').ProjectGitIndexPort) => Promise<T>,
     signal: AbortSignal | undefined,
     permission: ProjectApplicationPermission,
     purpose: 'operation' | 'inspect' | 'ignore'
@@ -1073,12 +1076,6 @@ export class LocalProjectFolders {
     this.active = false;
     this.lifetime.abort();
     this.selections.clear();
-  }
-}
-
-declare module '@keeco/cordis' {
-  interface Context {
-    localProjectFolders: LocalProjectFolders;
   }
 }
 

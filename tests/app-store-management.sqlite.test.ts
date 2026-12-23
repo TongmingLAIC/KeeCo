@@ -55,6 +55,9 @@ it('does not expose unadmitted owner drafts in browsing', async () => {
   expect((await catalog.getItem(owner, item.id))?.head.versionId).toBeNull();
 });
 it('does not infer protocol exclusion or a trusted brand from an external application name', async () => {
+  service = new AppStoreManagementService(catalog, await openSqliteAppStoreInstallations(db), {
+    nativeComponents: new Map([['feishu', { brandKey: 'feishu' }]])
+  });
   for (const name of ['飞书', 'HTTP 服务']) {
     const item = await catalog.createItem(owner, { ...itemInput, kind: 'external-app', name });
     const version = await catalog.appendVersion(owner, item.id, versionInput);
@@ -66,6 +69,22 @@ it('does not infer protocol exclusion or a trusted brand from an external applic
   expect(
     (await service.browse(owner, { category: 'external-app' })).map(({ item }) => item.name)
   ).toEqual(['飞书', 'HTTP 服务']);
+  const artifact = 'calendar source';
+  const { item, version } = await catalog.reserveSource(owner, {
+    item: { ...itemInput, kind: 'external-app', visibility: 'owner' },
+    version: { ...versionInput, artifactDigest: descriptionDigest(artifact) },
+    artifact,
+    sourceIdentity: 'keeco.native-descriptions',
+    sourceKey: 'feishu',
+    predecessor: null,
+    revision: '1'
+  });
+  await catalog.publish(owner, item.id, version.id, 0);
+  expect(await service.detail(owner, item.id)).toMatchObject({
+    brandKey: 'feishu',
+    catalogListed: false,
+    application: { display: 'component' }
+  });
 });
 it.each([
   ['system-app', 'keeco.native-descriptions'],

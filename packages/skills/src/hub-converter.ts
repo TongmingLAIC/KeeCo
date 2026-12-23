@@ -84,12 +84,13 @@ export function communityI18n(value: unknown): AssetI18n | undefined {
 
 export const communityI18nWire = z.unknown().transform(communityI18n);
 
+export const hubVersionPattern =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
 /** Only ordered SemVer releases are upgrades; different opaque labels are not. */
 export function hubVersionIsNewer(candidate: string, current: string): boolean {
-  const parse = (v: string) =>
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v);
-  const a = parse(candidate),
-    b = parse(current);
+  const a = hubVersionPattern.exec(candidate),
+    b = hubVersionPattern.exec(current);
   if (!a || !b) return false;
   for (let i = 1; i <= 3; i++) {
     if (BigInt(a[i]!) !== BigInt(b[i]!)) return BigInt(a[i]!) > BigInt(b[i]!);

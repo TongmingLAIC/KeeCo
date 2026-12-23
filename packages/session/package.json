@@ -33,7 +33,7 @@
   "dependencies": {
     "@keeco/agent-protocol": "0.1.0",
     "@keeco/contracts": "0.1.0",
-    "@keeco/dsh-conversation-core": "0.2.2-e8f7b93",
+    "@keeco/interaction-view": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/storage": "0.1.0",

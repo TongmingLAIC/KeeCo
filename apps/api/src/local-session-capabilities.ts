@@ -1,4 +1,4 @@
-import { verifyLocalCodingFinish } from './local-coding-finish.js';
+import { openCodingDelivery, verifyLocalCodingFinish } from './local-coding-finish.js';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -28,18 +28,16 @@ import {
   type SessionResourceStore,
   type GoalCalendarObserver,
   type SessionGoalStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
+import { createGenuiPlugin, SqlGenuiStore, createGenuiActionHandlers } from '@keeco/genui';
 import {
-  createGenuiPlugin,
-  SqlGenuiStore,
-  createGenuiActionHandlers
-} from '@keeco/plugins/interactions';
-import {
+  DeliveryReminder,
   SessionResourceAuthority,
   createGoalCompletionPreflight,
   DocumentStoreRevisionSource,
   SessionArtifacts,
   SqlOfficeCallEvidenceSource,
+  sessionDeliveryChecks,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
 import { SqlSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
@@ -67,6 +65,7 @@ export async function openLocalSessionCapabilities(options: {
   sessions: SessionService;
   observeCalendar?: GoalCalendarObserver;
   execution: SessionExecutionPort;
+  runs(): Pick<import('@keeco/agent-runtime').RunStore, 'getRun' | 'listNativeToolResults'>;
   artifacts: ArtifactService;
   documents?: DocumentStore;
   /** The file catalog's live document names; a rename never rewrites a revision. */
@@ -354,40 +353,49 @@ export async function openLocalSessionCapabilities(options: {
       kick: options.kick
     }
   });
-  return {
-    async beforeCodingFinish(
-      run: import('@keeco/agent-runtime').RunRecord,
-      checks: import('@keeco/plugins/sessions').SessionFinishChecks
-    ) {
-      const sessionId = run.input.sessionContext?.sessionId,
-        principal = run.input.principal;
-      if (!sessionId || principal?.subject.kind !== 'user') return;
-      const actor = { tenantId: run.tenantId, userId: principal.subject.id };
-      const rootId = await options.codingRoot(actor, sessionId);
-      if (!rootId) {
-        if (checks.editPaths.length)
-          throw new HarnessError(
-            'No authorized local folder for the planned saves. Check the workspace and revise the plan if needed.',
-            'DISPATCH_REFUSED'
-          );
-        return;
-      }
-      await verifyLocalCodingFinish(
-        db,
-        context.get('workspaceExecution'),
-        actor,
-        rootId,
-        sessionId,
-        run.id,
-        checks,
-        context.get('workspaceFiles')
-      );
-      if ((await options.codingRoot(actor, sessionId)) !== rootId)
+  async function beforeCodingFinish(
+    run: import('@keeco/agent-runtime').RunRecord,
+    checks: import('@keeco/plugins/composition/libraries/evidence/ports').SessionFinishChecks
+  ) {
+    const sessionId = run.input.sessionContext?.sessionId,
+      principal = run.input.principal;
+    if (!sessionId || principal?.subject.kind !== 'user') return;
+    const actor = { tenantId: run.tenantId, userId: principal.subject.id };
+    const rootId = await options.codingRoot(actor, sessionId);
+    if (!rootId) {
+      if (checks.editPaths.length)
         throw new HarnessError(
-          'The active workspace changed during verification. Review the current folder.',
+          'No authorized local folder for the planned saves. Check the workspace and revise the plan if needed.',
           'DISPATCH_REFUSED'
         );
-    },
+      return;
+    }
+    await verifyLocalCodingFinish(
+      db,
+      context.get('workspaceExecution'),
+      actor,
+      rootId,
+      sessionId,
+      run.id,
+      checks,
+      context.get('workspaceFiles')
+    );
+    if ((await options.codingRoot(actor, sessionId)) !== rootId)
+      throw new HarnessError(
+        'The active workspace changed during verification. Review the current folder.',
+        'DISPATCH_REFUSED'
+      );
+  }
+  return {
+    beforeCodingFinish,
+    deliveryReminder: new DeliveryReminder(
+      { getRun: (id) => options.runs().getRun(id) },
+      [
+        ...sessionDeliveryChecks(() => options.runs(), sqliteEngine(db)),
+        (run) => openCodingDelivery(db, run, () => beforeCodingFinish(run, { editPaths: [] }))
+      ],
+      (error, runId) => app.log.warn({ err: error, runId }, 'Delivery check failed')
+    ),
     goalCompletionPreflight: createGoalCompletionPreflight({
       admission: options.admission,
       goals: store

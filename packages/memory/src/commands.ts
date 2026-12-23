@@ -1,4 +1,5 @@
-import type { MemoryEntryChange, MemoryScope } from '@keeco/contracts';
+import { memoryScopeRefSchema, type MemoryEntryChange, type MemoryScope } from '@keeco/contracts';
+import { z } from 'zod';
 import type { ResourceMemoryRequest } from './materials.js';
 
 /**
@@ -14,18 +15,36 @@ export interface MemoryWriteTarget {
   readonly text?: string;
   /** Optional optimistic lock; external writers must supply the revision they read. */
   readonly expectedRevision?: number;
+  /** Captured by the host even if the model omitted an unambiguous scope id. */
+  readonly expectedScopeId?: string;
+  readonly expectedRecordId?: string;
   readonly forget: boolean;
   readonly entry?: MemoryEntryChange;
 }
 
 /** Host-resolved write destinations, including empty Markdown documents. */
-export interface MemoryWritePolicy {
-  readonly scopes: readonly {
-    readonly kind: MemoryScope;
-    readonly id: string;
-    readonly enabled: boolean;
-  }[];
-}
+export const memoryWritePolicySchema = z.strictObject({
+  scopes: z
+    .array(
+      z.strictObject({
+        ...memoryScopeRefSchema.shape,
+        enabled: z.boolean(),
+        /** No body parts are required for a new, cleared or previously forgotten document. */
+        document: z
+          .strictObject({
+            recordId: z.string().min(1).optional(),
+            revision: z.number().int().nonnegative(),
+            parts: z.number().int().nonnegative()
+          })
+          .refine(({ recordId, revision, parts }) =>
+            revision === 0 ? !recordId && !parts : !!recordId
+          )
+          .optional()
+      })
+    )
+    .readonly()
+});
+export type MemoryWritePolicy = z.infer<typeof memoryWritePolicySchema>;
 
 export interface MemoryWritePolicySource {
   writePolicy(request: ResourceMemoryRequest): Promise<MemoryWritePolicy>;

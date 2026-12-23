@@ -1828,7 +1828,7 @@ for (const backend of ['memory', 'pg'] as const) {
           name: 'run.recovery_failed',
           level: 'error',
           runId: run.id,
-          message: expect.stringContaining('plan')
+          message: 'graph_state_invalid'
         })
       );
     });
@@ -2008,7 +2008,7 @@ for (const backend of ['memory', 'pg'] as const) {
           name: 'run.recovery_failed',
           level: 'error',
           runId: broken.id,
-          message: 'fixture plan storage unavailable'
+          message: 'run_recovery_step_failed'
         })
       );
       // The expired lease was still scanned, and its run stepped after the scan.

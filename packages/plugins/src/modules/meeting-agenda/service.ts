@@ -1,11 +1,12 @@
 import {
+  applyAgendaChanges,
   defaultAgendaRange,
   expandAgendaSeries,
   publicAgendaEvent,
   type AgendaDateRange
 } from './recurrence.js';
 import { commandConflict, personalAgenda } from './personal.js';
-import type { Principal, AuthorizationRequest } from '@keeco/contracts';
+
 import type { SystemCalendarEvent } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -16,31 +17,39 @@ import {
   supportedAgendaProviders,
   isSupportedAgendaProvider,
   agendaProviderLabels,
+  type AgendaEventChanges,
   type AgendaEvent,
   type AgendaEvidenceKind,
   type AgendaSnapshot,
   type AgendaSource
 } from '@keeco/contracts';
 import { z } from 'zod';
-import type { AgendaStore } from './store.js';
+
 import { extractMeetingLinks, meetingJoinUrl } from './links.js';
-import type { AgendaMeetingPort } from './meeting-port.js';
-import type { FeishuCalendarPort } from '../feishu/connection/index.js';
-import type { TencentCaldavPort, TencentCliCalendarPort } from '../tencent-meeting/index.js';
-import { TENCENT_CLI_CALENDAR } from '../tencent-meeting/tencent-cli-driver.js';
+
 import { dueAgendaOccurrences, groupAgendaOccurrences } from './occurrences.js';
 import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
 import { agendaTextDraftSchema, agendaTextPrompt, parseAgendaTextOutput } from './text-parser.js';
 import { agendaSyncFailure } from './sync-failure.js';
 import type {
-  ExternalAgendaCalendars,
+  AgendaRemoteDetail,
   AgendaPersonalState,
   AgendaSnapshotConsumer,
   AgendaSnapshotReader
 } from './external-calendars.js';
 
 import { agendaEventMutationSchema, agendaWriteUnconfirmed } from './mutations.js';
+import {
+  absoluteAgendaTime,
+  agendaConflicts,
+  agendaDuration,
+  agendaReadBack,
+  describeAgendaConflicts,
+  type AgendaChangeRequest,
+  type ObservedAgendaEvent,
+  type PreparedAgendaChange
+} from './preparation.js';
 
 const instant = z.iso
   .datetime({ offset: true })
@@ -84,43 +93,10 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   return parsed.data;
 }
 
-export type AgendaInvocation =
-  | { kind: 'human'; principal: Exclude<Principal, { kind: 'agent-run' }> }
-  | {
-      kind: 'agent';
-      principal: Extract<Principal, { kind: 'agent-run' }>;
-      context: NonNullable<AuthorizationRequest['context']>;
-      withCommitGuard<T>(action: () => Promise<T>): Promise<T>;
-    }
-  | { kind: 'background'; principal: Extract<Principal, { kind: 'local-owner' }> };
-
-export interface AgendaServiceOptions {
-  manualLocalOnly?: boolean;
-  admission?<T>(
-    invocation: AgendaInvocation,
-    operation: string,
-    args: readonly unknown[],
-    action: () => Promise<T>
-  ): Promise<T>;
-
-  store: AgendaStore;
-  externalCalendars?: ExternalAgendaCalendars;
-  /** Host revalidates the authoritative account on every read and mutation. */
-  validateAccount: (accountId: string) => Promise<void>;
-  now?: () => Date;
-  meeting?: AgendaMeetingPort;
-  feishu?: FeishuCalendarPort;
-  tencentMeeting?: TencentCaldavPort;
-  tencentCli?: TencentCliCalendarPort;
-  /** A tool-free temporary model conversation through the host's governed gateway. */
-  parseText?: (
-    accountId: string,
-    prompt: string,
-    requestId: string,
-    signal: AbortSignal,
-    revalidate: () => Promise<void>
-  ) => Promise<string>;
-}
+import type { AgendaInvocation, AgendaServiceOptions } from '../../libraries/calendar/agenda.js';
+export type { AgendaInvocation, AgendaServiceOptions } from '../../libraries/calendar/agenda.js';
+import type { AgendaRoutePort } from '@keeco/contracts/agenda-routes';
+import { dispatchConnectedAgenda } from './host/connected.js';
 
 export function createAgendaService(options: AgendaServiceOptions) {
   // Request-local result classification only; the original admission/run ledger
@@ -317,7 +293,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
         ? {
             allDay: calendar.allDay,
             calendarMissing: false,
-            ...(calendar.calendarDates ? { calendarDates: calendar.calendarDates } : {})
+            ...(calendar.calendarDates ? { calendarDates: calendar.calendarDates } : {}),
+            ...(calendar.recurring ? { recurring: calendar.recurring } : {})
           }
         : {}),
       id: previous?.id ?? newEntityId(),
@@ -346,7 +323,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     const service =
       provider === 'feishu'
         ? options.feishu
-        : calendarId === TENCENT_CLI_CALENDAR
+        : options.tencentCli && calendarId === options.tencentCli.calendarId
           ? options.tencentCli
           : options.tencentMeeting;
     if (!service) throw fail(503, '日历连接不可用');
@@ -435,6 +412,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
               allDay: _allDay,
               calendarDates: _calendarDates,
               meetingCode: _meetingCode,
+              timeZone: _timeZone,
+              location: _location,
+              recurring: _recurring,
               ...value
             } = event;
             const input = parse(observation, value);
@@ -699,6 +679,131 @@ export function createAgendaService(options: AgendaServiceOptions) {
       return consume(assertJoinable(event, source));
     });
   }
+  /** Only the host prepares and verifies: it reads for its owner, not with the rights of a task. */
+  function hostInvocation() {
+    const invocation = invocations.getStore()?.invocation;
+    if (invocation?.kind !== 'background') throw fail(403, '日程核对仅对已授权的本机宿主开放。');
+    return invocation;
+  }
+  type Span = { startsAt: string | null; endsAt: string | null };
+  function windowOf(spans: readonly Span[]) {
+    const times = spans.flatMap(({ startsAt, endsAt }) =>
+      [startsAt, endsAt].flatMap((value) => (value ? [Date.parse(value)] : []))
+    );
+    if (!times.length) times.push(Date.parse(now()));
+    // A day on each side also finds an event that someone else moved a little.
+    return { from: Math.min(...times) - 86400000, until: Math.max(...times) + 86400000 };
+  }
+  async function refreshCalendar(
+    invocation: AgendaInvocation,
+    accountId: string,
+    sourceId: string,
+    spans: readonly Span[],
+    eventId?: string
+  ) {
+    const pages: { from: number; until: number }[] = [];
+    const whole = windowOf(spans);
+    const windows =
+      whole.until - whole.from <= 31 * 86400000 ? [whole] : spans.map((span) => windowOf([span]));
+    for (const { from, until } of windows)
+      for (let start = from; start < until; start += 31 * 86400000)
+        pages.push({ from: start, until: Math.min(until, start + 31 * 86400000) });
+    let detail: AgendaRemoteDetail | undefined;
+    for (const page of pages) {
+      const read = () =>
+        options.externalCalendars!.sync(
+          invocation,
+          accountId,
+          sourceId,
+          { from: new Date(page.from).toISOString(), to: new Date(page.until).toISOString() },
+          () => authorized(accountId, async () => {}),
+          eventId
+        );
+      detail =
+        (await read().catch((error: unknown) => {
+          // The periodic refresh stored a newer result first, so read on top of it.
+          if ((error as { code?: unknown })?.code === 'agenda_sync_snapshot_changed') return read();
+          throw error;
+        })) ?? detail;
+    }
+    return detail;
+  }
+  /** Read one event again at its origin, and the calendars around a new time when one is given. */
+  async function observe(
+    invocation: AgendaInvocation,
+    accountId: string,
+    cached: AgendaEvent,
+    moved?: Span,
+    checkOthers = false
+  ) {
+    const spans: Span[] = [cached, ...(moved ? [moved] : [])];
+    const unchecked: string[] = [];
+    let detail: AgendaRemoteDetail | undefined;
+    if (options.externalCalendars) {
+      const sources = await options.externalCalendars.withSnapshot(
+        invocation,
+        accountId,
+        async (snapshot) => snapshot.sources.filter((source) => source.enabled)
+      );
+      for (const source of sources) {
+        const own = source.id === cached.sourceId;
+        if (!own && !checkOthers) continue;
+        try {
+          const read = await refreshCalendar(
+            invocation,
+            accountId,
+            source.id,
+            own ? spans : [moved!],
+            own ? cached.id : undefined
+          );
+          if (own) detail = read;
+        } catch (error) {
+          active();
+          if (own)
+            throw Object.assign(fail(503, `没能从${source.label}重新读取这场日程，请稍后重试。`), {
+              cause: error
+            });
+          unchecked.push(source.label);
+        }
+      }
+    }
+    const { from, until } = windowOf(spans);
+    const snapshot = await withSnapshot(accountId, async (value) => value, {
+      from: new Date(from).toISOString().slice(0, 10),
+      until: new Date(until).toISOString().slice(0, 10)
+    });
+    const event = snapshot.events.find((item) => item.id === cached.id);
+    const source = snapshot.sources.find((item) => item.id === cached.sourceId);
+    if (!event || !source) throw fail(404, '日程不存在或不可访问，请重新读取。');
+    for (const item of snapshot.sources)
+      if (
+        item.enabled &&
+        !['manual', 'connected'].includes(item.connection) &&
+        !unchecked.includes(item.label)
+      )
+        unchecked.push(item.label);
+    const observed: ObservedAgendaEvent = {
+      event,
+      calendar: source.label,
+      external: source.provider !== 'keeco',
+      ...detail
+    };
+    return { observed, snapshot, source, unchecked };
+  }
+  async function cachedEvent(accountId: string, sourceId: string, eventId: string) {
+    const event = await withSnapshot(accountId, async (snapshot) =>
+      snapshot.events.find((item) => item.id === eventId && item.sourceId === sourceId)
+    );
+    if (!event) throw fail(404, '日程不存在或不可访问，请重新读取。');
+    return event;
+  }
+  /** External calendars take only a title, a time and a place. */
+  const personalOnly = (changes: AgendaEventChanges) =>
+    changes.repeat !== undefined ||
+    changes.description !== undefined ||
+    changes.participants !== undefined ||
+    changes.reminderMinutesBefore !== undefined ||
+    changes.location === null;
   const dueFromSnapshot = (snapshot: AgendaSnapshot) =>
     dueAgendaOccurrences(snapshot, Date.parse(now()));
   const implementation = {
@@ -843,7 +948,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     },
     async snapshot(
       accountId: string,
-      range?: { from: string; until: string },
+      range?: { from: string; until: string; cursor?: string },
       localRange?: AgendaDateRange
     ): Promise<AgendaSnapshot> {
       if (range && options.externalCalendars) {
@@ -1087,7 +1192,153 @@ export function createAgendaService(options: AgendaServiceOptions) {
         return writeObservation(accountId, sourceId, value, 'manual', joinUrl, undefined, digest);
       });
     },
-    async mutateEvent(accountId: string, sourceId: string, eventId: string, body: unknown) {
+    async observeEvent(accountId: string, sourceId: string, eventId: string) {
+      const invocation = hostInvocation();
+      const cached = await cachedEvent(accountId, sourceId, eventId);
+      return (await observe(invocation, accountId, cached)).observed;
+    },
+    /**
+     * Turns a requested change into the exact one to confirm, or refuses it. The
+     * same request gives the same result until the event or its surroundings change.
+     */
+    async prepareEvent(
+      accountId: string,
+      request: AgendaChangeRequest | PreparedAgendaChange,
+      /** Whether the task may read the calendar, and so may be told what is in the way. */
+      readable: boolean
+    ): Promise<{ change: PreparedAgendaChange; observed: ObservedAgendaEvent }> {
+      const invocation = hostInvocation();
+      const { sourceId, eventId, expectedRevisionAt, scope, onConflict } = request;
+      const cached = await cachedEvent(accountId, sourceId, eventId);
+      const { time: requested, ...others } = request.changes ?? {};
+      const time =
+        requested &&
+        absoluteAgendaTime(cached, requested, Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const changes = request.changes && { ...others, ...(time ? { time } : {}) };
+      const moved = time?.kind === 'timed' ? time : undefined;
+      const checks =
+        moved !== undefined &&
+        (Date.parse(moved.startsAt) !== Date.parse(cached.startsAt ?? '') ||
+          Date.parse(moved.endsAt) !== Date.parse(cached.endsAt ?? ''));
+      const { observed, snapshot, source, unchecked } = await observe(
+        invocation,
+        accountId,
+        cached,
+        moved,
+        checks
+      );
+      const { event } = observed;
+      if (
+        event.revisionAt !== expectedRevisionAt ||
+        event.status === 'cancelled' ||
+        event.calendarMissing
+      ) {
+        const { title, startsAt, endsAt, status, revisionAt } = event;
+        const current = event.calendarMissing
+          ? '它已不在原来的时间附近。'
+          : `当前内容：${JSON.stringify({ title, startsAt, endsAt, status, revisionAt })}`;
+        throw fail(409, `日程已被改动，没有写入。${readable ? current : '请重新读取。'}`);
+      }
+      if (event.recurrence) throw fail(403, '重复系列操作需要在日程表单中确认。');
+      if (event.recurring && scope !== 'one')
+        throw fail(
+          409,
+          '这是重复日程中的一场，没有写入。用户确认只改这一场后，加上 scope: "one" 重新提交。要改整个系列，请在原日历中操作。'
+        );
+      if (observed.external && source.provider !== 'feishu')
+        throw fail(409, `${source.label}的日程暂时不能在这里修改。`);
+      if (observed.external && changes && personalOnly(changes))
+        throw fail(400, '这些字段仅支持编辑本机日程。');
+      const duration = agendaDuration(event);
+      const preserved =
+        time &&
+        duration &&
+        !!event.allDay === (time.kind === 'all-day') &&
+        agendaDuration(applyAgendaChanges(event, changes!)) === duration;
+      // A rechecked, authorized call already carries the exact start and end.
+      if (
+        time &&
+        !preserved &&
+        !('prepared' in request && request.prepared) &&
+        !('changeDuration' in request && request.changeDuration)
+      )
+        throw fail(
+          409,
+          '新时段会改变原时长，未写入。仅改期时省略 endsAt 或 endMinutes，系统会保留时长。仅当用户明确要求更改时长或全天类型时才设置 changeDuration。'
+        );
+      const conflicts = checks ? agendaConflicts(snapshot, eventId, changes!) : [];
+      const missed = checks ? unchecked : [];
+      if (onConflict !== 'continue') {
+        const accept = '用户接受后，以 onConflict: "continue" 重新提交。';
+        if (conflicts.length)
+          throw fail(
+            409,
+            `新时段与${describeAgendaConflicts(conflicts, readable)}重叠，没有写入。请让用户决定换时间还是接受重叠。${accept}`
+          );
+        if (missed.length)
+          throw fail(
+            503,
+            `没能读取${missed.join('、')}，无法确认新时段是否空闲，没有写入。请稍后重试，或告知用户后由其决定。${accept}`
+          );
+      }
+      const participants = observed.participants ?? event.participants;
+      return {
+        change: {
+          sourceId,
+          eventId,
+          expectedRevisionAt,
+          ...(scope ? { scope } : {}),
+          ...(changes ? { changes } : {}),
+          ...(onConflict ? { onConflict } : {}),
+          prepared: {
+            calendar: observed.calendar,
+            external: observed.external,
+            title: event.title,
+            startsAt: event.startsAt,
+            endsAt: event.endsAt,
+            ...(preserved && (!('prepared' in request) || request.prepared?.preserveDurationMs)
+              ? { preserveDurationMs: duration }
+              : {}),
+            ...(event.allDay ? { allDay: true } : {}),
+            ...(event.location ? { location: event.location.name } : {}),
+            ...(participants?.length ? { participants } : {}),
+            ...(conflicts.length
+              ? {
+                  conflicts: readable
+                    ? conflicts
+                    : conflicts.map((item) => ({ ...item, title: '日程' }))
+                }
+              : {}),
+            ...(missed.length ? { unchecked: missed } : {})
+          }
+        },
+        observed
+      };
+    },
+    /** Reads a finished write back from where it was made. */
+    async readBackEvent(
+      accountId: string,
+      before: ObservedAgendaEvent,
+      changes: PreparedAgendaChange['changes']
+    ) {
+      const invocation = hostInvocation();
+      const moved = changes?.time && applyAgendaChanges(before.event, changes);
+      for (let attempt = 1; ; attempt++) {
+        const { observed } = await observe(invocation, accountId, before.event, moved);
+        const { settled, readBack } = agendaReadBack(before, observed, changes);
+        if (settled || !before.external || attempt === 3) return { observed, readBack };
+        // A provider can serve the previous state for a moment after it accepted a write.
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+      }
+    },
+    async mutateEvent(
+      accountId: string,
+      sourceId: string,
+      eventId: string,
+      body: unknown,
+      /** The rest of a prepared call, which its authorization covers as well. */
+      confirmed: Pick<PreparedAgendaChange, 'scope' | 'onConflict' | 'prepared'> = {}
+    ) {
       const parsed = agendaEventMutationSchema.safeParse(body);
       if (!parsed.success) throw fail(400, '日程修改参数无效。');
       const request = invocations.getStore();
@@ -1104,7 +1355,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
           sourceId,
           eventId,
           expectedRevisionAt: parsed.data.expectedRevisionAt,
-          ...(parsed.data.kind === 'update' ? { changes: parsed.data.changes } : {})
+          ...(parsed.data.kind === 'update' ? { changes: parsed.data.changes } : {}),
+          ...confirmed
         };
         if (
           invocation.context.capabilityId !== capability ||
@@ -1121,24 +1373,40 @@ export function createAgendaService(options: AgendaServiceOptions) {
         )
       );
       if (local)
-        return authorized(accountId, async () => ({
-          event: await personalAgenda(options.store, now).mutate(
-            accountId,
-            sourceId,
-            eventId,
-            parsed.data
-          ),
-          synchronization: 'complete' as const
-        }));
+        return authorized(accountId, async () => {
+          const changes = parsed.data.kind === 'update' ? parsed.data.changes : undefined;
+          if (confirmed.prepared && changes?.time?.kind === 'timed') {
+            // Local entries can only change under this lock, so this check and the write are one step.
+            const { from, until } = windowOf([changes.time]);
+            const known = new Set(confirmed.prepared.conflicts?.map((item) => item.eventId));
+            const unmoved =
+              Date.parse(changes.time.startsAt) === Date.parse(confirmed.prepared.startsAt ?? '') &&
+              Date.parse(changes.time.endsAt) === Date.parse(confirmed.prepared.endsAt ?? '');
+            const found = agendaConflicts(
+              await localSnapshot(accountId, {
+                from: new Date(from).toISOString().slice(0, 10),
+                until: new Date(until).toISOString().slice(0, 10)
+              }),
+              eventId,
+              changes
+            );
+            if (!unmoved && found.some((item) => !known.has(item.eventId)))
+              throw fail(409, '新时段刚刚有了其他日程，没有写入。请重新提交。');
+          }
+          return {
+            event: await personalAgenda(options.store, now).mutate(
+              accountId,
+              sourceId,
+              eventId,
+              parsed.data
+            ),
+            synchronization: 'complete' as const
+          };
+        });
       if (
         parsed.data.scope ||
         (parsed.data.kind === 'update' &&
-          (parsed.data.changes.repeat !== undefined ||
-            parsed.data.confirmExceptionLoss ||
-            parsed.data.changes.description !== undefined ||
-            parsed.data.changes.participants !== undefined ||
-            parsed.data.changes.reminderMinutesBefore !== undefined ||
-            parsed.data.changes.location === null))
+          (parsed.data.confirmExceptionLoss || personalOnly(parsed.data.changes)))
       )
         throw fail(400, '这些字段仅支持编辑本机日程。');
       if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');
@@ -1411,7 +1679,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
         const value = Reflect.get(target, property, receiver);
         if (
           typeof value !== 'function' ||
-          ['probe', 'dispose', 'capabilities', 'forInvocation'].includes(String(property))
+          ['probe', 'dispose', 'capabilities', 'forInvocation', 'routes'].includes(String(property))
         )
           return value;
         return (...args: unknown[]) => {
@@ -1463,7 +1731,24 @@ export function createAgendaService(options: AgendaServiceOptions) {
       }
     });
   return Object.assign(facade(), {
-    forInvocation: (invocation: AgendaInvocation) => facade(invocation)
+    forInvocation: (invocation: AgendaInvocation) => facade(invocation),
+    routes(accountId: string, invocation?: AgendaInvocation): Required<AgendaRoutePort> {
+      const current = facade(invocation);
+      return {
+        snapshot: (range) => current.snapshot(accountId, undefined, range),
+        async capabilities() {
+          await current.available(accountId);
+          return current.capabilities();
+        },
+        due: () => current.due(accountId),
+        mutateEvent: (sourceId, eventId, mutation) =>
+          current.mutateEvent(accountId, sourceId, eventId, mutation),
+        createPersonalEvent: (commandKey, event) =>
+          current.createPersonalEvent(accountId, commandKey, event),
+        dismiss: (eventId, until) => current.dismiss(accountId, eventId, until),
+        connected: (input) => dispatchConnectedAgenda(current, accountId, input)
+      };
+    }
   });
 }
 export type AgendaService = ReturnType<typeof createAgendaService>;

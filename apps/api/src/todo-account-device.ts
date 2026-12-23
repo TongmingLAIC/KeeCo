@@ -2,9 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { pgTransaction } from '@keeco/storage';
 import { accountTodoCommandSchema } from '@keeco/contracts';
-import { todoCommandPermissions } from './personal-todos.js';
+import { taskProvider, todoCommandPermissions } from './personal-todos.js';
 import type { ResourceAuthentication, DeviceAuthorizationPort } from '@keeco/identity';
-import { InternalTodos, TodoError } from '@keeco/plugins/todos';
+import type { SharedTasks as InternalTodos } from '@keeco/plugins/composition/libraries/tasks';
 /** Narrow device-resource endpoint: actor is proved by the original device credential, never supplied in the body. */
 export function registerAccountTodoDeviceRoute(
   app: FastifyInstance,
@@ -19,6 +19,13 @@ export function registerAccountTodoDeviceRoute(
     ) => Promise<T>;
   }
 ) {
+  const tasks = taskProvider();
+  if (!tasks) return;
+  const revoked = () =>
+    Object.assign(new Error('device_access_revoked'), {
+      statusCode: 401,
+      todoPublicMessage: '连接授权已失效。'
+    });
   app.post('/api/v1/device-resources/todos', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
     const parsed = accountTodoCommandSchema.safeParse(request.body);
@@ -48,7 +55,7 @@ export function registerAccountTodoDeviceRoute(
             `SELECT d.id FROM identity_login_devices d JOIN identity_device_credential_generations g ON g.device_id=d.id WHERE d.id=$1 AND d.account_id=$2 AND d.blocked_at IS NULL AND g.generation=$3 AND g.retired_at IS NULL FOR SHARE OF d,g`,
             [principal.deviceId, principal.accountId, principal.generation]
           );
-          if (!guard.rowCount) throw new TodoError(401, '连接授权已失效。');
+          if (!guard.rowCount) throw revoked();
           const live = await deps.devices.resolveDevicePrincipal({ deviceKey: key! });
           if (
             !live ||
@@ -56,7 +63,7 @@ export function registerAccountTodoDeviceRoute(
             live.accountId !== principal.accountId ||
             live.generation !== principal.generation
           )
-            throw new TodoError(401, '连接授权已失效。');
+            throw revoked();
           return deps.service.command(principal.accountId, parsed.data);
         })
       );
@@ -65,10 +72,11 @@ export function registerAccountTodoDeviceRoute(
         return reply.code(403).send({
           error: { code: 'todos_access_denied', message: error.applicationPublicMessage }
         });
-      if (error instanceof TodoError)
+      const failure = tasks.refusal(error);
+      if (failure)
         return reply
-          .code(error.status)
-          .send({ error: { code: 'todo_access_failed', message: error.message } });
+          .code(failure.status)
+          .send({ error: { code: 'todo_access_failed', message: failure.message } });
       throw error;
     }
   });

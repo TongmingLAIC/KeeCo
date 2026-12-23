@@ -1,6 +1,5 @@
-import type { CreatorRegistry } from '@keeco/creator-runtime';
-import type { OptimizationRegistry } from '@keeco/optimization-runtime';
 import {
+  type RunOrchestrationAssemblyDeps,
   assembleRunLedger,
   assembleRunRouting
 } from '../composition/web/run-orchestration-assembly.js';
@@ -25,82 +24,7 @@ type Later = {
     bootstrap: import('@keeco/execution-plane').HarnessBootstrap;
     pool: import('pg').Pool;
   } | null;
-  creatorRegistry: CreatorRegistry;
-  optimizationServices: {
-    service: import('@keeco/optimization-runtime').OptimizationService;
-    registry: OptimizationRegistry;
-    authorize: (actor: import('@keeco/optimization-runtime').OptimizationActor) => Promise<void>;
-    authorizeActor: (actor: { tenantId: string; userId: string }) => Promise<void>;
-    ports: import('@keeco/optimization-runtime').OptimizationPorts;
-    catalog(actor: import('@keeco/optimization-runtime').OptimizationActor): Promise<{
-      skills: {
-        id: string;
-        name: import('@keeco/contracts').AssetText;
-      }[];
-      agents: {
-        id: string;
-        name: string;
-      }[];
-      suites: (
-        | {
-            id: string;
-            name: string;
-            benchmark: boolean;
-            limitations: string[];
-          }
-        | {
-            id: string;
-            name: string;
-            skillId: string | undefined;
-          }
-      )[];
-      execution: {
-        tools: import('@keeco/agent-protocol').ModelToolSpec[];
-        limitations: string[];
-        plugins?: import('@keeco/contracts').SessionPluginSelection[];
-      };
-      supported: {
-        objective: string;
-        dimension: string;
-        inlineSkills: boolean;
-        simpleModelSkillGraphs: boolean;
-      };
-    }>;
-    createSuite(
-      actor: import('@keeco/optimization-runtime').OptimizationActor,
-      input: import('@keeco/plugins/skills').AkoSuiteInput
-    ): Promise<{
-      id: string;
-      name: string;
-    }>;
-    commands: {
-      resolve(
-        principal: import('@keeco/agent-protocol').ExecutionPrincipal,
-        text: string,
-        sessionId?: string
-      ): Promise<{
-        type: string;
-        kind: import('@keeco/optimization-runtime').OptimizationKind;
-        pin: import('@keeco/optimization-runtime').OptimizationPin;
-        textDigest: string;
-        requirement: string;
-      } | null>;
-      accept(
-        principal: import('@keeco/agent-protocol').ExecutionPrincipal,
-        sessionId: string,
-        source: {
-          inputId: string;
-          inputSeq: number;
-          text: string;
-        },
-        sealed: unknown
-      ): Promise<string>;
-    };
-    contextNotices(
-      principal: import('@keeco/agent-protocol').ExecutionPrincipal,
-      sessionId: string
-    ): Promise<string[]>;
-  } | null;
+  sessionOwnedTools?: RunOrchestrationAssemblyDeps['sessionOwnedTools'];
   executionBinding: ExecutionBindingService | null;
   sessionModelCall: import('@keeco/execution-plane').GovernedAdHocModelCall | null;
 };
@@ -126,8 +50,7 @@ const assemblyDeps = (d: IdentityScope) => {
     bundleSession: () => d.bundleSession,
     targets: () => later.targets,
     nativeRunResolver: () => later.nativeRunResolver,
-    creatorRegistry: () => later.creatorRegistry,
-    optimizationServices: () => later.optimizationServices
+    sessionOwnedTools: () => later.sessionOwnedTools?.() ?? []
   };
 };
 

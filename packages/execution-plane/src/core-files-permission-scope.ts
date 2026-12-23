@@ -1,4 +1,7 @@
-import { applicationDomains, applicationPolicyCapability } from './application-permission-port.js';
+import {
+  applicationDomainPermissions,
+  applicationPolicyCapability
+} from './application-permission-port.js';
 import type {
   ApplicationInstallationPredicates,
   ApplicationPermissionScope
@@ -26,9 +29,7 @@ export function coreFilesPermissionScope(
     if (
       !identity ||
       identity.ownerId !== ownerId ||
-      !(applicationDomains.files as readonly string[]).includes(
-        applicationPolicyCapability(capability)
-      )
+      !applicationDomainPermissions('files').includes(applicationPolicyCapability(capability))
     )
       return null;
     const scope = {

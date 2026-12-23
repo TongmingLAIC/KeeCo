@@ -122,7 +122,8 @@ interface DriverSession {
 }
 
 /** Live-session lifecycle the frame source subscribes to. */
-export type SessionChange = { resourceId: string; kind: 'started' | 'stopped' };
+import type { SessionChange } from '@keeco/interaction-contracts';
+export type { SessionChange };
 
 export class PlaywrightProvider implements BrowserDriverProvider {
   private readonly sessions = new Map<string, DriverSession>();

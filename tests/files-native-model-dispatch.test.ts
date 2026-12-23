@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import {
+  cancelledFinishReceipt,
+  cancelledStreamedReadReceipt,
   decisionRequestDigest,
   sealModelDispatchInput,
+  GOAL_COMPLETION_DECISION,
   TOOL_EXECUTION_DECISION,
   toolReviewModelRequest,
   type DecisionBinding,
@@ -12,91 +15,109 @@ import { nativeFinalizationRefusal } from '../packages/execution-plane/dist/harn
 import { checkStreamedReadTakeover } from './helpers/streamed-read-takeover.js';
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
 
-it('binds an internal review to the pending SQLite decision and rechecks its original sources', async () => {
-  const sources = vi.fn(async (_run, _messages) => {});
-  const f = await filesNativeModelFixture(
-    'none',
-    undefined,
-    false,
-    'text',
-    false,
-    undefined,
-    undefined,
-    false,
-    sources
-  );
-  try {
-    const sessionId = f.session.id;
-    const provider = String(f.modelInput.request.provider);
-    const model = String(f.modelInput.request.model);
-    const choices = ['allow', 'ask', 'deny'];
-    const binding: DecisionBinding = {
-      point: { id: TOOL_EXECUTION_DECISION, version: '1', choices },
-      policy: {
-        provider: { id: 'keeco.session-tool-review', version: '1' },
-        version: '1',
-        mode: 'enforce',
-        timeoutMs: 60000
-      }
-    };
-    const original = f.session.workingEvents().find((event) => event.type === 'user/message')!;
-    const request: DecisionRequest = {
-      point: TOOL_EXECUTION_DECISION,
-      occurrence: 'tool:list:0:scope',
-      turn: 1,
-      step: 1,
-      state: {
-        invocation: { callId: 'list', approvalRevision: 0, authorityDigest: 'scope' },
-        facts: { tool: 'workspace.files.list', arguments: {} },
-        evidence: JSON.parse(JSON.stringify([original]))
-      },
-      candidates: choices
-    };
-    const decisionId = newEntityId();
-    f.session.append('decision/bound', { bindings: [binding] });
-    const event = f.session.append('decision/requested', {
-      id: decisionId,
-      request,
-      binding,
-      providerKind: 'llm',
-      requestedAt: new Date().toISOString(),
-      digest: decisionRequestDigest(request, binding)
-    });
-    const callId = `dsh:${sessionId}:review:${event.seq}`;
-    const modelInput = sealModelDispatchInput(
-      toolReviewModelRequest(provider, model, sessionId, event.seq, request.state)
+it.each([
+  [TOOL_EXECUTION_DECISION, 'resolved'],
+  [GOAL_COMPLETION_DECISION, 'resolved'],
+  [GOAL_COMPLETION_DECISION, 'steered']
+] as const)(
+  'binds %s to the pending SQLite decision and rechecks its original sources (%s)',
+  async (point, change) => {
+    const sources = vi.fn(async (_run, _messages) => {});
+    const f = await filesNativeModelFixture(
+      'none',
+      undefined,
+      false,
+      'text',
+      false,
+      undefined,
+      undefined,
+      false,
+      sources
     );
-    expect(
-      await f.ledger.beginDispatch({
-        ownership: f.ownership,
-        callId,
-        kind: 'model',
-        providerOrTool: provider,
-        attemptId: newEntityId(),
-        modelInput
-      })
-    ).toMatchObject({ state: 'new' });
-    const resolve = () => f.resolveInvocation({ sessionId, callId, provider, model });
-    expect(await resolve()).toBeNull();
-    await f.journal.append(f.session.workingEvents());
-    const invocation = await resolve();
-    expect(invocation?.nativeModelDispatch?.requestDigest).toBe(modelInput.requestDigest);
-    await f.validate(f.owner, invocation!);
-    expect(sources.mock.calls.at(-1)?.[1]).toEqual([original.data]);
-    sources.mockRejectedValueOnce(new Error('source_revoked'));
-    await expect(f.validate(f.owner, invocation!)).rejects.toThrow('source_revoked');
-    await f.journal.append([
-      f.session.append('decision/resolved', {
+    try {
+      const sessionId = f.session.id;
+      const provider = String(f.modelInput.request.provider);
+      const model = String(f.modelInput.request.model);
+      const goal = point === GOAL_COMPLETION_DECISION;
+      const choices = goal ? ['accept', 'revise', 'insufficient'] : ['allow', 'ask', 'deny'];
+      const binding: DecisionBinding = {
+        point: { id: point, version: '1', choices },
+        policy: {
+          provider: { id: 'keeco.session-tool-review', version: '1' },
+          version: '1',
+          mode: 'enforce',
+          timeoutMs: 60000
+        }
+      };
+      const original = f.session.workingEvents().find((event) => event.type === 'user/message')!;
+      const request: DecisionRequest = {
+        point,
+        occurrence: goal ? `finish:${f.ownership.runId}:list` : 'tool:list:0:scope',
+        turn: 1,
+        step: 1,
+        state: {
+          invocation: goal
+            ? { runId: f.ownership.runId, callId: 'list' }
+            : { callId: 'list', approvalRevision: 0, authorityDigest: 'scope' },
+          facts: { tool: 'workspace.files.list', arguments: {} },
+          evidence: JSON.parse(JSON.stringify([original]))
+        },
+        candidates: choices
+      };
+      const decisionId = newEntityId();
+      f.session.append('decision/bound', { bindings: [binding] });
+      const event = f.session.append('decision/requested', {
         id: decisionId,
-        outcome: { status: 'resolved', choice: 'allow' }
-      })
-    ]);
-    expect(await resolve()).toBeNull();
-    await expect(f.validate(f.owner, invocation!)).rejects.toThrow('file_model_dispatch_invalid');
-  } finally {
-    await f.cleanup();
+        request,
+        binding,
+        providerKind: 'llm',
+        requestedAt: new Date().toISOString(),
+        digest: decisionRequestDigest(request, binding)
+      });
+      const callId = `dsh:${sessionId}:review:${event.seq}`;
+      const modelInput = sealModelDispatchInput(
+        toolReviewModelRequest(provider, model, sessionId, event.seq, request.state, point)
+      );
+      expect(
+        await f.ledger.beginDispatch({
+          ownership: f.ownership,
+          callId,
+          kind: 'model',
+          providerOrTool: provider,
+          attemptId: newEntityId(),
+          modelInput
+        })
+      ).toMatchObject({ state: 'new' });
+      const resolve = () => f.resolveInvocation({ sessionId, callId, provider, model });
+      expect(await resolve()).toBeNull();
+      await f.journal.append(f.session.workingEvents());
+      const invocation = await resolve();
+      expect(invocation?.nativeModelDispatch?.requestDigest).toBe(modelInput.requestDigest);
+      await f.validate(f.owner, invocation!);
+      expect(sources.mock.calls.at(-1)?.[1]).toEqual([original.data]);
+      sources.mockRejectedValueOnce(new Error('source_revoked'));
+      await expect(f.validate(f.owner, invocation!)).rejects.toThrow('source_revoked');
+      if (change === 'steered')
+        await f.ledger.recordRunInput({
+          runId: f.ownership.runId,
+          inputId: newEntityId(),
+          content: 'Stop the review',
+          deliveryBoundary: 'tool'
+        });
+      else
+        await f.journal.append([
+          f.session.append('decision/resolved', {
+            id: decisionId,
+            outcome: { status: 'resolved', choice: choices[0]! }
+          })
+        ]);
+      expect(await resolve()).toBeNull();
+      await expect(f.validate(f.owner, invocation!)).rejects.toThrow('file_model_dispatch_invalid');
+    } finally {
+      await f.cleanup();
+    }
   }
-});
+);
 
 it('validates a repeated DOCX reference using one prepared source under the real native ledger', async () => {
   const f = await filesNativeModelFixture('repeated', undefined, false, 'docx');
@@ -153,8 +174,13 @@ it('reads each live native proof once per state fence and reuses only its immuta
     expect(nativeReads.mock.calls[0]![2]).toBeUndefined();
     expect(nativeReads.mock.calls.slice(1).every((call) => call[2] === first)).toBe(true);
     const recorded = proofs[0]!.correlation.modelInput!;
-    const dispatch = (request?: typeof first) =>
-      f.ledger.readModelDispatch(f.ownership, f.invocation.callId, request);
+    const dispatch = async (request?: typeof first) => {
+      // An unchanged database answers a repeated read from memory.
+      await f.db.query('UPDATE agent_call_correlations SET intent = intent WHERE call_id = ?', [
+        f.invocation.callId
+      ]);
+      return f.ledger.readModelDispatch(f.ownership, f.invocation.callId, request);
+    };
     const bytes: number[] = [];
     const stop = f.db.observeOperations((event) => {
       if (event.label === 'ledger.readCorrelation') bytes.push(event.readBytes);
@@ -162,7 +188,7 @@ it('reads each live native proof once per state fence and reuses only its immuta
     try {
       const fresh = (await dispatch())!.correlation.modelInput!;
       Object.assign(fresh.entry!, { attempts: 0 });
-      const copies = await Promise.all([dispatch(fresh.request), dispatch(fresh.request)]);
+      const copies = [await dispatch(fresh.request), await dispatch(fresh.request)];
       for (const proof of copies) {
         expect(proof?.correlation.modelInput?.request).toBe(fresh.request);
         expect(proof?.correlation.modelInput?.entry).toEqual(recorded.entry);
@@ -438,3 +464,185 @@ it('discards only an exact previously entered model’s in-flight read on SQLite
     await f.cleanup();
   }
 });
+
+it.each(['steer', 'session-stop', 'run-cancelled'] as const)(
+  'prevents a finish from publishing across %s even after retry or takeover',
+  async (change) => {
+    const f = await filesNativeModelFixture('none');
+    try {
+      const { ledger, ownership } = f;
+      const { runId, writerFence } = ownership;
+      const finish = (id: string) => ({
+        ownership,
+        runId,
+        writerFence,
+        kind: 'tool' as const,
+        providerOrTool: 'agent.finish',
+        callId: 'tool:' + id,
+        runtimeCallId: id,
+        attemptId: newEntityId(),
+        intent: {
+          finishProposalSeq: f.session.seq,
+          executionPin: { capability: 'agent.finish' },
+          sideEffect: 'none' as const,
+          schemaDigest: 'finish',
+          arguments: { status: 'completed', summary: 'Old claim' }
+        }
+      });
+      const committed = finish('committed');
+      const late = finish('late');
+      for (const entry of [committed, late])
+        expect((await ledger.beginDispatch(entry)).state).toBe('new');
+      const result = {
+        outcome: 'succeeded' as const,
+        toolResultVersion: 'native-tool-result-v1' as const,
+        result: { isError: false, concludesTurn: true, value: late.intent.arguments, content: [] }
+      };
+      expect(await ledger.recordFinishReceipt(committed, result)).toEqual(result);
+      if (change === 'session-stop') await f.stop();
+      else if (change === 'run-cancelled')
+        await f.db.query("UPDATE agent_runs SET status='cancelled' WHERE id=?", [runId]);
+      else
+        await ledger.recordRunInput({
+          runId,
+          inputId: newEntityId(),
+          content: 'Withdraw the claim',
+          deliveryBoundary: 'tool'
+        });
+      await expect(ledger.recordReceipt(late, result)).rejects.toThrow('finish_fence_required');
+      await expect(
+        ledger.recordFinishReceipt(
+          { ...late, intent: { ...late.intent, finishProposalSeq: f.session.seq + 1 } },
+          result
+        )
+      ).rejects.toThrow('finish_identity_conflict');
+      expect(await ledger.recordFinishReceipt(committed, result)).toEqual(result);
+      for (let retry = 0; retry < 2; retry++)
+        expect(await ledger.recordFinishReceipt(late, result)).toEqual(cancelledFinishReceipt());
+      if (change !== 'steer') return;
+      await ledger.releaseWriter(ownership);
+      const claim = await ledger.claimQueuedRun(ownership);
+      if (!claim.claimed) throw Error('expected writer takeover');
+      expect(
+        await ledger.beginDispatch({
+          ...late,
+          ownership: { ...ownership, writerFence: claim.fence },
+          replayOnly: true
+        })
+      ).toEqual({
+        state: 'completed',
+        receipt: cancelledFinishReceipt()
+      });
+    } finally {
+      await f.cleanup();
+    }
+  }
+);
+
+it.each(['steer', 'session-stop', 'run-cancelled'] as const)(
+  'publishes streamed reads atomically against %s and preserves the committed choice on retry',
+  async (change) => {
+    const f = await filesNativeModelFixture('none');
+    try {
+      const { ledger, ownership, invocation, modelInput } = f;
+      const { runId, callId, attemptId } = invocation;
+      const parent = { modelCallId: callId, requestDigest: modelInput.requestDigest };
+      const seq = Number(callId.split(':').at(-1));
+      expect(
+        await ledger.enterModelDispatch({
+          ownership,
+          callId,
+          attemptId,
+          requestDigest: parent.requestDigest
+        })
+      ).toBe(true);
+      const read = (id: string) => ({
+        ownership,
+        runId,
+        writerFence: ownership.writerFence,
+        callId: 'tool:' + id,
+        attemptId: 'tool:' + runId + ':' + id,
+        runtimeCallId: id,
+        providerOrTool: 'tools.load',
+        kind: 'tool' as const,
+        toolProposalSeq: seq,
+        intent: {
+          streamedRead: parent,
+          sideEffect: 'none' as const,
+          schemaDigest: 'read',
+          arguments: {}
+        }
+      });
+      const committed = read('committed'),
+        late = read('late');
+      expect(await ledger.beginDispatch({ ...committed, toolProposalSeq: seq + 1 })).toEqual({
+        state: 'refused',
+        reason: 'dispatch_identity_conflict'
+      });
+      for (const entry of [committed, late])
+        expect((await ledger.beginDispatch(entry)).state).toBe('new');
+      const [model] = await ledger.loadCorrelations(runId, [callId]);
+      await ledger.recordReceipt(
+        { ...model!, writerFence: ownership.writerFence },
+        {
+          outcome: 'succeeded',
+          result: {
+            toolCalls: [committed, late].map((entry) => ({
+              id: entry.runtimeCallId,
+              name: 'tools.load',
+              arguments: '{}'
+            })),
+            finish: { kind: 'tool-calls' }
+          }
+        }
+      );
+      const result = {
+        outcome: 'succeeded' as const,
+        toolResultVersion: 'native-tool-result-v1' as const,
+        result: { isError: false, value: 'authorized', content: [] }
+      };
+      expect(await ledger.recordStreamedReadReceipt(committed, result, seq)).toEqual(result);
+      if (change === 'session-stop') await f.stop();
+      else if (change === 'run-cancelled')
+        await f.db.query("UPDATE agent_runs SET status='cancelled' WHERE id=?", [runId]);
+      else {
+        await ledger.recordRunInput({
+          runId,
+          inputId: newEntityId(),
+          content: 'stop reading',
+          deliveryBoundary: 'tool'
+        });
+        expect(await ledger.beginDispatch(read('unstarted'))).toEqual({
+          state: 'refused',
+          reason: 'tool-input-changed'
+        });
+      }
+      await expect(ledger.recordReceipt(late, result)).rejects.toThrow(
+        'streamed_read_fence_required'
+      );
+      for (let i = 0; i < 2; i++) {
+        expect(await ledger.recordStreamedReadReceipt(committed, result, seq)).toEqual(result);
+        expect(await ledger.recordStreamedReadReceipt(late, result, seq)).toEqual(
+          cancelledStreamedReadReceipt()
+        );
+      }
+      if (change !== 'steer') return;
+      await ledger.releaseWriter(ownership);
+      const claim = await ledger.claimQueuedRun(ownership);
+      if (!claim.claimed) throw Error('expected writer takeover');
+      for (const entry of [committed, late])
+        expect(
+          await ledger.beginDispatch({
+            ...entry,
+            ownership: { ...ownership, writerFence: claim.fence },
+            replayOnly: true
+          })
+        ).toEqual({
+          state: 'completed',
+          receipt: entry === late ? cancelledStreamedReadReceipt() : result
+        });
+    } finally {
+      await f.cleanup();
+    }
+  }
+);

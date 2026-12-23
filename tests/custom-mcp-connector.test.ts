@@ -3,6 +3,8 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { configureLinkeeMemPlugin, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { memoryRegistryContribution } from '@keeco/plugins/memory/host/registry';
+import type { MemoryServerStatus } from '@keeco/plugins/memory/public';
 import { SqliteDatabase } from '@keeco/storage';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -40,21 +42,25 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
   let service = await setup();
   let failure: 'engine' | 'listener' | undefined;
   let starts = 0;
+  const memoryServer = {
+    start: async () => {
+      starts++;
+      if (failure) throw new Error('test startup failure');
+    },
+    status: async (): Promise<MemoryServerStatus> =>
+      failure
+        ? { state: 'failed', reason: failure }
+        : { state: 'running', origin: 'http://127.0.0.1:12001' }
+  };
   const mount = () =>
     registerStandardPluginRoutes(app, {
       service,
       resolveActor: () => actor,
-      mcpRegistry: { discovery: [{ name: 'LinkeeMem', url: 'https://example.com/mcp' }] },
-      memoryServer: {
-        start: async () => {
-          starts++;
-          if (failure) throw new Error('test startup failure');
-        },
-        status: async () =>
-          failure
-            ? { state: 'failed', reason: failure }
-            : { state: 'running', origin: 'http://127.0.0.1:12001' }
+      mcpRegistry: {
+        discovery: [{ name: 'LinkeeMem', url: 'https://example.com/mcp' }],
+        contributions: [memoryRegistryContribution(memoryServer)]
       },
+      memoryServer,
       builtins: [linkeeMemOffer],
       customMcpPrograms: () => ['reports']
     });

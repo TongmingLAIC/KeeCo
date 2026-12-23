@@ -1,5 +1,6 @@
+import { builtinToolMetadata } from '@keeco/plugins/catalog/portable';
 import { localizedAssetField } from '@keeco/contracts';
-import { operationRisk, type OperationRisk } from '@keeco/plugins/permission-control';
+import { operationRisk, type OperationRisk } from '@keeco/plugins/composition/tool-risk';
 
 import type { AssetLocalization } from '@keeco/contracts';
 import {
@@ -43,25 +44,10 @@ export interface SystemCapability extends Omit<AssetLocalization, 'description'>
 export type SystemCapabilitySource = (id?: string) => readonly SystemCapability[];
 
 function domainOf(id: string, provider?: string): string {
-  if (/^agenda\.events\./.test(id)) return '日程';
-  if (provider === '会话管理') return '会话管理';
-  if (/^(agent_creator|agent_optimize|agent-authoring|agent\.catalog)/.test(id)) return '智能体';
-  if (/^(skill|skills-admin)/.test(id)) return '技能';
-  if (/^workflow/.test(id)) return '工作流';
-  if (/^browser\./.test(id)) return '浏览器';
-  if (/^computer\./.test(id)) return '计算机';
-  if (/office/.test(id)) return '办公文档';
-  if (/^(workspace\.files|project\.files|files\.)/.test(id)) return '文件';
-  if (/^(project\.process|shell)\./.test(id)) return '命令';
-  if (/^project/.test(id)) return '项目';
-  if (/^knowledge/.test(id)) return '知识';
-  if (/^organization/.test(id)) return '通讯录';
-  if (/^memory/.test(id)) return '记忆';
-  if (/^web/.test(id)) return '网页';
-  if (/automation/.test(id)) return '自动化';
-  if (/research/i.test(id) || provider === 'Research') return '研究';
-  if (/^mcp\./.test(id)) return '已安装 MCP';
-  return provider ?? '会话与协作';
+  return (
+    builtinToolMetadata(id)?.domain ??
+    (id.startsWith('mcp.') ? '已安装 MCP' : (provider ?? '会话与协作'))
+  );
 }
 
 /** Projection of registrations, never a second executable registry. Disposing a

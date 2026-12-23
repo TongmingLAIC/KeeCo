@@ -709,6 +709,17 @@ function previousHost(
   });
 }
 
+async function installPriorBundle(
+  registry: Awaited<ReturnType<typeof openTrustedPluginRegistry>>,
+  ...args: Parameters<typeof initializeHostBundle>
+) {
+  const row = await initializeHostBundle(...args);
+  await registry.store.transactStandard(row.tenantId, (state) => {
+    delete state.controls.find((control) => control.installationId === row.id)!.releasePolicy;
+  });
+  return row;
+}
+
 type PreviousControlVersion = '1.0.0' | '1.1.0';
 
 function previousControlManifest(source: string, version: PreviousControlVersion) {
@@ -809,7 +820,7 @@ it.each(['ios', 'android'] as const)(
     try {
       const previous = previousHost(registry);
       const old = await sharedPhoneBundle('device-actions', true);
-      const installation = await initializeHostBundle(previous, actor, old);
+      const installation = await installPriorBundle(registry, previous, actor, old);
       const actions = [
         'accesses.read',
         'status.read',
@@ -914,7 +925,7 @@ it.each([
           idempotencyKey: 'manual-install'
         });
       } else {
-        const installed = await initializeHostBundle(previous, actor, old, {
+        const installed = await installPriorBundle(registry, previous, actor, old, {
           enabled: state !== 'disabled'
         });
         if (state === 'revoked')
@@ -1047,7 +1058,7 @@ it.each([
   try {
     const previous = previousHost(registry);
     const old = await priorDeviceControls(platform, action === 'access.select' ? '1.0.0' : '1.1.0');
-    const installed = await initializeHostBundle(previous, actor, old);
+    const installed = await installPriorBundle(registry, previous, actor, old);
     const bundle = await readHostBundle(`${platform}-device-actions`);
     const files = bundle.supply.files
       .filter(({ path }) => !path.endsWith('.generated.patch.json'))
@@ -1119,7 +1130,7 @@ it.each(
       const current = await readHostBundle(domain);
       const old = await priorDeviceControls(platform, version, state);
       const previous = previousHost(registry);
-      const installed = await initializeHostBundle(previous, actor, old, {
+      const installed = await installPriorBundle(registry, previous, actor, old, {
         enabled: state !== 'disabled'
       });
       if (state === 'revoked')
@@ -1157,6 +1168,14 @@ it.each(
           codeApproved: allowed
         }
       ]);
+      const { providers } = (await registry.entries.get('plugin.packages.list')!({
+        inventory: 'runtime-capabilities'
+      })) as { providers: { installationId: string; digest: string }[] };
+      expect(
+        providers.some(
+          (p) => p.installationId === installed.id && p.digest === current.supply.digest
+        )
+      ).toBe(allowed);
       for (const action of nativeActions[platform]['device-actions']) {
         if (!allowed || !actions.includes(action)) await expect(admit(action)).rejects.toThrow();
         else
@@ -1172,13 +1191,14 @@ it.each(
 );
 
 it.each(['ios-calendar', 'android-sms', 'android-contacts', 'ios-clipboard'] as const)(
-  'keeps a manually installed %s separate from the native owner',
+  'restores an approved %s through the same native owner regardless of installation source',
   async (domain) => {
     const platform = domain.startsWith('ios-') ? 'ios' : 'android';
     const action = shippedDeclaration(domain).capabilities[0]!.id as MobileDeviceAction;
-    const { registry, actor, dispose } = await mobileRegistry(platform);
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const { registry, actor, dispose } = await mobileRegistry(platform, artifacts);
     try {
-      const previous = previousHost(registry);
+      const previous = previousHost(registry, artifacts);
       const bundle = await readHostBundle(domain);
       const manual = await previous.importPackage(actor, bundle.supply, 'import-from-disk');
       const row = await previous.install(actor, {
@@ -1195,20 +1215,155 @@ it.each(['ios-calendar', 'android-sms', 'android-contacts', 'ios-clipboard'] as 
         () => true,
         readDeviceOperations(platform)
       );
-      expect((await registry.uiAvailability())(domain)).toBe(false);
+      expect((await registry.uiAvailability())(domain)).toBe(true);
       const { packages } = (await registry.entries.get('plugin.packages.list')!(null)) as {
         packages: { packageId: string; hostKey?: string }[];
       };
       const item = packages.find((entry) => entry.packageId === manual.packageId);
       expect(item).toBeDefined();
-      expect(item?.hostKey).toBeUndefined();
-      await expect(admit(action)).rejects.toThrow();
+      expect(item?.hostKey).toBe(domain);
+      const check = await admit(action);
+      expect((await check()).binding).toMatchObject({
+        installationId: row.id,
+        packageId: manual.packageId,
+        packageDigest: manual.digest
+      });
       expect(await registry.service.listInstallations(actor)).toEqual(before);
     } finally {
       await dispose();
     }
   }
 );
+
+it('signs the owner in when one installed plugin cannot be restored', async () => {
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const { registry, actor, dispose } = await mobileRegistry('android', artifacts);
+  try {
+    const previous = previousHost(registry, artifacts);
+    for (const domain of ['android-clipboard', 'android-camera'] as const) {
+      const bundle = await readHostBundle(domain);
+      const manual = await previous.importPackage(actor, bundle.supply, 'import-' + domain);
+      const row = await previous.install(actor, {
+        packageId: manual.packageId,
+        scopeKind: 'user',
+        scopeId: actor.subjectId,
+        idempotencyKey: 'manual-' + domain
+      });
+      await previous.enable(actor, row.id, row.controlVersion, manual.digest);
+    }
+    const { service } = registry;
+    const restore = service.restoreProcessResources.bind(service);
+    const failing = vi
+      .spyOn(service, 'restoreProcessResources')
+      .mockImplementation(async (kinds, filter, packageKey) => {
+        if (packageKey === '@keeco/plugins/android-clipboard') throw new Error('unavailable');
+        return restore(kinds, filter, packageKey);
+      });
+    const admit = await registerDeviceBundles(
+      registry,
+      { call: () => JSON.stringify({ value: { actions: ['clipboard.write', 'camera.capture'] } }) },
+      () => true,
+      readDeviceOperations('android')
+    );
+    await registry.bootstrap();
+    await expect((await admit('camera.capture'))()).resolves.toBeDefined();
+    await expect(admit('clipboard.write').then((check) => check())).rejects.toThrow('unavailable');
+    failing.mockRestore();
+    await expect((await admit('clipboard.write'))()).resolves.toBeDefined();
+  } finally {
+    await dispose();
+  }
+});
+
+it('upgrades an installed mobile release, retains its dependency fence and refuses replacement native code', async () => {
+  const { registry, actor, dispose } = await mobileRegistry('android');
+  try {
+    const { service } = registry;
+    const admit = await registerDeviceBundles(
+      registry,
+      { call: () => JSON.stringify({ value: { actions: ['clipboard.write', 'camera.capture'] } }) },
+      () => true,
+      readDeviceOperations('android')
+    );
+    const camera = (await (await admit('camera.capture'))()).binding;
+    const before = await admit('clipboard.write');
+    const original = (await before()).binding;
+    const bundle = await readHostBundle('android-clipboard');
+    const release = async (version: string, head: string, changeCode = false) => {
+      const files = bundle.supply.files
+        .filter(({ path }) => !path.endsWith('.generated.patch.json'))
+        .map(({ path, content }) => {
+          if (path === 'dist/mobile.mjs' && changeCode)
+            return { path, content: new TextEncoder().encode('throw new Error("unexpected")') };
+          if (path !== 'package.json' && path !== 'keeco.yaml') return { path, content };
+          const source = new TextDecoder().decode(content);
+          const updated =
+            path === 'package.json'
+              ? JSON.stringify({ ...JSON.parse(source), version })
+              : source
+                  .replace(/^ {2}version:.+$/m, '  version: ' + version)
+                  .replace(
+                    'spec:\n',
+                    'spec:\n  requires:\n    - {kind: application, id: camera.capture, version: "^1.0.0"}\n'
+                  );
+          return { path, content: new TextEncoder().encode(updated) };
+        });
+      const supply = manifestPackageSupply(
+        files,
+        assembleManifestPackage(files, { generateBundlePatch: true })
+      );
+      return service.importPackage(actor, supply, 'update-' + version, head);
+    };
+    const target = await release('1.1.0', original.packageDigest);
+    const control = registry.entries.get('plugin.installations.control')!;
+    const id = original.installationId;
+    const staged = (await control({
+      action: 'upgrade',
+      id,
+      expectedControlVersion: original.controlVersion,
+      targetPackageId: target.packageId
+    })) as { controlVersion: number };
+    expect(staged).toMatchObject({
+      id,
+      packageId: target.packageId,
+      observedState: 'installed_disabled'
+    });
+    await expect(before()).rejects.toThrow();
+    expect(
+      await control({
+        action: 'enable',
+        id,
+        expectedControlVersion: staged.controlVersion,
+        approvedDigest: target.digest
+      })
+    ).toMatchObject({ observedState: 'active' });
+    await registry.resumeInstalled();
+    const next = await admit('clipboard.write');
+    const { binding } = await next();
+    expect(binding).toMatchObject({
+      installationId: id,
+      packageId: target.packageId,
+      packageDigest: target.digest
+    });
+    const untrusted = await release('1.2.0', target.digest, true);
+    expect(
+      await control({
+        action: 'upgrade',
+        id,
+        expectedControlVersion: binding.controlVersion,
+        targetPackageId: untrusted.packageId
+      })
+    ).toMatchObject({ ok: false, status: 409 });
+    expect((await next()).binding).toEqual(binding);
+    const stopped = await service.disable(actor, camera.installationId, camera.controlVersion);
+    await expect(next()).rejects.toThrow();
+    expect((await registry.uiAvailability())('android-clipboard')).toBe(false);
+    await service.enable(actor, stopped.id, stopped.controlVersion);
+    expect((await next()).binding).toEqual(binding);
+  } finally {
+    await dispose();
+  }
+});
 
 const reviewed = {
   'android-launcher': {
@@ -1259,6 +1414,7 @@ async function priorBundle(
         if (scope === 'home')
           source = source.replace(/^ {4}launcher\.status:[\s\S]*?(?=^ {4}shortcut\.pin:)/m, '');
       } else if (file.path === 'schemas/operations.json') {
+        if (scope === 'same') return file;
         const inputs = JSON.parse(source);
         if (scope === 'home') delete inputs.$defs['launcher.status'];
         for (const action of ['shortcut.pin', 'tile.add']) {
@@ -1301,7 +1457,9 @@ it.each([
           idempotencyKey: 'manual-' + domain
         });
       } else {
-        const installed = await initializeHostBundle(service, actor, old, { enabled: false });
+        const installed = await installPriorBundle(registry, service, actor, old, {
+          enabled: false
+        });
         await service.revoke(actor, installed.id, installed.controlVersion, 'uninstall');
       }
       const before = await service.listInstallations(actor);
@@ -1355,11 +1513,12 @@ it.each([
   'keeps the %s installation without expanding %s rights (%s)',
   async (domain, scope, intent) => {
     const { platform, actions, added } = reviewed[domain];
-    const { registry, actor, dispose } = await mobileRegistry(platform);
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const { registry, actor, dispose } = await mobileRegistry(platform, artifacts);
     try {
-      const previous = previousHost(registry);
+      const previous = previousHost(registry, artifacts);
       const old = await priorBundle(domain, scope);
-      const installed = await initializeHostBundle(previous, actor, old, {
+      const installed = await installPriorBundle(registry, previous, actor, old, {
         enabled: intent === 'enabled'
       });
       if (intent === 'revoked')
@@ -1372,6 +1531,7 @@ it.each([
         readDeviceOperations(platform)
       );
       const current = await readHostBundle(domain);
+      const selected = scope === 'same' ? old : current;
       const [catalog, rows] = await Promise.all([
         registry.entries.get('plugin.packages.list')!(null),
         registry.entries.get('plugin.installations.list')!(null),
@@ -1381,7 +1541,7 @@ it.each([
         packages: expect.arrayContaining([
           expect.objectContaining({
             hostKey: domain,
-            digest: current.supply.digest,
+            digest: selected.supply.digest,
             declaredCapabilities: expect.arrayContaining([expect.objectContaining({ id: added })])
           })
         ])
@@ -1389,15 +1549,15 @@ it.each([
       expect(rows).toMatchObject([
         {
           installation: { id: installed.id },
-          revision: { digest: current.supply.digest },
+          revision: { digest: selected.supply.digest },
           codeApproved: scope === 'same'
         }
       ]);
       const info = await service.inspect(actor, installed.id);
       const updated = info.installation;
       expect(updated.id).toBe(installed.id);
-      expect(updated.packageId).not.toBe(installed.packageId);
-      expect(info.revision.digest).toBe(current.supply.digest);
+      expect(updated.packageId === installed.packageId).toBe(scope === 'same');
+      expect(info.revision.digest).toBe(selected.supply.digest);
       expect((await registry.uiAvailability())(domain)).toBe(scope === 'same');
       if (scope !== 'same') {
         expect(updated.observedState).toBe('installed_disabled');
@@ -1410,7 +1570,7 @@ it.each([
             approvedDigest
           });
         expect(await enable(old.supply.digest)).toMatchObject({ ok: false });
-        expect(await enable(current.supply.digest)).toMatchObject({
+        expect(await enable(selected.supply.digest)).toMatchObject({
           id: installed.id,
           observedState: 'active'
         });
@@ -1418,7 +1578,7 @@ it.each([
       for (const action of actions)
         expect((await (await admit(action))()).binding).toMatchObject({
           installationId: installed.id,
-          packageDigest: current.supply.digest,
+          packageDigest: selected.supply.digest,
           packageId: updated.packageId
         });
     } finally {
@@ -1511,7 +1671,7 @@ it.each([
     try {
       const { service } = registry;
       const old = await previousHealthBundle();
-      const installed = await initializeHostBundle(service, actor, old, { enabled: false });
+      const installed = await installPriorBundle(registry, service, actor, old, { enabled: false });
       if (intent === 'revoked')
         await service.setCodeApproval(actor, installed.packageId, old.supply.digest, false);
       if (upgraded) {

@@ -110,15 +110,18 @@ export {
 export { inputExcerptOf } from './admission.js';
 export {
   SessionGoalContinuation,
+  resolveGoalAcceptance,
   goalWakeText,
   recordGoalRound,
   settleNaturalGoalAfterTurn,
   isNaturalGoal,
+  goalResultFailed,
+  selectedGoalOperation,
   goalRefusalReason,
-  NATURAL_GOAL_DELEGATION_WAIT_MS,
   type SessionGoalStore
 } from './goal-continuation.js';
-export type { SessionDelegationStore } from './delegation.js';
+export type { SessionDelegationRecord, SessionDelegationStore } from './delegation.js';
+export { appendProcessCheckpoints } from './process-events.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';
 export { SqlSessionDelegationStore } from './delegation-store.js';

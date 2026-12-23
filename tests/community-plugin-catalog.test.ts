@@ -82,7 +82,7 @@ it('reads only the configured source with catalog permission and builds links on
         { id: 'mcp-a', detailUrl: 'https://example.org/hub/plugins/detail?id=mcp-a' }
       ]
     });
-    expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=name');
+    expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=default');
     const paged = await app.inject({
       url: url + '?locale=en&limit=1&offset=1',
       headers: { authorization: 'reader' }

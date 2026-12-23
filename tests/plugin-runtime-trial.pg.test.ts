@@ -15,7 +15,7 @@ import {
   textPackageFiles,
   textPackageRegistration,
   TEXT_CONTENT_DIGEST
-} from '../apps/api/src/first-party-text-package.js';
+} from '@keeco/plugins/composition/bindings/native.normalization';
 import { createHarnessTextToolInvoker } from '../apps/api/src/harness-text-invoker.js';
 import { registerPluginRuntimeLifecycleRoutes } from '../apps/api/src/plugin-runtime-lifecycle.js';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';

@@ -3,8 +3,8 @@ import {
   confirmed,
   untrusted,
   bounded
-} from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/location.js';
+} from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/location/actions.js';
 export default {
   ...shared,
   actions: {

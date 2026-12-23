@@ -45,6 +45,7 @@ export function createOAuthPkceAuthMethod(
       if (!authorizeUrl || !tokenUrl)
         throw new AuthMethodError('endpoints_missing', '提供方缺少授权端点');
       const redirectUri = attempt.app.redirectUris[0]!;
+      attempt.provider.hooks.validateOAuthRequest?.(redirectUri, attempt.requestedScopes);
       const state = randomToken(16);
       await attempt.putSecret('state', state);
       await attempt.putSecret('redirect_uri', redirectUri);
@@ -86,6 +87,9 @@ export function createOAuthPkceAuthMethod(
       if (typeof redirectUri !== 'string') {
         throw new AuthMethodError('verifier_missing', '尝试缺少回调材料');
       }
+      if (attempt.app.appType === 'product' && redirectUri !== attempt.app.redirectUris[0]) {
+        throw new AuthMethodError('redirect_uri_changed', '回调地址已更新，请重新授权。');
+      }
       if (usePkce && typeof verifier !== 'string') {
         throw new AuthMethodError('verifier_missing', '尝试缺少 PKCE 材料');
       }
@@ -100,7 +104,11 @@ export function createOAuthPkceAuthMethod(
       const clientSecret = await attempt.getSecret('client_secret');
       if (typeof clientSecret === 'string' && clientSecret) params['client_secret'] = clientSecret;
       const data = await tokenPost(attempt.fetch, tokenUrl, params);
-      return authResultOf(attempt, data);
+      const result = authResultOf(attempt, data);
+      const canonicalize = attempt.provider.hooks.canonicalOAuthScopes;
+      return canonicalize
+        ? { ...result, grantedScopes: canonicalize(result.grantedScopes) }
+        : result;
     }
   };
 }

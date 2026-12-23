@@ -397,4 +397,30 @@ describe('channel identity access — legacy fidelity', () => {
       CHANNEL_IDENTITY_UNBOUND
     );
   });
+  it('requires the registered client identity and never falls back to a tenant-only match', async () => {
+    const access = {
+      identityPolicy: () => 'enterprise-client' as const,
+      bindings: new BindingRepoFake(),
+      users: new UserReaderFake(new Map()),
+      tenants: new TenantReaderFake('active'),
+      enterprise: {
+        tenantByEnabledProviderCorpId: async () => {
+          throw new Error('unexpected fallback');
+        },
+        clientMember: async (...args: string[]) =>
+          args.join('/') === 'new-channel/org/app/person'
+            ? { tenantId: 'tenant', userId: 'member' }
+            : null
+      }
+    };
+    await expect(
+      resolveChannelActor(access, 'new-channel', 'org', 'person', 'app')
+    ).resolves.toEqual({ tenantId: 'tenant', userId: 'member' });
+    await expect(resolveChannelActor(access, 'new-channel', 'org', 'person', 'other')).rejects.toBe(
+      CHANNEL_IDENTITY_UNBOUND
+    );
+    await expect(resolveChannelActor(access, 'new-channel', 'org', 'person')).rejects.toBe(
+      CHANNEL_IDENTITY_UNBOUND
+    );
+  });
 });

@@ -1,54 +1,41 @@
-import { PublicSkillSource, SkillHubError } from '@keeco/plugins/skills';
+import { fetchPublicSkill } from './public-skill-fetch.js';
+import { aborted } from 'node:util';
+import { createPublicHttpsTransport } from '@keeco/connections';
+import { hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
+import { defaultCommunity } from '@keeco/plugins/composition/libraries/community/client';
+import { PublicSkillSource, SkillHubError } from '@keeco/skills';
 import { WebSearchError, type SafeWebTransport } from '@keeco/websearch';
+
+export function desktopCommunityProxy(resolve: HostNetworkResolver) {
+  const { origin } = defaultCommunity;
+  return {
+    origin,
+    async request(request: Request, maxResponseBytes: number) {
+      if (new URL(request.url).origin !== origin) return null;
+      request.signal.throwIfAborted();
+      const selected = await Promise.race([resolve(request.url), aborted(request.signal, request)]);
+      request.signal.throwIfAborted();
+      const route = hostNetworkRoute.parse(selected);
+      if (!route.proxyUrl) return null;
+      const transport = createPublicHttpsTransport({
+        systemProxy: { origins: [origin], resolve: async () => route },
+        maxResponseBytes
+      });
+      return (await transport.prepare(request)).send(request);
+    }
+  };
+}
 
 /** Public packages use the deployment's normal DNS/proxy and SSRF rules. */
 export function publicSkillSource(transport: SafeWebTransport, tenant: () => Promise<string>) {
-  return new PublicSkillSource(async (url, limit) => {
-    const tenantId = await tenant();
-    try {
-      const response = await transport.request({
-        url: url.href,
-        tenantId,
-        limit,
-        purpose: 'fetch',
-        allowTruncation: false,
-        signal: AbortSignal.timeout(30000),
-        policy: async () => ({ internetBlacklist: [], internalWhitelist: [] }),
-        authorizeUrl: (hop) => {
-          const target = new URL(hop);
-          if (target.protocol !== 'https:' || target.port || target.username || target.password)
-            throw new SkillHubError(
-              'hub_redirect_refused',
-              'Skill downloads require public HTTPS.'
-            );
-        }
-      });
-      await response.revalidate();
-      if (response.statusCode < 200 || response.statusCode >= 300)
-        throw new SkillHubError(
-          response.statusCode === 404
-            ? 'hub_not_found'
-            : response.statusCode === 429
-              ? 'hub_rate_limited'
-              : response.statusCode === 403
-                ? 'hub_forbidden'
-                : 'hub_http_error',
-          `Skill source returned HTTP ${response.statusCode}.`
-        );
-      return response.body;
-    } catch (error) {
-      if (!(error instanceof WebSearchError)) throw error;
-      const code =
-        error.reason === 'response_too_large'
-          ? 'hub_package_too_large'
-          : error.reason === 'dns_unavailable'
-            ? 'hub_unreachable'
-            : error.code === 'policy_denied'
-              ? 'hub_forbidden'
-              : error.code === 'deadline_exceeded'
-                ? 'hub_timeout'
-                : 'hub_unreachable';
-      throw new SkillHubError(code, error.message, { cause: error });
-    }
-  });
+  return new PublicSkillSource(async (url, limit) =>
+    fetchPublicSkill(
+      transport,
+      (error) => (error instanceof WebSearchError ? error : undefined),
+      (code, message, cause) => new SkillHubError(code, message, { cause }),
+      await tenant(),
+      url,
+      limit
+    )
+  );
 }

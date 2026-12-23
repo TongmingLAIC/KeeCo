@@ -57,7 +57,8 @@ export interface SkillHubStore {
     sourceKey: string,
     remoteAssetId: string,
     actualVersion: string,
-    archiveDigest: string
+    archiveDigest: string,
+    manifestDigest: string
   ): Promise<HubAcquisitionRecord | null>;
   /** CAS-flavored status transition; null when the row is in another state. */
   transitionAcquisition(

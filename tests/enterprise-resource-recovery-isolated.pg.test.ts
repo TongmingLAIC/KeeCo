@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { newEntityId } from '@keeco/ids';
 import { pgProjectFiles, pgProjects } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { killResourceWriter } from './helpers/probe-resource-process.js';
@@ -111,7 +112,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
       expiringLeaseMs: 1500
     });
     expect(await file(orgProject.id)).toEqual([{ version: 1, content: 'Original' }]);
-    const ledger = new PgRunLedgerPort(w.pool);
+    const ledger = new PgRunLedgerPort(w.pool, { canCommitResource });
     // Hold the project row until we can observe both database waiters. The file
     // writer must hold the membership while the exit request waits behind it.
     const locker = await w.pool.connect();

@@ -12,6 +12,7 @@ import { bundledPluginEnglish, bundledPluginTag } from './bundled-plugin-transla
  * informational: installation and rollback remain owned by application
  * composition, so a tenant cannot unload identity, budgets or the run loop. */
 export interface BundledPluginDocument {
+  at: boolean;
   /** Runtime adapter metadata from the mounted plugin, not marketplace state. */
   sessionModule?: import('@keeco/plugins').SessionPluginDescription;
   schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v4';
@@ -71,6 +72,7 @@ export function bundledPluginCatalog(
     const display = bundledPluginMetadata.get(key) ?? {
       name: '未命名插件',
       summary: '',
+      at: false,
       tags: []
     };
     const content = row.name === '@keeco/' + key ? bundledContentDisplay.get(key) : undefined;
@@ -79,6 +81,7 @@ export function bundledPluginCatalog(
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
     return {
+      at: display.at,
       ...(row.session ? { sessionModule: row.session } : {}),
       schemaVersion: 'keeco.plugin.display/v4',
       product: {

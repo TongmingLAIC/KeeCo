@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/desktop-mobile-catalog: visible
   name: data
   version: 1.0.0
   icon: icon.svg

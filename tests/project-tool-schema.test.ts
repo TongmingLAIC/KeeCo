@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { shellRunSchema } from '../packages/plugins/src/modules/shell/tools.js';
-import { projectFileReadSchema } from '../packages/plugins/src/modules/project-files/tools.js';
+import { projectFileReadSchema } from '../packages/plugins/src/modules/workspace-files/index.js';
 
 // Use the exported contract, not just the runtime parser: refinements alone
 // disappear from the definitions used by the model and pre-dispatch validation.

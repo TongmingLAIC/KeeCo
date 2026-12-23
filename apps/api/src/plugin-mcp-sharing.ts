@@ -1,3 +1,5 @@
+import type { SharedPluginTool } from '@keeco/plugins/composition/bindings/personal.shared';
+export type { SharedPluginTool } from '@keeco/plugins/composition/bindings/personal.shared';
 import type { AuthorizationRequest, PluginComponentBinding, Principal } from '@keeco/contracts';
 import {
   mcpFrameworkForClient,
@@ -7,7 +9,7 @@ import {
 } from '@keeco/contracts';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
-import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { createMcpHttpHandler, createMcpToolServer } from '@keeco/protocol-mcp/sdk';
 import type { SqliteDatabase } from '@keeco/storage';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -25,14 +27,6 @@ import {
 
 type Owner = { ownerId: string; deviceId: string; tenantId: string; userId: string };
 type OwnerPrincipal = Extract<Principal, { kind: 'local-owner' }>;
-export interface SharedPluginTool {
-  name: string;
-  title: string;
-  description: string;
-  schema: z.ZodObject;
-  readOnly: boolean;
-  call(owner: OwnerPrincipal, args: Record<string, unknown>, grantId: string): Promise<unknown>;
-}
 export interface SharedPlugin {
   key: string;
   authority: LocalPluginAuthority;
@@ -57,7 +51,6 @@ const deny = () =>
 const root = '/api/v1/plugin-mcp';
 const endpoint = '/mcp/plugins/';
 const params = z.object({ id: z.uuid() });
-const serviceParams = z.object({ id: z.union([z.uuid(), z.literal('keeco.memory')]) });
 type Binding = PluginComponentBinding | MemoryBinding;
 interface Share {
   id: string;
@@ -93,10 +86,14 @@ export async function registerPluginMcpSharing(
     principal(owner: Owner): Promise<OwnerPrincipal>;
     authorization: AuthorizationPortService;
     plugins: SharedPlugin[];
-    memory: ReturnType<typeof sharedMemoryMcp>;
+    memory?: ReturnType<typeof sharedMemoryMcp>;
   }
 ) {
   const { db } = options;
+  const { memory } = options;
+  const serviceParams = z.object({
+    id: memory ? z.union([z.uuid(), z.literal(memory.key)]) : z.uuid()
+  });
   await db.migrate('external-plugin-mcp', 1, [
     {
       sql: `CREATE TABLE plugin_mcp_clients(
@@ -175,14 +172,13 @@ export async function registerPluginMcpSharing(
     return owner;
   };
   const resolve = async (owner: Owner, key: string, id: string) => {
-    if (key === options.memory.key) {
-      const binding = await options.memory.resolve(id, owner.ownerId);
+    if (key === memory?.key) {
+      const binding = await memory.resolve(id, owner.ownerId);
       if (!binding) return null;
       return {
         binding: binding as Binding,
-        tools: options.memory.tools,
-        commit: <T>(work: () => Promise<T>) =>
-          options.memory.withCommit(owner.ownerId, binding, work)
+        tools: memory.tools,
+        commit: <T>(work: () => Promise<T>) => memory.withCommit(owner.ownerId, binding, work)
       };
     }
     const plugin = options.plugins.find((p) => p.key === key);
@@ -263,14 +259,14 @@ export async function registerPluginMcpSharing(
     return {
       listenerError: startupError,
       tools: active?.tools.map((t) => ({ name: t.name, title: t.title })) ?? [],
-      ...(active && key === options.memory.key
-        ? { scopes: await options.memory.scopes(await options.principal(owner)) }
+      ...(active && key === memory?.key
+        ? { scopes: await memory.scopes(await options.principal(owner)) }
         : {}),
       clients: grants.map((g) => ({
         id: g.id,
         client: g.client,
         ...(g.installed_at ? { installedAt: g.installed_at, lastHandshake: g.last_handshake } : {}),
-        ...(key === options.memory.key ? { scopes: JSON.parse(String(g.scopes)) } : {}),
+        ...(key === memory?.key ? { scopes: JSON.parse(String(g.scopes)) } : {}),
         active: isDeepStrictEqual(active?.binding, JSON.parse(String(g.binding))),
         tools: JSON.parse(String(g.tools)),
         url: listener ? endpointFor(String(g.id)) : null
@@ -293,8 +289,8 @@ export async function registerPluginMcpSharing(
     const active = await resolve(owner, key, serviceParams.parse(req.params).id);
     if (!active || tools.some((t) => !active.tools.some((tool) => tool.name === t))) throw deny();
     const scopes = input.data.scopes ?? [];
-    if (key === options.memory.key) {
-      const available = await options.memory.scopes(await options.principal(owner));
+    if (key === memory?.key) {
+      const available = await memory.scopes(await options.principal(owner));
       if (
         !scopes.length ||
         scopes.some(
@@ -428,7 +424,7 @@ export async function registerPluginMcpSharing(
           })
           .safeParse(req.body);
         const requestedScope =
-          wire.success && binding.packageKey === options.memory.key
+          wire.success && binding.packageKey === memory?.key
             ? z.object({ scope: memoryScopeRefSchema }).safeParse(wire.data.params.arguments)
             : null;
         const callId = newEntityId();
@@ -467,7 +463,7 @@ export async function registerPluginMcpSharing(
         const handler = createMcpHttpHandler(
           () => {
             const server = createMcpToolServer({
-              name: binding.packageKey === 'keeco.memory' ? 'LinkeeMem' : 'keeco-plugin',
+              name: binding.packageKey === memory?.key ? memory.serverName : 'keeco-plugin',
               version: 'scopeKey' in binding ? binding.version : '1.0.0'
             });
             for (const tool of tools)
@@ -477,7 +473,7 @@ export async function registerPluginMcpSharing(
                   title: tool.title,
                   description:
                     tool.description +
-                    (binding.packageKey === 'keeco.memory'
+                    (binding.packageKey === memory?.key
                       ? ' Authorized scopes: ' +
                         JSON.stringify(
                           allowedScopes
@@ -489,7 +485,7 @@ export async function registerPluginMcpSharing(
                   annotations: { readOnlyHint: tool.readOnly }
                 },
                 async (args, ctx) => {
-                  if (binding.packageKey === options.memory.key) {
+                  if (binding.packageKey === memory?.key) {
                     const target = memoryScopeRefSchema.safeParse(args.scope);
                     if (
                       !target.success ||
@@ -595,13 +591,20 @@ export async function registerPluginMcpSharing(
       }
     });
   }
-  const otherGrants = async () =>
-    (
-      await db.query(
-        'SELECT 1 FROM plugin_mcp_clients WHERE installation<>? AND revoked=0 LIMIT 1',
-        [options.memory.key]
-      )
-    ).rows.length > 0;
+  const otherGrants = async () => {
+    const keys = options.plugins.map((plugin) => plugin.key);
+    if (!keys.length) return false;
+    return (
+      (
+        await db.query(
+          "SELECT 1 FROM plugin_mcp_clients WHERE revoked=0 AND json_extract(binding,'$.packageKey') IN (" +
+            keys.map(() => '?').join(',') +
+            ') LIMIT 1',
+          keys
+        )
+      ).rows.length > 0
+    );
+  };
   if (await otherGrants()) await ensureListener().catch(() => {});
   const recentCalls = async (ownerId: string): Promise<McpClientCall[]> => {
     const owner = await ownerFor(ownerId);
@@ -630,11 +633,12 @@ export async function registerPluginMcpSharing(
     },
     start: ensureListener,
     async restoreMemoryGrants() {
+      if (!memory) return;
       if (
         (
           await db.query(
             'SELECT 1 FROM plugin_mcp_clients WHERE installation=? AND revoked=0 LIMIT 1',
-            [options.memory.key]
+            [memory.key]
           )
         ).rows.length
       )

@@ -39,9 +39,6 @@ import {
   type RunLauncher
 } from '@keeco/channels';
 import type { AppConfig } from '@keeco/config';
-import type { Context } from '@keeco/cordis';
-
-export type OfficeHost = Context['office'];
 import { IdentityService } from '@keeco/identity';
 import { type ChannelHostBinder } from './channel-host.js';
 
@@ -57,8 +54,8 @@ export type BuildAppOptions = {
       import('@keeco/repository-hosting').RepositoryHostingOptions
     >
   >;
-  repositoryPushTransport?: import('@keeco/plugins/project-files').RepositoryPushTransportFactory;
-  repositoryCloneRunner?: import('@keeco/plugins/project-files').RepositoryCloneRunner;
+  repositoryPushTransport?: import('@keeco/plugins/composition/libraries/repository/index').RepositoryPushTransportFactory;
+  repositoryCloneRunner?: import('@keeco/plugins/composition/libraries/repository/index').RepositoryCloneRunner;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;

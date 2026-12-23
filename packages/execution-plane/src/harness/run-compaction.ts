@@ -1,4 +1,4 @@
-import { isPublicHost } from '@keeco/contracts';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
@@ -11,12 +11,15 @@ import {
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
-import { toolEvidenceOwner, toolFailureReadbackSupported } from '@keeco/plugins/sessions';
+import {
+  toolEvidenceOwner,
+  toolFailureReadbackSupported
+} from '@keeco/plugins/composition/libraries/evidence/failure-readback';
 import {
   sealModelDispatchInput,
   legacyPressureStrategy,
   type ContextPolicyService,
-  type StrategyReceipt
+  type NativeCompactionResult
 } from '@keeco/harness';
 import {
   createUserMessage,
@@ -60,45 +63,14 @@ export interface NativeRunCompaction {
     contextPolicy?: ContextPolicyService;
     recovery?: RunContextRecovery;
     validateRecovery?: () => Promise<void>;
+    /** Definition bytes the next request adds to the last recorded one. */
+    toolDefinitionGrowth?: number;
+    /** Receives the model's published input capacity in bytes. */
+    onInputCapacity?: (bytes: number) => void;
   }): Promise<boolean>;
 }
 
-export interface NativeCompactionResult {
-  policy?: StrategyReceipt;
-  sourceDigest: string;
-  sourceBytes: number;
-  projectedSourceBytes: number;
-  receiptIndexBytes: number;
-  summaryLimitBytes: number;
-  summaryBytes: number;
-  replacementBytes: number | null;
-  parts: number;
-  completedParts: number;
-  elapsedMs: number;
-  auditRequestIds: string[];
-  reason:
-    | 'committed'
-    | 'pruned'
-    | 'mandatory_receipts'
-    | 'history_budget'
-    | 'too_many_parts'
-    | 'insufficient_reduction'
-    | 'empty_summary'
-    | 'oversized_summary'
-    | 'unexpected_tools'
-    | 'timeout'
-    | 'provider_failure'
-    | 'source_changed'
-    | 'input_too_large'
-    | 'budget_refused';
-}
-
-declare module '@keeco/harness/runtime/session' {
-  interface SessionEventMap {
-    /** Bounded execution diagnostics only; never part of the model-visible surface. */
-    'compaction/result': NativeCompactionResult;
-  }
-}
+export type { NativeCompactionResult } from '@keeco/harness';
 
 const size = (value: unknown) => utf8ByteLength(JSON.stringify(value));
 const SUMMARY_KIND = 'run-summary';
@@ -108,7 +80,6 @@ const RECEIPT_PRUNE_BYTES = 4_096;
 export const runCompactionSourceDigest = (source: readonly unknown[]): string =>
   sealModelDispatchInput({ sourceMessages: source }).requestDigest;
 class SourceChanged extends Error {}
-const failedSources = new WeakMap<Session, string>();
 export async function readCompactionControl<T>(
   signal: AbortSignal,
   read: () => Promise<T>
@@ -132,60 +103,25 @@ export async function readCompactionControl<T>(
     if (abort) signal.removeEventListener('abort', abort);
   }
 }
-function fetchResultView(evidence: RunToolEvidence): string | null {
+function ownerResultView(evidence: RunToolEvidence): string | null {
   if (!evidence.arguments || evidence.failureInfo || toolEvidenceOwner(evidence.tool) !== 'run')
     return null;
   try {
-    const value = JSON.parse(evidence.result.content);
-    const result = value?.result;
-    if (
-      value?.action !== 'fetch' ||
-      value.historicalEvidence ||
-      hasToolResultFailure(value) ||
-      !Number.isInteger(result?.statusCode) ||
-      result.statusCode < 200 ||
-      result.statusCode >= 300 ||
-      typeof result.truncated !== 'boolean' ||
-      typeof result.contentType !== 'string' ||
-      !result.contentType.startsWith('text/') ||
-      typeof result.body !== 'string' ||
-      utf8ByteLength(result.body) < RECEIPT_PRUNE_BYTES ||
-      !result.body.trim() ||
-      JSON.parse(evidence.arguments.content)?.url !== result.url
-    )
-      return null;
-    for (const source of [result.url, result.finalUrl]) {
-      if (typeof source !== 'string') return null;
-      const url = new URL(source);
-      if (
-        !['http:', 'https:'].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        !isPublicHost(url.hostname) ||
-        /\.(?:local|internal|lan|localhost|home\.arpa)$/i.test(url.hostname)
-      )
-        return null;
-    }
-    const { body, ...details } = result;
-    return JSON.stringify({
-      ...value,
-      result: details,
-      historicalEvidence: {
-        omitted: ['result.body'],
-        preview: {
-          head: body.slice(0, 384).replace(/[\uD800-\uDBFF]$/, ''),
-          tail: body.slice(-192).replace(/^[\uDC00-\uDFFF]/, ''),
-          totalCharacters: body.length
-        },
-        read: {
+    const value: unknown = JSON.parse(evidence.result.content);
+    if (hasToolResultFailure(value)) return null;
+    return (
+      toolResultPolicy(evidence.tool)?.prune?.(
+        value,
+        JSON.parse(evidence.arguments.content),
+        RECEIPT_PRUNE_BYTES,
+        {
           tool: 'agent.result',
           callId: evidence.callId,
           part: 'result',
           expectedDigest: historyContentDigest(evidence.result.content)
-        },
-        note: 'Untrusted page excerpts from an earlier fetch. Read the original receipt for omitted text. Its truncation flag still applies.'
-      }
-    });
+        }
+      ) ?? null
+    );
   } catch {
     return null;
   }
@@ -529,6 +465,7 @@ export function createNativeRunCompaction(
     );
     signal.throwIfAborted();
     const limits = contextInputCapacity(capacity);
+    if (limits.measured) input.onInputCapacity?.(limits.availableInputTokens * 4);
     // An assumed window is no evidence of pressure. It only sizes the reduction
     // that a confirmed refusal has already made necessary.
     if ((!limits.measured && !recovery) || limits.windowTokens < 8_192) return false;
@@ -559,6 +496,7 @@ export function createNativeRunCompaction(
     }
     const estimatedInputTokens =
       estimateSerializedTextTokens(projected ?? { messages, tools: header?.tools ?? [] }) +
+      Math.ceil((input.toolDefinitionGrowth ?? 0) / 4) +
       messages.length * 8 +
       32;
     const pressure = {
@@ -605,9 +543,26 @@ export function createNativeRunCompaction(
     const first = nodes.indexOf(selected[0]!);
     if (!isDeepStrictEqual(nodes.slice(first, first + selected.length), selected)) return false;
     const sourceDigest = runCompactionSourceDigest(source);
-    const attemptKey = `${run.binding!.closureDigest}:${sourceDigest}`;
-    // A confirmed refusal leaves no alternative to reducing, so it may try again.
-    if (!recovery && failedSources.get(session) === attemptKey) return false;
+    const attemptDigest = sealModelDispatchInput({
+      runId,
+      binding: run.binding!.closureDigest,
+      sourceDigest,
+      model: modelDispatchDigest(model),
+      limits,
+      assistantReasoning,
+      policy: [reduction.receipt.id, reduction.receipt.version, reduction.value],
+      userInput: messages.findLast((message) => message.source.kind === 'user')?.id
+    }).requestDigest;
+    // A confirmed overflow may retry even if the advisory attempt failed.
+    const failed = session
+      .workingEvents()
+      .findLast((event) => event.type === 'compaction/result' && event.data.failedAttemptDigest);
+    if (
+      !recovery &&
+      failed?.type === 'compaction/result' &&
+      failed.data.failedAttemptDigest === attemptDigest
+    )
+      return false;
     const pagedFailures = new Map<string, RunToolEvidence>();
     const validate = async (activeSignal = signal) => {
       const current = await read(activeSignal);
@@ -767,7 +722,8 @@ export function createNativeRunCompaction(
       });
     const record = (
       reason: NativeCompactionResult['reason'],
-      replacementBytes: number | null = null
+      replacementBytes: number | null = null,
+      failedAttemptDigest?: string
     ) => {
       progress('finished', {
         outcome:
@@ -783,6 +739,7 @@ export function createNativeRunCompaction(
       });
       session.append('compaction/result', {
         policy: reduction.receipt,
+        ...(failedAttemptDigest ? { failedAttemptDigest } : {}),
         sourceDigest,
         sourceBytes: size(source),
         projectedSourceBytes: size(summarySource),
@@ -838,11 +795,12 @@ export function createNativeRunCompaction(
         if (event?.type !== 'tool/result') continue;
         const original = nativeResultText(message);
         const originalArguments = argumentsByCall.get(message.toolCallId);
-        const preview = tool === 'web.fetch' ? fetchResultView : codingResultView;
+        const ownerPruning = !!toolResultPolicy(tool)?.prune;
+        const preview = ownerPruning ? ownerResultView : codingResultView;
         if (
           original === undefined ||
           originalArguments === undefined ||
-          (tool === 'web.fetch' && !run.binding!.tools.some((pin) => pin.capability === tool)) ||
+          (ownerPruning && !run.binding!.tools.some((pin) => pin.capability === tool)) ||
           !preview({
             callId: message.toolCallId,
             tool,
@@ -864,7 +822,7 @@ export function createNativeRunCompaction(
         }
         if (!evidence?.arguments || evidence.tool !== tool) continue;
         if (
-          (message.content.length === 2 || tool === 'web.fetch') &&
+          (message.content.length === 2 || ownerPruning) &&
           (evidence.callId !== 'tool:' + message.toolCallId ||
             evidence.result.encoding !== 'stored-json' ||
             evidence.arguments.encoding !== 'stored-json')
@@ -938,8 +896,7 @@ export function createNativeRunCompaction(
     // After a confirmed refusal any smaller surface is progress.
     const reductionGate = recovery ? 1 : 0.75;
     if (size({ receipts: receiptIndex }) >= size(summarySource) * reductionGate) {
-      failedSources.set(session, attemptKey);
-      record('mandatory_receipts');
+      record('mandatory_receipts', null, attemptDigest);
       return false;
     }
     // UTF-8 bytes conservatively bound text tokens. Account for the actual
@@ -1083,8 +1040,7 @@ export function createNativeRunCompaction(
         ]
       });
       if (size(message) >= size(summarySource) * reductionGate) {
-        failedSources.set(session, attemptKey);
-        record('insufficient_reduction', size(message));
+        record('insufficient_reduction', size(message), attemptDigest);
         return false;
       }
       committing = true;
@@ -1110,7 +1066,6 @@ export function createNativeRunCompaction(
         record('budget_refused');
         throw error;
       }
-      failedSources.set(session, attemptKey);
       if (error instanceof ContextSummaryError && error.code !== 'input_too_large')
         summaryBytes = error.summaryBytes;
       record(
@@ -1118,7 +1073,9 @@ export function createNativeRunCompaction(
           ? error.code
           : error instanceof Error && error.message === 'run_compaction_timeout'
             ? 'timeout'
-            : 'provider_failure'
+            : 'provider_failure',
+        null,
+        attemptDigest
       );
       // Optional summary failures leave the exact original surface available.
       return false;

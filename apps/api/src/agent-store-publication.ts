@@ -1,12 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '@keeco/contracts';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
-import type { AgentPublicationSource, PluginResourceServices } from '@keeco/plugins/composition';
+import type { AgentPublicationSource } from '@keeco/plugins/composition/libraries/publication/agent';
+import type { PluginResourceServices } from '@keeco/plugins/composition';
 import {
   AgentPlatformError,
   type AgentLifecycleService,
   type AgentPlatformStore
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { sameOrigin } from './management-credentials.js';
 

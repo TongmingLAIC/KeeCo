@@ -11,15 +11,6 @@
       "path": "../credentials"
     },
     {
-      "path": "../memory"
-    },
-    {
-      "path": "../websearch"
-    },
-    {
-      "path": "../agent-platform"
-    },
-    {
       "path": "../agent-runtime"
     },
     {
@@ -47,9 +38,6 @@
       "path": "../secrets"
     },
     {
-      "path": "../skills"
-    },
-    {
       "path": "../session"
     },
     {
@@ -74,9 +62,6 @@
       "path": "../document"
     },
     {
-      "path": "../office"
-    },
-    {
       "path": "../automation"
     },
     {
@@ -92,43 +77,10 @@
       "path": "../cordis-plugin-loader"
     },
     {
-      "path": "../creator-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/agent-creator"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/skill-creator"
-    },
-    {
       "path": "../plugins"
     },
     {
-      "path": "../optimization-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/skill-optimizer"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/agent-optimizer"
-    },
-    {
-      "path": "../authoring-guidance"
-    },
-    {
-      "path": "../genui"
-    },
-    {
-      "path": "../intent-router"
-    },
-    {
       "path": "../evaluation"
-    },
-    {
-      "path": "../bench-skillsbench"
-    },
-    {
-      "path": "../plugins/src/modules/knowledge/engine"
     },
     {
       "path": "../connections"
@@ -141,6 +93,36 @@
     },
     {
       "path": "../plugin-permissions"
+    },
+    {
+      "path": "../agent-platform"
+    },
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../websearch"
+    },
+    {
+      "path": "../creator-runtime"
+    },
+    {
+      "path": "../optimization-runtime"
+    },
+    {
+      "path": "../genui"
+    },
+    {
+      "path": "../intent-router"
+    },
+    {
+      "path": "../browser-use"
+    },
+    {
+      "path": "../computer-use"
+    },
+    {
+      "path": "../office"
     }
   ]
 }

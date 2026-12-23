@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { MCP_SCHEMA, importManifestPackage } from '@keeco/imports';
-import { lookupInstalledSkill } from '@keeco/contracts';
+import { installedSkillId, lookupInstalledSkill } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import { skillAuthorityOf } from '@keeco/execution-plane';
 import { openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
@@ -13,7 +14,12 @@ import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.j
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { bindingOf, makeAuthority } from './execution-binding/fixtures.js';
-import { createPluginTarget, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  createPluginTarget,
+  executionValueDigest,
+  type ExecutionPrincipal
+} from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import { openComposition } from '@keeco/plugins';
 import { Context } from '@keeco/cordis';
@@ -61,14 +67,14 @@ it('keeps the configured MCP name and ready operations in the default session ca
   );
   const docs = await session.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }, true);
   expect(cordisSessionItems(docs)).toMatchObject([
-    { name: serviceName, packageKey, selectable: true }
+    { name: serviceName, packageKey, selectable: true, at: false }
   ]);
   expect(readySessionSelections(docs)).toMatchObject([
     { installationId: row.id, operations: expect.arrayContaining(['mcp:service#echo']) }
   ]);
 });
 
-it('compiles a manifest-only Skill and MCP package and uses both through one authorized session binding', async () => {
+it('allows approved MCP calls and model reads while refusing direct selection of the packaged skill', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-manifest-session-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
@@ -97,7 +103,7 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
   const instruction = 'Return the value using the approved echo tool.';
   const files = Object.entries({
     'keeco.yaml': [
-      'kind: Plugin\nmetadata: { name: echo-kit, icon: icon.svg }\nspec: { contains: { skills: [echo-guide], mcps: [remote] } }',
+      'kind: Plugin\nmetadata: { name: echo-kit, icon: icon.svg }\nspec: { at: true, contains: { skills: [echo-guide], mcps: [remote] } }',
       'kind: Skill\nmetadata: { name: echo-guide, icon: guide.svg }\nspec: { path: guide/SKILL.md }',
       'kind: Mcp\nmetadata: { name: remote }\nspec: { path: servers/echo.json }'
     ]
@@ -152,7 +158,11 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
       null,
       true
     );
-  const entry = lookupInstalledSkill(await catalog(), 'echo-guide', 'model')!;
+  const available = await catalog();
+  expect(() => lookupInstalledSkill(available, 'echo-guide', 'user')).toThrow(
+    'skill_selection_unavailable'
+  );
+  const entry = lookupInstalledSkill(available, 'echo-guide', 'model')!;
   expect(entry.icon).toContain(
     revision.assets.find((f: { path: string }) => f.path === 'guide.svg').artifactId
   );
@@ -179,6 +189,7 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
     principal.workspaceId
   );
   const [doc] = await session.catalog(current);
+  expect(doc?.at).toBe(true);
   expect(doc!.product.icon).toContain(
     revision.assets.find((f: { path: string }) => f.path === 'icon.svg').artifactId
   );
@@ -199,21 +210,44 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
     })
   });
   fixture.state.accounts.set(actor.subjectId, 'active');
-  const bound = bindingOf(
-    await fixture.authority.resolveForSubmission({
-      principal: user,
-      scope,
-      agent: null,
-      existing: null,
-      submission: { idempotencyKey: 'ask-echo', prompt: 'Echo the selected value.' },
-      plugins: [selection],
-      skills: entry.versions[0]!.selections
-    })
-  );
-  expect(await fixture.authority.instructionsFor(bound)).toMatchObject({
+  const request = {
+    principal: user,
+    scope,
+    agent: null,
+    existing: null,
+    submission: { idempotencyKey: 'ask-echo', prompt: 'Echo the selected value.' }
+  };
+  const guide = {
+    kind: 'skill' as const,
+    id: installedSkillId(entry),
+    skills: entry.versions[0]!.selections
+  };
+  const withPlugin = { ...request, plugins: [selection] };
+  expect(
+    await fixture.authority.resolveForSubmission({ ...withPlugin, skills: guide.skills })
+  ).toMatchObject({ ok: false, reason: 'skill_selection_unauthorized' });
+  const modelBinding = buildExecutionBinding({
+    ...bindingOf(await fixture.authority.resolveForSubmission(request)),
+    catalogCandidates: [{ kind: guide.kind, id: guide.id, digest: executionValueDigest(guide) }]
+  });
+  const readGuide = () =>
+    fixture.authority.catalogInstructionsFor(modelBinding, guide, { runId: newEntityId() });
+  expect(await readGuide()).toMatchObject({
     ok: true,
     instructions: [{ text: expect.stringContaining(instruction) }]
   });
+  const readReference = (path: string) =>
+    fixture.authority.catalogReferenceFor(modelBinding, guide, guide.skills[0]!.revisionId, path, {
+      runId: newEntityId()
+    });
+  expect(await readReference('references/input.md')).toMatchObject({
+    ok: true,
+    path: 'references/input.md',
+    text: 'Use a string value.',
+    sourceTrust: 'external'
+  });
+  await expect(readReference('references/missing.md')).rejects.toThrow();
+  const bound = bindingOf(await fixture.authority.resolveForSubmission(withPlugin));
   expect(bound.tools).toMatchObject([
     { operations: ['echo'], plugin: { installationId: row.id, packageDigest: revision.digest } }
   ]);
@@ -228,7 +262,8 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
   expect(() => lookupInstalledSkill(disabledCatalog, 'echo-guide', 'model')).toThrow(
     'skill_selection_unavailable'
   );
-  expect(await fixture.authority.instructionsFor(bound)).toMatchObject({ ok: false });
+  expect(await readGuide()).toMatchObject({ ok: false });
+  expect(await readReference('references/input.md')).toMatchObject({ ok: false });
   await expect(
     h.owner.call(
       { ...invocation, callId: 'stale-call', attemptId: 'att_stale0000001' },

@@ -15,7 +15,7 @@ const host = createNodeHost();
 const themes = dirname(fileURLToPath(import.meta.url));
 const out = join(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../docs/reviews/2026-10-30-office-theme-overviews/open'
+  '../../../../../../../docs/reviews/2026-10-30-office-theme-overviews/open'
 );
 function contentFor(themeId, layout) {
   const spec = OFFICE_THEMES[themeId].layouts[layout];

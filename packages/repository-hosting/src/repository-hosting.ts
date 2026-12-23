@@ -204,7 +204,7 @@ export function createRepositoryHostingConnector(
     );
   return {
     id: provider,
-    defaultAuthorizationMethod: 'access-token',
+    defaultAuthorizationMethod: options.oauth ? 'oauth' : 'access-token',
     title: endpoint.title,
     resultFailure(operation, output) {
       if (operation === 'integrate') {
@@ -332,7 +332,10 @@ export function createRepositoryHostingConnector(
     ],
     async connect(input) {
       const consent = repositoryOAuthConsent(input);
-      if (mode && (consent?.access?.kind !== mode || consent.clientId !== options.oauth?.clientId))
+      if (
+        options.oauth &&
+        (consent?.clientId !== options.oauth.clientId || consent?.access?.kind !== mode)
+      )
         throw needsAuthorization();
       const token = consent?.tokens.accessToken ?? input.accessToken;
       if (typeof token !== 'string' || token.length < 8 || token.length > 4096 || /\s/.test(token))
@@ -355,7 +358,7 @@ export function createRepositoryHostingConnector(
       if (previous.externalAccountId !== updated.externalAccountId)
         throw new ConnectorInvokeError(
           'repository_account_mismatch',
-          '新令牌属于另一个账号，请单独连接，原连接保持不变。'
+          '授权账号与原连接不一致，请使用原账号重新授权。'
         );
       return updated;
     },

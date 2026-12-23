@@ -9,9 +9,11 @@ import {
   asArray,
   asRecord,
   classifyGeminiFinish,
+  damagedFrame,
   mergeUsage,
   providerToolCallId,
   settleTurn,
+  streamErrorReported,
   usageFromUnknown
 } from './parse.js';
 import type { JsonSseFrame } from './sse.js';
@@ -94,10 +96,21 @@ async function consumeGeminiSse(
   const media: ModelContentPart[] = [];
   const callsById = new Map<string, ProviderTurn['toolCalls'][number]>();
   let finishRaw: string | undefined;
+  let damaged = false;
   let usage = usageFromUnknown(undefined, 'gemini');
   for await (const frame of frames) {
     const { payload } = frame;
-    if (!payload) continue;
+    if (!payload) {
+      damaged ||= damagedFrame(frame.data);
+      continue;
+    }
+    if (streamErrorReported(payload))
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the message',
+        usage
+      );
     usage = mergeUsage(usage, usageFromUnknown(payload['usageMetadata'], 'gemini'));
     if (!asRecord(asArray(payload.candidates)?.[0])) continue;
     const parsed = parseGeminiPayload(payload);
@@ -143,7 +156,8 @@ async function consumeGeminiSse(
       ...(usage ? { usage } : {})
     },
     undefined,
-    finishRaw !== undefined
+    !damaged && finishRaw !== undefined,
+    finishRaw
   );
 }
 

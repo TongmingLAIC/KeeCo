@@ -11,12 +11,11 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-import { AgentRpc } from '../../packages/plugins/dist/modules/external-agents/rpc.js';
-import { CodexNativeLibrary } from '../../packages/plugins/dist/modules/external-agents/codex-library.js';
-import { DesktopExternalAgentLibrary } from '../../packages/plugins/dist/modules/external-agents/library.js';
-import { codexLaunchArgs } from '../../packages/plugins/dist/modules/external-agents/codex.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 import { openResponsesTranslation } from './connected-coding-responses.mjs';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { AgentRpc, CodexNativeLibrary, codexLaunchArgs } = await pluginTool('agents.codex');
+const { DesktopExternalAgentLibrary } = await pluginTool('agents.desktop');
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-events-real-')));
 const evidence = resolve(process.argv[2] ?? `.local/external-events-real-${Date.now()}`);

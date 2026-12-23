@@ -271,15 +271,16 @@ export class SqlSkillHubStore implements SkillHubStore {
     sourceKey: string,
     remoteAssetId: string,
     actualVersion: string,
-    archiveDigest: string
+    archiveDigest: string,
+    manifestDigest: string
   ): Promise<HubAcquisitionRecord | null> {
     const row = (
       await this.engine.query(
         `SELECT ${ACQUISITION_COLUMNS} FROM skill_hub_acquisitions
           WHERE tenant_id = ? AND source_key = ? AND remote_asset_id = ?
-            AND actual_version = ? AND archive_digest = ? AND status = 'installed'
+            AND actual_version = ? AND archive_digest = ? AND manifest_digest = ? AND status = 'installed'
           ORDER BY created_at ASC, id ASC LIMIT 1`,
-        [tenantId, sourceKey, remoteAssetId, actualVersion, archiveDigest]
+        [tenantId, sourceKey, remoteAssetId, actualVersion, archiveDigest, manifestDigest]
       )
     ).rows[0];
     return row ? toAcquisition(row) : null;

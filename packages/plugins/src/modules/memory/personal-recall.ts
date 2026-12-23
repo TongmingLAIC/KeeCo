@@ -1,6 +1,6 @@
-import type { activeSkillContexts, RecallSignals } from '../../composition/skill-context.js';
 import {
   currentTask,
+  normalize,
   sceneScore,
   parseWorkMethod,
   skipsWorkMethods,
@@ -9,6 +9,13 @@ import {
 import { parseCollaborationPreference, type CollaborationMethod } from './collaboration.js';
 import { contextSearchTerms } from '@keeco/harness';
 import type { MemoryMaterial } from '@keeco/memory/portable';
+
+export interface RecallSignals {
+  prompt: string;
+  previous: readonly Pick<MemoryMaterial['source'], 'id' | 'revision' | 'digest'>[];
+  lastReply?: string;
+  feedback?: 'positive' | 'negative';
+}
 
 const operations: Record<Exclude<CollaborationMethod, 'custom'>, RegExp> = {
   draft: /起草|拟稿|写一(?:份|版|封|篇|段)|帮我写|直接写|\bdraft (?:me |a |the )/i,
@@ -138,21 +145,12 @@ function continuingAnswer(query: string) {
 }
 
 /** Match only the owner's current request. Memory bodies cannot recruit other preferences. */
-export function personalRecall(
-  items: readonly MemoryMaterial[],
-  signals: RecallSignals,
-  contexts: Awaited<ReturnType<typeof activeSkillContexts>> = [],
-  preview = false
-) {
+export function personalRecall(items: readonly MemoryMaterial[], signals: RecallSignals) {
   const { prompt, previous, lastReply = '' } = signals;
   const query = currentTask(prompt);
-  const instruction = query.replace(
-    /(?:不要|不用|无需|别|不必|do not |don't )[^，。！？,;.!?]{1,24}/g,
-    ''
-  );
-  const scorers = contexts.map(({ context }) => context.sceneScore?.(instruction));
-  const preferenceScore = (scene: string) =>
-    Math.max(sceneScore(scene, instruction), ...scorers.map((score) => score?.(scene) ?? 0));
+  const negated = /(?:不要|不用|无需|别|不必|do not |don't )[^，。！？,;.!?]{1,24}/g;
+  const instruction = query.replace(negated, '');
+  const excluded = query.match(negated)?.join(' ') ?? '';
   const requested = (Object.keys(operations) as (keyof typeof operations)[]).filter((key) =>
     operations[key].test(instruction)
   );
@@ -161,7 +159,6 @@ export function personalRecall(
   const skipped = Array.from(query.matchAll(optOut), (match) => match[1] ?? match[2]);
   const skipPersonal = skipped.some((kind) => kind !== '偏好' && kind !== 'preferences');
   const skipMethods = skipsWorkMethods(query);
-  const candidates: MemoryMaterial[] = [];
   const selected: MemoryMaterial[] = [];
   const carry: MemoryMaterial[] = [];
 
@@ -179,25 +176,26 @@ export function personalRecall(
   for (const item of items) {
     if (skipPersonal && item.source.resourceType === 'personal') continue;
     if (skipped.length && personalEntry(item) && item.label === '个人记忆 · preference') continue;
+    // A stored method rating is a setting. The model never reads it as a fact about the user.
     if (
       personalEntry(item) &&
       item.label === '个人记忆 · preference' &&
       item.text.startsWith('KeeCo · work-method · ')
-    ) {
-      if (!skipMethods) candidates.push(item);
+    )
       continue;
-    }
     const method = workMethod(item);
     if (method) {
-      if (!skipMethods) {
-        candidates.push(item);
-        if (
-          preview &&
-          !/(?:不用|忽略|不要|别用)(?:团队|企业|组织)方法/.test(query) &&
-          method.scenes.some((scene) => sceneScore(scene, instruction))
-        )
-          selected.push(item);
-      }
+      if (
+        !skipMethods &&
+        !(signals.feedback === 'negative' && prior(item)) &&
+        !excluded.includes(normalize(method.name)) &&
+        !(
+          item.source.resourceType === 'team' &&
+          /(?:不用|忽略|不要|别用)(?:团队|企业|组织)方法/.test(query)
+        ) &&
+        method.scenes.some((scene) => sceneScore(scene, instruction))
+      )
+        selected.push(item);
       continue;
     }
     if (!personalPreference(item)) {
@@ -232,7 +230,7 @@ export function personalRecall(
       (pref.method === 'custom' || !requested.includes(pref.method))
     )
       continue;
-    const score = preferenceScore(pref.scene);
+    const score = sceneScore(pref.scene, instruction);
     if (score) matches.push({ item, score });
     else if (
       signals.feedback !== 'negative' &&
@@ -244,16 +242,6 @@ export function personalRecall(
   matches.sort((a, b) => b.score - a.score);
   const [first, second] = matches;
   // Avoid guessing between competing defaults. A fresh instruction still reaches the model.
-  const references = new Map<string, string>();
-  if (!skipMethods) {
-    for (const { id, context, pins } of contexts) {
-      const result = context.select(candidates, signals, pins);
-      // An extension can rank authorized slices, never introduce or rewrite memory.
-      for (const item of result.selected)
-        if (candidates.includes(item) && !selected.includes(item)) selected.push(item);
-      if (result.reference) references.set(id, result.reference);
-    }
-  }
   const preferred = first
     ? first.score !== second?.score
       ? first.item
@@ -266,5 +254,5 @@ export function personalRecall(
     preferred && prior(preferred) && collaborationMethod([preferred]) === 'guide'
       ? nextQuestion(query, lastReply)
       : undefined;
-  return { items: [...priority, ...other], priority, variant, references };
+  return { items: [...priority, ...other], priority, variant };
 }

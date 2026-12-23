@@ -7,7 +7,7 @@ import {
   tagListForLanguage,
   type PluginCatalogTags
 } from '@keeco/contracts';
-import { parseManifest } from '@keeco/imports/manifest';
+import { parseManifest, type ManifestResource } from '@keeco/imports/manifest';
 import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
 import { hostBundles } from './host-bundles.generated.js';
 
@@ -17,6 +17,7 @@ export interface CatalogCopy {
   summary: string;
   tags: string[];
   icon?: string;
+  at: boolean;
   /** English name and summary, when the manifest declares them. */
   english?: readonly [string, string];
   /** English tag labels in the same order as `tags`, when the manifest declares them. */
@@ -47,6 +48,7 @@ for (const { supply, entries } of Object.values(hostBundles)) {
   const copy: CatalogCopy = {
     name: display.name,
     summary: display.summary,
+    at: supply.manifestIndex?.at === true,
     tags: tagLabels(display.localizedTags, 'zh-CN'),
     ...(englishTags(tagLabels(display.localizedTags, 'en')) ?? {}),
     ...(englishCopy(english?.name, english?.summary) ?? {})
@@ -89,7 +91,7 @@ const aliases = [
   ['memory', 'src/modules/memory/keeco.yaml']
 ] as const;
 
-function copyOf(metadata: Parameters<typeof manifestResourceDisplay>[0], url: URL): CatalogCopy {
+function copyOf({ metadata, spec }: ManifestResource, url: URL): CatalogCopy {
   const display = manifestResourceDisplay(metadata);
   const english = localizedAsset(display, 'en');
   const ref = parseResourceIcon(display.icon);
@@ -101,6 +103,7 @@ function copyOf(metadata: Parameters<typeof manifestResourceDisplay>[0], url: UR
   return {
     name: display.name,
     summary: display.description,
+    at: spec.at === true,
     tags: localizedAssetTags(display, 'zh-CN').map((tag) => tag.label),
     ...(icon ? { icon } : {}),
     ...(englishTags(localizedAssetTags(display, 'en').map((tag) => tag.label)) ?? {}),
@@ -113,10 +116,10 @@ for (const url of manifests) {
   const { resources } = parseManifest(readFileSync(url, 'utf8'));
   for (const resource of resources.values())
     if (resource.kind === 'Plugin')
-      moduleCatalog.set(resource.metadata.name, copyOf(resource.metadata, url));
+      moduleCatalog.set(resource.metadata.name, copyOf(resource, url));
 }
 for (const [key, path] of aliases) {
   const url = new URL(path, packageRoot);
   const manifest = parseManifest(readFileSync(url, 'utf8'));
-  moduleCatalog.set(key, copyOf(manifest.resources.get(manifest.root)!.metadata, url));
+  moduleCatalog.set(key, copyOf(manifest.resources.get(manifest.root)!, url));
 }

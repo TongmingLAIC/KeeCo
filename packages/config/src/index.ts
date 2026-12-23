@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
+import { evaluationKeys } from './evaluation-keys.generated.js';
 import { PlatformPluginConfiguration } from './plugin-configuration.js';
 import { calendarProductAppsSchema } from './calendar-product-apps.js';
 export { calendarProductAppsSchema, resolveCalendarProductApps } from './calendar-product-apps.js';
@@ -155,6 +156,9 @@ export const knowledgeConfigSchema = z
     message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
   });
 
+const evaluationFields = Object.fromEntries(
+  evaluationKeys.map((key) => [key, z.unknown().optional()])
+) as Record<(typeof evaluationKeys)[number], z.ZodOptional<z.ZodUnknown>>;
 export const configSchema = z.strictObject({
   /** One business storage engine for the complete application. */
   storage: z.strictObject({ engine: z.enum(['sqlite', 'postgresql']) }).optional(),
@@ -194,7 +198,7 @@ export const configSchema = z.strictObject({
   /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
   calendarConnections: calendarProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
-  evaluation: z.strictObject({ skillsbench: z.unknown().optional() }).optional(),
+  evaluation: z.strictObject(evaluationFields).optional(),
   /** Deployment environment for role behavior that must differ in production
    * (e.g. online plugin-configuration persistence). Services read this from
    * YAML — never from NODE_ENV. */

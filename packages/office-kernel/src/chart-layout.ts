@@ -164,6 +164,17 @@ export interface ChartTextStyles {
   legend?: ChartTextStyle | undefined;
 }
 
+/** One legend line. `x` is where the entry's text starts; an entry with `index` has its series
+ * or slice key drawn just before it. */
+export type LegendLine = { text: string; x: number; index?: number }[];
+
+const labelWidth = (text: string, px: number) =>
+  [...text].reduce((width, char) => width + (char.charCodeAt(0) > 0x2e7f ? px : px * 0.56), 0);
+export const legendLineWidth = (line: LegendLine, px: number) => {
+  const last = line.at(-1);
+  return last ? last.x + labelWidth(last.text, px) : 0;
+};
+
 /** Shared write/preview admission: preserve every label at readable size and
  * reserve real plotting area. Counts alone are not a layout limit. */
 export function chartLayout(
@@ -213,22 +224,40 @@ export function chartLayout(
       'operationUnsupported',
       `${kind} 图表当前只能绘制一个数据系列；请使用柱形、折线图或拆为多个图表。全部数据已保留，原文件未修改。`
     );
-  const legendNames = circular
-    ? categories
-    : series.filter((_item, index) => !hiddenLegendSeries.includes(index)).map((item) => item.name);
+  const legendEntries = (circular ? categories : series.map((item) => item.name)).flatMap(
+    (name, index) => (!circular && hiddenLegendSeries.includes(index) ? [] : [{ name, index }])
+  );
   // c:legendPos l/r reserves a horizontal band beside the plot; the legend then
   // stacks one entry per line in that band instead of a bottom/top row. Circular
   // charts keep their single-line band, and an overlay floats over the plot.
   const legendSide = legendPosition === 'left' || legendPosition === 'right';
   const sideBandActive = legendSide && !legendOverlay && !circular;
+  const legendKeyWidth = legendPx * 1.15;
   const sideLegendBand = sideBandActive
-    ? legendNames.reduce((max, name) => Math.max(max, name.length * legendPx * 0.56), 0) + 12
+    ? legendEntries.reduce((max, { name }) => Math.max(max, labelWidth(name, legendPx)), 0) +
+      legendKeyWidth +
+      12
     : 0;
-  const legends = showLegend
-    ? sideBandActive
-      ? legendNames.flatMap((name) => wrap(name, sideLegendBand - 12, legendPt))
-      : wrap(legendNames.join(' · '), width - 16, legendPt)
-    : [];
+  const legends: LegendLine[] = [];
+  if (showLegend && sideBandActive)
+    for (const { name, index } of legendEntries)
+      for (const [line, text] of wrap(
+        name,
+        sideLegendBand - legendKeyWidth - 12,
+        legendPt
+      ).entries())
+        legends.push([{ text, x: legendKeyWidth, ...(line ? {} : { index }) }]);
+  else if (showLegend)
+    for (const { name, index } of legendEntries) {
+      const lines = wrap(name, width - 16 - legendKeyWidth, legendPt);
+      const last = legends.at(-1);
+      const x = last ? legendLineWidth(last, legendPx) + legendPx * 1.2 + legendKeyWidth : 0;
+      if (last && lines.length === 1 && x + labelWidth(name, legendPx) <= width - 16)
+        last.push({ text: name, x, index });
+      else
+        for (const [line, text] of lines.entries())
+          legends.push([{ text, x: legendKeyWidth, ...(line ? {} : { index }) }]);
+    }
   // Keep end labels inside the chart even when an extreme value touches a plot edge.
   const values = showValues ? series.flatMap((item) => item.values) : [];
   const labelSpace = (positive: boolean) =>

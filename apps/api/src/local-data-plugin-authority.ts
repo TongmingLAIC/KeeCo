@@ -1,16 +1,17 @@
+import { requirePersonalAnalysis } from './personal-analysis.js';
 import type { BoundTool } from '@keeco/agent-runtime';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { dataChatCapabilities, type DataChatTool } from '@keeco/plugins/data';
+import type { DataApplicationPermission as DataChatTool } from '@keeco/plugins/composition/libraries/analysis/application';
 import {
   dataPluginBindingSchema,
   type DataPluginBinding,
   type DataPluginPort
-} from '@keeco/plugins/data/host/plugin-binding';
+} from '@keeco/plugins/composition/libraries/analysis/binding';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
 
 export class LocalDataPluginAuthority extends LocalPluginAuthority implements DataPluginPort {
   constructor(options: Omit<ConstructorParameters<typeof LocalPluginAuthority>[0], 'packageKey'>) {
-    super({ ...options, packageKey: '@keeco/plugins/data' });
+    super({ ...options, packageKey: requirePersonalAnalysis().packageKey });
   }
   protected override parse(binding: unknown): DataPluginBinding {
     return dataPluginBindingSchema.parse(super.parse(binding));
@@ -30,9 +31,9 @@ export class LocalDataPluginAuthority extends LocalPluginAuthority implements Da
     if (!tool.plugin) return null;
     const revision = (await this.options.service().inspect(actor, tool.plugin.installationId))
       .revision;
-    if (revision.packageKey !== '@keeco/plugins/data') return null;
+    if (revision.packageKey !== requirePersonalAnalysis().packageKey) return null;
     const current = await this.resolve(actor, tool.plugin.installationId);
-    const operation = dataChatCapabilities.find(
+    const operation = requirePersonalAnalysis().capabilities.find(
       (item) => item.id === tool.capability && item.version === tool.capabilityVersion
     );
     if (

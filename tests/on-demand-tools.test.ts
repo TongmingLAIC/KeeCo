@@ -16,6 +16,7 @@ import {
   type ToolCapability
 } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
+import { catalogSearchTools } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { runApproval } from './helpers/permission-policy.js';
 
@@ -196,7 +197,7 @@ describe('ordinary run tool discovery and completion', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.tools.map((t) => t.id)).toEqual([
       'tools.load',
-      'catalog.search',
+      ...catalogSearchTools,
       'agent.result',
       'agent.plan',
       'session.question'

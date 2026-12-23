@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { webLoginProviders } from './composition/web/request-policy.js';
 import type { IdentityService } from '@keeco/identity';
 
 /** Unsupported account providers and mail-based authentication report availability honestly. */
@@ -15,7 +16,8 @@ export function registerOAuthAuthRoutes(
   void options;
 
   // Providers without a scoped account adapter cannot mint application sessions.
-  for (const provider of ['dingtalk', 'wecom'] as const) {
+  for (const { provider, mode } of webLoginProviders) {
+    if (mode !== 'unavailable') continue;
     app.get(`/api/center/v1/auth/${provider}/config`, async () => ({ enabled: false }));
     const unavailable = async (request: FastifyRequest, reply: FastifyReply) =>
       reply.code(503).send({

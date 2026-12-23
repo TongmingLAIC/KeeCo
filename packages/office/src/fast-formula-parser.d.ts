@@ -46,6 +46,8 @@ declare module 'fast-formula-parser' {
         value: string | number | boolean,
         options?: { date1904?: boolean }
       ): string;
+      is_date(format: string): boolean;
+      get_table(): Record<number, string>;
     };
   }
 }

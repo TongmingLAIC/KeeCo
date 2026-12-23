@@ -1,3 +1,4 @@
+import { isSessionTool } from '@keeco/plugins/composition/tool-namespace';
 import { TaskDelegationManagement } from './task-delegation-management.js';
 import {
   parseConnectorCapability,
@@ -5,10 +6,7 @@ import {
   type TaskDraftProof,
   toolReviewApprovalPrefix
 } from '@keeco/contracts';
-// The one host library that still asks the plugin's rule a question instead of asking the
-// plugin: whether a level asks for an effect, for an offer shown before the call and for
-// the confirmation rechecked at the resource boundary.
-import { modeRequiresToolApproval, toolPermissionRule } from '@keeco/plugins/permission-control';
+import { catalogConsultant, skillReader, planExecutor } from './session-tool-roles.js';
 import {
   applicationPolicyCapability,
   applicationCallDependencies,
@@ -47,7 +45,6 @@ import {
   officeArguments,
   officeTaskOperation
 } from './office-task-permission.js';
-import { externalAgentNames, externalAgentProviderSchema } from '@keeco/contracts';
 import type { AuthorizationBasisRef } from '@keeco/contracts';
 import type { PgRunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import {
@@ -56,15 +53,24 @@ import {
   type SystemCapability,
   type SystemCapabilitySource
 } from './system-capability-catalog.js';
-import { workManagementIds } from '@keeco/plugins/work-management';
+import {
+  automationConsentAllows,
+  capabilityDefinition,
+  capabilityDefinitions,
+  changesTaskDocument,
+  documentTaskPolicy,
+  documentTaskPreview,
+  toolApprovalPolicy,
+  delegatesTool,
+  hasResourceAccessSetting,
+  requiresEnterpriseMembership,
+  toolPermissionExecutors,
+  toolResourceAccess
+} from '@keeco/plugins/composition/tool-permissions';
 import { z } from 'zod';
-import { parseInvocation } from '@keeco/office/portable';
 import { newEntityId } from '@keeco/ids';
 import type { AccountParticipationService, IdentityAuthentication } from '@keeco/identity';
 import { permissionDigest, permissionSource } from '@keeco/plugin-permissions';
-import { executionPolicy } from '@keeco/plugins/permission-control';
-import { directoryCapabilityDefinitions } from '@keeco/plugins/directory/capabilities';
-import { knowledgeCapabilityDefinitions } from '@keeco/plugins/knowledge/capabilities';
 import {
   effectiveApprovalMode,
   runDeadlineAt,
@@ -76,10 +82,11 @@ import {
   SESSION_CONVERSATION_TOOLS,
   SESSION_RESOURCE_TOOLS,
   SESSION_INTERNAL_TOOLS,
-  isOfficeMetadataDiscovery
+  isMetadataDiscovery
 } from './session-internal-tools.js';
 import { readSessionTaskLineage } from './session-task-lineage.js';
 import { createSessionApprovalPolicy } from './session-tool-waivers.js';
+import { sealedPlanRead } from './session-plan-read.js';
 
 export const ACCOUNT_CAPABILITY_EXECUTOR = 'account:agents';
 
@@ -91,10 +98,6 @@ const interactiveTaskSources: readonly ExecutionPrincipal['source'][] = [
   'peer-device',
   'channel'
 ];
-
-/** Enterprise membership is required by these operations, never by a display label. */
-const isEnterpriseDirectoryCapability = (definition: { id: string }) =>
-  definition.id === 'organization.people.search' || definition.id === 'organization.teams.search';
 
 /** The canonical helpers live with the neutral builtin contracts. */
 export { permissionDigest, permissionSource };
@@ -149,176 +152,14 @@ export const permissionScopeSchema = z.discriminatedUnion('kind', [
   })
 ]);
 export type PermissionScope = z.infer<typeof permissionScopeSchema>;
-export const capabilityDefinitions = [
-  {
-    id: 'external.registered.run',
-    title: '委托已接入的智能体执行任务',
-    description: '将本次会话中明确选定的文本任务提交给已登记的 A2A 或 ACP 智能体。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.codex.reconcile',
-    title: '核对 Codex 任务状态',
-    description: '查询本会话已绑定的外部任务，保留无法确认的结果，不重新执行。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.codex.status',
-    title: '检查 Codex 连接',
-    description: '检查桌面配置的 Codex 连接状态，不启动任务。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.codex.run',
-    title: '委托 Codex 执行任务',
-    description:
-      '向 Codex 发送任务材料并使用其沙箱；不覆盖其全部本地读取权限，可能产生外部模型费用。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.claude-code.status',
-    title: '检查 Claude Code 连接',
-    description: '检查桌面 Claude Code 的安装、配置及支持范围，不启动任务。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.claude-code.run',
-    title: '委托 Claude Code 执行任务',
-    description:
-      '发送明确的任务材料，允许独立任务目录内的读取及配置许可的文件编辑；命令执行关闭，可能产生外部模型费用。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.claude-code.reconcile',
-    title: '检查 Claude Code 未知任务',
-    description: '检查本会话的未知任务记录；不能确认的终态保持未知，不重新执行。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.opencode.status',
-    title: '检查 OpenCode 连接',
-    description: '检查桌面 OpenCode 安装、模型配置与隔离能力，不启动任务。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.opencode.run',
-    title: '委托 OpenCode 执行任务',
-    description: '通过 ACP 发送任务材料，在宿主隔离范围内执行；模型请求可能产生费用。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.opencode.reconcile',
-    title: '检查 OpenCode 未知任务',
-    description: '检查本会话未知任务记录，不把恢复会话当作终态查询，不重新执行。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.zcode.status',
-    title: '检查连接 ZCode',
-    description: '检查安装、模型配置和宿主隔离能力，不启动任务。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.zcode.run',
-    title: '委托执行任务 ZCode',
-    description:
-      '在独立任务目录处理材料、写文件及修改代码；文件变更由 KeeCo 逐次审批，命令与越界访问不开放。模型请求可能产生费用。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.zcode.reconcile',
-    title: '检查未知任务 ZCode',
-    description: '只检查本会话未知任务记录，不重新执行。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.workbuddy.status',
-    title: '检查连接 WorkBuddy',
-    description: '检查安装、模型配置和宿主隔离能力，不启动任务。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.workbuddy.run',
-    title: '委托执行任务 WorkBuddy',
-    description:
-      '通过 A2A 在独立任务目录写文件及修改代码；文件变更由 KeeCo 逐次审批，命令与越界访问不开放。模型请求可能产生费用。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  {
-    id: 'external.workbuddy.reconcile',
-    title: '检查未知任务 WorkBuddy',
-    description: '只检查本会话未知任务记录，不重新执行。',
-    domain: '外部智能体',
-    delegated: false
-  },
-  ...knowledgeCapabilityDefinitions,
-  ...directoryCapabilityDefinitions,
-  {
-    id: 'workspace.files.write',
-    title: '保存工作区文件',
-    description: '在任务绑定的工作区中创建或保存文件，遵守文件访问权限与版本检查。',
-    domain: '文件',
-    delegated: false
-  },
-  {
-    id: 'workspace.files.edit',
-    title: '修改工作区文件',
-    description: '修改任务绑定的工作区文件，遵守文件访问权限与版本检查。',
-    domain: '文件',
-    delegated: false
-  },
-  {
-    id: 'project.process.run',
-    title: '执行项目命令',
-    description: '在任务绑定的项目环境中执行命令，遵守项目沙箱限制。',
-    domain: '命令',
-    delegated: false
-  },
-  {
-    id: 'project.environment.prepare',
-    title: '准备项目依赖',
-    description:
-      '按项目锁文件从公共 npm registry 下载并校验依赖包；不执行安装脚本，不上传项目源码。',
-    domain: '命令',
-    delegated: false
-  }
-] as const;
-export type CapabilityId = (typeof capabilityDefinitions)[number]['id'];
-export function capabilityDefinition(id: string) {
-  return capabilityDefinitions.find((entry) => entry.id === id);
-}
+export { capabilityDefinitions, capabilityDefinition };
+export type { CapabilityId } from '@keeco/plugins/composition/tool-permissions';
 /** Historical system-wide executor key, also used to select all callers in audit views. */
 export const SYSTEM_PERMISSION_KEY = 'system:keeco';
 const RESOURCE_ACCESS_EXECUTOR = 'resource:access';
-function permissionExecutorForAgent(capability: string) {
-  const provider = /^external\.([^.]+)\./.exec(capability)?.[1];
-  return provider && externalAgentProviderSchema.safeParse(provider).success ? provider : undefined;
-}
-
-function hasResourceAccessSetting(capability: string) {
-  if (capability === 'computer.open') return true;
-  const provider = permissionExecutorForAgent(capability);
-  return !!provider && capability === `external.${provider}.run`;
-}
-
 export function permissionExecutor(run: RunRecord, capability?: string): string {
-  const external = permissionExecutorForAgent(capability ?? '');
-  if (external) return 'external:' + external;
+  const executor = toolResourceAccess(capability ?? '')?.executor;
+  if (executor) return executor.key;
   if (run.binding?.agentDebug)
     return `debug:${run.binding.agentDebug.agentId}:${run.binding.agentDebug.behaviorDigest}`;
   if (run.binding?.agent)
@@ -333,7 +174,7 @@ function scopedTaskCapability(offer: PermissionOffer): string | undefined {
 }
 
 export function taskGrantCapability(offer: PermissionOffer): string {
-  if (offer.scope.kind === 'resources' && offer.scope.officeTask) return 'office.create';
+  if (offer.scope.kind === 'resources' && offer.scope.officeTask) return documentTaskPolicy().grant;
   return scopedTaskCapability(offer) ?? offer.capability;
 }
 
@@ -713,6 +554,7 @@ export class CapabilityPermissions {
     // Connector preparation and dispatch authorize the account and operation.
     // The shared approval policy still checks the operation's effect.
     if (parseConnectorCapability(capability)) return true;
+    const resource = toolResourceAccess(capability);
     const definition = this.definition(capability, run);
     const operation = definition && 'operation' in definition ? definition.operation : undefined;
     const pin = run?.binding?.tools.find(
@@ -726,11 +568,8 @@ export class CapabilityPermissions {
       pin?.cordis ||
       this.applicationPolicyKey(capability) ||
       (this.managedPool && this.managed?.isWebApplicationTool?.(capability)) ||
-      (this.managedPool &&
-        ['computer.open', 'computer.observe', 'computer.act', 'computer.close'].includes(
-          capability
-        )) ||
-      permissionExecutorForAgent(capability) ||
+      (this.managedPool && resource?.managedTools?.includes(capability)) ||
+      resource?.executor ||
       definition?.instances?.length ||
       (definition &&
         'provider' in definition &&
@@ -894,7 +733,7 @@ export class CapabilityPermissions {
     );
     const relevant = definition.delegated
       ? context.contexts.filter(
-          (c) => !isEnterpriseDirectoryCapability(definition) || c.kind !== 'personal'
+          (c) => !requiresEnterpriseMembership(definition.id) || c.kind !== 'personal'
         )
       : context.contexts.filter((c) => c.tenantId === principal.tenantId);
     if (!relevant.length || relevant.some((c) => c.requiresConfirmation))
@@ -1046,7 +885,7 @@ export class CapabilityPermissions {
   }
 
   async declareApplicationCall(
-    reference: import('@keeco/contracts').NativeToolPreparationReference | undefined,
+    reference: import('@keeco/contracts').NativeToolPreparationReference | 'plan-read' | undefined,
     run: RunRecord,
     capability: string,
     args: Record<string, unknown>,
@@ -1055,6 +894,16 @@ export class CapabilityPermissions {
     if (retiredApplicationCall(capability, run)) throw new Error('retired_application_binding');
     if (!this.isApplicationCapability(capability)) return;
     const definition = this.definition(capability, run);
+    // The ledger call of a sealed plan read already holds its exact arguments.
+    if (
+      this.applications &&
+      definition &&
+      'sideEffect' in definition &&
+      definition.sideEffect === 'none' &&
+      (reference === 'plan-read' || sealedPlanRead(run, capability))
+    )
+      return;
+    if (reference === 'plan-read') throw new Error('session_plan_operation_unsupported');
     if (
       !this.applications &&
       reference &&
@@ -1293,12 +1142,13 @@ export class CapabilityPermissions {
     if (
       !operation ||
       operation === 'create' ||
+      operation === 'open' ||
       !['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') ||
       !evidence
     )
       return false;
     const documentId = officeArguments(args).documentId;
-    if (operation !== 'open' && typeof documentId !== 'string') return false;
+    if (typeof documentId !== 'string') return false;
     const lineage = await evidence.lineage(run),
       executor = permissionExecutor(run, capability);
     if (
@@ -1322,37 +1172,7 @@ export class CapabilityPermissions {
           continue;
         const current = await this.officeTaskActions(run, format, scope.version);
         if (!current || permissionDigest(current) !== permissionDigest(scope.actions)) continue;
-        const target =
-          operation === 'open'
-            ? await evidence.importedDocument(grant, run, officeArguments(args).attachmentId)
-            : documentId;
-        if (typeof target !== 'string') continue;
-        if (operation === 'open' && completion) {
-          const value = completion.result.value ?? completion.result;
-          const result =
-            value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-          const head = await evidence.documentHead(run, target);
-          if (
-            completion.runId !== run.id ||
-            completion.capability !== capability ||
-            !head ||
-            result.documentId !== target ||
-            result.format !== format ||
-            result.version !== head.version ||
-            typeof result.digest !== 'string' ||
-            result.digest.replace(/^sha256:/, '') !== head.digest.replace(/^sha256:/, '')
-          )
-            continue;
-        }
-        if (
-          await evidence.documentCovered(
-            grant,
-            lineage,
-            target,
-            operation === 'open' ? undefined : completion
-          )
-        )
-          return true;
+        if (await evidence.documentCovered(grant, lineage, documentId, completion)) return true;
       }
     return false;
   }
@@ -1361,7 +1181,7 @@ export class CapabilityPermissions {
     const principal = run.input.principal;
     if (!principal) return null;
     const ids = [
-      ...officeTaskOperations(format, version).map((operation) => `office.${operation}`),
+      ...officeTaskOperations(format, version).map(documentTaskPolicy().action),
       ...OFFICE_TASK_ENVELOPES.filter((id) => this.definition(id, run)?.registered)
     ];
     await this.refreshAvailability(ids);
@@ -1507,7 +1327,7 @@ export class CapabilityPermissions {
       )
       .map((tool) => ({
         ...tool,
-        delegated: workManagementIds.has(tool.id),
+        delegated: delegatesTool(tool.id),
         ...capabilityDefinition(tool.id)
       }));
   }
@@ -1541,7 +1361,7 @@ export class CapabilityPermissions {
             current.contexts.some(
               (c) =>
                 (!d.tenantId || d.tenantId === c.tenantId) &&
-                (!isEnterpriseDirectoryCapability(d) || c.kind !== 'personal')
+                (!requiresEnterpriseMembership(d.id) || c.kind !== 'personal')
             ),
           enabled:
             current.enabled &&
@@ -1551,14 +1371,14 @@ export class CapabilityPermissions {
               (c) =>
                 c.canRemember &&
                 current.authorizationScope?.contextIds.includes(c.id) &&
-                (!isEnterpriseDirectoryCapability(d) || c.kind !== 'personal') &&
+                (!requiresEnterpriseMembership(d.id) || c.kind !== 'personal') &&
                 (!d.tenantId || d.tenantId === c.tenantId)
             ),
           canAuthorize: false,
           authorizationContextIds: current.authorizationScope?.contextIds ?? [],
           settingsRevision: current.settingsRevision,
           contexts: current.contexts.filter(
-            (c) => !isEnterpriseDirectoryCapability(d) || c.kind !== 'personal'
+            (c) => !requiresEnterpriseMembership(d.id) || c.kind !== 'personal'
           )
         };
       });
@@ -1626,9 +1446,9 @@ export class CapabilityPermissions {
     if (!run.input.sessionContext?.sessionId || !run.binding) return false;
     if (!SESSION_CONVERSATION_TOOLS.has(id) && !SESSION_RESOURCE_TOOLS.has(id)) return false;
     const candidates = run.binding.catalogCandidates;
-    if (id === 'catalog.consult' && !candidates?.length) return false;
+    if (id === catalogConsultant && !candidates?.length) return false;
     if (
-      id === 'skill.read' &&
+      id === skillReader &&
       !run.binding.skills?.length &&
       !candidates?.some((c) => c.kind === 'skill')
     )
@@ -2028,26 +1848,23 @@ export class CapabilityPermissions {
       offer.confirmationRequired = true;
     }
     await this.folderReadScope(run, offer);
-    if (capability === 'catalog.consult' && !this.consultationScope(run, offer, args)) return null;
+    if (capability === catalogConsultant && !this.consultationScope(run, offer, args)) return null;
     const scopedCapability = scopedTaskCapability(offer);
     if (scopedCapability && (await this.refusedFor(run, offer, scopedCapability))) return null;
     if (
       offer?.scope.kind === 'resources' &&
       !offer.requiresConfirmation &&
-      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') &&
-      (capability === 'office.render' || capability === 'office.use') &&
-      (capability !== 'office.use' || args.operation === 'render')
+      ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '')
     ) {
       try {
-        const preview = parseInvocation('render', JSON.stringify(officeArguments(args))).args;
-        if (preview.theme && !preview.documentId) {
+        const preview = documentTaskPreview(capability, args, officeArguments(args));
+        if (preview) {
           offer.scope.officeThemePreview = true;
           offer.taskScope = {
-            title: '浏览 Office 主题',
+            title: preview.title,
             expiresAt: new Date(run.createdAt.getTime() + 24 * 60 * 60 * 1000).toISOString()
           };
-          offer.scopeLabel =
-            '本次执行中预览主题封面；不含读取或修改已有文档、保存模板或修改默认主题。';
+          offer.scopeLabel = preview.label;
           offer.canAllowTask = true;
         }
       } catch {
@@ -2090,7 +1907,7 @@ export class CapabilityPermissions {
         const title =
           head?.title ??
           attachment?.title ??
-          (typeof inner.title === 'string' ? inner.title : '新建文档');
+          (typeof inner.title === 'string' ? inner.title : documentTaskPolicy().defaultTitle);
         offer.scope.officeTask = {
           version: 2,
           format,
@@ -2110,13 +1927,9 @@ export class CapabilityPermissions {
           ...(attachment ? { attachment: { id: attachment.id, digest: attachment.digest } } : {})
         };
         offer.taskScope = { title, expiresAt };
-        const resource = head
-          ? '这份文档'
-          : attachment
-            ? '此附件导入后的文档'
-            : '本任务新建的 1 份文档';
-        offer.scopeLabel =
-          resource + '：编辑、检查、预览和生成会话内下载文件；不含发送、共享或覆盖外部文件。';
+        offer.scopeLabel = documentTaskPolicy().scopeLabel(
+          head ? 'existing' : attachment ? 'attachment' : 'new'
+        );
         offer.canAllowTask = !offer.requiresConfirmation;
       }
     }
@@ -2149,7 +1962,7 @@ export class CapabilityPermissions {
     const offer = this.offerFromContext(run, capability, args, context);
     if (offer) {
       await this.folderReadScope(run, offer);
-      if (capability === 'catalog.consult') this.consultationScope(run, offer, args);
+      if (capability === catalogConsultant) this.consultationScope(run, offer, args);
       const scopedCapability = scopedTaskCapability(offer);
       if (scopedCapability && (await this.refusedFor(run, offer, scopedCapability)))
         return {
@@ -2257,7 +2070,7 @@ export class CapabilityPermissions {
     const providerEnabled = this.usesProviderAvailability(capability, run);
     const relevant = definition.delegated
       ? contexts.filter(
-          (c) => !isEnterpriseDirectoryCapability(definition) || c.kind !== 'personal'
+          (c) => !requiresEnterpriseMembership(definition.id) || c.kind !== 'personal'
         )
       : contexts.filter((c) => c.tenantId === run.tenantId);
     if (!relevant.length) return null;
@@ -2265,7 +2078,7 @@ export class CapabilityPermissions {
     const network = 'effects' in definition ? definition.effects?.network : undefined;
     const requiresConfirmation =
       relevant.some((context) => context.requiresConfirmation) ||
-      (network !== undefined && executionPolicy.confirmsNetwork(args[network]));
+      (network !== undefined && toolApprovalPolicy().confirmsNetwork(args[network]));
     const sideEffect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
     const sessionId = run.input.sessionContext?.sessionId ?? run.id;
     if (!definition.delegated && !sessionId) return null;
@@ -2293,7 +2106,11 @@ export class CapabilityPermissions {
       confirmationRequired:
         requiresConfirmation ||
         (!this.isSessionInternal(definition, args) &&
-          modeRequiresToolApproval(approvalMode, sideEffect, this.registeredTool(definition)))
+          toolApprovalPolicy().modeRequiresToolApproval(
+            approvalMode,
+            sideEffect,
+            this.registeredTool(definition)
+          ))
     };
   }
 
@@ -2310,18 +2127,18 @@ export class CapabilityPermissions {
     return (
       !this.isApplicationCapability(definition.id) &&
       definition.id === definition.capability &&
-      (SESSION_INTERNAL_TOOLS.has(definition.id) || isOfficeMetadataDiscovery(definition.id, args))
+      (SESSION_INTERNAL_TOOLS.has(definition.id) || isMetadataDiscovery(definition.id, args))
     );
   }
 
   async executors(source: IdentityAuthentication) {
     const { contexts } = await this.identity(source);
-    const external = externalAgentProviderSchema.options
-      .filter((provider) => this.definition('external.' + provider + '.run')?.registered)
-      .map((provider) => ({ key: 'external:' + provider, name: externalAgentNames[provider] }));
+    const contributed = toolPermissionExecutors
+      .filter(({ setting }) => this.definition(setting)?.registered)
+      .map(({ executor }) => ({ ...executor }));
     return [
       { key: 'builtin:assistant', name: 'KeeCo 内置助手' },
-      ...external,
+      ...contributed,
       ...(await this.recordStore.executors(contexts.map((c) => c.tenantId)))
     ];
   }
@@ -2429,16 +2246,9 @@ export class CapabilityPermissions {
             (tool) => tool.capability === definition.capability && !!tool.connector
           ) ?? false
         );
-      const external = permissionExecutorForAgent(offer.capability);
-      if (external) {
-        const parent = await this.resourceAccessSetting(source, `external.${external}.run`);
-        return (
-          parent.enabled &&
-          scopeIds.every((id) => !!id && parent.authorizationScope?.contextIds.includes(id))
-        );
-      }
-      if (this.managedPool && offer.capability.startsWith('computer.')) {
-        const parent = await this.resourceAccessSetting(source, 'computer.open');
+      const resource = toolResourceAccess(offer.capability);
+      if (resource && (resource.executor || this.managedPool)) {
+        const parent = await this.resourceAccessSetting(source, resource.setting);
         return (
           parent.enabled &&
           scopeIds.every((id) => !!id && parent.authorizationScope?.contextIds.includes(id))
@@ -2558,20 +2368,19 @@ export class CapabilityPermissions {
     run: RunRecord,
     capability: string,
     mode: import('@keeco/contracts').ToolApprovalMode
-  ) {
-    const fragment = run.binding?.graph?.fragment;
+  ): Promise<boolean> {
     const session = run.input.sessionContext;
-    // Session plan admission seals these read-only operations under the live parent.
-    if (
-      (capability === 'session.resource.read' || capability === 'session.member.result') &&
-      fragment?.version === 'session-fragment/v1' &&
-      fragment.parentRunId === (run.parentRunId ?? session?.parentRunId) &&
-      session?.sessionId
-    ) {
+    // Session plan admission seals its read-only operations under the live parent.
+    if (sealedPlanRead(run, capability) && session?.sessionId) {
+      const definition = this.definition(capability, run);
+      const { parentRunId } = run.binding!.graph!.fragment!;
       const parent = this.storage
-        ? await this.storage.getRun(fragment.parentRunId)
-        : await this.managed!.runs(this.pool).getRun(fragment.parentRunId);
+        ? await this.storage.getRun(parentRunId)
+        : await this.managed!.runs(this.pool).getRun(parentRunId);
       return (
+        !!definition &&
+        'sideEffect' in definition &&
+        definition.sideEffect === 'none' &&
         !!parent &&
         parent.status === 'running' &&
         !parent.barrier.active &&
@@ -2580,7 +2389,14 @@ export class CapabilityPermissions {
         parent.input.principal?.subject.id === run.input.principal?.subject.id &&
         parent.input.sessionContext?.sessionId === session.sessionId &&
         (mode === 'always_ask' || effectiveApprovalMode(parent) !== 'always_ask') &&
-        parent.binding?.tools.some((tool) => tool.capability === 'agent.executePlan') === true
+        !!planExecutor &&
+        [planExecutor, capability].every((id) =>
+          parent.binding?.tools.some((tool) => tool.capability === id)
+        ) &&
+        // A plan reads nothing its parent could not read without asking.
+        (parent.input.principal?.source !== 'automation' ||
+          isSessionTool(capability) ||
+          (await this.automationHasCurrentAuthority(parent, capability, mode)))
       );
     }
     return (
@@ -2632,20 +2448,10 @@ export class CapabilityPermissions {
     // facts. The model cannot supply them in a tool argument or approval mode.
     const consent = await this.recordStore.automationConsent?.(run);
     if (!consent || !run.binding) return false;
-    const input = consent.input as {
-      permission?: string;
-      researchConsent?: { htmlReports?: boolean };
-    } | null;
     const prepared = consent.prepared as { binding?: { closureDigest?: string } } | null;
     return (
-      input?.permission === 'scoped_research' &&
-      !!input.researchConsent &&
       prepared?.binding?.closureDigest === run.binding.closureDigest &&
-      run.binding.tools.every((tool) =>
-        ['research.fetch', 'report.html'].includes(tool.capability)
-      ) &&
-      (capability === 'research.fetch' ||
-        (capability === 'report.html' && input.researchConsent.htmlReports === true))
+      automationConsentAllows(consent.input, capability, run.binding.tools)
     );
   }
 
@@ -2754,18 +2560,7 @@ export class CapabilityPermissions {
     )
       throw new Error('application_call_declaration_required');
     const completion =
-      trustedResult &&
-      callId &&
-      [
-        'open',
-        'startgeneration',
-        'updateoutline',
-        'generatepage',
-        'transact',
-        'compose',
-        'undo',
-        'redo'
-      ].includes(officeTaskOperation(capability, args) ?? '')
+      trustedResult && callId && changesTaskDocument(officeTaskOperation(capability, args))
         ? { runId: run.id, callId, capability, result: trustedResult }
         : undefined;
     const confirmation = await this.dispatchConfirmation(
@@ -2828,16 +2623,14 @@ export class CapabilityPermissions {
       capabilityId: offer.capability,
       arguments: args
     });
-    const rule = toolPermissionRule({
+    return toolApprovalPolicy().dispatchConfirmation({
       mode,
       sideEffect,
       tool,
       mandatory: waiver === 'confirmation-required',
-      sessionOwned: waiver === 'session-owned' || isOfficeMetadataDiscovery(offer.capability, args),
+      sessionOwned: waiver === 'session-owned' || isMetadataDiscovery(offer.capability, args),
       taskCoversOperation: await this.taskCoversOperation(run, offer, args, completion)
     });
-    if (rule === 'mandatory') return 'mandatory';
-    return rule === 'ask' || rule === 'review' ? 'operation' : null;
   }
 
   private async originalOfficeTaskDecision(
@@ -2866,16 +2659,7 @@ export class CapabilityPermissions {
             grant,
             await evidence.lineage(run),
             scope.document.documentId,
-            trustedResult &&
-              [
-                'transact',
-                'compose',
-                'undo',
-                'redo',
-                'startgeneration',
-                'updateoutline',
-                'generatepage'
-              ].includes(officeTaskOperation(capability, args) ?? '')
+            trustedResult && changesTaskDocument(officeTaskOperation(capability, args))
               ? { runId: run.id, callId, capability, result: trustedResult }
               : undefined
           ))
@@ -2973,8 +2757,7 @@ export function enterpriseCapabilityProvided(
   if (definition.instances)
     return definition.instances.some((instance) => enterpriseTenants.has(instance.scope.tenantId));
   if (definition.tenantId) return enterpriseTenants.has(definition.tenantId);
-  // Personal contacts share the directory label but are not enterprise-provided resources.
-  return isEnterpriseDirectoryCapability(definition) && enterpriseTenants.size > 0;
+  return requiresEnterpriseMembership(definition.id) && enterpriseTenants.size > 0;
 }
 
 /**

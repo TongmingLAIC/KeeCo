@@ -3,14 +3,12 @@ import { z } from 'zod';
 import {
   keecoCreationKinds,
   keecoCreationEdits,
-  type KeeCoCreationCandidate,
-  type KeeCoCreationKind,
-  type KeeCoCreationSource
+  type KeeCoCreationCandidate
 } from '@keeco/contracts';
 import type { BuiltinToolContribution } from '../types.js';
 import { ownBuiltinTools } from '../owned-tools.js';
+import { creationOperations } from './portable/capabilities/authoring.operations.js';
 
-type Actor = { tenantId: string; userId: string; ownerId: string };
 const kind = z.enum(keecoCreationKinds);
 const uuid = z.uuid();
 const catalogInput = z.strictObject({
@@ -43,36 +41,14 @@ const summary = (candidate: KeeCoCreationCandidate | null) =>
 /** Private authoring only. Actor, session, request identity and lifecycle are host-owned. */
 export function ownKeeCoCreationTools(
   ctx: Context,
-  options: {
-    actor(
-      run: Parameters<BuiltinToolContribution['run']>[1]
-    ): Promise<Actor & { sessionId: string }>;
-    service: {
-      current(actor: Actor, sessionId: string): Promise<KeeCoCreationCandidate | null>;
-      sources(
-        actor: Actor,
-        sessionId: string,
-        kind: KeeCoCreationKind
-      ): Promise<KeeCoCreationSource[]>;
-      importSource(
-        actor: Actor,
-        sessionId: string,
-        value: unknown
-      ): Promise<KeeCoCreationCandidate>;
-      generate(
-        actor: Actor,
-        sessionId: string,
-        value: unknown,
-        signal?: AbortSignal
-      ): Promise<KeeCoCreationCandidate>;
-    };
-  }
+  options: Parameters<import('../../composition/slots/authoring.workspace.js').CreationTools>[1]
 ) {
   const tools: BuiltinToolContribution[] = [
     {
       id: 'creation.catalog',
       sideEffect: 'none',
-      display: { provider: 'KeeCo 创作', operation: '了解创作能力' },
+      parallelRead: true,
+      display: { provider: 'KeeCo 创作', ...creationOperations['creation.catalog'] },
       description:
         '发现 KeeCo Creation 的创作流程及当前候选。指定 kind 时分页列出可改进的已有资源，可按 query 搜索标题或真实资源 ID。',
       schema: catalogInput,
@@ -112,7 +88,7 @@ export function ownKeeCoCreationTools(
     {
       id: 'creation.edit',
       sideEffect: 'idempotent',
-      display: { provider: 'KeeCo 创作', operation: '修改候选原文' },
+      display: { provider: 'KeeCo 创作', ...creationOperations['creation.edit'] },
       description:
         '对当前待审阅候选或已发布基线执行精确文本替换。先读取真实原文，每个 find 必须在对应文件中唯一匹配。自动递增根版本并校验，保存待审阅候选，不启动生成模型。',
       schema: z.strictObject({
@@ -137,7 +113,8 @@ export function ownKeeCoCreationTools(
     {
       id: 'creation.read',
       sideEffect: 'none',
-      display: { provider: 'KeeCo 创作', operation: '查看创作候选' },
+      parallelRead: true,
+      display: { provider: 'KeeCo 创作', ...creationOperations['creation.read'] },
       description: '读取当前会话候选概要；指定文件路径按字符范围读取真实内容，以便审阅或继续修改。',
       schema: z.strictObject({
         path: z.string().min(1).max(512).optional(),
@@ -169,7 +146,7 @@ export function ownKeeCoCreationTools(
     {
       id: 'creation.import',
       sideEffect: 'idempotent',
-      display: { provider: 'KeeCo 创作', operation: '选择改进基线' },
+      display: { provider: 'KeeCo 创作', ...creationOperations['creation.import'] },
       description:
         '把 creation.catalog 返回的真实资源版本作为改进基线。不会改动或发布原资源。返回 baseId，用于 creation.generate。',
       schema: z.strictObject({ kind, resourceId: z.string().min(1).max(256), revisionId: uuid }),
@@ -183,7 +160,7 @@ export function ownKeeCoCreationTools(
       id: 'creation.generate',
       sideEffect: 'idempotent',
       executionTimeoutMs: 600_000,
-      display: { provider: 'KeeCo 创作', operation: '生成创作候选' },
+      display: { provider: 'KeeCo 创作', ...creationOperations['creation.generate'] },
       description:
         '根据原始业务需求创建或改进 Skill、Agent、Plugin、Workflow，保存结构已校验的会话候选。这个操作会调用生成模型。只有明确原文替换时使用 creation.edit。',
       schema: z.strictObject({

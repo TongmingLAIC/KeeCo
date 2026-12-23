@@ -15,7 +15,6 @@ import { SqliteDocumentStore, createDocumentContentStore } from '@keeco/document
 import { resolvePersonalDataRoot } from '@keeco/storage';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createSessionToolApprovalPolicy } from '@keeco/execution-plane';
-import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 import { sqliteEngine } from '@keeco/storage/driver';
 
@@ -383,7 +382,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     }
     const policy = createSessionToolApprovalPolicy({
       runs: host.runs!.store,
-      officeUse: officeUseAuthorizer(sqliteEngine(host.runtime.context.sqliteDatabase))
+      engine: sqliteEngine(host.runtime.context.sqliteDatabase)
     });
     const waiver = {
       runId: run!.id,
@@ -512,6 +511,9 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     expect(referenceRun?.status, JSON.stringify(referenceRun?.failure)).toBe('succeeded');
     expect(referenceRun?.id).not.toBe(run!.id);
     expect(JSON.stringify(referenceRun?.input)).toContain(resourceId);
+    expect(requests.at(-1)?.tools?.map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining(['session_resource_read', 'office_inspect', 'office_transact'])
+    );
     await host.close();
     host = await startPersonalLocal(config, options);
     const reopened = hostDocuments(host.runtime.context.sqliteDatabase);

@@ -5,7 +5,7 @@ import {
   WorkflowInstallationService,
   type AgentPlatformStore,
   type WorkflowInstallationActor
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 
 /** Account proof owns the installation. The existing resource-actor adapter
  * selects a live member for the target; neither a member ID nor a client field

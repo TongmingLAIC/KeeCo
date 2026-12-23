@@ -10,7 +10,7 @@ import {
   type ToolCapability
 } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
-import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace } from '@keeco/plugins/composition/tool-namespace';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 
 /** Host-registered session tools with the same durable dispatch fence as desktop tools. */

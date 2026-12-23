@@ -6,15 +6,19 @@ import {
   repositoryCloneRecoverSchema,
   projectIdSchema
 } from '@keeco/contracts';
-import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
-import { ProjectError, type ProjectActor } from '@keeco/plugins/sessions';
-import type { LocalRepositoryClones } from '@keeco/plugins/project-files';
+import {
+  ConnectionError,
+  ConnectorInvokeError,
+  type ConnectionOperations
+} from '@keeco/connections';
+import { ProjectError, type ProjectActor } from '@keeco/session';
+import type { LocalRepositoryClones } from '@keeco/plugins/composition/libraries/workspace/repositories';
 import { z } from 'zod';
 
 /** Mounted only with an actual host owner; the host chooses the destination contract. */
 export function registerRepositoryCloneRoutes(
   app: FastifyInstance,
-  connections: ConnectionsService,
+  connections: ConnectionOperations,
   clones: Pick<LocalRepositoryClones, 'list' | 'get' | 'cancel'> &
     Partial<Pick<LocalRepositoryClones, 'reviewRecovery' | 'recover'>>,
   mode: 'local' | 'project' = 'local'

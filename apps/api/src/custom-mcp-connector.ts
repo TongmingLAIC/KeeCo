@@ -6,14 +6,19 @@ import {
   toStandardPackageSupply
 } from '@keeco/imports';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { configureLinkeeMemPlugin } from '@keeco/plugins/memory/host/offer';
-import { linkeeMemConnection } from '@keeco/plugins/memory/public';
+import providers, { type McpPreset } from '@keeco/plugins/composition/bindings/mcp.presets';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
+const presets: readonly McpPreset[] = providers;
+if (new Set(presets.map((item) => item.integration)).size !== presets.length)
+  throw new Error('Duplicate MCP preset');
 export const customMcpSchema = mcpRegistrationDocumentSchema.extend({
   idempotencyKey: z.string().min(1).max(160),
-  integration: z.literal(linkeeMemConnection.serverName).optional(),
+  integration: z
+    .string()
+    .refine((value) => presets.some((item) => item.integration === value))
+    .optional(),
   includeSkill: z.literal(true).optional()
 });
 
@@ -87,23 +92,26 @@ export function customMcpSupply(
   const [name, first] = rows[0]!;
   if (first.type === 'sse')
     throw new StandardPluginError('invalid_package', 'Expected Streamable HTTP or stdio');
-  const library =
-    input.integration === linkeeMemConnection.serverName ||
-    /^linkeemem(?:-enterprise)?$/i.test(name);
+  const matches = presets.filter((item) =>
+    input.integration ? input.integration === item.integration : item.recognizes(name)
+  );
+  if (matches.length > 1) throw new StandardPluginError('invalid_package', 'Ambiguous MCP preset');
+  const preset = matches[0];
+  const library = !!preset;
   if (library && (!('url' in first) || new URL(first.url).search))
-    throw new StandardPluginError('invalid_package', 'Expected one LinkeeMem HTTP endpoint');
+    throw new StandardPluginError('invalid_package', 'Expected one preset HTTP endpoint');
   if (input.includeSkill) {
     if (!library || !('url' in first) || documentDigest)
       throw new StandardPluginError('invalid_package', 'A Skill requires a plugin preset');
     return {
-      supply: configureLinkeeMemPlugin(packageKey, name, first.url),
+      supply: preset.configure(packageKey, name, first.url),
       packageKey,
       name,
       library
     };
   }
   const mcpServers = {
-    [library ? linkeeMemConnection.serverName : 'service']: connectionConfig(first)
+    [preset?.integration ?? 'service']: connectionConfig(first)
   };
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
@@ -116,7 +124,7 @@ export function customMcpSupply(
             name: packageKey,
             version: '1.0.0',
             description: name,
-            ...(library ? { keywords: ['LinkeeMem'] } : {}),
+            ...(library ? { keywords: [preset.keyword] } : {}),
             ...(library || documentDigest
               ? {
                   extensions: {

@@ -8,7 +8,7 @@ import {
   directoryQuery,
   facetsQuery,
   type LinkeeCommunity
-} from '@keeco/plugins/linkee-community';
+} from '@keeco/plugins/composition/libraries/community/client';
 
 export type CommunityAccess = { actor: StandardActor; service: LinkeeCommunity };
 export type ResolveCommunity = (

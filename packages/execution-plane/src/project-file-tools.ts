@@ -6,13 +6,13 @@ import {
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
-} from '@keeco/plugins/projects';
+} from '@keeco/session/portable';
 import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
 import type {
   FileDefinitionQuery,
   ProjectFileToolsPort,
   ProjectFileCall
-} from '@keeco/plugins/workspace-files';
+} from '@keeco/plugins/composition/libraries/workspace/files';
 import {
   listProjectFilePaths,
   ProjectError,

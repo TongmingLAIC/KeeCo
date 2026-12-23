@@ -1,5 +1,10 @@
 import './node-platform.js';
 export {
+  OFFICE_EDIT_SUMMARY_BYTE_LIMIT,
+  OFFICE_EDIT_SUMMARY_DOCUMENT_LIMIT
+} from './collaboration-summary.js';
+export { summarizeOfficeHumanEdits, isCollaborativeOfficeFormat } from './collaboration.js';
+export {
   OfficeService,
   OFFICE_PUBLICATION_WINDOW_MS,
   withThemeVariants,
@@ -7,6 +12,7 @@ export {
   OPERATIONS,
   isMutation,
   type OfficeServiceOptions,
+  type OfficeCollaborationVersion,
   type OfficeInvocationContext,
   type InstallationAuthorizer,
   type InstallationAuthorizationRequest,

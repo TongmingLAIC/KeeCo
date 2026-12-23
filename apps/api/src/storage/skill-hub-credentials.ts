@@ -1,6 +1,5 @@
 import type { StorageEngine } from '@keeco/storage';
 import type { SecretsBox } from '@keeco/secrets';
-import { SkillHubError } from '@keeco/plugins/skills';
 type Secrets = Pick<SecretsBox, 'encrypt' | 'decrypt'>;
 
 async function sealedCredential(engine: StorageEngine, tenantId: string, sourceKey: string) {
@@ -51,17 +50,16 @@ export function createSkillHubCredentialWriter(engine: StorageEngine, secretsBox
 export function createSkillHubCredentialReader(
   engine: StorageEngine,
   secretsBox: Secrets | null,
-  tenantId: string
+  tenantId: string,
+  unavailable: (message: string) => Error = (message) =>
+    Object.assign(new Error(message), { code: 'hub_credential_unavailable' })
 ) {
   return {
     resolveApiKey: async (sourceKey: string) => {
       const sealed = await sealedCredential(engine, tenantId, sourceKey);
       if (sealed === null) return null;
       if (!secretsBox)
-        throw new SkillHubError(
-          'hub_credential_unavailable',
-          'A hub credential exists but the secrets master key is not configured.'
-        );
+        throw unavailable('A hub credential exists but the secrets master key is not configured.');
       return secretsBox.decrypt(sealed);
     }
   };

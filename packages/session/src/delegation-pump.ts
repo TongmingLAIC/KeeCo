@@ -38,6 +38,7 @@ export interface DelegationPassResult {
 
 export class SessionDelegationPump {
   private afterSessionId: string | undefined;
+  private active: Promise<DelegationPassResult> | undefined;
   private readonly delegations: SessionDelegation;
   private readonly store: SessionDelegationStore;
   private readonly workspaceId: string;
@@ -52,28 +53,57 @@ export class SessionDelegationPump {
     this.onError = options.onError ?? (() => undefined);
   }
 
-  /** One pass: scan, wake pending joins, recover dispatched children. */
-  async pump(): Promise<DelegationPassResult> {
-    await this.delegations.recoverQuestionAnswers(this.limit, this.onError);
-    let targets = await this.store.scanSessionsWithActiveDelegations(
-      this.limit,
-      this.afterSessionId
-    );
-    if (!targets.length && this.afterSessionId !== undefined)
-      targets = await this.store.scanSessionsWithActiveDelegations(this.limit);
-    this.afterSessionId = targets.at(-1)?.sessionId;
-    const collected: {
-      sessionId: string;
-      results: { delegationId: string; outcome: string; status?: string }[];
-    }[] = [];
-    for (const target of targets) {
-      const scope = { tenantId: target.tenantId, workspaceId: this.workspaceId };
+  pump(): Promise<DelegationPassResult> {
+    this.active ??= this.runPass().finally(() => {
+      this.active = undefined;
+    });
+    return this.active;
+  }
+
+  private async runPass(): Promise<DelegationPassResult> {
+    let observerFailed = false;
+    const report = (sessionId: string, code: string) => {
       try {
-        await this.delegations.dispatchPending({ tenantId: target.tenantId }, target.sessionId);
-        const recovered = await this.delegations.recoverPending(scope, target.sessionId);
+        this.onError(sessionId, new Error(code));
+      } catch {
+        observerFailed = true;
+      }
+    };
+    let questionScanFailed = false;
+    try {
+      await this.delegations.recoverQuestionAnswers(this.limit, (id) =>
+        report(id, 'delegation_answer_recovery_failed')
+      );
+    } catch {
+      questionScanFailed = true;
+    }
+    const scan = async (after?: string) => {
+      try {
+        return await this.store.scanSessionsWithActiveDelegations(this.limit, after);
+      } catch {
+        throw new Error('delegation_session_scan_failed');
+      }
+    };
+    let targets = await scan(this.afterSessionId);
+    if (!targets.length && this.afterSessionId !== undefined) targets = await scan();
+    this.afterSessionId = targets.at(-1)?.sessionId;
+    const collected: DelegationPassResult['outcomes'][number][] = [];
+    for (const { tenantId, sessionId } of targets) {
+      const dispatchFailed = () => report(sessionId, 'delegation_dispatch_failed');
+      try {
+        await this.delegations.dispatchPending({ tenantId }, sessionId, dispatchFailed);
+      } catch {
+        dispatchFailed();
+      }
+      try {
+        const recovered = await this.delegations.recoverPending(
+          { tenantId, workspaceId: this.workspaceId },
+          sessionId,
+          () => report(sessionId, 'delegation_child_recovery_failed')
+        );
         if (recovered.length > 0) {
           collected.push({
-            sessionId: target.sessionId,
+            sessionId,
             results: recovered.map((entry) => ({
               delegationId: entry.delegationId,
               outcome: entry.outcome,
@@ -81,11 +111,12 @@ export class SessionDelegationPump {
             }))
           });
         }
-      } catch (error) {
-        // Durable facts are untouched; the next pass retries this session.
-        this.onError(target.sessionId, error);
+      } catch {
+        report(sessionId, 'delegation_recovery_failed');
       }
     }
+    if (questionScanFailed) throw new Error('delegation_question_scan_failed');
+    if (observerFailed) throw new Error('delegation_recovery_observer_failed');
     return { scanned: targets.length, outcomes: collected };
   }
 }

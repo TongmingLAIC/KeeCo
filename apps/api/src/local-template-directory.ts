@@ -7,7 +7,10 @@ import {
   type OfficeTemplateFormat,
   type OfficeTemplateKind
 } from '@keeco/office';
-import type { OfficeTemplateCatalog, TemplateBlobPort } from '@keeco/plugins/documents';
+import type {
+  OfficeTemplateCatalog,
+  TemplateBlobPort
+} from '@keeco/plugins/composition/libraries/documents/runtime';
 import type { LocalActor } from './app-core.js';
 import { mountResourceDirectory, resourceFileName } from './local-resource-directory.js';
 

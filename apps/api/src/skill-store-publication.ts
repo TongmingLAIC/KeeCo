@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
-import { SkillError, type SkillService } from '@keeco/plugins/skills';
-import type { PluginResourceServices, SkillPublicationSource } from '@keeco/plugins/composition';
+import { SkillError, type SkillService } from '@keeco/skills';
+import type { PluginResourceServices } from '@keeco/plugins/composition';
+import type { SkillPublicationSource } from '@keeco/plugins/composition/libraries/publication/skill';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { sameOrigin } from './management-credentials.js';

@@ -127,3 +127,4 @@ export type {
 } from './installation-configuration-service.js';
 
 export { openSqliteAgentPlatformStore } from './sqlite.js';
+export * from './creator-spec.js';

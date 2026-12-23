@@ -29,7 +29,8 @@ import {
   type TrustedHostTimer
 } from '../apps/mobile/host/trusted-engine-host.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
-import { openTrustedTodoReminders } from '../apps/mobile/host/trusted-todo-reminders.js';
+import { openTrustedTodoReminders } from '../packages/plugins/src/modules/personal-todos/mobile-reminders.js';
+import notifications from '../packages/plugins/src/modules/notifications/contributions/mobile.host.js';
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 
 /**
@@ -2446,7 +2447,11 @@ it('skips idle reminder scans, rechecks live admission and reconciles on resume'
     driver: { transaction }
   });
   const call = vi.fn().mockReturnValue('{"status":"scheduled"}');
-  const reminders = openTrustedTodoReminders({ entries: new Map(), access }, { call });
+  const reminders = openTrustedTodoReminders(
+    { entries: new Map(), access },
+    { call },
+    notifications.value.notify
+  );
   try {
     await reminders.start();
     await vi.advanceTimersByTimeAsync(60_000);

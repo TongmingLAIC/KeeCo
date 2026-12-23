@@ -22,15 +22,15 @@ import type {
   BoundSkill,
   ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { NATIVE_SKILL_PRODUCER, type SkillService } from '@keeco/skills';
+import { NATIVE_SKILL_PRODUCER } from '@keeco/contracts';
 import type { AgentPublicationSource } from './publication.js';
-import type { SkillPublicationSource } from '../skills/publication.js';
+import type { SkillDependencySource, SkillConsumer } from './skill-dependency.js';
 import {
   ResourcePreparationPoller,
   ResourcePreparationWork
 } from '../../composition/resource-preparation-poller.js';
 
-const agentSourceIdentity = 'keeco.native-agent-builder';
+export const agentSourceIdentity = 'keeco.native-agent-builder';
 const agentAbi = 'keeco-native-agent-v1';
 const skillAbi = 'keeco-native-inline-skill-v1';
 type AgentFacts = Awaited<ReturnType<AgentPublicationSource['resolveInstalled']>>;
@@ -41,7 +41,7 @@ export interface NativeAgentHost {
   readonly tenantId: string;
   authorize(principal: ExecutionPrincipal): Promise<boolean>;
   /** Root verifies its actual Agent executor, Skill consumer and current Cordis lifetime. */
-  probe(): Promise<{ service: SkillService; incarnation: string }>;
+  probe(): Promise<{ service: SkillConsumer; incarnation: string }>;
   /** Root retains the real host lifecycle through reads and final database commits. */
   withRuntime<T>(
     lifecycle: { readonly active: boolean; onDispose(callback: () => void): () => void },
@@ -77,7 +77,7 @@ export class AgentInstallationHost {
     private readonly catalog: AppStoreCatalog,
     private readonly installations: AppStoreInstallations,
     private readonly source: AgentPublicationSource,
-    private readonly skillSource: SkillPublicationSource,
+    private readonly skillSource: SkillDependencySource,
     readonly host: NativeAgentHost
   ) {}
 
@@ -138,7 +138,7 @@ export class AgentInstallationHost {
       supported: plan.graph.map(({ itemId, versionId }) => ({ itemId, versionId }))
     };
   }
-  private async readGraph(plan: AppStorePlan, service: SkillService, published: boolean) {
+  private async readGraph(plan: AppStorePlan, service: SkillConsumer, published: boolean) {
     const agent = await this.source[published ? 'resolvePublished' : 'resolveInstalled'](
       this.host.owner,
       plan.itemId,
@@ -634,7 +634,7 @@ export class AgentInstallationHost {
   }
   private async recover(
     installation: AppStoreInstallation,
-    live: { service: SkillService; incarnation: string }
+    live: { service: SkillConsumer; incarnation: string }
   ): Promise<boolean> {
     if (
       installation.desiredState !== 'enabled' ||

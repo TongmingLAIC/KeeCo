@@ -66,7 +66,7 @@ const list = {
       goals: await Promise.all(
         goals.map(async (record) => {
           const goal = view(record);
-          const limit = goal.quota?.maxTokens;
+          const limit = goal.quota?.maxTokens ?? record.authorization?.modelBudget?.maxModelTokens;
           if (limit === undefined) return goal;
           try {
             if (!ctx.budgetReservations?.usage) throw new Error('budget_usage_unavailable');
@@ -121,6 +121,7 @@ const create = {
         creationToken: body.creationToken,
         actor: ctx.actor,
         objective: body.objective,
+        ...(body.acceptance ? { acceptance: body.acceptance } : {}),
         ...(body.calendarWatch ? { calendarWatch: body.calendarWatch } : {}),
         ...(body.execution === undefined ? {} : { execution: body.execution }),
         ...(body.sourceInput === undefined ? {} : { sourceInput: body.sourceInput }),
@@ -131,6 +132,7 @@ const create = {
           : {
               quota: {
                 maxWakes: body.quota.maxWakes,
+                ...(body.quota.modelSpend ? { modelSpend: body.quota.modelSpend } : {}),
                 ...(body.quota.maxTokens === undefined ? {} : { maxTokens: body.quota.maxTokens }),
                 ...(body.quota.maxElapsedMs === undefined
                   ? {}

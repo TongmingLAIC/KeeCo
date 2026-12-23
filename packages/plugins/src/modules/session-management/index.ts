@@ -2,8 +2,8 @@ import type { BuiltinToolContribution } from '../types.js';
 import {
   workManagementSpecsFor,
   workManagementToolsFor,
-  type WorkManagement
-} from '../work-management/index.js';
+  type ManagementPort
+} from '../../composition/workspace-management.js';
 
 /**
  * Session management: ten operations over the caller's conversations —
@@ -13,7 +13,7 @@ import {
 export const sessionManagementSpecs = workManagementSpecsFor('session');
 
 export function sessionManagementTools(
-  resolve: () => WorkManagement | undefined
+  resolve: () => ManagementPort | undefined
 ): BuiltinToolContribution[] {
   return workManagementToolsFor('session', resolve);
 }

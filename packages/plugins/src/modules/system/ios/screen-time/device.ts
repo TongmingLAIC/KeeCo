@@ -1,5 +1,5 @@
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
-import type { DevicePlugin } from '../../../system-shared/device/index.js';
+import type { DevicePlugin } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'screenTime.configure': {

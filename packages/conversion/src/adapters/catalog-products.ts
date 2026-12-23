@@ -1,6 +1,5 @@
+import type { ConversionDrafts, ConversionSkills } from './catalog-ports.js';
 import { localizedAsset } from '@keeco/contracts';
-import type { AgentPlatformStore } from '@keeco/agent-platform';
-import type { SkillService } from '@keeco/skills';
 import type { ConversionProductWriter } from '../ports.js';
 import { conversionCreateIdempotencyKey, conversionSkillKey } from '../identity.js';
 import { ConversionError, type ProductRef } from '../types.js';
@@ -17,7 +16,7 @@ import { ConversionError, type ProductRef } from '../types.js';
  * - plugin: `@keeco/plugin-platform` has NO draft entity and no
  *   key-based draft lookup — lookup refuses with
  *   conversion_product_unavailable instead of fabricating a binding.
- * - skill drafts in `@keeco/skills` carry no revision number (upsert
+ * - skill drafts carry no revision number (upsert
  *   only), so the revision is synthesized as `draft:1` — the single private
  *   draft the deterministic key admits.
  */
@@ -33,9 +32,9 @@ const productUnavailable = (message: string): ConversionError =>
 
 export interface CatalogProductWriterDeps {
   /** Agent-platform store (agent + workflow draft authorities). */
-  agentPlatform: AgentPlatformStore;
+  agentPlatform: ConversionDrafts;
   /** Skill catalog; null refuses skill lookups honestly. */
-  skills: SkillService | null;
+  skills: Pick<ConversionSkills, 'getSkill' | 'getDraft'> | null;
 }
 
 export function createCatalogProductWriter(
@@ -82,7 +81,7 @@ export function createCatalogProductWriter(
           if (deps.skills === null) {
             throw productUnavailable('技能目录尚未接线。');
           }
-          let skill: Awaited<ReturnType<SkillService['getSkill']>>;
+          let skill: Awaited<ReturnType<ConversionSkills['getSkill']>>;
           try {
             skill = await deps.skills.getSkill(tenantId, { key: conversionSkillKey(job.id) });
           } catch (error) {

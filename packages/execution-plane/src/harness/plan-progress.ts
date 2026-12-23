@@ -7,6 +7,7 @@ import {
 import type { CallCorrelationRecord } from '@keeco/harness';
 import { currentCapabilityId } from '@keeco/contracts';
 import type { Message } from '@keeco/harness/runtime/types';
+import { workspaceEditor, workspaceWriter } from '../session-tool-roles.js';
 import { nativeResultText } from './tool-content.js';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
@@ -95,7 +96,7 @@ function saveReminder(
     )
       continue;
     const capability = currentCapabilityId(call.providerOrTool ?? '');
-    if (capability !== 'workspace.files.write' && capability !== 'workspace.files.edit') continue;
+    if (capability !== workspaceWriter && capability !== workspaceEditor) continue;
     const path = call.intent?.arguments?.['path'];
     if (typeof path !== 'string' || !missing.has(path)) continue;
     const value = (
@@ -107,7 +108,7 @@ function saveReminder(
       value?.file?.path === path &&
       Number.isSafeInteger(value.file.version) &&
       value.file.version! > 0 &&
-      (capability === 'workspace.files.write' || (value.replacements ?? 0) > 0)
+      (capability === workspaceWriter || (value.replacements ?? 0) > 0)
     )
       missing.delete(path);
   }
@@ -133,7 +134,7 @@ type PlanState = Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools
   planUpdateId?: string;
 };
 
-function nativePlanState(
+export function nativePlanState(
   runId: string,
   calls: readonly CallCorrelationRecord[],
   beforeLatest: boolean,

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
 import { applyCoreMemorySchema } from '@keeco/local-schema';
-import { CallGate, localCoreMemory } from '@keeco/plugins/memory';
+import { CallGate, localCoreMemory } from '@keeco/memory';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import { mountMemoryOrganization } from './core-memory.js';

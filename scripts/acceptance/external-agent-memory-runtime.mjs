@@ -8,11 +8,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import {
-  CodexConnection,
-  ClaudeConnection,
-  openExternalAgentStore
-} from '@keeco/plugins/external-agents';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { CodexConnection, ClaudeConnection, openExternalAgentStore } =
+  await pluginTool('agents.desktop');
 const root = await mkdtemp(join(tmpdir(), 'keeco-memory-runtime-'));
 const evidence = resolve('.local/external-agent-memory-acceptance');
 await mkdir(evidence, { recursive: true });

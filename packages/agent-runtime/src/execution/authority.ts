@@ -1,6 +1,7 @@
 import { modelDispatchDigest } from '@keeco/agent-protocol';
 import {
   assetLocalization,
+  retiredApplicationPrefix,
   sameLocalOwnerExecutionAuthority,
   sessionPluginSelectionKey,
   type AssetLocalization
@@ -26,6 +27,7 @@ import type {
 import {
   BINDING_COMPILER_VERSION,
   buildExecutionBinding,
+  inheritsSessionCapabilities,
   isBindingIntact,
   isOnDemandSessionTool,
   executionValueDigest,
@@ -56,7 +58,11 @@ import {
   resolveModelParameters,
   requestedModelParameters
 } from '@keeco/model-adapters/providers/parameters';
-import { matchesAgentSelection, matchesModelSelection } from './resolver.js';
+import {
+  matchesAgentSelection,
+  matchesModelSelection,
+  type CatalogSkillSelection
+} from './resolver.js';
 import {
   MODEL_CAPABILITY_ID,
   PLUGIN_CAPABILITY_PREFIX,
@@ -396,6 +402,7 @@ export interface ModelAuthority {
 export interface SkillRevisionView extends AssetLocalization {
   readonly sourceTrust?: 'hub' | 'external';
   readonly standardPlugin?: true;
+  readonly pluginMember?: true;
   /** Immutable domain provenance. External imports require the matching store
    * installation at selection AND every later byte/dispatch consumption. */
   readonly storePublication?: {
@@ -446,7 +453,7 @@ export interface SkillAuthority {
   assertStandardRevision?(
     principal: ExecutionPrincipal,
     revisionId: string
-  ): Promise<SkillInstallation>;
+  ): Promise<SkillInstallation & { standalone: boolean }>;
   resolveInstallation?(
     principal: ExecutionPrincipal,
     installationId: string,
@@ -697,9 +704,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   async resolveForSubmission(input: {
     readonly includeConnectionTools?: boolean;
     readonly onDemandPluginContext?: boolean;
+    readonly preferLowEffort?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
+    readonly catalogConsultation?: true;
     readonly skills?: readonly {
       skillId: string;
       revisionId: string;
@@ -1200,7 +1209,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       releaseModel?.modelCatalogId ?? selected?.expected?.modelCatalogId,
       selected?.parameters ?? requestedParameters,
       selected?.parameterProfileRevision ?? submission.modelParameterProfileRevision,
-      releaseModel?.routing?.protocol ?? releaseModel?.routeProtocol
+      releaseModel?.routing?.protocol ?? releaseModel?.routeProtocol,
+      input.preferLowEffort === true &&
+        this.deps.sessionGuidanceVersion !== undefined &&
+        !input.model &&
+        !releaseModel &&
+        !agent &&
+        !input.agentDebug &&
+        !requestedParameters &&
+        !submission.modelParameterProfileRevision
     );
     if (!model.ok) return model;
     if (
@@ -1241,7 +1258,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       // refused the combination above — the publication owns their skills.
       let sealedSkills = releaseSkills;
       if (sessionCapabilities && input.skills?.length) {
-        const selected = await this.selectedSkills(input.skills, principal);
+        const selected = await this.selectedSkills(
+          input.skills,
+          principal,
+          input.catalogConsultation ? 'catalog' : 'user'
+        );
         if (!selected.ok) return selected;
         sealedSkills = selected.skills;
       }
@@ -2280,7 +2301,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       storeInstallationId?: string | undefined;
       storeInstallationRevisionId?: string | undefined;
     }[],
-    principal: ExecutionPrincipal
+    principal: ExecutionPrincipal,
+    caller: 'user' | 'catalog'
   ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
     if (!this.deps.skills)
       return refuse(
@@ -2327,7 +2349,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         );
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
-      const sourceRefusal = await this.externalSkillRefusal(view, principal, revisionId, installed);
+      const sourceRefusal = await this.externalSkillRefusal(
+        view,
+        principal,
+        revisionId,
+        installed,
+        caller
+      );
       if (sourceRefusal) return sourceRefusal;
       if (
         installed &&
@@ -2826,7 +2854,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string,
-    ingressProtocol?: string
+    ingressProtocol?: string,
+    preferLowEffort = false
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     if (!this.deps.model)
       return refuse(
@@ -2860,7 +2889,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       catalogId,
       parameters,
       expectedRevision,
-      ingressProtocol
+      ingressProtocol,
+      preferLowEffort
     );
     if (!resolved.ok) return resolved;
     return { ok: true, model: resolved.model };
@@ -2921,7 +2951,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string,
-    ingressProtocol?: string
+    ingressProtocol?: string,
+    preferLowEffort = false
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     let view: ResolvedModelView;
     try {
@@ -2930,7 +2961,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         identifier,
         catalogId,
         ingressProtocol,
-        expectedRevision !== undefined || Object.keys(parameters ?? {}).length > 0
+        preferLowEffort ||
+          expectedRevision !== undefined ||
+          Object.keys(parameters ?? {}).length > 0
       );
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
@@ -2959,7 +2992,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         view.routing?.protocol ?? view.routeProtocol,
         view.protocolCapabilities
       );
-      const values = resolveModelParameters(profile, parameters, expectedRevision);
+      const effort = preferLowEffort
+        ? profile?.controls.find((control) => control.id === 'reasoning.effort')
+        : undefined;
+      const low =
+        effort?.widget === 'select' &&
+        effort.default === undefined &&
+        effort.options?.some((option) => option.value === 'low') &&
+        effort.bindings.every(
+          ({ values }) => !values || !Object.keys(values).length || Object.hasOwn(values, 'low')
+        );
+      const values = resolveModelParameters(
+        profile,
+        low ? { 'reasoning.effort': 'low' } : parameters,
+        expectedRevision
+      );
       return {
         ok: true,
         model: {
@@ -2998,7 +3045,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): { readonly ok: true; readonly tools: BoundTool[] } | FactRefusal {
     const facts: BoundTool[] = [];
     for (const capability of tools) {
-      if (capability.startsWith('app.'))
+      if (capability.startsWith(retiredApplicationPrefix))
         return refuse('unknown_capability', 'Retired Application capabilities cannot be executed');
       // E01 round-5: registration is not authorization. A plugin-shaped
       // capability on a FREE run has no release configuration to grant
@@ -3051,8 +3098,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     view: SkillRevisionView,
     principal: ExecutionPrincipal,
     revisionId: string,
-    pin?: BoundSkill
+    pin?: BoundSkill,
+    caller?: 'user' | 'catalog'
   ): Promise<FactRefusal | null> {
+    if (caller === 'user' && view.pluginMember)
+      return refuse('skill_selection_unauthorized', 'Plugin skills cannot be selected directly.');
     if (this.deps.account?.resourcesAvailable) {
       try {
         if (
@@ -3081,7 +3131,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!this.deps.skills?.assertStandardRevision)
         return refuse('missing_service', 'Standard skill installation authority unavailable.');
       try {
-        await this.deps.skills.assertStandardRevision(principal, revisionId);
+        const source = await this.deps.skills.assertStandardRevision(principal, revisionId);
+        if (caller === 'user' && !source.standalone)
+          return refuse(
+            'skill_selection_unauthorized',
+            'Plugin skills cannot be selected directly.'
+          );
         return null;
       } catch {
         return refuse(
@@ -3595,11 +3650,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     });
   }
 
-  /** A read-only lookup returns verified bytes; the parent run keeps its own tool and instruction binding. */
-  async catalogInstructionsFor(
+  /** Seals a catalog skill for one read; the parent run keeps its own tool and instruction binding. */
+  private async catalogSkillBinding(
     binding: ExecutionBinding,
-    selection: { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] },
-    context: { signal?: AbortSignal; runId: string }
+    selection: CatalogSkillSelection,
+    signal?: AbortSignal
   ) {
     const admitted = binding.catalogCandidates?.find(
       (row) => row.kind === 'skill' && row.id === selection.id
@@ -3608,7 +3663,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       !isBindingIntact(binding) ||
       !admitted ||
       admitted.digest !== executionValueDigest(selection) ||
-      binding.agent ||
+      !inheritsSessionCapabilities(binding) ||
       binding.graph ||
       binding.agentDebug ||
       binding.catalogConsultation ||
@@ -3619,15 +3674,35 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'skill_selection_unauthorized',
         'This skill is outside the current session catalog.'
       );
-    context.signal?.throwIfAborted();
-    const selected = await this.selectedSkills(selection.skills, binding.principal);
+    signal?.throwIfAborted();
+    const selected = await this.selectedSkills(selection.skills, binding.principal, 'catalog');
     if (!selected.ok) return selected;
     if (selected.skills.some((skill, i) => skill.revisionId !== selection.skills[i]?.revisionId))
       return refuse('skill_revoked', 'The selected installation changed.');
-    return this.instructionsFor(
-      buildExecutionBinding({ ...binding, skills: selected.skills }),
-      context
-    );
+    return {
+      ok: true as const,
+      binding: buildExecutionBinding({ ...binding, skills: selected.skills })
+    };
+  }
+
+  async catalogInstructionsFor(
+    binding: ExecutionBinding,
+    selection: CatalogSkillSelection,
+    context: { signal?: AbortSignal; runId: string }
+  ) {
+    const sealed = await this.catalogSkillBinding(binding, selection, context.signal);
+    return sealed.ok ? this.instructionsFor(sealed.binding, context) : sealed;
+  }
+
+  async catalogReferenceFor(
+    binding: ExecutionBinding,
+    selection: CatalogSkillSelection,
+    revisionId: string,
+    path: string,
+    context: { signal?: AbortSignal; runId: string }
+  ) {
+    const sealed = await this.catalogSkillBinding(binding, selection, context.signal);
+    return sealed.ok ? this.referenceFor(sealed.binding, revisionId, path, context) : sealed;
   }
 
   async referenceFor(
@@ -3643,6 +3718,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse('skill_bytes_missing', 'Pinned skill reference is unavailable.');
     const installed = await this.installedSkillRefusal(binding.principal, pin);
     if (installed) return installed;
+    const { sourceTrust } = await this.deps.skills.getRevision(
+      binding.principal.tenantId,
+      revisionId
+    );
     const document = await this.deps.skills.getReference(
       binding.principal.tenantId,
       revisionId,
@@ -3667,7 +3746,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       entryContentDigest: pin.entryContentDigest,
       referenceDigests: [document.contentDigest]
     });
-    return { ok: true as const, ...document };
+    return { ok: true as const, ...document, ...(sourceTrust ? { sourceTrust } : {}) };
   }
 
   // -- instruction assembly -------------------------------------

@@ -14,6 +14,7 @@ import {
   AuthMethodError,
   ConnectionAuthService,
   ConnectorRegistry,
+  createOAuthPkceAuthMethod,
   EgressService,
   type AttemptHandle,
   type AuthMethodDefinition,
@@ -459,6 +460,43 @@ const beginInput: BeginAuthInput = {
 };
 
 afterEach(() => vi.useRealTimers());
+
+it('starts product PKCE with the live host callback and fences stale app records', async () => {
+  const callback = 'http://127.0.0.1:9900/api/v1/connections/oauth/callback';
+  const productApp = { clientId: 'desktop', clientType: 'public', redirectUris: [callback] };
+  const registry = registryWith({
+    productApp,
+    authMethods: ['oauth-pkce'],
+    endpoints: {
+      origins: ['https://example.org'],
+      authorize: 'https://example.org/authorize',
+      token: 'https://example.org/token'
+    }
+  });
+  registry.authMethod(createOAuthPkceAuthMethod());
+  const { service, core } = serviceOf({ registry });
+  try {
+    const first = await service.begin({ ...beginInput, principal: accountPrincipal });
+    const [record] = core.apps.values();
+    expect(record).toMatchObject({ appType: 'product', redirectUris: [callback] });
+    const appId = record!.appId;
+    core.apps.set(appId, { ...record!, redirectUris: ['https://outdated.example/'] });
+    const next = await service.begin({ ...beginInput, principal: accountPrincipal, appId });
+    for (const { step } of [first, next]) {
+      if (step.kind !== 'open-url') throw new Error('Expected browser sign-in');
+      const params = new URL(step.url).searchParams;
+      expect(params.get('client_id')).toBe(productApp.clientId);
+      expect(params.get('redirect_uri')).toBe(callback);
+    }
+    core.apps.set(appId, { ...record!, clientId: 'no-longer-trusted' });
+    expect(await service.listAppsFor(accountPrincipal)).toEqual([]);
+    await expect(
+      service.continue(first.attemptId, scope, { kind: 'callback', query: {} })
+    ).rejects.toMatchObject({ code: 'app_missing' });
+  } finally {
+    await service.close();
+  }
+});
 
 it('registers and uses a confidential app on a trusted desktop storage host', async () => {
   const registry = registryWith({ appTypes: ['personal'], clientTypes: ['confidential'] });

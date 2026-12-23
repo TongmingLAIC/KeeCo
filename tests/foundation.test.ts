@@ -184,7 +184,7 @@ describe('official Cordis integration', () => {
     const runtime = await createPlatformRuntime(10);
     cleanup.push(() => runtime.close());
     // Profile plugins plus the official Loader and the isolate helper it mounts.
-    expect(runtime.context.registry.size).toBe(7);
+    expect(runtime.context.registry.size).toBe(8);
     expect(runtime.released).toBe(false);
     expect(runtime.agentContext.released).toBe(false);
     await Promise.all([runtime.close(), runtime.close()]);
@@ -262,6 +262,8 @@ describe('official Cordis integration', () => {
     await expect(createPlatformRuntime(0)).rejects.toThrow();
     const recovery = await createPlatformRuntime(10);
     cleanup.push(() => recovery.close());
+    expect(recovery.context.registry.size).toBe(8);
+    await recovery.composition.setEnabled('keeco-templates', false);
     expect(recovery.context.registry.size).toBe(7);
     await recovery.composition.setEnabled('keeco-monitor-panel', false);
     expect(recovery.context.registry.size).toBe(6);

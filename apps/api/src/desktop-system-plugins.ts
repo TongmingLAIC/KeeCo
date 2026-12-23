@@ -1,4 +1,9 @@
-import type { PluginComponentBinding } from '@keeco/contracts';
+import type { DesktopServiceGate } from '@keeco/plugins/composition/bindings/personal.desktop';
+export type {
+  DesktopPluginUse,
+  DesktopPluginGate
+} from '@keeco/plugins/composition/bindings/personal.desktop';
+import type { desktopNativePorts } from '@keeco/plugin-metadata/host';
 import { shippedDeclaration, type Composition } from '@keeco/plugins/composition';
 import { hostOperatingSystem, readHostBundle, supportsHostPlatform } from './builtin-bundles.js';
 import { desktopProviders, systemFactories } from './desktop-system-factories.generated.js';
@@ -9,24 +14,8 @@ import { PluginUnavailableError } from './plugin-errors.js';
 type Owner = { ownerId: string; deviceId: string; userId: string; tenantId: string };
 type Platform = 'macos' | 'windows';
 type Domain = keyof typeof systemFactories;
-type Provider = (typeof desktopProviders)[Domain];
+type Provider = (typeof desktopNativePorts)[number];
 type Cleanup = () => void | Promise<void>;
-
-export interface DesktopPluginUse {
-  readonly binding: PluginComponentBinding;
-  readonly owner: Owner;
-  readonly signal: AbortSignal;
-  assert(): Promise<void>;
-}
-
-export interface DesktopPluginGate {
-  readonly platform: Platform;
-  /** Discovery may offer first use. Invocation always needs the active installation. */
-  enabled(): boolean;
-  acquire(operation: string): Promise<DesktopPluginUse>;
-  onStop(callback: Cleanup): () => void;
-  onChange?(callback: () => void): () => void;
-}
 
 interface DesktopHost {
   platform: string;
@@ -81,8 +70,9 @@ async function mountProvider(
     }
   ]);
 
-  const gate: DesktopPluginGate = {
+  const gate: DesktopServiceGate = {
     platform,
+    available,
     enabled: () => !!active || (!activated && !host.installationId(packageKey)),
     async acquire(operation) {
       if (!operations.has(operation)) throw new PluginUnavailableError();
@@ -133,7 +123,7 @@ async function mountProvider(
 
 export async function mountDesktopSystemPlugins(host: DesktopHost) {
   const platform = hostOperatingSystem(host.platform);
-  const gates: Partial<Record<Provider, DesktopPluginGate>> = {};
+  const gates: Partial<Record<Provider, DesktopServiceGate>> = {};
   const offerProbes = new Map<string, () => Promise<boolean>>();
   const refresh = new Map<string, () => void>();
   const channel = host.channel;

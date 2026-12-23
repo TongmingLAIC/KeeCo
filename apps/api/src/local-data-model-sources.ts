@@ -2,42 +2,25 @@ import {
   withoutNativeToolReceipt,
   type ExecutionBinding,
   type RunStore,
-  type RunToolEvidence
+  type RunRecord
 } from '@keeco/agent-runtime';
 import { budgetedRunResultView } from '@keeco/execution-plane';
 import {
-  dataChatSchemas,
-  versionRefSchema,
-  type DataChatTool,
-  type VersionRef
-} from '@keeco/plugins/data';
-import {
-  dataMetadataOnly,
-  dataMethodOwnerResult,
-  dataSourceEvidenceSchema,
-  validateDataDirectoryEvidence,
-  type DataSourceEvidence
-} from '@keeco/plugins/data/host/source-evidence';
+  DATA_APPLICATION_PERMISSIONS,
+  type DataApplicationPermission as DataChatTool
+} from '@keeco/plugins/composition/libraries/analysis/application';
+import type {
+  DataModelSourcePorts,
+  DataSourceOperationResolver
+} from '@keeco/plugins/composition/libraries/analysis/ports';
+export type {
+  DataModelSourcePorts,
+  DataSourceOperationResolver
+} from '@keeco/plugins/composition/libraries/analysis/ports';
+const dataOperations = new Set<string>(DATA_APPLICATION_PERMISSIONS);
 import { isDeepStrictEqual } from 'node:util';
 import { legacyDataMessages } from './local-data-legacy-messages.js';
 
-export interface DataModelSourcePorts<Run extends { id: string }> {
-  readToolEvidence(runId: string, callId: string): Promise<RunToolEvidence | null>;
-  resolveOperation?: DataSourceOperationResolver<Run>;
-  consume(
-    run: Run,
-    tool: DataChatTool,
-    args: Record<string, unknown>,
-    sources: readonly VersionRef[],
-    signal: AbortSignal | undefined,
-    evidence: DataSourceEvidence | undefined,
-    receipt: RunToolEvidence
-  ): Promise<void>;
-}
-export type DataSourceOperationResolver<Run> = (
-  run: Run,
-  capability: string
-) => Promise<DataChatTool | null>;
 /** Routing candidates only; the package owner still classifies App receipts. */
 export const isDataSourceCandidate = (capability: string) =>
   capability.startsWith('data.') || capability.startsWith('app.');
@@ -52,87 +35,19 @@ export async function resolveDataSourceOperation<Run>(
     if (!resolve) throw new Error('data_application_source_resolver_required');
     const operation = await resolve(run, capability);
     if (operation === null) return null;
-    if (!Object.hasOwn(dataChatSchemas, operation))
+    if (!dataOperations.has(operation))
       throw new Error('data_application_source_operation_invalid');
     return operation;
   }
   if (!capability.startsWith('data.')) return null;
-  if (!Object.hasOwn(dataChatSchemas, capability))
-    throw new Error('data_model_source_provenance_unavailable');
+  if (!dataOperations.has(capability)) throw new Error('data_model_source_provenance_unavailable');
   return capability as DataChatTool;
 }
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => new Error('data_model_evidence_invalid');
-const unavailable = () => new Error('data_model_source_provenance_unavailable');
-function historicalSources(tool: DataChatTool, output: Record<string, unknown>): VersionRef[] {
-  const result =
-    record(output.result) && typeof output.readId === 'string' ? output.result : output;
-  let candidates: unknown[];
-  if (tool === 'data.query' || tool === 'data.graph.schema' || tool === 'data.graph.entities') {
-    if (!Array.isArray(result.sources)) throw unavailable();
-    candidates = result.sources.map((item) => (record(item) ? item.version : undefined));
-  } else if (tool === 'data.sources' || tool === 'data.search') {
-    if (!Array.isArray(result.items)) throw unavailable();
-    candidates = result.items.map((item) => (record(item) ? item.version : undefined));
-  } else if (['data.read', 'data.table.describe', 'data.table.rows'].includes(tool))
-    candidates = [result.version];
-  else throw unavailable();
-  // Legacy empty arrays cannot attest that there were no omitted dependencies.
-  if (!candidates.length) throw unavailable();
-  return candidates.map((value) => {
-    const parsed = versionRefSchema.safeParse(value);
-    if (!parsed.success) throw unavailable();
-    return parsed.data;
-  });
-}
-/** Decode only an authenticated original receipt. Current and historical inputs
- * share these coverage rules; the returned sources still require owner authorization. */
-export function recordedDataResultSources(
-  toolName: string,
-  args: Record<string, unknown>,
-  output: Record<string, unknown>
-) {
-  if (!Object.hasOwn(dataChatSchemas, toolName)) throw unavailable();
-  const tool = toolName as DataChatTool;
-  if (Object.hasOwn(output, 'dataSourceEvidence')) {
-    const parsed = dataSourceEvidenceSchema.safeParse(output.dataSourceEvidence);
-    if (
-      !parsed.success ||
-      parsed.data.coverage === 'unsupported' ||
-      (tool === 'data.directory.sync' && parsed.data.coverage !== 'directory') ||
-      (parsed.data.coverage === 'directory' && tool !== 'data.directory.sync') ||
-      (tool === 'data.workspace.restore' &&
-        !(
-          parsed.data.coverage === 'sources' &&
-          parsed.data.sources.some(
-            ({ source }) =>
-              source.resource.kind === 'keeco' &&
-              source.resource.owner === 'data-archive' &&
-              source.resource.entityId === args.artifactId &&
-              source.digest === args.digest &&
-              source.revision === args.digest &&
-              source.readMode === 'immutable' &&
-              !source.extraction
-          )
-        )) ||
-      (parsed.data.coverage === 'owner-result' && !dataMethodOwnerResult(tool)) ||
-      (parsed.data.coverage === 'sources' && !parsed.data.sources.length) ||
-      (parsed.data.coverage === 'metadata-only' &&
-        (parsed.data.sources.length > 0 || !dataMetadataOnly(tool, output)))
-    )
-      throw unavailable();
-    if (parsed.data.coverage === 'directory')
-      validateDataDirectoryEvidence(parsed.data, args, output);
-    return {
-      tool,
-      args,
-      sources: parsed.data.sources.map((item) => item.source),
-      evidence: parsed.data
-    };
-  } else return { tool, args, sources: historicalSources(tool, output), evidence: undefined };
-}
-
+import { recordedDataResultSources } from '@keeco/plugins/composition/libraries/analysis/recorded';
+export { recordedDataResultSources } from '@keeco/plugins/composition/libraries/analysis/recorded';
 type ModelSourceRun = {
   id: string;
   binding?: Pick<ExecutionBinding, 'sessionContinuityVersion'> | null;
@@ -159,8 +74,16 @@ function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: stri
   ports: ModelSourcePorts<Run>,
   load: (ref: Ref) => Run | Promise<Run>
 ) {
+  // A recorded receipt never changes its tool, so a call proven to carry no data source
+  // stays outside this check. Calls that can carry one are read and authorized every time.
+  const unrelated = new Map<string, Set<string>>();
   return async (ref: Ref, messages: readonly unknown[], signal?: AbortSignal): Promise<void> => {
     signal?.throwIfAborted();
+    let settled = unrelated.get(ref.id);
+    if (!settled) {
+      if (unrelated.size >= 64) unrelated.delete(unrelated.keys().next().value!);
+      unrelated.set(ref.id, (settled = new Set()));
+    }
     if (ports.format === 'legacy') {
       messages = legacyDataMessages(ref.id, messages, await ports.listCalls(ref.id));
       signal?.throwIfAborted();
@@ -200,6 +123,7 @@ function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: stri
       if (!record(message) || message.role !== 'tool' || message.isError === true) continue;
       const callId = message.toolCallId;
       if (typeof callId !== 'string' || !callId) throw invalid();
+      if (settled.has(callId)) continue;
       const declaration = calls.get(callId);
       // Ask the original run ledger even if a projected history omitted its call.
       const receipt = await ports.readToolEvidence(ref.id, callId);
@@ -209,7 +133,10 @@ function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: stri
       if (!receipt || (receipt.callId !== callId && receipt.callId !== `tool:${callId}`))
         throw invalid();
       const toolName = receipt.tool;
-      if (!isDataSourceCandidate(toolName)) continue;
+      if (!isDataSourceCandidate(toolName)) {
+        settled.add(callId);
+        continue;
+      }
       run ??= await load(ref);
       if (run.id !== ref.id) throw invalid();
       signal?.throwIfAborted();
@@ -291,5 +218,32 @@ function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: stri
         throw new Error('data_application_source_operation_changed');
       signal?.throwIfAborted();
     }
+  };
+}
+
+/** Without the owner, still authenticate every tool receipt. Only unrelated
+ * results may pass. App receipts require their original owner's resolver. */
+export function unmountedSourceValidators(store: () => RunStore | undefined) {
+  const ports: DataModelSourcePorts<RunRecord> = {
+    readToolEvidence: (runId, callId) => {
+      const runs = store();
+      if (!runs?.readToolEvidence) throw new Error('data_model_evidence_unavailable');
+      return runs.readToolEvidence(runId, callId);
+    },
+    consume: async () => {
+      throw new Error('data_application_authority_required');
+    }
+  };
+  return {
+    native: createNativeDataModelSourceValidator(ports),
+    legacy: createLocalDataModelSourceValidator({
+      ...ports,
+      format: 'legacy',
+      listCalls: (...args) => {
+        const runs = store();
+        if (!runs) throw new Error('data_model_evidence_unavailable');
+        return runs.listCalls(...args);
+      }
+    })
   };
 }

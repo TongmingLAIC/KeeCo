@@ -1,4 +1,4 @@
-import { ConnectionError, type ConnectionsService } from '@keeco/connections';
+import { ConnectionError, type ConnectionOperations } from '@keeco/connections';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   accountMergeCancelRequestSchema,
@@ -50,7 +50,7 @@ import { AccountClaimStateError } from '@keeco/session';
  */
 
 export interface ConnectionTransportOptions {
-  readonly connections: ConnectionsService;
+  readonly connections: ConnectionOperations;
   /** Present ⇒ the account-merge surface is mounted alongside pairing. */
   readonly accountMerge?: AccountMergePort;
   /**

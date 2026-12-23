@@ -3,6 +3,7 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
   DEFAULT_INLINE_RESULT_BYTES,
+  exchangeFactPatch,
   originalFirstStrategy,
   type ToolResultBudget
 } from './working-set.js';
@@ -89,6 +90,7 @@ export interface AgentContextStrategy {
       expectedContent: string;
       content: string;
       projection?: 'historical-fact';
+      preserveExchange?: true;
       sourcePolicy?: { readonly id: string; readonly version: string };
       /** Trusted strategy-owned ledger read, independently revalidated at dispatch. */
       source?: { evidence: SessionToolEvidence; digest: string };
@@ -572,10 +574,13 @@ export class AgentContextService
               : undefined;
           if (replacement.projection !== undefined && !fact)
             throw new Error('context_history_projection_unsupported');
-          const pairIndex = fact
-            ? isolatedHistoricalPairIndex(result.transcript, evidence[0]!)
-            : -1;
-          if (fact && pairIndex < 0) throw new Error('context_history_pair_not_isolated');
+          const patch =
+            fact && replacement.preserveExchange && replacement.source && budget?.clearOlderResults
+              ? exchangeFactPatch(result.transcript, evidence[0]!, fact)
+              : undefined;
+          const pairIndex =
+            fact && !patch ? isolatedHistoricalPairIndex(result.transcript, evidence[0]!) : -1;
+          if (fact && !patch && pairIndex < 0) throw new Error('context_history_pair_not_isolated');
           adopted.push({
             reference: evidence[0]!.reference,
             digest: evidence[0]!.digest,
@@ -587,7 +592,8 @@ export class AgentContextService
               ? { sourcePolicy: structuredClone(replacement.sourcePolicy) }
               : {})
           });
-          if (fact)
+          if (patch) result.transcript.splice(patch.start, patch.count, ...patch.entries);
+          else if (fact)
             result.transcript.splice(pairIndex - 1, 2, { role: 'assistant', content: fact });
           else matches[0]!.content = replacement.content;
           for (const tool of replacement.requiredTools ?? []) requiredTools.add(tool);

@@ -7,7 +7,13 @@ import {
   type SystemCalendarRequest
 } from '@keeco/contracts';
 import { StandardPluginError } from '@keeco/plugin-platform';
-import { createSystemCalendarSource } from '@keeco/plugins/composition';
+import calendars, {
+  type CalendarSource
+} from '@keeco/plugins/composition/bindings/calendar.source';
+export function systemCalendarSource(): CalendarSource | undefined {
+  if (calendars.length > 1) throw new Error('duplicate_calendar_source');
+  return calendars[0];
+}
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 
@@ -24,6 +30,8 @@ export function installedSystemCalendar(options: {
   ): Promise<T>;
 }) {
   return async (principal: Principal, installationId: string, input: SystemCalendarRequest) => {
+    const calendar = systemCalendarSource();
+    if (!calendar) throw new PluginUnavailableError();
     const request = systemCalendarRequest.parse(input);
     const checkOwner = async () => {
       const owner = await options.owner();
@@ -48,19 +56,7 @@ export function installedSystemCalendar(options: {
           await options.plugin.assert(actor, binding);
           await options.authorize(principal, request, async () => {});
         };
-        const source = createSystemCalendarSource({ host: options.port, revalidate });
-        switch (request.action) {
-          case 'status':
-            return { permission: await source.status() };
-          case 'authorize':
-            return { permission: await source.requestAccess() };
-          case 'list':
-            return { permission: 'granted', calendars: await source.list() };
-          case 'read':
-            if (request.cursor)
-              throw Object.assign(new Error('plugin_invalid'), { statusCode: 400 });
-            return { permission: 'granted', events: await source.read(request) };
-        }
+        return calendar.invoke(options.port, request, revalidate);
       })
     );
   };

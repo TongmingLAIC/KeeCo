@@ -87,6 +87,18 @@ import { createMobilePlugin as create84 } from '@keeco/plugins/motion/mobile';
 import { createMobilePlugin as create85 } from '@keeco/plugins/notification-access/mobile';
 import { createMobilePlugin as create86 } from '@keeco/plugins/reminders/mobile';
 import { createMobilePlugin as create87 } from '@keeco/plugins/weather/mobile';
+import { createMobilePlugin as create88 } from '@keeco/plugins/computer/mobile';
+import { createMobilePlugin as create89 } from '@keeco/plugins/directory/mobile';
+import { createMobilePlugin as create90 } from '@keeco/plugins/feishu/mobile';
+import { createMobilePlugin as create91 } from '@keeco/plugins/agenda/mobile';
+import { createMobilePlugin as create92 } from '@keeco/plugins/meeting/mobile';
+import { createMobilePlugin as create93 } from '@keeco/plugins/notifications/mobile';
+import { createMobilePlugin as create94 } from '@keeco/plugins/documents/mobile';
+import { createMobilePlugin as create95 } from '@keeco/plugins/todos/mobile';
+import { createMobilePlugin as create96 } from '@keeco/plugins/projects/mobile';
+import { createMobilePlugin as create97 } from '@keeco/plugins/sessions/mobile';
+import { createMobilePlugin as create98 } from '@keeco/plugins/starmap/mobile';
+import { createMobilePlugin as create99 } from '@keeco/plugins/system-one/mobile';
 export const systemFactories = {
   'android-accessibility': create0,
   'android-alarms': create1,
@@ -175,5 +187,17 @@ export const systemFactories = {
   motion: create84,
   'notification-access': create85,
   reminders: create86,
-  weather: create87
+  weather: create87,
+  computer: create88,
+  directory: create89,
+  feishu: create90,
+  agenda: create91,
+  meeting: create92,
+  notifications: create93,
+  documents: create94,
+  todos: create95,
+  projects: create96,
+  sessions: create97,
+  starmap: create98,
+  'system-one': create99
 };

@@ -1842,6 +1842,7 @@ export function openTrustedDevice(
       id: `device.${action}`,
       schema: ruleFor(action)?.toolSchema?.(features) ?? schemaFor(action),
       sideEffect: declared.get(action)!.effect,
+      parallelRead: false,
       executionTimeoutMs: TTL,
       display: { provider: '手机', operation: mobileDeviceLabels[action] },
       description: describeTool(action),

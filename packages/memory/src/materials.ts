@@ -1,5 +1,6 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { z } from 'zod';
+import type { MemoryWritePolicy } from './commands.js';
 
 /** Provider-neutral resource memory. References describe provenance, never grant access. */
 export interface MemoryMaterial {
@@ -59,7 +60,10 @@ export interface ResourceMemoryMaterials {
 
 /** Replacements must authorize each read and preserve source versions and original text. */
 export interface ResourceMemoryProvider {
-  readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials>;
+  readMaterials(
+    request: ResourceMemoryRequest,
+    observe?: (snapshot: MemoryWritePolicy) => void
+  ): Promise<ResourceMemoryMaterials>;
   /** Authorize an already-recorded conversation fact against current resource/audience
    * permissions. Updates do not rewrite chat history or make it active memory.
    * Providers without this port retain exact-source authorization. */

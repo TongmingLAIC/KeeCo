@@ -561,11 +561,9 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         beforeDispatch: async () => {
           await validate();
           await input.request.validateInput?.(input.request.signal);
+          // Admission can wait. `beforeSend` rechecks revocation, ownership, limits and
+          // credentials after it, immediately before every provider request.
           await lifecycle?.beforeDispatch?.();
-          // Scheduling can wait: recheck revocation, ownership, limits and credentials after admission.
-          await input.request.validateInput?.(input.request.signal);
-          await validate();
-          await inspectInput();
         },
         onSettled: (settled) => {
           if (

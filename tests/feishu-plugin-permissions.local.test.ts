@@ -417,12 +417,78 @@ it(
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');
         expect(report.body).not.toContain('fixture-app');
+        const sync = (extra: object = {}, origin = 'http://127.0.0.1') =>
+          host.app.inject({
+            method: 'POST',
+            url: base + '/sync',
+            headers: { host: '127.0.0.1', origin, cookie: 'isolated_permissions=' + boot.token },
+            payload: {
+              connectionId: user.connectionId,
+              appId: app.appId,
+              afterConsent: true,
+              ...extra
+            }
+          });
+        expect((await sync({}, 'https://other.test')).statusCode).toBe(403);
+        expect((await sync({ tenantId: newEntityId() })).statusCode).toBe(403);
+        expect((await sync({ appId: newEntityId() })).statusCode).toBe(409);
+        expect((await sync({ connectionId: appConnection.connectionId })).statusCode).toBe(404);
+        expect((await sync({ scopes: ['extra:unmapped'] })).statusCode).toBe(400);
+        expect((await sync({ connectionId: otherUser.connectionId })).json().platform).toEqual({
+          status: 'unconnected'
+        });
+        const observed = await sync();
+        expect(observed.statusCode, observed.body).toBe(200);
+        expect(observed.json()).toMatchObject({
+          selectedId: user.connectionId,
+          account: { scopes: ['docx:document'], disabledModules: ['drive', ...mcpModules] },
+          features: [],
+          platform: { status: 'verified', scopes: report.json().platform.scopes }
+        });
+        expect(observed.json().identities).toEqual(summary.json().identities);
+        expect(observed.json()).not.toHaveProperty('appBinding');
+        expect(observed.body).not.toContain('fixture-app');
+        const savedScopes = ['offline_access', 'docx:document'];
+        await core.updateConnection(otherUser.connectionId, { grantedScopes: savedScopes });
+        await host.runtime.context.credentials.modifyRecord(
+          tenantId,
+          credentialKey('provider-app', app.appId),
+          () => ({ clientSecret: 'isolated-client-secret' })
+        );
+        const otherCredential = credentialKey('connection', otherUser.connectionId);
+        const rotate = () => sync({ connectionId: otherUser.connectionId, afterConsent: false });
+        const replace = (tenant: string) =>
+          host.runtime.context.credentials.modifyRecord(tenantId, otherCredential, () => ({
+            tenant,
+            subject: 'ou_test_tenant-b',
+            label: 'user',
+            token: 'old-test-token',
+            refreshToken: 'test-refresh',
+            refreshExpiresAt: Date.now() + 60000
+          }));
+        await replace('tenant-a');
+        expect((await rotate()).statusCode).toBe(409);
+        await replace('tenant-b');
+        send.mockResolvedValueOnce(
+          Response.json({
+            code: 0,
+            token_type: 'Bearer',
+            access_token: 'incomplete',
+            expires_in: 3600
+          })
+        );
+        expect((await rotate()).statusCode).toBe(503);
+        expect(await core.connectionOf(otherUser.connectionId)).toMatchObject({
+          grantedScopes: savedScopes,
+          credentialRevision: 1,
+          status: 'active'
+        });
         await core.updateConnection(user.connectionId, { expiresAt: new Date(0).toISOString() });
         expect((await get(url)).json().account).toMatchObject({ status: 'expired', scopes: [] });
         await core.updateConnection(appConnection.connectionId, { status: 'revoked' });
         expect((await get(url)).json().platform.status).toBe('unconnected');
         expect((await get('?identity=' + newEntityId())).statusCode).toBe(404);
-        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenCalledTimes(4);
       } finally {
         prepare.mockRestore();
       }
@@ -641,6 +707,50 @@ it(
         },
         { timeout: 6000, interval: 100 }
       );
+      const sync = (afterConsent = false) =>
+        host.app.inject({
+          method: 'POST',
+          url: `/api/v1/standard-plugins/installations/${installationId}/feishu-permissions/sync`,
+          headers,
+          payload: {
+            appId: complete.json().appId,
+            connectionId: original!.connectionId,
+            afterConsent
+          }
+        });
+      const accepted = (await sync(true)).json();
+      expect(accepted.account.scopes).toEqual(renewedScopes);
+      provider.mockImplementationOnce(async (request: Request) => {
+        expect(request.url).toBe('https://accounts.feishu.cn/oauth/v3/token');
+        const params = new URLSearchParams(await request.text());
+        expect(params.get('grant_type')).toBe('refresh_token');
+        expect(params.get('refresh_token')).toBe('private-replacement');
+        expect(params.get('scope')).toBe(renewedScopes.join(' '));
+        return Response.json({
+          code: 0,
+          token_type: 'Bearer',
+          access_token: 'private-rotated',
+          expires_in: 3600,
+          scope: ''
+        });
+      });
+      const updated = await sync();
+      expect(updated.statusCode, updated.body).toBe(200);
+      expect(updated.body).not.toContain('private-');
+      expect(updated.json()).toMatchObject({
+        account: {
+          status: 'active',
+          scopes: [],
+          disabledModules: accepted.account.disabledModules
+        },
+        userBinding: { grantedScopes: [] },
+        platform: { status: 'unconnected' }
+      });
+      expect(await core.connectionOf(original!.connectionId)).toMatchObject({
+        grantedScopes: [],
+        credentialRevision: original!.credentialRevision + 2
+      });
+      expect((await sync()).json().account).toMatchObject({ status: 'expired', scopes: [] });
     } finally {
       await host.close();
       await rm(root, { recursive: true, force: true });

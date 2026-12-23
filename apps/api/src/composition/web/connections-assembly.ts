@@ -8,7 +8,6 @@ import { PluginUnavailableError } from '../../plugin-errors.js';
 import { loadRepositoryOAuthFile, repositoryDnsOptions } from '../../repository-authorization.js';
 import { type WebPluginAdmission } from '../../web-plugin-admission.js';
 import { type InMemoryRunStore, type PgRunStore } from '@keeco/agent-runtime';
-import { SqlEgressAuditStore } from '@keeco/connections';
 import { type OwnerScopeRef, type Principal } from '@keeco/contracts';
 import {
   ConnectorConnectionInteractions,
@@ -26,28 +25,23 @@ import {
   readResourceIdentity,
   readResourceUserAccount
 } from '@keeco/identity';
-import { authMethodRegistration } from '@keeco/plugins/composition';
-import {
-  connectionsProjection,
-  createConnectionsPlugin,
-  createConnectionsToolsPlugin,
-  createDeviceCodeAuthMethod,
-  createEgressPlugin,
-  createHostFactsPlugin,
-  createMcpAuthMethod,
-  createOAuthPkceAuthMethod,
-  createSecretInputAuthMethod,
-  WEB_HOST_FACTS
-} from '@keeco/plugins/connections';
-import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
-import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
-import { createGithubProviderPlugin } from '@keeco/plugins/github';
-import { SqlHandoffStore } from '@keeco/plugins/sessions';
-import { createStarmapPlugin, starmapPackage } from '@keeco/plugins/starmap';
-import { createWebDeviceLinkPlugin } from '@keeco/plugins/starmap/host';
+import providers, {
+  type WebConnectionPorts,
+  type WebConnectionProvider
+} from '@keeco/plugins/composition/bindings/web.connection';
+import { webConnectors } from './connector-catalog.js';
+import repositoryProviders, {
+  type RepositoryProvider
+} from '@keeco/plugins/composition/bindings/repository.provider';
+import { SqlHandoffStore } from '@keeco/session';
 import { RepositorySubmissions } from '@keeco/repository-hosting';
 import type { AppConfig } from '@keeco/config';
-import { pgTransaction, postgresEngine, type createPool } from '@keeco/storage';
+import {
+  pgTransaction,
+  postgresEngine,
+  postgresIsolatedEngine,
+  type createPool
+} from '@keeco/storage';
 import type { PlatformRuntime } from '../../runtime.js';
 import type { openRuntimePluginControls } from '../../runtime-plugin-management.js';
 import type { ArtifactAssembly } from './artifact-assembly.js';
@@ -61,6 +55,14 @@ import type { ModelCatalogCore } from './model-catalog-assembly.js';
 import type { RunLedgerAssembly } from './run-orchestration-assembly.js';
 
 type Pool = ReturnType<typeof createPool>;
+export const webRepositoryProviders: readonly RepositoryProvider[] = repositoryProviders;
+const providerIds = [
+  ...webConnectors.map((entry) => entry.provider),
+  ...webRepositoryProviders.map((entry) => entry.id)
+];
+if (new Set(providerIds).size !== providerIds.length)
+  throw new Error('Duplicate web connector provider');
+
 type RuntimePluginControls = Awaited<ReturnType<typeof openRuntimePluginControls>>;
 
 export interface ConnectionsPlaneDeps {
@@ -75,12 +77,13 @@ export interface ConnectionsPlaneDeps {
   readonly coreMemory: ContentServicesAssembly['coreMemory'];
   readonly credentialStore: ChannelAdaptersAssembly['credentialStore'];
   readonly captureAccountPlugin: ChannelAdaptersAssemblyDeps['captureAccountPlugin'];
-  readonly connectionCoreStore: ChannelAdaptersAssembly['connectionCoreStore'];
+  readonly providers?: readonly WebConnectionProvider[];
   readonly runtimePluginControls: RuntimePluginControls | null;
   readonly accountIdentity: IdentityAssembly['accountIdentity'];
 }
 
 export interface ConnectionsPlaneAssembly {
+  readonly webConnection: WebConnectionPorts | null;
   readonly deviceTrust: DeviceTrustStore | null;
   readonly cloudNodeId: string | null;
   readonly cloudHandoffStore: SqlHandoffStore | null;
@@ -96,7 +99,7 @@ export interface ConnectorProvidersDeps {
   readonly pool: Pool | null;
   readonly runtime: PlatformRuntime;
   readonly config: AppConfig;
-  readonly credentialStore: ChannelAdaptersAssembly['credentialStore'];
+  readonly webConnection: WebConnectionPorts | null;
   readonly projectRepositories: ProjectRepositories | null;
   readonly projectRepositoryClones: ProjectRepositoryClones | null;
   readonly repositoryHosting:
@@ -107,9 +110,9 @@ export interface ConnectorProvidersDeps {
         >
       >
     | undefined;
-  readonly feishuChannel: ChannelAdaptersAssembly['feishuChannel'];
+  readonly connectorChannels: ChannelAdaptersAssembly['connectorChannels'];
   readonly secretsBox: ModelCatalogCore['secretsBox'];
-  readonly captureFeishu: Parameters<typeof orgSnapshotLoader>[2];
+  readonly captureDirectory: Parameters<typeof orgSnapshotLoader>[2];
   readonly runtimePluginControls: RuntimePluginControls | null;
   readonly runStore: PgRunStore | InMemoryRunStore;
   readonly runActorActive: RunLedgerAssembly['runActorActive'];
@@ -120,7 +123,6 @@ export interface ConnectorProvidersDeps {
 export interface ConnectorProvidersAssembly {
   readonly repositoryOAuthConfigs: ReturnType<typeof loadRepositoryOAuthFile>;
   readonly repositoryDns: ReturnType<typeof repositoryDnsOptions>;
-  readonly connectionService: PlatformRuntime['context']['connections']['service'] | null;
   readonly connectorRunAuthority: ReturnType<typeof createConnectorRunAuthorityPlugin>;
   readonly connectionInteractions: ConnectorConnectionInteractions | undefined;
   readonly connectorTarget: ConnectorToolTarget;
@@ -140,12 +142,12 @@ export async function assembleConnectionsPlane(
     coreMemory,
     credentialStore,
     captureAccountPlugin,
-    connectionCoreStore,
     runtimePluginControls,
     accountIdentity
   } = deps;
-  // The same Cordis registry supplies discovery, account management and execution.
-  // Without encrypted storage no connection can be created (no in-memory credential fallback).
+  const available: readonly WebConnectionProvider[] = deps.providers ?? providers;
+  if (available.length > 1) throw new Error('ambiguous_web_connection_provider');
+  const open = available[0];
   // EC-06b cloud device trust (A02's DeviceTrustStore): the durable pairing
   // registry, device-credential authority and sealed outbound registry in
   // ONE PG object. Four surfaces read it, none of them owns a second copy:
@@ -255,8 +257,6 @@ export async function assembleConnectionsPlane(
     return row ? { tenantId: String(row.tenant_id), userId: String(row.user_id) } : null;
   };
   if (credentialStore) {
-    // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
-    // 平台事实 + 出站网关先于连接条目挂载；连接条目按新模型取核心存储。
     await runtime.composition.mount({
       name: '@keeco/identity/authorization',
       plugin: createAuthorizationPortPlugin({
@@ -270,91 +270,45 @@ export async function assembleConnectionsPlane(
         }
       })
     });
-    await runtime.composition.mount({
-      name: '@keeco/connections/host-facts',
-      plugin: createHostFactsPlugin(WEB_HOST_FACTS)
-    });
-    await runtime.composition.mount({
-      name: '@keeco/connections/egress',
-      plugin: createEgressPlugin({
-        auditRequired: true,
-        auditSink: (entry) => {
-          if (!pool) throw new Error('egress_audit_unavailable');
-          return new SqlEgressAuditStore(postgresEngine(pool, { detached: true })).append(entry);
-        }
-      })
-    });
-    await runtime.composition.mount({
-      name: '@keeco/plugins/connections',
-      projection: connectionsProjection,
-      plugin: createConnectionsPlugin({
-        resolveAccountId: async (tenantId, userId, reader) =>
-          reader || pool
-            ? ((await readResourceUserAccount(reader ?? pool!, { id: userId, tenantId }))
-                ?.accountId ?? null)
-            : null,
-        // 授权引擎与调用面（§4.4/§4.6）：缺数据库时如实地不可用，不降级。
-        ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
-        egress: runtime.context.egress,
-        hostFacts: WEB_HOST_FACTS,
-        captureLegacyUse: captureAccountPlugin,
-        captureProviderUse: captureAccountPlugin,
-        authorization: runtime.context.authorization,
-        evaluatorPort: runtime.context.authorization,
-        deviceScope: pool ? { ownerScopeOf: deviceOwnerScopeOf } : null
-      })
-    });
-    // 认证方式（§12）：授权流程只在面向用户的宿主上发起；CLI 是桌面能力。
-    await runtime.composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-device-code',
-        createDeviceCodeAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await runtime.composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-oauth-pkce',
-        createOAuthPkceAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await runtime.composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-secret-input',
-        createSecretInputAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    await runtime.composition.mount(
-      authMethodRegistration(
-        '@keeco/connections/auth-mcp',
-        createMcpAuthMethod(),
-        runtimePluginControls
-      )
-    );
-    // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
-    await runtime.composition.mount({
-      name: '@keeco/connections/tools',
-      plugin: createConnectionsToolsPlugin({
-        registry: () => runtime.context.connections?.registry ?? null,
-        host: () => WEB_HOST_FACTS
-      })
-    });
   }
-  const device =
-    credentialStore && deviceTrust && accountIdentity
-      ? createWebDeviceLinkPlugin(
-          deviceTrust,
-          async (token) => (await accountIdentity.resolve(token))?.authentication.accountId ?? null
-        )
+  const webConnection =
+    pool && credentialStore && open
+      ? await open({
+          context: runtime.context,
+          controls: runtimePluginControls,
+          storage: postgresIsolatedEngine(pool),
+          audit: postgresEngine(pool, { detached: true }),
+          enabled: (name) =>
+            runtime.compositionProfile.entries.some(
+              (entry) => entry.name === name && !entry.disabled
+            ),
+          mount: async (registration) => {
+            await runtime.composition.mount(registration);
+          },
+          resolveAccountId: async (tenantId, userId, reader) =>
+            (await readResourceUserAccount(reader ?? pool, { id: userId, tenantId }))?.accountId ??
+            null,
+          capture: captureAccountPlugin,
+          ownerScopeOf: deviceOwnerScopeOf
+        })
       : null;
-  if (device || deps.standardPluginsAvailable)
-    await runtime.composition.mount({
-      name: starmapPackage,
-      plugin: createStarmapPlugin(device ? { device } : {})
+  const device =
+    webConnection?.connectors && deviceTrust && accountIdentity
+      ? {
+          trust: deviceTrust,
+          accountId: async (token: string) =>
+            (await accountIdentity.resolve(token))?.authentication.accountId ?? null
+        }
+      : null;
+  for (const provider of webConnectors) {
+    const registration = provider.link?.({
+      standardPluginsAvailable: deps.standardPluginsAvailable,
+      ...(device ? { device } : {})
     });
+    if (registration) await runtime.composition.mount(registration);
+  }
   return {
+    webConnection,
     deviceTrust,
     cloudNodeId,
     cloudHandoffStore,
@@ -364,11 +318,6 @@ export async function assembleConnectionsPlane(
   };
 }
 
-/**
- * Connector providers phase: repository OAuth configs, github/gitee provider
- * plugins, the feishu plugin and the connector run-authority/target that the
- * execution target assembly consumes below.
- */
 export async function assembleConnectorProviders(
   deps: ConnectorProvidersDeps
 ): Promise<ConnectorProvidersAssembly> {
@@ -376,24 +325,25 @@ export async function assembleConnectorProviders(
     pool,
     runtime,
     config,
-    credentialStore,
+    webConnection,
     projectRepositories,
     projectRepositoryClones,
     repositoryHosting,
-    feishuChannel,
+    connectorChannels,
     secretsBox,
-    captureFeishu,
+    captureDirectory,
     runtimePluginControls,
     runStore,
     runActorActive,
     preparedConnectorAuthority,
     apiRunLedger
   } = deps;
-  const repositoryOAuthConfigs = credentialStore
+  const connectors = webConnection?.connectors;
+  const repositoryOAuthConfigs = connectors
     ? loadRepositoryOAuthFile(config.repositoryOAuthFile)
     : {};
   const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
-  if (credentialStore) {
+  if (connectors) {
     const repositoryOptions: import('@keeco/repository-hosting').RepositoryHostingOptions = {
       ...repositoryDns,
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
@@ -406,77 +356,69 @@ export async function assembleConnectorProviders(
           }
         : {})
     };
-    await runtime.composition.mount({
-      name: '@keeco/plugins/github',
-      plugin: createGithubProviderPlugin({
-        ...repositoryHosting?.github,
-        ...repositoryOptions,
-        ...(repositoryOAuthConfigs.github && { oauth: repositoryOAuthConfigs.github })
-      })
-    });
-    await runtime.composition.mount({
-      name: '@keeco/plugins/gitee',
-      plugin: createGiteeProviderPlugin({
-        ...repositoryHosting?.gitee,
-        ...repositoryOptions,
-        ...(repositoryOAuthConfigs.gitee && { oauth: repositoryOAuthConfigs.gitee })
-      })
-    });
-  }
-  if (credentialStore || feishuChannel) {
-    const directory =
-      pool && secretsBox ? orgSnapshotLoader(pool, secretsBox, captureFeishu) : null;
-    await runtime.composition.mountAll([
-      {
-        name: '@keeco/plugins/feishu',
-        plugin: createFeishuPlugin({
-          appAuth: authMethodRegistration(
-            '@keeco/connections/auth-client-credentials',
-            createFeishuAppAuthMethod(),
-            runtimePluginControls
-          ).plugin,
-          kind: 'web',
-          ...(feishuChannel ? { channel: feishuChannel.plugin } : {}),
-          ...(directory
-            ? { directory: (tenantId, hostname) => directory(tenantId, 'feishu', hostname) }
-            : {}),
-          connections: !!credentialStore
+    const configured = new Map(Object.entries(repositoryOAuthConfigs));
+    for (const provider of webRepositoryProviders) {
+      const oauth = configured.get(provider.id);
+      await runtime.composition.mount({
+        name: provider.name,
+        plugin: provider.create({
+          ...repositoryHosting?.[provider.id],
+          ...repositoryOptions,
+          ...(oauth ? { oauth } : {})
         })
-      }
-    ]);
+      });
+    }
   }
-  const connectionService = credentialStore ? runtime.context.connections.service : null;
+  const directory =
+    pool && secretsBox ? orgSnapshotLoader(pool, secretsBox, captureDirectory) : null;
+  const applications = webConnectors.flatMap((entry) => {
+    const channel = connectorChannels.get(entry.provider)?.plugin;
+    if (!entry.application || (!connectors && !channel)) return [];
+    return [
+      entry.application({
+        connections: !!connectors,
+        controls: runtimePluginControls,
+        ...(channel ? { channel } : {}),
+        ...(directory && entry.account?.directory
+          ? {
+              directory: (tenantId, hostname) => directory(tenantId, entry.provider, hostname)
+            }
+          : {})
+      })
+    ];
+  });
+  if (applications.length) await runtime.composition.mountAll(applications);
   const connectorRunAuthority = createConnectorRunAuthorityPlugin({
     store: runStore,
     hostAuthority: 'account',
     proofActive: runActorActive
   });
-  if (credentialStore)
+  if (connectors)
     await runtime.composition.mount({
       name: '@keeco/execution-plane/connector-run-authority',
       plugin: connectorRunAuthority.plugin
     });
   preparedConnectorAuthority.current = connectorRunAuthority;
-  const connectionInteractions = apiRunLedger
-    ? new ConnectorConnectionInteractions({
-        store: runStore,
-        ledger: apiRunLedger,
-        invocation: connectorRunAuthority.invocationOf,
-        principalOf: connectorRunAuthority.principalOf,
-        actorActive: runActorActive
-      })
-    : undefined;
+  const connectionInteractions =
+    connectors && apiRunLedger
+      ? new ConnectorConnectionInteractions({
+          store: runStore,
+          ledger: apiRunLedger,
+          invocation: connectorRunAuthority.invocationOf,
+          principalOf: connectorRunAuthority.principalOf,
+          actorActive: runActorActive
+        })
+      : undefined;
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
     ...(deps.attachmentsFor ? { attachmentsFor: deps.attachmentsFor } : {}),
-    connections: () => connectionService,
+    connections: () => webConnection?.operations ?? null,
     connectionInvocation: connectorRunAuthority.invocationOf,
     connectionPrincipalOf: (facts) => connectorRunAuthority.principalOf(facts.runId)
   });
   return {
     repositoryOAuthConfigs,
     repositoryDns,
-    connectionService,
     connectorRunAuthority,
     connectionInteractions,
     connectorTarget

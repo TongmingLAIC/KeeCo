@@ -1,29 +1,13 @@
 import { memoryScopeRefSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
-import type { PeerSyncPort } from '@keeco/connections';
 import { sessionToolContext } from '../tool-context.js';
 import { ownBuiltinTools } from '../owned-tools.js';
 import type { BuiltinToolContribution } from '../types.js';
 import type { PeerFileAuthority } from './peer-tools.js';
 
-export interface PeerSyncCommands extends PeerSyncPort {
-  continuation?(
-    ownerId: string,
-    pairingId: string,
-    reference: import('@keeco/agent-runtime').RemoteRunContinuationRef,
-    assert: () => Promise<void>
-  ): Promise<{
-    snapshot: import('@keeco/agent-runtime').RemoteRunContinuation;
-    materials: { sourceResourceId: string; attachmentId: string; digest: string }[];
-  }>;
-  execute(
-    ownerId: string,
-    action: 'grants' | 'pull' | 'read' | 'content' | 'import',
-    input: unknown,
-    assert: () => Promise<void>
-  ): Promise<unknown>;
-}
+import type { PeerSyncCommands } from '../../libraries/workspace/peers.js';
+export type { PeerSyncCommands } from '../../libraries/workspace/peers.js';
 export function createPeerSyncPlugin(
   service: PeerSyncCommands,
   authority: PeerFileAuthority
@@ -56,6 +40,7 @@ export function createPeerSyncPlugin(
           })
           .strict(),
         sideEffect: ['pull', 'content', 'import'].includes(action) ? 'idempotent' : 'none',
+        parallelRead: false,
         executionTimeoutMs: 60000,
         async run(args, run, signal, dispatch) {
           const context = sessionToolContext(run, dispatch);
@@ -79,9 +64,4 @@ export function createPeerSyncPlugin(
       ctx.effect(() => ctx.peerConnections.service.attachSync(service));
     }
   };
-}
-declare module '@keeco/cordis' {
-  interface Context {
-    peerSync: { service: PeerSyncCommands; tools: readonly BuiltinToolContribution[] };
-  }
 }

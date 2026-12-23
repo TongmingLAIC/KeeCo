@@ -5,6 +5,7 @@ export const connectionRequirementCandidateSchema = z.discriminatedUnion('kind',
   z.strictObject({
     kind: z.literal('local'),
     connectionId: z.string().min(1),
+    serviceAuthorization: z.literal(true).optional(),
     label: z.string().min(1)
   }),
   z.strictObject({

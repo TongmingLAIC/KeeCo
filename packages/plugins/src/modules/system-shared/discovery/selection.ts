@@ -1,4 +1,50 @@
 export const batchExport = 'device.files.export';
+export const photoSave = 'device.photo.save';
+export const photoLibraryReads = new Set([
+  'device.photos.read',
+  'device.photo.fetch',
+  'device.albums.read'
+]);
+
+export function existingPhotoPreview(request: string) {
+  return (
+    /显示|展示|预览|看看|查看|看一下|\b(?:show|display|view|preview)\b/iu.test(request) &&
+    /(?:[这那](?:些|[一二两三四五六七八几\d]*[张个])|上面|刚才|上传|附件|会话|对话).{0,8}(?:照片|相片|图片|图)|\b(?:this|that|these|those|attached|uploaded) (?:photos?|pictures?|images?|screenshots?)\b/iu.test(
+      request
+    ) &&
+    !/相册|相簿|图库|最近|最新|\b(?:albums?|gallery|camera roll|photo library|latest|recent)\b/iu.test(
+      request
+    )
+  );
+}
+
+export function requestsPhotoSave(part: string) {
+  const action = part
+    .trim()
+    .replace(
+      /^(?:(?:请你?|麻烦你?|帮我|帮忙|给我|我想|可以|能不能|能否?|现在|先|再|直接)\s*|(?:please|can you|could you|would you|then)\s+)+/iu,
+      ''
+    )
+    .replace(/(?:吧|吗|好吗|可以吗)?[。.!?]{0,5}$/u, '')
+    .trim();
+  if (/不|别|勿|禁止|取消|怎么|如何|是否|\b(?:not|never|without|instead of)\b/iu.test(action))
+    return false;
+  if (/^(?:save|add|store|export|put)\b/iu.test(action))
+    return (
+      /\b(?:to|in|into) (?:(?:my|the|phone|device|system) )*(?:photos|album|camera roll|photo library|gallery)$/iu.test(
+        action
+      ) || /^save\b.{0,48}\b(?:photos?|images?|pictures?|screenshots?)$/iu.test(action)
+    );
+  return (
+    /^(?:(?:把|将).{1,48})?(?:保存|存|另存|添加|放|导出).{0,32}[到至进入在](?:手机|系统|本机|我的?|照片|的|\s)*(?:相册|相簿|图库)[里中]?$/u.test(
+      action
+    ) ||
+    /^(?:保存|存下|存一下)(?!的|到|至).{0,32}(?:照片|相片|图片|图)(?:下来|起来)?$/u.test(action) ||
+    /^(?:把|将).{0,32}(?:照片|相片|图片|图)(?:都|全部|一起)?(?:保存|存)(?:下来|起来|一下)?$/u.test(
+      action
+    )
+  );
+}
 
 export function requestsBatchExport(part: string) {
   if (!/导出|另存|保存|\b(?:save|export)\b/iu.test(part)) return false;
@@ -129,9 +175,7 @@ export function selectionMatches(
 ) {
   if (
     (name === 'device.contacts.read' && contacts.test(prompt) && !contacts.test(request)) ||
-    (['device.photos.read', 'device.photo.fetch', 'device.albums.read'].includes(name) &&
-      media.test(prompt) &&
-      !media.test(request))
+    (photoLibraryReads.has(name) && media.test(prompt) && !media.test(request))
   )
     return false;
   if (
@@ -161,7 +205,7 @@ export function pickerMatches(
   if (
     selections.has('device.media.pick') &&
     !remaining.some((part) => media.test(part)) &&
-    ['device.albums.read', 'device.photos.read', 'device.photo.fetch'].includes(name)
+    photoLibraryReads.has(name)
   )
     return false;
   return true;

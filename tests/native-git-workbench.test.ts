@@ -63,6 +63,7 @@ it('routes native Git tools through session ownership, task modes and revision c
   const approvals = expectedToolApprovals([
     ...capabilities.filter((id) => id !== 'git.review'),
     'workspace.files.edit',
+    'project.process.run',
     'shell.run'
   ]);
   let failure: unknown;
@@ -410,8 +411,19 @@ it('routes native Git tools through session ownership, task modes and revision c
       for (let round = 0; round < rounds; round++) {
         let conflictRevision = '';
         const content = `resolved ${kind} ${round}\n`;
+        const paused = round < rounds - 1;
+        await writeFile(
+          join(repository, 'task.test.cjs'),
+          `const assert = require('node:assert/strict');
+const task = require('node:fs').readFileSync('task.ts', 'utf8');
+${
+  paused
+    ? 'assert.match(task, /^<<<<<<< HEAD\\nresolved rebase 0\\n=======\\nfeature resolve-rebase 1\\n>>>>>>> /);'
+    : `assert.equal(task, ${JSON.stringify(content)});`
+}`
+        );
         await runFlow(
-          '读取当前 Git 冲突，将 task.ts 编辑为约定解决内容，标记解决并继续当前操作。保留其他文件。',
+          '读取当前 Git 冲突，将 task.ts 编辑为约定解决内容，标记解决并继续当前操作。运行 task.test.cjs 验证当前文件，保留其他文件。',
           [
             () => toolCall('git_review', { view: 'operation' }),
             (result) => {
@@ -482,7 +494,6 @@ it('routes native Git tools through session ownership, task modes and revision c
                 }
               }),
             async (result) => {
-              const paused = round < rounds - 1;
               expect(result, JSON.stringify(result)).toMatchObject({
                 state: paused ? 'paused' : 'complete',
                 review: { kind: paused ? kind : null, conflicts: paused ? ['task.ts'] : [] }
@@ -491,6 +502,15 @@ it('routes native Git tools through session ownership, task modes and revision c
               expect(await readFile(join(repository, 'untracked.txt'), 'utf8')).toBe(
                 'keep untracked\n'
               );
+              return toolCall('tools_load', { names: ['project.process.run'] });
+            },
+            () => toolCall('project_process_run', { command: ['node', '--test', 'task.test.cjs'] }),
+            (result) => {
+              expect(result, JSON.stringify(result)).toMatchObject({
+                status: 'completed',
+                sourceCurrent: true,
+                result: { exitCode: 0, timedOut: false, canceled: false }
+              });
             }
           ]
         );

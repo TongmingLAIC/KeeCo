@@ -1,64 +1,24 @@
+import { unmountedSourceValidators } from '../local-data-model-sources.js';
+import { recordProvider } from '../session-meetings.js';
 import { localFileMetadataBatch } from '../local-file-metadata-batch.js';
 import { createLocalFileModelInputValidator } from '../local-file-model-input.js';
 import { createPersonalFileReadBoundary } from '../local-file-ownership.js';
-import { NativeAgentTools } from '@keeco/execution-plane';
-import { isMeetingContextSection } from '@keeco/plugins/meeting';
-import {
-  createLocalRepositoryClonesPlugin,
-  createLocalRepositoryPushesPlugin
-} from '@keeco/plugins/project-files';
-import { UserTerminalError, createUserTerminalPlugin } from '@keeco/plugins/user-terminal';
-import { homedir as terminalHomeDirectory } from 'node:os';
+import { NativeAgentTools, type DeliveredDocuments } from '@keeco/execution-plane';
+import { isMeetingContextSection } from '@keeco/plugins/composition/libraries/recordings';
+import { workspaceProfile } from '../local-workspace-profile.js';
+import desktopContributions, {
+  type PersonalDesktopService
+} from '@keeco/plugins/composition/bindings/personal.desktop';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { mountLocalBuiltinTools } from '../local-builtin-tools.js';
 import { mountLocalDocumentFiles } from '../local-document-files.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
 import { openLocalSessionCapabilities } from '../local-session-capabilities.js';
-import { registerUserTerminalRoutes } from '../user-terminals.js';
 import type { HostServicesScope } from './host-services.js';
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
-  whiteboardMaterial: {
-    readMany: <T>(
-      actor: {
-        tenantId: string;
-        userId: string;
-      },
-      ids: readonly string[],
-      action: () => Promise<T>
-    ) => Promise<T>;
-    read: <T>(
-      actor: {
-        tenantId: string;
-        userId: string;
-      },
-      id: string,
-      action: () => Promise<T>
-    ) => Promise<T>;
-    assertTransferable(
-      actor: {
-        tenantId: string;
-        userId: string;
-      },
-      id: string
-    ): Promise<void>;
-    publish(
-      actor: {
-        tenantId: string;
-        userId: string;
-      },
-      boardId: string,
-      input: {
-        version: number;
-        ids: string[];
-        sessionId?: string;
-      }
-    ): Promise<{
-      attachmentId: string;
-      boardVersion: number;
-    }>;
-  };
+  materialAccess: ReturnType<typeof import('../local-material-access.js').localMaterialAccess>;
   meetingAudio: {
     read: <T>(
       actor: import('@keeco/document').DocumentActor,
@@ -99,108 +59,44 @@ export async function composeSessionResources(d: HostServicesScope) {
     sessions
   } = d;
   const later = d as unknown as Later;
-  if (options.hostKey?.userTerminalsAvailable && d.desktopSystem.terminal) {
-    const terminalFiber = d.runtime.context.plugin(
-      createUserTerminalPlugin({
-        db: d.database,
-        plugin: d.desktopSystem.terminal,
-        ...(options.userTerminalHome ? { homeDirectory: options.userTerminalHome } : {}),
-        available: () => options.hostKey!.userTerminalsAvailable!(),
-        authorize: async (actor, target) => {
-          const check = async () => {
-            const current = await resolveActor();
-            if (
-              !current ||
-              current.ownerId !== actor.ownerId ||
-              current.userId !== actor.userId ||
-              current.tenantId !== actor.tenantId
-            )
-              throw new Error('terminal_account_denied');
-            if (target.sessionId) {
-              const session = await sessions.store.getSession(actor, target.sessionId);
-              if (!session || session.ownerId !== actor.userId || session.lifecycle !== 'open')
-                throw new UserTerminalError(
-                  'terminal_session_denied',
-                  '当前会话不可访问或已归档，无法打开终端。',
-                  403
-                );
-            }
-            if (target.projectId) {
-              const project = await projects.get(actor, target.projectId);
-              if (project.lifecycle !== 'active')
-                throw new UserTerminalError(
-                  'terminal_project_archived',
-                  '请先恢复项目，再打开终端。',
-                  403
-                );
-            }
-          };
-          await check();
-          // Imported/unbound projects are still valid contexts for a personal shell.
-          // Only an explicit host folder binding grants a project startup directory.
-          const bound =
-            target.projectId && (await projects.get(actor, target.projectId)).localFolder;
-          let folder: Awaited<ReturnType<NonNullable<typeof localFolders>['access']>> | undefined;
-          if (bound) {
-            try {
-              folder = await localFolders?.access(actor, target.projectId!);
-            } catch {
-              throw new UserTerminalError(
-                'terminal_directory_unavailable',
-                '项目关联的本地文件夹不可访问，请在项目中检查文件夹关联。',
-                403
-              );
-            }
-            if (!folder)
-              throw new UserTerminalError(
-                'terminal_directory_unavailable',
-                '当前宿主无法访问项目文件夹。',
-                503
-              );
-          }
-          return {
-            ...target,
-            directory: folder?.path ?? options.userTerminalHome ?? terminalHomeDirectory(),
-            validate: async () => {
-              await check();
-              await folder?.validate();
-            }
-          };
-        }
-      })
-    );
-    await terminalFiber;
-    app.addHook('onClose', async () => {
-      await terminalFiber.dispose();
-    });
+  const desktopServices: readonly PersonalDesktopService[] = desktopContributions;
+  for (const contribution of desktopServices) {
+    const gate = d.desktopSystem[contribution.port];
+    if (gate) {
+      const fiber = d.runtime.context.plugin(
+        contribution.create({
+          gate,
+          db: d.database,
+          ...(options.userTerminalHome ? { homeDirectory: options.userTerminalHome } : {}),
+          resolveActor,
+          session: (actor, id) => sessions.store.getSession(actor, id),
+          project: (actor, id) => projects.get(actor, id),
+          folder: async (actor, id) => localFolders?.access(actor, id)
+        })
+      );
+      await fiber;
+      app.addHook('onClose', async () => {
+        await fiber.dispose();
+      });
+    }
+    contribution.routes(app, d.runtime.context, (request) => request.localActor);
   }
-  registerUserTerminalRoutes(app, () => d.runtime.context.userTerminals);
-  if (localFolders && credentialStore) {
-    const pushFiber = d.runtime.context.plugin(
-      createLocalRepositoryPushesPlugin({
-        db: d.database,
-        projects,
-        folders: localFolders,
-        ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
-      })
-    );
-    await pushFiber;
-    app.addHook('onClose', async () => {
-      await pushFiber.dispose();
-    });
-    const cloneFiber = d.runtime.context.plugin(
-      createLocalRepositoryClonesPlugin({
-        db: d.database,
-        projects,
-        folders: localFolders,
-        ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
-      })
-    );
-    await cloneFiber;
-    app.addHook('onClose', async () => {
-      await cloneFiber.dispose();
-    });
-    d.product.repositoryClones(connections, d.runtime.context.localRepositoryClones);
+  if (localFolders && credentialStore && connections && workspaceProfile.repositories) {
+    for (const plugin of workspaceProfile.repositories.plugins({
+      db: d.database,
+      projects,
+      folders: localFolders,
+      ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {}),
+      ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
+    })) {
+      const fiber = d.runtime.context.plugin(plugin);
+      await fiber;
+      app.addHook('onClose', async () => {
+        await fiber.dispose();
+      });
+    }
+    const clones = d.runtime.context.get('localRepositoryClones');
+    if (clones) d.product.repositoryClones(connections, clones);
   }
 
   let localTools: NativeAgentTools | undefined;
@@ -213,6 +109,7 @@ export async function composeSessionResources(d: HostServicesScope) {
     configurable: true
   });
   let revisionTasks: LocalRevisionTasks | undefined;
+  let deliveredDocuments: DeliveredDocuments | undefined;
   let localSessionCapabilities:
     Awaited<ReturnType<typeof openLocalSessionCapabilities>> | undefined;
   let codingRoot: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['codingRoot'] | undefined;
@@ -253,7 +150,7 @@ export async function composeSessionResources(d: HostServicesScope) {
     id: string,
     action: () => Promise<T>
   ) =>
-    later.whiteboardMaterial.read(actor, id, () =>
+    later.materialAccess.read(actor, id, () =>
       later.meetingAudio.read(actor, id, () => personalArtifactRead(actor, id, action))
     );
   const validateMeetingModelContext = async (
@@ -267,7 +164,7 @@ export async function composeSessionResources(d: HostServicesScope) {
       actor.tenantId !== run.tenantId
     )
       throw new Error('meeting_model_owner_changed');
-    const meeting = d.runtime.context.meeting;
+    const meeting = recordProvider()?.current(d.runtime.context);
     if (!meeting) throw new Error('meeting_context_source_unavailable');
     await meeting.validateContext({ ...actor, ownerId: actor.ownerId }, run.input.sessionContext);
   };
@@ -295,17 +192,18 @@ export async function composeSessionResources(d: HostServicesScope) {
     db: d.database,
     input: (actor, validate, action) => fileInput(actor, action, validate),
     attachments: (actor, ids, action) =>
-      later.whiteboardMaterial.readMany(actor, ids, () =>
+      later.materialAccess.readMany(actor, ids, () =>
         later.meetingAudio.readMany(actor, ids, action)
       ),
     metadata: sessionAttachmentOwner.metadata.bind(sessionAttachmentOwner)
   });
+  const unmounted = unmountedSourceValidators(() => d.runtime.context.personalLocalRuns?.store);
   const validateFileModelInputs = createLocalFileModelInputValidator({
     metadataMany: fileMetadataMany,
     session: guardSessionModelInputs,
     store: () => d.runtime.context.personalLocalRuns?.store,
     legacyToolSources: async (run, transcript, signal) => {
-      if (!d.localData) throw new Error('data_application_authority_required');
+      if (!d.localData) return unmounted.legacy(run, transcript, signal);
       await d.localData.validateLegacyModelSources(run, transcript, signal);
     },
     owner: requireFileOwner,
@@ -319,7 +217,7 @@ export async function composeSessionResources(d: HostServicesScope) {
     document: documentAccess,
     meeting: validateMeetingModelContext,
     attachments: (actor, ids, action) =>
-      later.whiteboardMaterial.readMany(actor, ids, () =>
+      later.materialAccess.readMany(actor, ids, () =>
         later.meetingAudio.readMany(actor, ids, action)
       ),
     metadata: (actor, id) => sessionAttachments.metadata(actor, id),
@@ -355,19 +253,19 @@ export async function composeSessionResources(d: HostServicesScope) {
       return published;
     },
     read: (actor: Parameters<DocumentHostAttachments['read']>[0], id: string) =>
-      later.whiteboardMaterial.read(actor, id, () =>
+      later.materialAccess.read(actor, id, () =>
         later.meetingAudio.read(actor, id, () =>
           fileInput(actor, () => sessionAttachmentOwner.read(actor, id))
         )
       ),
     find: (actor: Parameters<DocumentHostAttachments['read']>[0], id: string) =>
-      later.whiteboardMaterial.read(actor, id, () =>
+      later.materialAccess.read(actor, id, () =>
         later.meetingAudio.read(actor, id, () =>
           fileInput(actor, () => sessionAttachmentOwner.find(actor, id))
         )
       ),
     metadata: (actor: Parameters<DocumentHostAttachments['metadata']>[0], id: string) =>
-      later.whiteboardMaterial.read(actor, id, () =>
+      later.materialAccess.read(actor, id, () =>
         later.meetingAudio.read(actor, id, () =>
           fileInput(actor, () => sessionAttachmentOwner.metadata(actor, id))
         )
@@ -379,7 +277,7 @@ export async function composeSessionResources(d: HostServicesScope) {
     ) => {
       let opened: Awaited<ReturnType<DocumentHostAttachments['openReader']>> | undefined;
       try {
-        return await later.whiteboardMaterial.read(actor, id, () =>
+        return await later.materialAccess.read(actor, id, () =>
           later.meetingAudio.read(actor, id, () =>
             fileInput(actor, async () => {
               opened = await sessionAttachmentOwner.openReader(actor, id, context);
@@ -390,7 +288,7 @@ export async function composeSessionResources(d: HostServicesScope) {
                   close: () => original.reader.close(),
                   next: async () => {
                     try {
-                      return await later.whiteboardMaterial.read(actor, id, () =>
+                      return await later.materialAccess.read(actor, id, () =>
                         later.meetingAudio.read(actor, id, () =>
                           fileInput(actor, () => original.reader.next())
                         )
@@ -423,6 +321,12 @@ export async function composeSessionResources(d: HostServicesScope) {
     },
     set localTools(value) {
       localTools = value;
+    },
+    get deliveredDocuments() {
+      return deliveredDocuments;
+    },
+    set deliveredDocuments(value) {
+      deliveredDocuments = value;
     },
     get revisionTasks() {
       return revisionTasks;

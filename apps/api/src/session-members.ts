@@ -1,4 +1,4 @@
-import type { GenuiService } from '@keeco/plugins/interactions';
+import type { GenuiService } from '@keeco/genui';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -6,7 +6,7 @@ import {
   SessionParticipants,
   type SessionActorRef,
   type SessionDelegation
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 
 /**
  * 统一 Session 成员/分叉/问题 HTTP 面（US11; contract §6/§8）。

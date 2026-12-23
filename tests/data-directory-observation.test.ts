@@ -777,7 +777,7 @@ it('retains the original completion signal and expires callback SQL before final
 
 it('binds directory completion to the original executing call and closes it with the writer scope', async () => {
   const { createDataDirectoryCallCompletion } =
-    await import('../apps/api/src/local-data-directory-call.js');
+    await import('../packages/plugins/dist/modules/data/host/local-data-directory-call.js');
   const w = await directoryWorld();
   const args = { projectPath: 'selected' };
   const origin = {
@@ -823,7 +823,7 @@ it('binds directory completion to the original executing call and closes it with
 
 it('rejects completion for another original scope and preserves cancellation of the call', async () => {
   const { createDataDirectoryCallCompletion } =
-    await import('../apps/api/src/local-data-directory-call.js');
+    await import('../packages/plugins/dist/modules/data/host/local-data-directory-call.js');
   const w = await directoryWorld();
   const args = { projectPath: 'selected' };
   const origin = {

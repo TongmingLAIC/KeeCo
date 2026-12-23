@@ -129,7 +129,7 @@ describe('Feishu directory adapter', () => {
       'LOGIN.EXAMPLE.TEST:443'
     );
     expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[1]?.[1]).toEqual(['login.example.test']);
+    expect(query.mock.calls[1]?.[1]).toEqual(['login.example.test', 'feishu']);
     expect(query.mock.calls[1]?.[0]).toContain('h.hostname=$1');
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(snapshot.users).toEqual([
@@ -329,7 +329,7 @@ describe('Feishu credential selection remains bounded', () => {
       orgSnapshotLoader(sourcePool(query), box)('tenant', 'feishu', 'missing.example.test')
     ).rejects.toMatchObject({ code: 'org_provider_unavailable' });
     expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[1]?.[1]).toEqual(['missing.example.test']);
+    expect(query.mock.calls[1]?.[1]).toEqual(['missing.example.test', 'feishu']);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

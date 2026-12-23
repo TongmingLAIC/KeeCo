@@ -53,6 +53,7 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
             ? [{ id: releaseId }]
             : []
       };
+    if (sql.includes('FROM usage_events')) return { rows: [] };
     throw Error('Unexpected catalog query');
   });
   const skills = vi.fn(async () => [{ id: skillId, name: 'Approved skill' }]);
@@ -61,6 +62,8 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
     throw Error('Plugin service unavailable');
   });
   const createSession = vi.fn();
+  const offered: object[] = [];
+  const modelCall = vi.fn();
   const app = Fastify();
   onTestFinished(() => app.close());
   registerDeviceResources(app, {
@@ -103,11 +106,14 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
       }
     },
     models: {
-      listModelsForUser: async () => [],
+      listModelsForUser: async () => offered,
       defaultPreferenceView: async () => ({ available: false })
     } as unknown as DeviceResourceOptions['models'],
-    catalog: {} as DeviceResourceOptions['catalog'],
-    modelCall: vi.fn(),
+    catalog: {
+      getModel: async () => ({}),
+      getProvider: async () => null
+    } as unknown as DeviceResourceOptions['catalog'],
+    modelCall,
     sessions: { create: createSession } as unknown as DeviceResourceOptions['sessions'],
     trigger: {} as DeviceResourceOptions['trigger'],
     ledger: {} as DeviceResourceOptions['ledger'],
@@ -123,6 +129,9 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
       headers: { authorization: 'Bearer ' + deviceKey }
     });
   return {
+    app,
+    offered,
+    modelCall,
     request,
     groupId,
     revokeResource: () => {
@@ -307,3 +316,32 @@ it.each(['revoke', 'rotate'] as const)(
     expect(response.json()).not.toHaveProperty('agentGroups');
   }
 );
+
+it('keeps a streamed model call alive with blank lines while the model is silent', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const world = deviceCatalog();
+  world.offered.push({ id: 'model', modelId: 'model', displayName: 'Model' });
+  world.modelCall.mockImplementation(async () => {
+    vi.advanceTimersByTime(25_000);
+    return { content: '答案' };
+  });
+  const response = await world.app.inject({
+    method: 'POST',
+    url: '/api/v1/device-resources/conversation',
+    headers: { authorization: 'Bearer isolated-device', accept: 'application/x-ndjson' },
+    payload: {
+      tenantId: world.tenantId,
+      resourceId: 'model',
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: []
+    }
+  });
+  const lines = response.body.split('\n');
+  expect(lines.slice(0, 2)).toEqual(['', '']);
+  expect(JSON.parse(lines[2]!)).toMatchObject({
+    type: 'result',
+    data: { response: { content: '答案' } }
+  });
+  expect(vi.getTimerCount()).toBe(0);
+});

@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { probeResourceProcess, killResourceWriter } from './helpers/probe-resource-process.js';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { officeRegistration } from '@keeco/plugins';
+import { officeRegistration } from '@keeco/plugins/composition/bindings/office.registration';
 import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { pgExecutor } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';

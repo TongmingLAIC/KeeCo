@@ -77,11 +77,7 @@ declare module '@keeco/cordis' {
     permissionControl: ToolDecisionPolicy & { available: true };
   }
 }
-export const permissionControlProjection = {
-  key: 'keeco.permission-control',
-  version: '0.1.0',
-  uiService: 'permissionControl'
-} as const;
+export { default as permissionControlProjection } from './web-ui.js';
 
 export const permissionControlPlugin: Plugin.Object = {
   name: 'keeco-permission-control',

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutionPrincipal, PgRunStore } from '@keeco/agent-runtime';
 import { configSchema, type AppConfig } from '@keeco/config';
-import type { CreatorRegistry } from '@keeco/creator-runtime';
 import type { InstallationLifecycleSurface } from '@keeco/execution-plane';
 import type { MonitorService } from '@keeco/monitor';
 import type { Composition } from '@keeco/plugins';
@@ -84,8 +83,7 @@ async function assemble(overrides: { pool: Pool | null; installationLifecycle?: 
     bundleSession: counted('bundleSession', null),
     targets: counted('targets', {} as never),
     nativeRunResolver: counted('nativeRunResolver', (async () => null) as never),
-    creatorRegistry: counted('creatorRegistry', {} as CreatorRegistry),
-    optimizationServices: counted('optimizationServices', null)
+    sessionOwnedTools: counted('sessionOwnedTools', [])
   };
   const ledger = assembleRunLedger(deps);
   const { runOrchestration } = await composeRunOrchestration({

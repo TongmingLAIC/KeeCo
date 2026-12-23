@@ -16,6 +16,14 @@
 !migrations-sqlite
 !scripts
 scripts/*
+!scripts/lib
+scripts/lib/*
+!scripts/lib/ast-imports.mjs
+!scripts/lib/plugin-dependencies.mjs
+!scripts/lib/plugin-tools.mjs
+!scripts/plugin-build.mjs
+!scripts/plugin-capabilities.mjs
+!scripts/system-plugin-registry.mjs
 !scripts/build-plugin-bundles.mjs
 !scripts/build-model-services.mjs
 !scripts/check-container.mjs

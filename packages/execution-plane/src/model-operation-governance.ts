@@ -1,4 +1,12 @@
 import { channel } from 'node:diagnostics_channel';
+import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
+import {
+  GoalModelBudgetError,
+  reserveInference,
+  requiresTokenBound,
+  revalidateInferenceGrant,
+  type GoalModelBudgetResolver
+} from './goal-model-budget.js';
 import { newEntityId } from '@keeco/ids';
 import { estimateNativeUnitUsage, lookupProtocol } from '@keeco/model-adapters';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
@@ -10,7 +18,7 @@ import {
   type TraceSink
 } from '@keeco/model-gateway';
 import type { QuotaGuard } from '@keeco/quota';
-import { MonthlyBudgetError, type UsageMeter } from '@keeco/usage';
+import { MonthlyBudgetError, type TokenUsage, type UsageMeter } from '@keeco/usage';
 import {
   createSpendCappedRecorder,
   enforceSpendGate,
@@ -29,6 +37,7 @@ const transport = channel('keeco.model.transport');
 /** Media and embedding operations share the language gateway's authorization and accounting. */
 export type GovernedNativeOptions = Parameters<typeof createNativeModelCall>[0] & {
   generation?: ModelGenerateRequest;
+  goalBudget?: GoalModelBudgetResolver;
   quotaGuard: QuotaGuard;
   usageMeter: UsageMeter | null;
   traceSink: TraceSink | null;
@@ -66,7 +75,11 @@ export function createNativeModelLifecycle(
     if (options.durable) throw new Error('video_accounting_retry_required');
   };
   return async (binding, principal, request, context) => {
-    const invocation = options.generation?.invocation;
+    // Raw plugin requests enter below the generation wrapper. Capture the current
+    // trusted dispatch here, not when the shared client is constructed.
+    const origin =
+      !options.generation && !options.durable ? currentModelInvocationOrigin() : undefined;
+    const invocation = options.generation?.invocation ?? origin;
     let estimatedMeasurements = estimateNativeUnitUsage(request);
     const role = lookupProtocol(request.protocol)?.role;
     const configured = (
@@ -87,7 +100,25 @@ export function createNativeModelLifecycle(
         estimatedMeasurements = [{ unit, quantity: String(configured.reserveQuantity) }];
       }
     }
-    const bounds = estimatedMeasurements ? undefined : boundNativeProviderRequest(binding, request);
+    const infer =
+      origin &&
+      request.operation !== 'count_tokens' &&
+      (role === 'language' || role === 'embeddings');
+    if (
+      infer &&
+      (!options.goalBudget ||
+        !options.quotaGuard.reservations ||
+        origin.principal.tenantId !== principal.tenantId ||
+        origin.principal.subjectKind !== 'user' ||
+        origin.principal.subjectId !== principal.userId)
+    )
+      throw new GoalModelBudgetError('goal_token_budget_invalid');
+    const grant = infer ? await options.goalBudget!(origin) : null;
+    const bounded = grant && origin ? requiresTokenBound(grant, origin) : false;
+    const bounds =
+      estimatedMeasurements && !bounded
+        ? undefined
+        : boundNativeProviderRequest(binding, request, bounded);
     if (
       !options.durable?.resuming &&
       binding.provider.rpmLimit !== null &&
@@ -194,6 +225,10 @@ export function createNativeModelLifecycle(
     };
     if (!options.durable?.resuming) await trace(base);
     let settlement: Awaited<ReturnType<typeof reserveProviderBudget>> | undefined;
+    const inferenceSettlements: ((
+      usage: TokenUsage | null,
+      dispatched?: boolean
+    ) => Promise<void>)[] = [];
     let unitSettlement: Awaited<ReturnType<typeof reserveProviderUnitBudget>> | undefined;
     let reserved = false;
     return {
@@ -206,12 +241,38 @@ export function createNativeModelLifecycle(
           }
         : {}),
       beforeDispatch: async () => {
+        if (grant && origin) {
+          request.signal?.throwIfAborted();
+          await revalidateInferenceGrant(options.goalBudget!, origin, grant);
+          inferenceSettlements.push(
+            await reserveInference(
+              options.quotaGuard.reservations!,
+              grant,
+              requestId,
+              (bounds?.input ?? 0) + (bounds?.output ?? 0),
+              bounds?.output ?? 0,
+              {
+                protocol: binding.route.protocol,
+                providerKey: binding.provider.providerKey,
+                pricing: binding.model.pricing
+              },
+              true
+            )
+          );
+        }
         if (options.generation && request.operation !== 'count_tokens') {
           const current = { ...options.generation };
           // Provider counts cannot fund another route's token reservation.
           if (current.contextBudget?.capacity.routeId !== binding.route.id)
             delete current.contextBudget;
-          await current.beforeInferenceDispatch?.(current, request.signal);
+          await current.beforeInferenceDispatch?.(current, request.signal, {
+            requestId,
+            protocol: binding.route.protocol,
+            providerKey: binding.provider.providerKey,
+            pricing: binding.model.pricing,
+            contextLength: binding.model.contextLength,
+            onSettlement: (settle) => inferenceSettlements.push(settle)
+          });
         }
         if (request.operation !== 'count_tokens') {
           if (estimatedMeasurements)
@@ -317,11 +378,18 @@ export function createNativeModelLifecycle(
           await options.usageMeter?.reconciliation
             ?.observeResponse(event.tenantId, requestId, receipt.upstreamRequestId)
             .catch(() => report(`native_response_identity_write_failed requestId=${requestId}`));
-        await settlement?.(
+        const billableUsage =
           receipt.dispatched === false
             ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
-            : (receipt.usage ?? null)
-        ).catch((error) => report(`Provider budget settlement unconfirmed: ${String(error)}`));
+            : (receipt.usage ?? null);
+        for (const finish of inferenceSettlements) {
+          await finish(billableUsage, receipt.dispatched !== false).catch((error) =>
+            report(`Inference budget settlement unconfirmed: ${String(error)}`)
+          );
+        }
+        await settlement?.(billableUsage).catch((error) =>
+          report(`Provider budget settlement unconfirmed: ${String(error)}`)
+        );
         const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
         const reported =
           configured?.unit === 'token'

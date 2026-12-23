@@ -44,4 +44,5 @@ export { applyStarmapSchema } from './starmap.js';
 export { applyWebSearchSchema } from './websearch.js';
 export { applyWhiteboardSchema } from './whiteboard.js';
 export { migrateLegacyDecisionHistory } from './legacy-decision-history.js';
+export { applyPersonalContactsSchema, applyPersonalTodosSchema } from './personal.js';
 export { applyProjectMaterialsSchema } from './project-materials.js';

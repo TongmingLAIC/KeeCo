@@ -1,6 +1,6 @@
 import { newEntityId } from '@keeco/ids';
 import { sqliteEngine, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
-import type { ExecutionVerdict } from '@keeco/plugins/permission-control';
+import type { ExecutionVerdict } from '@keeco/plugins/composition/execution-policy';
 
 /** The record of what authorization decided for each executing call. It decides nothing: a
  * replayed call is judged against the same earlier scope, and a run remembers the scope its

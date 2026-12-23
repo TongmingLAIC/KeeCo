@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { dataSourceDependencies } from '../apps/api/src/data-dependencies.js';
-import { createDataDirectoryCallCompletion } from '../apps/api/src/local-data-directory-call.js';
+import { createDataDirectoryCallCompletion } from '../packages/plugins/dist/modules/data/host/local-data-directory-call.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import {
   openSqliteDataRepository,

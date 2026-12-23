@@ -5,9 +5,8 @@ import {
   mergeAssetLocalization
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { parseZip, readPartBytes } from '@keeco/office-kernel';
-// The Node adapter rides its own subpath so the kernel barrel stays pure.
-import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { parseZip, readPartBytes } from '@keeco/zip/node';
+import { nodeZipHost } from '@keeco/zip/node';
 import { readSkillLocalization } from '@keeco/imports';
 import { SkillError, type SkillRevisionRecord } from './types.js';
 import {
@@ -35,11 +34,12 @@ import {
   type HubSkillUseFacts,
   type HubSkillUseKind
 } from './hub-contracts.js';
-import { sanitizeHubUrl, type SkillHubClient } from './hub-client.js';
+import { sanitizeHubUrl, type HubPackageDownload, type SkillHubClient } from './hub-client.js';
 import {
   communityI18n,
   hubCompatibility,
   hubVersionIsNewer,
+  hubVersionPattern,
   parseCommunitySkill,
   type HubTarget
 } from './hub-converter.js';
@@ -49,6 +49,43 @@ import type { SkillPublicationService } from './publication.js';
 
 export const HUB_INSPECTION_VERSION = 1;
 export const HUB_SKILL_KEY_PREFIX = 'linkee.';
+
+const systemNames: Record<HubTarget['operatingSystem'], string> = {
+  darwin: 'macOS',
+  win32: 'Windows',
+  linux: 'Linux',
+  android: 'Android',
+  ios: 'iOS'
+};
+
+const INSTRUCTIONS_ONLY = 'instructions_only';
+
+function instructionsOnly(record: HubAcquisitionRecord) {
+  return record.findings.some((finding) => finding.code === INSTRUCTIONS_ONLY);
+}
+
+type ReviewPackage = {
+  filesystem: HubFilesystemView;
+  download: HubPackageDownload;
+  restriction?: HubInspectionFinding | undefined;
+};
+
+function inspectForInstall({ filesystem, download, restriction }: ReviewPackage) {
+  const inspection = inspectHubPackage(download.bytes, filesystem);
+  if (!restriction || !inspection.installable) return inspection;
+  const { metadata } = parseCommunitySkill(inspection.entry.bytes);
+  if ('compatibility' in metadata || 'allowed-tools' in metadata)
+    throw new SkillHubError(
+      'hub_incompatible_platform',
+      'The skill instructions have their own runtime requirements.'
+    );
+  // Inspect the entire archive before limiting both the reviewed manifest and publication.
+  return {
+    ...inspection,
+    files: [inspection.entry],
+    findings: [...inspection.findings, restriction]
+  };
+}
 
 /**
  * Minimal artifact write port; the real ArtifactService satisfies it
@@ -186,15 +223,47 @@ export class SkillHubAcquisitionService {
     return this.options.now ? this.options.now() : new Date();
   }
 
-  private assertCompatibility(filesystem: HubFilesystemView): void {
+  private reviewCompatibility(
+    filesystem: HubFilesystemView,
+    offerInstructions: boolean
+  ): HubInspectionFinding | undefined {
+    const { target } = this.options;
+    const { compatibility } = filesystem;
+    if (!target || !compatibility || hubCompatibility(compatibility, target) !== 'incompatible')
+      return;
+    const { operatingSystems, clientTypes } = compatibility;
     if (
-      this.options.target &&
-      hubCompatibility(filesystem.compatibility, this.options.target) === 'incompatible'
-    )
-      throw new SkillHubError(
-        'hub_invalid_request',
-        'This skill does not support the execution platform.'
-      );
+      offerInstructions &&
+      target.clientType === 'desktop' &&
+      filesystem.sourceKey === 'community' &&
+      filesystem.download.kind === 'archive' &&
+      filesystem.download.digest &&
+      (!clientTypes?.length || clientTypes.includes(target.clientType)) &&
+      operatingSystems?.length &&
+      !operatingSystems.includes(target.operatingSystem)
+    ) {
+      const supported = operatingSystems.map((os) => systemNames[os]).join(' / ');
+      const current = systemNames[target.operatingSystem];
+      return {
+        code: INSTRUCTIONS_ONLY,
+        severity: 'warning',
+        message: `The package targets ${supported}. On ${current} only SKILL.md can be installed. Scripts and other files will be excluded.`,
+        details: { current, supported }
+      };
+    }
+    const list = new Intl.ListFormat('en');
+    const current = `${systemNames[target.operatingSystem]} (${target.clientType})`;
+    const message = [
+      `This skill version does not support ${current}.`,
+      operatingSystems?.length &&
+        `Supported operating systems are ${list.format(operatingSystems.map((os) => systemNames[os]))}.`,
+      clientTypes?.length && `Supported clients are ${list.format(clientTypes)}.`
+    ]
+      .filter(Boolean)
+      .join(' ');
+    throw new SkillHubError('hub_incompatible_platform', message, {
+      platform: { target, compatibility }
+    });
   }
 
   async uninstall(tenantId: string, skillId: string): Promise<void> {
@@ -278,17 +347,20 @@ export class SkillHubAcquisitionService {
     sourceKey: string,
     remoteAssetId: string,
     version: string,
-    publicReader?: ReturnType<PublicSkillSource['packageReader']>
-  ) {
+    publicReader?: ReturnType<PublicSkillSource['packageReader']>,
+    offerInstructions = false
+  ): Promise<ReviewPackage> {
     if (sourceKey === PUBLIC_SKILL_SOURCE)
       return (publicReader ?? this.client.publicSkills.packageReader())(remoteAssetId, version);
     const filesystem = await this.client.filesystem(sourceKey, remoteAssetId, version);
     if (filesystem.stale)
       throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
-    this.assertCompatibility(filesystem);
+    if (filesystem.version !== version)
+      throw new SkillHubError('hub_source_conflict', 'The hub returned a different skill version.');
+    const restriction = this.reviewCompatibility(filesystem, offerInstructions);
     const download = await this.client.packageArchive(sourceKey, remoteAssetId, version);
     this.client.verifyDeclared(download, filesystem);
-    return { filesystem, download };
+    return { filesystem, download, restriction };
   }
 
   async previewPublic(input: {
@@ -300,6 +372,42 @@ export class SkillHubAcquisitionService {
   }) {
     if (!this.artifacts)
       throw new SkillHubError('hub_artifact_unavailable', 'Artifact storage is unavailable.');
+    const url = URL.parse(input.url);
+    if (
+      url?.pathname === '/api/skills/package' &&
+      this.client
+        .listSources()
+        .some(
+          (source) => source.key === 'community' && URL.parse(source.origin)?.origin === url.origin
+        )
+    ) {
+      const remoteAssetId = url.searchParams.get('id');
+      const version = url.searchParams.get('version');
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.port ||
+        input.url !== url.href ||
+        input.url.includes('#') ||
+        url.searchParams.size !== 2 ||
+        !remoteAssetId ||
+        !hubRemoteAssetIdPattern.test(remoteAssetId) ||
+        !version ||
+        version.length > 128 ||
+        !hubVersionPattern.test(version) ||
+        (input.version !== undefined && input.version !== version) ||
+        input.entry !== undefined
+      )
+        throw new SkillHubError(
+          'hub_invalid_request',
+          'Use a community package link with only a skill ID and a release version.'
+        );
+      const pkg = await this.readPackage('community', remoteAssetId, version, undefined, true);
+      return [
+        await this.previewPackage({ ...input, sourceKey: 'community', remoteAssetId, version }, pkg)
+      ];
+    }
     const source = await this.client.publicSkills.discover(input.url, input.version);
     const choices = source.candidates.filter((c) => !input.entry || c.entry === input.entry);
     if (!choices.length || choices.length > 32)
@@ -338,13 +446,14 @@ export class SkillHubAcquisitionService {
 
   private async previewPackage(
     input: HubAcquisitionPreviewInput,
-    { filesystem, download }: Awaited<ReturnType<SkillHubAcquisitionService['readPackage']>>
+    pkg: ReviewPackage
   ): Promise<HubAcquisitionPreview> {
+    const { filesystem, download } = pkg;
     let inspection: HubPackageInspection;
     let entryHead: string | null = null;
     let failure: { code: string; message: string } | null = null;
     try {
-      inspection = inspectHubPackage(download.bytes, filesystem);
+      inspection = inspectForInstall(pkg);
       if (
         this.options.target &&
         hubCompatibility(filesystem.compatibility, this.options.target) === 'unknown'
@@ -376,15 +485,28 @@ export class SkillHubAcquisitionService {
       };
     }
 
-    const alreadyInstalled = inspection.installable
+    const previewManifestDigest = inspection.installable
+      ? canonicalSkillManifest(manifestOf(inspection.files)).digest
+      : null;
+    const prior = previewManifestDigest
       ? await this.store.findInstalledAcquisition(
           input.tenantId,
           input.sourceKey,
           input.remoteAssetId,
           filesystem.version,
-          download.digest
+          download.digest,
+          previewManifestDigest
         )
       : null;
+    let alreadyInstalled: HubAcquisitionRecord | null = null;
+    if (prior?.localSkillId && instructionsOnly(prior) === !!pkg.restriction) {
+      try {
+        const skill = await this.skills.getSkill(input.tenantId, { id: prior.localSkillId });
+        if (skill.status === 'active') alreadyInstalled = prior;
+      } catch (error) {
+        if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+      }
+    }
     const findings = [...inspection.findings];
     if (alreadyInstalled)
       findings.push({
@@ -405,9 +527,7 @@ export class SkillHubAcquisitionService {
       actualVersion: filesystem.version,
       archiveDigest: download.digest,
       declaredDigest: filesystem.download.digest,
-      previewManifestDigest: inspection.installable
-        ? canonicalSkillManifest(manifestOf(inspection.files)).digest
-        : null,
+      previewManifestDigest,
       manifestDigest: null,
       entryContentDigest: inspection.entry.bytes.length
         ? hubArchiveDigest(inspection.entry.bytes)
@@ -540,12 +660,20 @@ export class SkillHubAcquisitionService {
       );
     // Re-download and re-verify: identical remote version with different
     // bytes is a source conflict — refuse, never overwrite the prior install.
-    const { filesystem, download } = await this.readPackage(
+    const limited = instructionsOnly(record);
+    const pkg = await this.readPackage(
       record.sourceKey,
       record.remoteAssetId,
       record.requestedVersion ?? record.actualVersion!,
-      publicReader
+      publicReader,
+      limited
     );
+    const { filesystem, download } = pkg;
+    if (limited !== !!pkg.restriction)
+      throw new SkillHubError(
+        'hub_source_conflict',
+        'Platform support changed. Review the package again.'
+      );
     if (filesystem.version !== record.actualVersion)
       throw new SkillHubError(
         'hub_source_conflict',
@@ -556,7 +684,7 @@ export class SkillHubAcquisitionService {
         'hub_source_conflict',
         'The hub served different bytes for the same version; the existing install is untouched.'
       );
-    const inspection = inspectHubPackage(download.bytes, filesystem);
+    const inspection = inspectForInstall(pkg);
     if (!inspection.installable)
       throw new SkillHubError(
         'hub_asset_bounds_exceeded',
@@ -580,9 +708,10 @@ export class SkillHubAcquisitionService {
       record.sourceKey,
       record.remoteAssetId,
       record.actualVersion!,
-      record.archiveDigest
+      record.archiveDigest,
+      previewDigest
     );
-    if (prior?.localSkillId && prior.localRevisionId) {
+    if (prior?.localSkillId && prior.localRevisionId && instructionsOnly(prior) === limited) {
       const reused = await this.linkExisting(record, prior);
       if (reused) return reused;
     }
@@ -602,7 +731,7 @@ export class SkillHubAcquisitionService {
     const skillKey =
       record.sourceKey === PUBLIC_SKILL_SOURCE
         ? `${HUB_SKILL_KEY_PREFIX}public.${hubArchiveDigest(new TextEncoder().encode(record.remoteAssetId)).slice(7)}`
-        : `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${record.remoteAssetId}`;
+        : `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${limited ? 'instructions.' : ''}${record.remoteAssetId}`;
     let skill;
     try {
       skill = await this.skills.getSkill(record.tenantId, { key: skillKey });
@@ -876,10 +1005,11 @@ function resolveEntryFilePath(entries: readonly { name: string }[], declared: st
   return resolved;
 }
 
-function decodeHead(bytes: Uint8Array, limit = 2048): string | null {
+function decodeHead(bytes: Uint8Array, limit = 4096): string | null {
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.slice(0, limit));
-    return text;
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, limit), {
+      stream: bytes.length > limit
+    });
   } catch {
     return null;
   }
@@ -943,7 +1073,6 @@ export function inspectHubPackage(
   const entryPath = resolveEntryFilePath(parsed.entries, filesystem.entryPath);
   const prefix = entryPath.slice(0, entryPath.length - SKILL_ENTRY_PATH.length);
 
-  const host = createNodeHost();
   const files: HubPackageFile[] = [];
   for (const candidate of fileEntries) {
     const relative =
@@ -962,7 +1091,7 @@ export function inspectHubPackage(
     }
     let content: Uint8Array;
     try {
-      content = readPartBytes(candidate, host);
+      content = readPartBytes(candidate, nodeZipHost);
     } catch (cause) {
       throw new SkillHubError(
         'hub_archive_unsafe',

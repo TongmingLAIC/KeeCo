@@ -255,6 +255,7 @@ export class ConnectedPeerSessions {
         deviceId: connection.instanceId!,
         pairingId: '',
         label: new URL(connection.baseUrl).host,
+        platform: 'web',
         state: selection.devicesOnly ? 'checking' : 'available',
         sessions: []
       };

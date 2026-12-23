@@ -1,0 +1,14 @@
+{
+  "tencent-meeting": {
+    "section": "apps",
+    "shelf": "apps",
+    "order": 50
+  },
+  "connector-tencent-meeting": {
+    "examples": [
+      "查看我已授权的腾讯会议日程。",
+      "整理这周的腾讯会议，按时间列出会议主题。",
+      "查找下一场腾讯会议的详情和加入方式。"
+    ]
+  }
+}

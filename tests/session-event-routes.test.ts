@@ -462,6 +462,60 @@ describe('Session event route read boundaries', () => {
     }
   });
 
+  it('recovers only the authorized fragments of a message that continues after reconnect', async () => {
+    const { app, hub } = await fixture({
+      previewVisible: async (_scope, _session, frame) => frame.runId === 'r1'
+    });
+    const frame = {
+      sessionId: 'stream-session',
+      runId: 'r1',
+      itemId: 'message:r1:model',
+      attemptId: 'a1',
+      streamEpoch: 'e1',
+      chunkIndex: 0,
+      delta: 'summary',
+      contentKind: 'reasoning_summary' as const
+    };
+    const denied = { ...frame, runId: 'r2', itemId: 'message:r2:model', delta: 'private' };
+    const abort = new AbortController();
+    try {
+      const disconnect = hub.subscribe(frame.sessionId, () => {});
+      hub.publish({ ...frame, streamEpoch: 'old', delta: 'stale' });
+      hub.publish({ ...frame, itemId: 'message:r1:other', delta: 'unrelated' });
+      hub.publish(frame);
+      disconnect();
+      hub.publish(denied);
+      for (let i = 1; i <= 40; i++)
+        hub.publish({ ...frame, chunkIndex: i, contentKind: 'text', delta: String(i) });
+
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(
+        `${address}/api/v1/sessions/stream-session/events?stream=1&from=head`,
+        {
+          signal: abort.signal
+        }
+      );
+      const stream = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      hub.publish({ ...denied, chunkIndex: 1 });
+      hub.publish({ ...frame, chunkIndex: 41, contentKind: 'text', delta: 'continued' });
+      hub.publish({ ...frame, chunkIndex: 42, contentKind: 'text', delta: 'done' });
+      let text = '';
+      while (!text.includes('"delta":"done"')) {
+        const next = await stream.read();
+        if (next.done) break;
+        text += next.value;
+      }
+      expect(text).not.toMatch(/private|stale|unrelated/);
+      expect(text).toContain('"delta":"summary"');
+      expect([...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]))).toEqual(
+        Array.from({ length: 43 }, (_, i) => i)
+      );
+    } finally {
+      abort.abort();
+      await app.close();
+    }
+  });
+
   it('checks each queued preview and delivers visible deltas in order before the commit', async () => {
     const gate = deferred<boolean>();
     const readRun = vi.fn(() => gate.promise);

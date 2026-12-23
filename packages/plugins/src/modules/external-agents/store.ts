@@ -1,57 +1,19 @@
+import type {
+  ExternalAgentStore,
+  ExternalCall,
+  ExternalCallState
+} from '../../libraries/external-protocol.js';
+export type {
+  ExternalAgentStore,
+  StoredExternalActivity,
+  ExternalCall,
+  ExternalCallState
+} from '../../libraries/external-protocol.js';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import { isRegisteredAgent, type ExternalAgentActivity } from '@keeco/contracts';
 
-export interface StoredExternalActivity {
-  provider?: import('@keeco/contracts').ExternalAgentProvider;
-  id: string;
-  sessionId: string;
-  externalCallId: string | null;
-  runId?: string;
-  revision: number;
-  createdAt: string;
-  value: ExternalAgentActivity;
-}
-
-export type ExternalCallState =
-  'prepared' | 'dispatched' | 'completed' | 'failed' | 'interrupted' | 'unknown';
-export interface ExternalCall {
-  id: string;
-  ownerId: string;
-  sessionId: string;
-  runId: string;
-  callId: string;
-  digest: string;
-  binding: string;
-  state: ExternalCallState;
-  threadId: string | null;
-  turnId: string | null;
-  output: string | null;
-}
-export interface ExternalAgentStore {
-  saveActivity(
-    sessionId: string,
-    externalCallId: string | null,
-    value: ExternalAgentActivity
-  ): Promise<StoredExternalActivity>;
-  activities(sessionId: string): Promise<StoredExternalActivity[]>;
-  forProvider(provider: import('@keeco/contracts').ExternalAgentSelection): ExternalAgentStore;
-  coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
-  forRun(runId: string): Promise<ExternalCall[]>;
-  ownedTurns?(sessionId: string, threadId: string): Promise<string[]>;
-  find(runId: string, callId: string): Promise<ExternalCall | null>;
-  uncertain(ownerId: string, sessionId: string): Promise<ExternalCall[]>;
-  insert(call: ExternalCall): Promise<void>;
-  update(
-    id: string,
-    change: Partial<Pick<ExternalCall, 'state' | 'threadId' | 'turnId' | 'output'>>
-  ): Promise<void>;
-  thread(ownerId: string, sessionId: string, binding: string): Promise<string | null>;
-  bindThread(ownerId: string, sessionId: string, binding: string, threadId: string): Promise<void>;
-}
-
-/** Protocol references only; business execution remains in the existing Run/Call ledger. */
 export async function openExternalAgentStore(db: SqliteDatabase): Promise<ExternalAgentStore> {
   const version = Number(
     (

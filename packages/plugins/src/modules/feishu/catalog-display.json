@@ -6,6 +6,9 @@
       "查找本周的飞书妙记，对照发布清单中的任务和子任务，列出还没完成的事项。"
     ],
     "section": "apps",
-    "fallbackName": "飞书"
+    "fallbackName": "飞书",
+    "shelf": "apps",
+    "order": 10,
+    "collaborationOrder": 30
   }
 }

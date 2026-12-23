@@ -96,6 +96,7 @@ it('negotiates scheduled runs with the owner and retains creation on a legacy ov
       groups: PeerSessionDirectoryGroup[];
     }>;
   expect((await list()).groups[0]).toMatchObject({
+    platform: 'desktop',
     canCreateSession: true,
     composer,
     projects: [session.project],
@@ -201,12 +202,18 @@ it('deduplicates alternate routes without inventing a union of grant permissions
 it('keeps a devices-only directory with overlapping routes valid on the native bridge', () => {
   const lan: PeerSessionDirectoryGroup = {
     deviceId,
+    platform: 'desktop',
     pairingId: newEntityId(),
     label: '工作电脑',
     state: 'checking',
     sessions: []
   };
-  const cloud: PeerSessionDirectoryGroup = { ...lan, pairingId: '', label: 'connected.example' };
+  const cloud: PeerSessionDirectoryGroup = {
+    ...lan,
+    platform: 'web',
+    pairingId: '',
+    label: 'connected.example'
+  };
   const groups = mergeDirectoryGroups([lan, cloud]);
   expect(
     validateTrustedSettlement({

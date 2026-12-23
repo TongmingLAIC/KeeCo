@@ -7,7 +7,6 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../../../../../browser-use" },
     {
       "path": "../../../../../creator-runtime"
     },

@@ -1,5 +1,10 @@
 {
   "personal-todos": {
     "examples": ["列出我尚未完成的待办，按到期时间排序。"]
+  },
+  "todos": {
+    "shelf": "keeco",
+    "order": 150,
+    "collaborationOrder": 40
   }
 }

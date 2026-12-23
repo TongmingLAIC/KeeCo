@@ -5,13 +5,13 @@ import {
   officeHistoryFact,
   officeHistoryInspectionView,
   officeHistoryView
-} from '@keeco/plugins/office/host/history';
+} from '@keeco/plugins/composition/libraries/documents/host/history';
 import type { Pool } from 'pg';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
+import { authorizeOfficeUse } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import { postgresEngine } from '@keeco/storage';
 import type { SessionEvidenceReader } from './session-evidence.js';
 import { sessionResultHistoryStrategy } from './session-result-history.js';
-export * from '@keeco/plugins/office/host/history';
+export * from '@keeco/plugins/composition/libraries/documents/host/history';
 
 /** The host supplies current sealed-run authorization; Office owns receipt interpretation. */
 export function officeEvidenceAuthorizer(

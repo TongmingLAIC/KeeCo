@@ -1,28 +1,38 @@
 import { join } from 'node:path';
 import type { AppConfig } from '@keeco/config';
 import type { HostNetworkResolver } from '@keeco/contracts';
-import type { PluginRegistration } from '@keeco/plugins/composition';
-import {
-  createWorkspaceEnvironmentsPlugin,
-  localWorkspaceChangesPlugin,
-  localWorkspaceFilesPlugin,
-  type ProjectDependencyRuntimePort
-} from '@keeco/plugins/project-files';
+import { Inject } from '@keeco/cordis';
+import type { ProjectDependencyRuntimePort } from '@keeco/plugins/composition/libraries/workspace/sandbox';
 import {
   createLocalCodeSandboxPlugin,
   createNpmDependencyRuntime,
-  createWorkspaceExecutionPlugin,
   usesNativeWorkspaceSandbox
 } from '@keeco/execution-plane';
-import { localWorkspaceGitPlugin } from '@keeco/plugins/git/local';
+import workspaces, {
+  type PersonalWorkspace
+} from '@keeco/plugins/composition/bindings/personal.workspace';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+
+export function resolveWorkspaceProfile(providers: readonly PersonalWorkspace[]) {
+  const single = <T>(items: T[]) => {
+    if (items.length > 1) throw new Error('Duplicate workspace service provider');
+    return items[0];
+  };
+  const folders = single(providers.flatMap((entry) => entry.folders ?? []));
+  const repositories = folders && single(providers.flatMap((entry) => entry.repositories ?? []));
+  const peers = providers.flatMap((entry) => entry.peers ?? []);
+  return { providers, folders, repositories, peers };
+}
+export const workspaceProfile = resolveWorkspaceProfile(workspaces);
 
 export function personalWorkspaceRegistrations(
   config: AppConfig,
   root: string,
   resolveSystemProxy?: HostNetworkResolver,
-  dependencies?: () => ProjectDependencyRuntimePort
+  dependencies?: () => ProjectDependencyRuntimePort,
+  profile = workspaceProfile
 ) {
+  if (!profile.folders) return [];
   const snapshots = join(root, 'coding-snapshots');
   const image = config.projects?.sandboxImage;
   const mode = config.personal?.codingSandbox;
@@ -41,32 +51,25 @@ export function personalWorkspaceRegistrations(
         }),
         usesNativeWorkspaceSandbox(image, mode)
       ));
-  return [
-    {
-      id: 'local-workspace-files',
-      name: '@keeco/workspace/files',
-      plugin: localWorkspaceFilesPlugin
-    },
-    {
-      id: 'local-workspace-changes',
-      name: '@keeco/workspace/changes',
-      plugin: localWorkspaceChangesPlugin
-    },
-    { id: 'local-workspace-git', name: '@keeco/workspace/git', plugin: localWorkspaceGitPlugin },
-    {
-      id: 'local-workspace-sandbox',
-      name: '@keeco/workspace/sandbox',
-      plugin: createLocalCodeSandboxPlugin(image, mode)
-    },
-    {
-      id: 'local-workspace-environments',
-      name: '@keeco/workspace/environments',
-      plugin: createWorkspaceEnvironmentsPlugin(join(snapshots, 'environments'), openDependencies)
-    },
-    {
-      id: 'local-workspace-execution',
-      name: '@keeco/workspace/execution',
-      plugin: createWorkspaceExecutionPlugin(snapshots, true)
+  const entries = profile.providers.flatMap(
+    (entry) =>
+      entry.registrations?.({
+        snapshots,
+        dependencies: openDependencies,
+        sandbox: () => createLocalCodeSandboxPlugin(image, mode)
+      }) ?? []
+  );
+  const provided = new Set(['localProjectFolders', 'sqliteDatabase']);
+  const pending = new Set(entries);
+  for (let count = -1; pending.size !== count;) {
+    count = pending.size;
+    for (const entry of pending) {
+      const { inject, provide } = entry.plugin;
+      if (!Object.keys(Inject.resolve(inject)).every((key) => provided.has(key))) continue;
+      for (const service of typeof provide === 'string' ? [provide] : (provide ?? []))
+        provided.add(service);
+      pending.delete(entry);
     }
-  ] satisfies (PluginRegistration & { id: string })[];
+  }
+  return entries.filter((entry) => !pending.has(entry));
 }

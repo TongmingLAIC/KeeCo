@@ -54,7 +54,7 @@ const chart = (legend: string) =>
 // The legend text sits at a distinct y; top puts it near the chart top, bottom
 // near the chart bottom.
 const legendY = (svg: string) => {
-  const match = /<text x="[^"]+" y="([\d.]+)"[^>]*>S1 · S2<\/text>/.exec(svg);
+  const match = /<text x="[^"]+" y="([\d.]+)"[^>]*>S1<\/text>/.exec(svg);
   return match ? Number(match[1]) : undefined;
 };
 

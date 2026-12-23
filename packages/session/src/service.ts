@@ -4,7 +4,12 @@ import {
   type QuestionSource
 } from './input-event-identity.js';
 import { readPlanForReview, reviewedPlanPrompt, turnTaskModeOf } from './plan-review.js';
-import { parseLeadingSessionCommand, type SessionCommandDefinition } from '@keeco/contracts';
+import {
+  parseLeadingSessionCommand,
+  sessionModelBudgetSchema,
+  type SessionModelBudget,
+  type SessionCommandDefinition
+} from '@keeco/contracts';
 import type {
   SessionGoalExecution,
   SessionPlanReference,
@@ -44,6 +49,7 @@ export interface SessionExecutionPort {
   /** Preflight model admission; a refusal must NOT consume the draft. */
   preflight(input: {
     kind?: 'advance' | 'steer' | 'queue' | 'context';
+    budget?: SessionModelBudget;
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
@@ -121,7 +127,7 @@ export interface SessionExecutionPort {
     stopEpoch?: number;
     parentRunId?: string;
     runRole?: 'root' | 'continuation' | 'child';
-    sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
+    sessionPlan?: import('@keeco/contracts').SessionPlanSubmission;
     /** Explicit child inputs only; a child never receives Session history. */
     contextInputs?: Record<string, unknown>;
   }): Promise<
@@ -235,7 +241,8 @@ export interface SessionGoalHooks {
     sessionId: string,
     source: { inputId: string; inputSeq: number },
     objective: string,
-    execution: SessionGoalExecution
+    execution: SessionGoalExecution,
+    budget?: SessionModelBudget
   ): Promise<{ id: string }>;
   pauseForStop(scope: { tenantId: string }, sessionId: string): Promise<void>;
 }
@@ -245,6 +252,7 @@ type RoutedSubmission =
   | { input: SubmitBody; goal: { objective: string; hooks: SessionGoalHooks } };
 
 export type SubmitBody = {
+  budget?: SessionModelBudget | undefined;
   retryRunId?: string | undefined;
   submissionToken: string;
   reviewedPlan?: SessionPlanReference | undefined;
@@ -627,6 +635,23 @@ export class SessionService {
       }
     }
     if (
+      body.budget !== undefined &&
+      (actor.type !== 'human' ||
+        (body.kind !== 'advance' && body.kind !== 'queue') ||
+        body.externalAgent ||
+        body.agentDebug ||
+        body.targetRunId ||
+        body.retryRunId ||
+        (actor.authorityCeiling as { continuationRunId?: string } | null)?.continuationRunId ||
+        !sessionModelBudgetSchema.safeParse(body.budget).success)
+    )
+      return {
+        ok: false,
+        code: 'model_budget_unsupported',
+        status: 422,
+        message: '只能为新发起的原生任务设置模型预算。'
+      };
+    if (
       body.kind === 'steer' &&
       (body.executionOptions ||
         body.modelId ||
@@ -757,6 +782,7 @@ export class SessionService {
       resourceReferences: body.resourceReferences ?? [],
       ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
       runtimeMode: body.runtimeMode ?? null,
+      ...(body.budget ? { budget: body.budget } : {}),
       executionOptions: body.executionOptions ?? null,
       ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {})
     };
@@ -866,6 +892,7 @@ export class SessionService {
           idempotencyKey: `session-preflight:${body.submissionToken}`,
           prompt,
           actor: acceptedActor,
+          ...(input.budget ? { budget: input.budget } : {}),
           ...(continuationRunId ? { continuationRunId } : {}),
           ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
           ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
@@ -1031,6 +1058,7 @@ export class SessionService {
           ...(body.externalProjectGrantId
             ? { externalProjectGrantId: body.externalProjectGrantId }
             : {}),
+          ...(input.budget ? { modelBudget: input.budget } : {}),
           ...(review
             ? {
                 discussionReview: {
@@ -1189,7 +1217,8 @@ export class SessionService {
         objective,
         goalExecutionOf(
           await this.withDefaultAgent(scope, actor, { ...body, sessionId: receipt.sessionId })
-        )
+        ),
+        ...(body.budget ? [body.budget] : [])
       );
       this.kick();
       return { ...receipt, goalId: id };
@@ -1713,6 +1742,7 @@ export class SessionService {
           'resourceReferences',
           'referenceContext',
           'runtimeMode',
+          'modelBudget',
           'agentSelection',
           'externalAgent',
           'discussionReview',

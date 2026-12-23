@@ -21,6 +21,7 @@ export function projectEnvironmentNativeTools(
     {
       id: 'project.environment.review',
       sideEffect: 'none',
+      parallelRead: false,
       schema: projectEnvironmentQuerySchema,
       description:
         'Inspect the current project npm manifests and prepared dependency cache. root is a project-relative package root; omit or use the returned empty string for the project root. Returns the exact digest required by prepare, current/stale state and installation policy. Does not download or run anything. Prepared means archives are cached; installation and command success must be checked in execution receipts.',

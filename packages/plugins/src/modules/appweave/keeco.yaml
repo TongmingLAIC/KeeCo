@@ -33,6 +33,7 @@ metadata:
     - label: 织语 · 项目介绍
       url: https://tlaic.ac.cn/research/d3917488-adf7-4699-9d23-107e89ecc487
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-appweave

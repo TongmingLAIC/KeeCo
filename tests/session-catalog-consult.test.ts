@@ -127,7 +127,11 @@ it('pins an installed consultation target and limits the child to the parent mod
   if (result.ok) expect(result.executionBinding).not.toHaveProperty('catalogCandidates');
   expect(prepare).toHaveBeenCalledWith(
     expect.objectContaining({ tools: [], modelPreference: model.identifier }),
-    expect.objectContaining({ skills: skill.skills, includeConnectionTools: false })
+    expect.objectContaining({
+      skills: skill.skills,
+      catalogConsultation: true,
+      includeConnectionTools: false
+    })
   );
 
   prepare.mockClear();

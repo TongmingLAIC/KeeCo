@@ -28,6 +28,7 @@ metadata:
       - Web automation
       - Task orchestration
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-klein

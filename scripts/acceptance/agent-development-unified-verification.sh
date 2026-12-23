@@ -84,7 +84,7 @@ step 04-tseries-backend npx vitest run tests/agent-platform.test.ts \
   tests/workflow-task-subtasks.pg.test.ts
 # 5. §11 client files + the agentLifecycle API test edited by the T9 deletion.
 step 05-client-tests npm run test -w @keeco/client -- \
-  app/session/SessionAgentDebugConversation.test.tsx \
+  app/plugins/SessionAgentDebugConversation.test.tsx \
   app/session/useSessionView.test.tsx \
   app/session/SessionTimeline.test.tsx \
   ../../packages/plugins/src/modules/authoring/client/agentWorkflow/components/AgentDebugSession.test.tsx \

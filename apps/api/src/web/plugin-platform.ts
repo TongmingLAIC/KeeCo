@@ -1,6 +1,13 @@
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import { systemOneAdmission, systemOnePackage } from '../system-one-admission.js';
 import { webAccountPluginInstallation } from '../web-application-installation.js';
 import { PackageStore } from '@keeco/harness';
-import { pgOwnsPersonalPluginPartition, pgPluginOwner } from '@keeco/identity';
+import {
+  pgAccountPluginContext,
+  pgOwnsPersonalPluginPartition,
+  pgPluginOwner,
+  readResourceIdentity
+} from '@keeco/identity';
 import { ModelServiceOwner } from '@keeco/model-gateway';
 import { BundleHostOwner } from '@keeco/plugin-platform';
 import { BundleSession } from '../bundle-session.js';
@@ -9,7 +16,7 @@ import { declaredBundleAccess } from '../declared-bundle-access.js';
 import { PluginClientAssets } from '../plugin-client-assets.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { SessionCommandPlugins } from '../session-command-plugins.js';
-import { webFeishuInstallation } from '../web-feishu-installation.js';
+import { webAccountFor, webDirectoryFor } from '../composition/web/connector-catalog.js';
 import { STANDARD_ACTION_PERMISSIONS } from '@keeco/identity';
 import {
   pgPluginPlatformStore,
@@ -20,8 +27,8 @@ import { join } from 'node:path';
 import {
   HostBundleOwner,
   hostRosters,
-  readHostBundle,
-  selectBundleOwner
+  initializeHostBundle,
+  readHostBundle
 } from '../builtin-bundles.js';
 import { nativePluginHostPeers } from '../native-plugin-runtime.js';
 import { StandardSkillOwner } from '../standard-skill-owner.js';
@@ -165,6 +172,7 @@ export async function composePluginPlatform(d: StorageScope) {
   );
   const pluginClientAssets = artifacts
     ? new PluginClientAssets({
+        ownsAlias: (revision, control): boolean => nativeBundleOwner.ownsAlias(revision, control),
         artifacts,
         service: () => {
           if (!standardPluginsRef.current) throw new Error('Plugin platform unavailable');
@@ -204,7 +212,7 @@ export async function composePluginPlatform(d: StorageScope) {
                     p.accountAuthentication,
                     { userId: p.subjectId, tenantId: p.tenantId },
                     'files',
-                    ['files.read'],
+                    [resourceOperation('readFile')],
                     async () => {
                       const record = await artifacts.get(p.tenantId, id);
                       if (record.personalSource !== 'personal-file-v1')
@@ -218,10 +226,9 @@ export async function composePluginPlatform(d: StorageScope) {
                 principalOf: async (id) =>
                   (await preparedConnectorAuthority.current?.principalOf(id)) ?? null,
                 isShipped: (key, digest) =>
-                  [...nativeBundles, ...accountBundles, feishuBundle].some(
-                    (b) => b.supply.packageKey === key && b.supply.digest === digest
-                  )
-              })
+                  webBundles.some((b) => b.supply.packageKey === key && b.supply.digest === digest)
+              }),
+              { context, platform: () => standardPluginsRef.current! }
             ),
           read: async (context, id) => {
             const { stream } = await artifacts.open(context.actor.tenantId, id);
@@ -237,54 +244,24 @@ export async function composePluginPlatform(d: StorageScope) {
         })
       : null;
   if (webBundleHost) startupCleanup.borrow('bundle-host', () => webBundleHost.close());
-  // How this host installs each shipped plugin its manifest admits on Web.
-  const webBundleKinds = {
-    starmap: 'native',
-    'permission-control': 'native',
-    'system-one': 'platform',
-    monitor: 'native',
-    'model-routing': 'native',
-    sessions: 'native',
-    projects: 'native',
-    todos: 'native',
-    notifications: 'native',
-    documents: 'native',
-    agenda: 'native',
-    meeting: 'native',
-    directory: 'native',
-    github: 'account',
-    gitee: 'account',
-    'linkee-community': 'account',
-    wecom: 'account',
-    wechat: 'account',
-    dingtalk: 'account',
-    telegram: 'account',
-    feishu: 'feishu'
-  } satisfies Record<
-    (typeof hostRosters.web)[number],
-    'native' | 'account' | 'feishu' | 'platform'
-  >;
-  const webBundles = (kind: 'native' | 'account') =>
-    Promise.all(
-      (Object.keys(webBundleKinds) as (keyof typeof webBundleKinds)[])
-        .filter((name) => webBundleKinds[name] === kind)
-        .map((name) => readHostBundle(name))
-    );
-  const nativeBundles = await webBundles('native');
-  const accountBundles = await webBundles('account');
-  const feishuBundle = await readHostBundle('feishu');
+  const webBundles = await Promise.all(
+    hostRosters.web.map(async (name: (typeof hostRosters.web)[number]) =>
+      readHostBundle(name, { deferFileDecoding: true })
+    )
+  );
   const nativeBundleOwner = new HostBundleOwner({
-    bundles: [...nativeBundles, ...accountBundles, feishuBundle],
+    bundles: webBundles,
     composition,
     platform: 'web',
     ownership: 'shared',
+    ...(webBundleHost && { runtime: webBundleHost }),
     service: () => {
       if (!standardPluginsRef.current) throw new Error('Plugin platform unavailable');
       return standardPluginsRef.current;
     }
   });
   const sharedBundleReady = (packageKey: string, digest: string) => {
-    const bundle = [...nativeBundles, ...accountBundles].find(
+    const bundle = webBundles.find(
       (row) => row.supply.packageKey === packageKey && row.supply.digest === digest
     );
     return (
@@ -312,38 +289,47 @@ export async function composePluginPlatform(d: StorageScope) {
         !row.failure &&
         row.resourceId
     ) &&
-    sharedBundleReady(revision.packageKey, revision.digest);
+    sharedBundleReady(
+      revision.packageKey,
+      nativeBundleOwner.binding(revision)?.supply.digest ?? ''
+    );
+  const accountBundle = (packageKey: string) =>
+    webBundles.find(
+      (bundle) => bundle.webInstallation === 'account' && bundle.supply.packageKey === packageKey
+    );
+  const accountBundleAvailable = (packageKey: string) => {
+    const bundle = accountBundle(packageKey);
+    return !!bundle && nativeBundleOwner.available(bundle.supply.digest);
+  };
+  const captureAccount = (packageKey: string, label: string) => {
+    if (!pool) throw new PluginUnavailableError(label);
+    return webAccountPluginInstallation(
+      pool,
+      nativeBundleOwner,
+      () => accountBundleAvailable(packageKey),
+      packageKey,
+      label
+    );
+  };
   const captureAccountPlugin = async (
     provider: string,
     scope: { tenantId: string; userId: string },
     reader?: import('@keeco/identity').PluginOwnerReader
   ) => {
-    if (provider === 'feishu' || provider === 'feishu-calendar')
-      return captureFeishu(scope.tenantId, scope.userId, reader);
-    const bundle = accountBundles.find(
-      (bundle) => bundle.supply.packageKey === '@keeco/plugins/' + provider
-    );
-    if (!bundle) return undefined;
-    if (!pool) throw new PluginUnavailableError();
-    return webAccountPluginInstallation(
-      pool,
-      bundle.supply.digest,
-      () => nativeBundleOwner.available(bundle.supply.digest),
-      bundle.supply.packageKey,
-      provider
-    )(scope.tenantId, scope.userId, reader);
+    const account = webAccountFor(provider);
+    const key = account?.packageKey ?? '@keeco/plugins/' + provider;
+    if (!account && !accountBundle(key)) return undefined;
+    return captureAccount(key, account?.label ?? provider)(scope.tenantId, scope.userId, reader);
   };
   let resolveCommunity: import('../community-plugin-catalog.js').ResolveCommunity = async () =>
     null;
-  const captureFeishu = pool
-    ? webFeishuInstallation(pool, feishuBundle.supply.digest, () =>
-        nativeBundleOwner.available(feishuBundle.supply.digest)
-      )
-    : async () => {
-        throw new PluginUnavailableError('飞书');
-      };
+  const captureDirectory = async (tenantId: string, provider: string) => {
+    const account = webDirectoryFor(provider);
+    if (!account) throw new PluginUnavailableError();
+    return captureAccount(account.packageKey, account.label)(tenantId);
+  };
   const directoryReader = (provider: string) =>
-    provider === 'feishu' ? runtime.context.get('feishuDirectory') : undefined;
+    webDirectoryFor(provider)?.directory.read(runtime.context);
   const standardPlugins: StandardPluginService | null =
     standardPluginStore &&
     artifacts &&
@@ -355,9 +341,7 @@ export async function composePluginPlatform(d: StorageScope) {
           workspaceId: config.runtime.workspaceId,
           owners: {
             'session-command': commandPlugins,
-            'bundle-host': webBundleHost
-              ? selectBundleOwner(nativeBundleOwner, webBundleHost)
-              : nativeBundleOwner,
+            'bundle-host': nativeBundleOwner,
             ...(pluginClientAssets ? { 'client-module': pluginClientAssets } : {}),
             ...(installedMcp ? { 'mcp-server': installedMcp } : {}),
             ...(standardSkillOwner ? { 'agent-skill': standardSkillOwner } : {}),
@@ -366,13 +350,48 @@ export async function composePluginPlatform(d: StorageScope) {
         })
       : null;
   standardPluginsRef.current = standardPlugins;
+  const decisionBundle = webBundles.find((bundle) => bundle.supply.packageKey === systemOnePackage);
+  runtime.harness.useSystemOneAdmission(async (principal) => {
+    if (!standardPlugins || !pool || !decisionBundle || principal.localOwnerAuthentication) return;
+    const tenantId = principal.tenantId;
+    const userId = principal.subject.id;
+    const identity = await readResourceIdentity(pool, {
+      user: { id: userId, tenantId },
+      ...(principal.accountAuthentication && { account: principal.accountAuthentication })
+    });
+    if (
+      !identity?.accountId ||
+      !identity.members.some((member) => member.id === userId && member.tenant_id === tenantId)
+    )
+      return;
+    const accountContext =
+      principal.accountAuthentication?.kind === 'account-session'
+        ? await pgAccountPluginContext(pool, identity.accountId)
+        : null;
+    const pluginTenantId = accountContext?.userId === userId ? accountContext.tenantId : tenantId;
+    const owner = await pgPluginOwner(pool, pluginTenantId);
+    if (owner.kind === 'account' && owner.id !== identity.accountId) return;
+    const actor = { tenantId: pluginTenantId, subjectId: userId, subjectKind: 'user' as const };
+    const scopeKind = owner.kind === 'account' ? 'user' : 'tenant';
+    return systemOneAdmission(
+      standardPlugins,
+      actor,
+      scopeKind,
+      () =>
+        initializeHostBundle(standardPlugins, actor, decisionBundle, { scopeKind, enabled: true }),
+      (row) =>
+        row.installation.owner?.kind === owner.kind &&
+        row.installation.owner.id === owner.id &&
+        activeSharedBundle(row)
+    );
+  });
   if (standardPlugins && standardPluginStore && webBundleHost) {
     d.bundleSession = new BundleSession({
       service: standardPlugins,
       store: standardPluginStore,
       bootstrap: runtime.harness,
       ready: (id) => webBundleHost.isReady(id),
-      hostBundle: (digest) => nativeBundleOwner.ownsDigest(digest)
+      hostBundle: (revision) => !!nativeBundleOwner.binding(revision)
     });
   }
   if (standardPlugins && pluginClientAssets)
@@ -397,9 +416,8 @@ export async function composePluginPlatform(d: StorageScope) {
     pluginClientAssets,
     bundlePeers,
     webBundleHost,
-    nativeBundles,
-    accountBundles,
-    feishuBundle,
+    webBundles,
+    accountBundleAvailable,
     nativeBundleOwner,
     sharedBundleReady,
     activeSharedBundle,
@@ -410,7 +428,7 @@ export async function composePluginPlatform(d: StorageScope) {
     set resolveCommunity(value) {
       resolveCommunity = value;
     },
-    captureFeishu,
+    captureDirectory,
     directoryReader,
     standardPlugins
   };

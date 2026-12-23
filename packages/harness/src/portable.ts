@@ -23,6 +23,7 @@ export { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-c
 export { decisionRequestDigest } from './runtime/decision-protocol.js';
 export type { HumanDecisionProvider, DecisionPolicy } from './runtime/decision.js';
 export {
+  GOAL_COMPLETION_DECISION,
   TOOL_EXECUTION_DECISION,
   toolReviewEventSeq,
   toolReviewModelRequest

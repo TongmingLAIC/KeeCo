@@ -16,7 +16,6 @@
   "dependencies": {
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",
-    "@keeco/interaction-runtime": "0.1.0",
-    "@keeco/computer-use-cua": "0.1.0"
+    "@keeco/interaction-runtime": "0.1.0"
   }
 }

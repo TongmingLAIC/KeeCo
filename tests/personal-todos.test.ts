@@ -6,7 +6,16 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { PersonalTodos, registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
+import {
+  emptyTodoDetails,
+  type PersonalTodo,
+  type ReadBack,
+  type ResultCoverage
+} from '@keeco/contracts';
+import { personalTodoTools } from '@keeco/plugins/todos';
+import { PersonalTodos } from '@keeco/plugins/todos';
+import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
+import { expectDeclared } from './helpers/declared-output.js';
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.reverse()) await close();
@@ -62,6 +71,127 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
     expectedRevision: 2
   });
   expect((await reopened.list(owner)).todos[0]).toMatchObject({ completed: false, revision: 3 });
+});
+
+it('declares what each todo operation returns and how many entries exist', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-todo-tools-'));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(directory, 'todos.sqlite'));
+  cleanups.push(() => db.close());
+  const owner = (await ensureTestLocalOwner(db)).ownerId;
+  const service = await PersonalTodos.sqlite(db, (_invocation, _owner, _capability, action) =>
+    action()
+  );
+  const tools = personalTodoTools(
+    () => service,
+    async () => ({ ownerId: owner, invocation: { kind: 'background' } as never })
+  );
+  let calls = 0;
+  const run = async (id: string, input: Record<string, unknown>) => {
+    const tool = tools.find((entry) => entry.id === id)!;
+    const callId = `call-${++calls}`;
+    const result = await tool.run(input, { id: 'run' } as never, undefined, {
+      callId,
+      native: { runId: 'run', callId: `tool:${callId}` }
+    } as never);
+    expectDeclared(tool, result);
+    return result as {
+      todo: PersonalTodo;
+      todos: (PersonalTodo & { changed: string[] })[];
+      readBack: ReadBack;
+      coverage: ResultCoverage;
+      nextCursor?: string;
+    };
+  };
+  const { todo } = await run('todos.create', {
+    title: '准备周会',
+    details: { ...emptyTodoDetails(), priority: 'high', due: { kind: 'date', value: '2026-12-24' } }
+  });
+  for (let index = 0; index < 50; index++) await run('todos.create', { title: `事项 ${index}` });
+  const page = await run('todos.read', {});
+  expect(page.coverage).toEqual({ total: 51, returned: 50 });
+  expect((await run('todos.read', { cursor: page.nextCursor })).coverage).toEqual({
+    total: 51,
+    returned: 1
+  });
+  const others = page.todos.slice(0, 2);
+  const change = (entry: PersonalTodo, fields: Record<string, unknown>) => ({
+    id: entry.id,
+    title: entry.title,
+    expectedRevision: entry.revision,
+    ...fields
+  });
+  const updates = [
+    change(todo, { title: '准备下周周会', completed: true, comment: '改到下周' }),
+    change(others[0]!, { details: { due: { kind: 'date', value: '2026-12-25' } } }),
+    change(others[1]!, { details: { status: 'completed' } })
+  ];
+  const updated = await run('todos.update', { updates });
+  expect(updated).toMatchObject({
+    todos: [
+      {
+        title: '准备下周周会',
+        completed: true,
+        details: { priority: 'high', due: { value: '2026-12-24' } },
+        changed: ['title', 'completed', 'details.status']
+      },
+      { completed: false, revision: 2, changed: ['details.due'] },
+      { completed: true, changed: ['completed', 'details.status'] }
+    ],
+    readBack: { unexpected: [] }
+  });
+  calls -= 1;
+  expect((await run('todos.update', { updates })).todos.map(({ revision }) => revision)).toEqual([
+    2, 2, 2
+  ]);
+
+  const [third, fourth] = [page.todos[2]!, page.todos[3]!];
+  await expect(
+    run('todos.update', {
+      updates: [
+        change(third, { completed: true }),
+        change({ ...others[0]!, title: '旧版本' }, { completed: true }),
+        change(fourth, { details: { reminders: [10] } })
+      ]
+    })
+  ).rejects.toThrow(/没有写入任何修改。旧版本（.+已发生变化.+；事项 .+提醒和重复需要截止时间/);
+  expect((await run('todos.read', {})).todos.find(({ id }) => id === third.id)).toMatchObject({
+    completed: false,
+    revision: 1
+  });
+
+  const daily = {
+    ...emptyTodoDetails(),
+    due: { kind: 'date', value: '2026-12-24' },
+    recurrence: { frequency: 'daily', interval: 1, weekdays: [], until: null, count: null }
+  };
+  const first = (await run('todos.create', { title: '日报', details: daily })).todo;
+  const [done] = (await run('todos.update', { updates: [change(first, { completed: true })] }))
+    .todos;
+  const next = (await run('todos.read', {})).todos.find(({ title }) => title === '日报')!;
+  expect(next.id).not.toBe(first.id);
+  await expect(
+    run('todos.update', {
+      updates: [
+        change(done!, { title: '每日日报', repeatScope: 'future' }),
+        change(next, { details: { priority: 'high' } })
+      ]
+    })
+  ).rejects.toThrow('同一重复待办');
+
+  const [once] = (
+    await run('todos.update', {
+      updates: [change(next, { repeatScope: 'this', details: { recurrence: null } })]
+    })
+  ).todos;
+  const complete = { updates: [change(once!, { completed: true })] };
+  const receipt = await run('todos.update', complete);
+  expect(receipt.todos[0]).toMatchObject({ inSeries: true, details: { recurrence: null } });
+  expect(tools.find((tool) => tool.id === 'todos.update')!.settles!(complete, receipt)).toBe(false);
+
+  expect(
+    await run('todos.delete', { id: todo.id, expectedRevision: updated.todos[0]!.revision })
+  ).toMatchObject({ deleted: true, id: todo.id });
 });
 
 it('filters running sessions through the live ledger while preserving membership and pagination', async () => {

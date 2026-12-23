@@ -1,4 +1,4 @@
-import { type DevicePlugin, paged } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, paged } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'usage.read': {

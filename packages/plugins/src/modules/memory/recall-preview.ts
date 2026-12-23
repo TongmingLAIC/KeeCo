@@ -41,12 +41,7 @@ export async function previewMemoryRecall<Actor>(
       label: ''
     });
   });
-  const { items, priority } = personalRecall(
-    available,
-    { prompt: input.query, previous: [] },
-    [],
-    true
-  );
+  const { items, priority } = personalRecall(available, { prompt: input.query, previous: [] });
   const keyOf = ({ source }: (typeof items)[number]) =>
     source.part === 'body' ? source.id : JSON.stringify([source.id, source.part]);
   const materials = items.map((item) => ({

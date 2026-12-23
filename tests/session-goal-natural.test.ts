@@ -15,6 +15,7 @@ import {
   InMemorySessionStore,
   SessionGoalContinuation,
   SessionService,
+  type SessionDelegationRecord,
   type SessionExecutionPort,
   type SessionInputRecord
 } from '@keeco/session';
@@ -27,7 +28,14 @@ import { SessionTaskHandoff } from '../packages/execution-plane/src/session-task
 type Body = Parameters<SessionService['submit']>[2];
 type Sent = Parameters<SessionExecutionPort['submitRun']>[0];
 type RunRow = NonNullable<Awaited<ReturnType<NonNullable<SessionExecutionPort['runStatus']>>>>;
-type Work = { tool: string; id?: string; value: unknown };
+type Work = {
+  tool: string;
+  id?: string;
+  value: unknown;
+  outcome?: 'succeeded' | 'failed';
+  verification?: 'verified' | 'incomplete' | 'unknown';
+  observation?: string;
+};
 type RoundShape = {
   work?: Work | false;
   question?: boolean;
@@ -90,6 +98,7 @@ async function fixture() {
   };
   const runs = new Map<string, RunRow>();
   const sent: Sent[] = [];
+  const delegations: SessionDelegationRecord[] = [];
   const service = new SessionService({
     store,
     admission,
@@ -126,7 +135,8 @@ async function fixture() {
     tool: string,
     value: unknown,
     id = `${tool}:${newEntityId()}`,
-    at = AT
+    at = AT,
+    work?: Work
   ) => ({
     runId,
     attemptId: 'attempt',
@@ -135,7 +145,14 @@ async function fixture() {
     providerOrTool: tool,
     dispatchState: 'completed' as const,
     receiptRecordedAt: at,
-    receipt: { outcome: 'succeeded' as const, result: { value } }
+    receipt: {
+      outcome: work?.outcome ?? ('succeeded' as const),
+      result: {
+        value,
+        ...(work?.observation ? { observation: work.observation } : {}),
+        ...(work?.verification ? { verification: { outcome: work.verification } } : {})
+      }
+    }
   });
   const facts = (input: SessionInputRecord, shape: RoundShape = {}): RunFacts => {
     const runId = (input.claim as { claimedByRun: string }).claimedByRun;
@@ -158,7 +175,7 @@ async function fixture() {
       answeringInputSeq: input.inputSeq,
       principalUserId: actor.id,
       nativeCalls: [
-        ...(work ? [call(runId, work.tool, work.value, work.id)] : []),
+        ...(work ? [call(runId, work.tool, work.value, work.id, AT, work)] : []),
         ...(shape.question
           ? [
               call(runId, 'session.question', {
@@ -182,6 +199,7 @@ async function fixture() {
       store,
       goals: store,
       admission,
+      delegations: { listDelegations: async () => delegations },
       scope,
       sessionId,
       run,
@@ -265,6 +283,7 @@ async function fixture() {
     service,
     engine,
     sent,
+    delegations,
     send,
     facts,
     settle,
@@ -650,6 +669,56 @@ describe('a round of a natural goal', () => {
     expect(f.prompt()).toContain(`[goal continuation 4] ${OBJECTIVE}`);
   });
 
+  it('pauses when failed and stalled rounds alternate without any progress between them', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const wait = async () => {
+      const { nextWake } = await f.goalOf(sessionId, goalId);
+      f.advance(Math.max(0, nextWake!.getTime() - f.clock.now.getTime()));
+    };
+    await f.round(sessionId, goalId, FAILED);
+    await wait();
+    await f.round(sessionId, goalId);
+    await f.round(sessionId, goalId, FAILED);
+    await wait();
+    await f.round(sessionId, goalId, { work: false });
+    expect((await f.goalOf(sessionId, goalId)).status).toBe('active');
+    await f.round(sessionId, goalId, FAILED);
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 5, outcome: 'failed', streak: 1 } },
+      attention: { kind: 'execution_failed', reason: 'model_unavailable' }
+    });
+  });
+
+  it('completes only after the work an earlier round delegated has settled, checking less and less often', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const first = await f.woke(sessionId, goalId);
+    const task = {
+      id: newEntityId(),
+      parentRunId: first.run.runId,
+      childRunId: newEntityId(),
+      state: 'dispatched'
+    } as SessionDelegationRecord;
+    const unrelated = { ...task, id: newEntityId(), parentRunId: newEntityId() };
+    f.delegations.push(task, unrelated);
+    await f.finish(first);
+    const waits = [];
+    for (let i = 0; i < 6; i++) {
+      await f.round(sessionId, goalId, CLAIM);
+      const goal = await f.goalOf(sessionId, goalId);
+      expect(goal.status).toBe('active');
+      waits.push(goal.nextWake!.getTime() - f.clock.now.getTime());
+      f.advance(waits.at(-1)!);
+    }
+    expect(waits).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 300_000]);
+    f.delegations[0] = { ...task, state: 'settled' };
+    await f.round(sessionId, goalId, CLAIM);
+    expect((await f.goalOf(sessionId, goalId)).status).toBe('complete');
+  });
+
   it('pauses after two rounds without progress, and an explicit continue starts the guard afresh', async () => {
     const f = await fixture();
     const { sessionId, goalId } = await f.launch(OBJECTIVE);
@@ -676,6 +745,82 @@ describe('a round of a natural goal', () => {
       authorization: { round: { wake: 3, outcome: 'stalled', streak: 1 } }
     });
     expect(f.prompt()).toContain(`[goal continuation 3] ${OBJECTIVE}`);
+  });
+
+  it('counts a read once across rounds even when requests alternate, until the person continues', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const read = async (version: string) => {
+      const work = {
+        tool: 'project.file.read',
+        value: { text: 'private file content', version },
+        observation: version.repeat(64)
+      };
+      await f.round(sessionId, goalId, { work });
+      return f.goalOf(sessionId, goalId);
+    };
+    expect((await read('a')).authorization?.round?.outcome).toBe('continued');
+    expect((await read('a')).authorization?.round?.outcome).toBe('stalled');
+    const changed = await read('b');
+    expect(changed.authorization?.round?.outcome).toBe('continued');
+    expect(JSON.stringify(changed.authorization?.round)).not.toContain('private file content');
+    expect((await read('a')).authorization?.round?.outcome).toBe('stalled');
+    expect(await read('b')).toMatchObject({
+      status: 'paused',
+      attention: { reason: 'no_progress' }
+    });
+    await f.resume(sessionId, goalId);
+    expect((await read('b')).authorization?.round?.outcome).toBe('continued');
+  });
+
+  it('does not reuse observations across new user instructions', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const work = { tool: 'project.file.read', value: { text: 'x' }, observation: 'a'.repeat(64) };
+    await f.round(sessionId, goalId, { work });
+    await f.turn('按刚刚确认的范围再核对一次', { sessionId });
+    await f.round(sessionId, goalId, { work });
+    expect((await f.goalOf(sessionId, goalId)).authorization?.round?.outcome).toBe('continued');
+  });
+
+  it('counts confirmed work but not failed dispatches, failed results or unproven effects', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const work = async (work: Work) => {
+      await f.round(sessionId, goalId, { work });
+      return (await f.goalOf(sessionId, goalId)).authorization?.round?.outcome;
+    };
+    const update = {
+      tool: 'todos.update',
+      value: { todos: [{ id: newEntityId(), completed: true }] }
+    };
+    expect(await work({ ...update, outcome: 'failed' })).toBe('stalled');
+    expect(await work({ ...update, verification: 'verified' })).toBe('continued');
+    expect(await work({ ...update, verification: 'incomplete' })).toBe('stalled');
+    expect(await work({ ...update, verification: 'verified' })).toBe('continued');
+    expect(await work({ ...update, verification: 'unknown' })).toBe('stalled');
+    const failedCheck = { status: 'completed', result: { exitCode: 1 } };
+    expect(await work({ tool: 'project.process.run', value: failedCheck })).toBe('stalled');
+    expect((await f.goalOf(sessionId, goalId)).status).toBe('paused');
+  });
+
+  it('tracks a read plan by its returned result, not each new child run', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    const plan = async (status: string) => {
+      const value = {
+        status,
+        childRunId: newEntityId(),
+        ...(status === 'succeeded'
+          ? { result: RESULT, resultDigest: historyContentDigest(JSON.stringify(RESULT)) }
+          : {})
+      };
+      await f.round(sessionId, goalId, { work: { tool: 'agent.executePlan', value } });
+      return (await f.goalOf(sessionId, goalId)).authorization?.round?.outcome;
+    };
+    expect(await plan('succeeded')).toBe('continued');
+    expect(await plan('succeeded')).toBe('stalled');
+    expect(await plan('failed')).toBe('stalled');
   });
 
   it('waits for the answer to a question a round asked', async () => {

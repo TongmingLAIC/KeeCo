@@ -1,3 +1,7 @@
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
+import { computerIntegration } from '@keeco/plugins/composition/libraries/computer-integration';
+
 import { routeInteractionHumanPort } from '../interaction-human-port.js';
 import { createDocumentContentStore } from '@keeco/document';
 import { CapabilityPermissions } from '@keeco/execution-plane';
@@ -17,15 +21,9 @@ import {
   BrowserHumanPort,
   CAPACITY_OCCUPYING_STATUSES,
   ProviderRegistry,
-  ProviderRouter,
-  createBrowserUseCordisPlugin,
-  defineBrowserUsePlugin
-} from '@keeco/plugins/browser';
-import {
-  ProviderRegistry as ComputerProviderRegistry,
-  createComputerUseCordisPlugin,
-  defineComputerUsePlugin
-} from '@keeco/plugins/computer-use';
+  ProviderRouter
+} from '@keeco/browser-use';
+import { ProviderRegistry as ComputerProviderRegistry } from '@keeco/computer-use';
 import { DocumentCollaboration } from '../document-collaboration.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import type { KeeCoComputerGrant } from '../interaction-availability.js';
@@ -142,13 +140,13 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
               request.sessionPrincipal?.accountAuthentication,
               actor,
               'files',
-              ['files.manage'],
+              [resourceOperation('manageFiles')],
               write,
               true
             ),
           withRead: (request, actor, capability, read) =>
             fileReadPolicy(request, actor, capability, () =>
-              capability === 'files.read' &&
+              capability === resourceOperation('readFile') &&
               (request.query as { kind?: string }).kind === 'document'
                 ? d.applicationPolicy!.withResourceAccess(
                     request.sessionPrincipal?.accountAuthentication,
@@ -175,7 +173,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       const policy = d.applicationPolicy;
       if (!policy || !fileReadPolicy || !d.officeHost || d.officeHost.released)
         throw new PluginUnavailableError('文档');
-      return fileReadPolicy(request, actor, 'files.read', () =>
+      return fileReadPolicy(request, actor, resourceOperation('readFile'), () =>
         policy.withResourceAccess(
           request.sessionPrincipal?.accountAuthentication,
           actor,
@@ -215,7 +213,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     const resource = await interactionStore.getResource(resourceId);
     return resource ? Number(resource.fence) : -1;
   };
-  const browserUseConfig = config.browserUse;
+  const browserUseConfig = browserIntegration ? config.browserUse : null;
   // Authoritative account directory (AGENTS.md accountId 边界): the
   // interaction domain keys every owner by identity_accounts.id — proof
   // recheck, legacy-subject compat resolution and the attachment-plane
@@ -346,11 +344,12 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
           }
         };
   const browserUsePlugin =
+    browserIntegration &&
     browserUseConfig &&
     interactionAttachments &&
     interactionAccountDirectory &&
     interactionPermissionBoundary
-      ? await defineBrowserUsePlugin(
+      ? await browserIntegration.create(
           {
             store: interactionStore,
             authoritySource: interactionPermissionBoundary!.authority(
@@ -403,10 +402,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     // Module ownership: the browser builtin plugin registers `ctx.browserUse`
     // and releases the provider through its fiber. The composition root's
     // shutdown hook still calls close(); the bundle memoizes it.
-    await composition.mount({
-      name: '@keeco/plugins/browser',
-      plugin: createBrowserUseCordisPlugin(browserUsePlugin)
-    });
+    await composition.mount(browserUsePlugin.registration());
   }
   // WP08 minimal vertical: the computer.* family composes under the
   // one-condition gate verified before the session face (pinned driver
@@ -416,12 +412,13 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   // pieces stay honest: absent plugin = provider_missing answers, and the
   // reason is on the boot log.
   const computerUsePlugin =
+    computerIntegration &&
     config.computerUse &&
     computerUseComposable &&
     interactionAttachments &&
     interactionAccountDirectory &&
     interactionPermissionBoundary
-      ? await defineComputerUsePlugin(
+      ? await computerIntegration.create(
           {
             store: interactionStore,
             authoritySource: interactionPermissionBoundary!.authority(
@@ -463,10 +460,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   if (computerUsePlugin) {
     // Module ownership: the computer builtin plugin registers
     // `ctx.computerUse` and releases the provider through its fiber.
-    await composition.mount({
-      name: '@keeco/plugins/computer-use',
-      plugin: createComputerUseCordisPlugin(computerUsePlugin)
-    });
+    await composition.mount(computerUsePlugin.registration());
   }
   // WP12 step 5 运维页: in-process retention of the last recovery sweep
   // facts, read by the ops route below. Memory by design — the ledger stays
@@ -756,7 +750,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   const readComputerSetting = async (accountId: string) => {
     const owner = await interactionAccountDirectory?.ownerContextOfSubject(accountId);
     if (!computerSettings || !owner) throw new Error('computer_owner_unavailable');
-    return computerSettings.resourceAccessSetting(owner.userId, 'computer.open');
+    return computerSettings.resourceAccessSetting(owner.userId, resourceOperation('openComputer'));
   };
   const readComputerSwitch = async (accountId: string): Promise<KeeCoComputerGrant> => {
     const current = await readComputerSetting(accountId);

@@ -26,7 +26,8 @@ export function personalContactTools(
     {
       ...personalContactCapabilityDefinitions[0],
       schema: personalContactListSchema,
-      sideEffect: 'none' as const
+      sideEffect: 'none' as const,
+      parallelRead: true as const
     },
     {
       ...personalContactCapabilityDefinitions[1],

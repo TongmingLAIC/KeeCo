@@ -77,6 +77,18 @@ export class AutomationHost extends Service {
   private hasWatchedTasks = true;
   private lastWatchTriggered = false;
   private readonly wakeListeners = new Set<() => void>();
+  private readonly reviewSources = new Set<() => void>();
+
+  /** Wake host-managed, tool-free reviews on the automation clock without blocking dispatch. */
+  registerOwnerReviewPump(wake: () => void) {
+    return this.ctx.effect(() => {
+      this.reviewSources.add(wake);
+      this.notifyWake();
+      return () => {
+        this.reviewSources.delete(wake);
+      };
+    });
+  }
   private readonly watchState = new Map<
     string,
     { status: 'waiting' | 'unavailable'; checkedAt: string }
@@ -381,6 +393,7 @@ export class AutomationHost extends Service {
   runOnce() {
     return this.enter(async () => {
       this.lastWatchTriggered = false;
+      for (const wake of this.reviewSources) wake();
       if (Date.now() >= this.nextCheck && !this.checking) {
         this.nextCheck = Date.now() + 30_000;
         this.checking = (async () => {

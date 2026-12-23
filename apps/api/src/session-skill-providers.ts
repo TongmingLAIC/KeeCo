@@ -1,6 +1,7 @@
 import { skillInvocationMetadata } from '@keeco/imports';
-import type { InstalledSkillEntry } from '@keeco/contracts';
-import type { SkillService, InstalledSkillProvider } from '@keeco/plugins/skills';
+import { isUserInvocableSkill, type InstalledSkillEntry } from '@keeco/contracts';
+import type { SkillService } from '@keeco/skills';
+import type { InstalledSkillProvider } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 
 /** Only immutable frontmatter is cached. Installation visibility is resolved for every request. */
 export function installedSessionSkillProvider(
@@ -37,8 +38,14 @@ export function installedSessionSkillProvider(
           ? { invocationName: controls[0].invocationName }
           : {}),
         invocation: {
-          model: controls.length > 0 && controls.every((c) => c.invocation.model),
-          user: controls.length > 0 && controls.every((c) => c.invocation.user)
+          model:
+            entry.invocation?.model !== false &&
+            controls.length > 0 &&
+            controls.every((c) => c.invocation.model),
+          user:
+            isUserInvocableSkill(entry) &&
+            controls.length > 0 &&
+            controls.every((c) => c.invocation.user)
         }
       });
     }

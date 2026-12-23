@@ -1,0 +1,6 @@
+{
+  "applicationDomain": true,
+  "aliases": {
+    "directory.read": ["organization.people.search", "organization.teams.search"]
+  }
+}

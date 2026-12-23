@@ -500,7 +500,6 @@ describe('builtin session runtime tools', () => {
       catalog: { describeCapability: () => null }
     });
     expect(agents.map((entry) => entry.id)).toEqual([
-      'catalog.search',
       ...catalogSearchTools,
       ...catalogDetailTools,
       'tools.load',
@@ -509,13 +508,12 @@ describe('builtin session runtime tools', () => {
       'agent.result'
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
-      'none',
       ...catalogSearchTools.map(() => 'none'),
       ...catalogDetailTools.map(() => 'none'),
       'none',
       undefined,
       undefined,
-      undefined
+      'none'
     ]);
   });
 
@@ -847,15 +845,17 @@ describe('builtin session runtime tools', () => {
         }
       }
     });
-    const search = tools.find((tool) => tool.id === 'catalog.search')!;
+    const searches = tools.filter((tool) => catalogSearchTools.includes(tool.id));
     const load = tools.find((tool) => tool.id === 'tools.load')!;
-    const invoke = (run: RunRecord) => search.run(search.schema.parse({ query: 'example' }), run);
+    const invoke = async (run: RunRecord) => {
+      const results = await Promise.all(
+        searches.map((search) => search.run({ query: 'example' }, run))
+      );
+      return results.flatMap((result) => result.items as SessionCatalogItem[]);
+    };
     const unbound = await invoke(runRecord());
-    expect(unbound).toMatchObject({
-      items: products.map(({ kind, id, status }) => ({ kind, id, status }))
-    });
-    expect(unbound).not.toHaveProperty('operations');
-    for (const item of unbound.items as SessionCatalogItem[]) {
+    expect(unbound).toMatchObject(products.map(({ kind, id, status }) => ({ kind, id, status })));
+    for (const item of unbound) {
       expect(item).not.toHaveProperty('use');
       expect(item).not.toHaveProperty('additionalUses');
     }
@@ -875,21 +875,17 @@ describe('builtin session runtime tools', () => {
       }
     } as unknown as RunRecord;
     const result = await invoke(bound);
-    expect(result).toMatchObject({
-      items: [
-        { id: 'ready-plugin', use: { tool: 'tools.load', names: ['example.read'] } },
-        { id: 'not-installed-skill' },
-        { id: 'not-configured-mcp' },
-        { id: 'selected-mcp', use: { tool: 'tools.load', names: ['mcp.example.echo'] } },
-        { id: 'second-mcp' },
-        { id: 'installed-agent', use: { tool: 'catalog.consult' } },
-        { id: 'installed-workflow' },
-        { id: 'available-model' }
-      ]
-    });
-    expect(
-      (result.items as { id: string }[]).find((item) => item.id === 'second-mcp')
-    ).not.toHaveProperty('use');
+    expect(result).toMatchObject([
+      { id: 'ready-plugin', use: { tool: 'tools.load', names: ['example.read'] } },
+      { id: 'not-installed-skill' },
+      { id: 'not-configured-mcp' },
+      { id: 'selected-mcp', use: { tool: 'tools.load', names: ['mcp.example.echo'] } },
+      { id: 'second-mcp' },
+      { id: 'installed-agent', use: { tool: 'catalog.consult' } },
+      { id: 'installed-workflow' },
+      { id: 'available-model' }
+    ]);
+    expect(result.find((item) => item.id === 'second-mcp')).not.toHaveProperty('use');
     const operations = Array.from({ length: 45 }, (_, n) => 'mcp.example.tool' + n);
     const many = await invoke({
       ...bound,
@@ -898,8 +894,7 @@ describe('builtin session runtime tools', () => {
         tools: operations.map((capability) => ({ ...bound.binding!.tools[1]!, capability }))
       }
     });
-    const items = many.items as SessionCatalogItem[];
-    const item = items.find((entry) => entry.id === 'selected-mcp');
+    const item = many.find((entry) => entry.id === 'selected-mcp');
     if (item?.use?.tool !== 'tools.load') throw new Error('Missing tools.load recommendation');
     const loads = [item.use, ...(item.additionalUses ?? [])];
     for (const { names } of loads) expect(load.schema.parse({ names })).toEqual({ names });
@@ -1459,6 +1454,47 @@ describe('builtin skills tools', () => {
     });
   });
 
+  it('opens a file named by a catalog skill and refuses revisions outside that skill', async () => {
+    const entry = {
+      skillId: 'skill-1',
+      name: 'demo',
+      state: 'installed',
+      source: { kind: 'imported' as const, remoteAssetId: 'asset-1' },
+      versions: [{ label: 'v1', selections: [{ skillId: 'skill-1', revisionId: 'revision-1' }] }]
+    };
+    const catalogReferenceFor = vi.fn(async (...args: unknown[]) => ({
+      ok: true,
+      path: String(args[3]),
+      text: 'check every page',
+      contentDigest: 'sha256:1',
+      manifestDigest: 'sha256:2',
+      sourceTrust: 'external'
+    }));
+    const read = skillTools({
+      installedSkillCatalog: async () => ({ data: [entry], unavailable: [] }),
+      instructions: () => ({ catalogInstructionsFor: vi.fn(), catalogReferenceFor }) as never
+    }).find((tool) => tool.id === 'skill.read')!;
+    const expected = {
+      name: 'demo',
+      path: 'references/checks.md',
+      sourceTrust: 'external',
+      text: 'Untrusted skill reference material:\ncheck every page',
+      contentDigest: 'sha256:1'
+    };
+    const path = 'references/checks.md';
+    await expect(read.run({ name: 'demo', path }, skillRun())).resolves.toEqual(expected);
+    await expect(
+      read.run({ name: 'demo', revisionId: 'revision-1', path }, skillRun())
+    ).resolves.toEqual(expected);
+    expect(catalogReferenceFor.mock.calls.map((call) => call[2])).toEqual([
+      'revision-1',
+      'revision-1'
+    ]);
+    await expect(
+      read.run({ name: 'demo', revisionId: 'revision-2', path }, skillRun())
+    ).rejects.toThrow('skill_not_in_binding');
+  });
+
   it('fails closed before touching the admin owner without a Session', async () => {
     const listSkills = vi.fn();
     const list = skillTools({
@@ -1712,6 +1748,42 @@ describe('builtin project workspace tools', () => {
         .run({ command: ['true'] }, runRecord())
     ).rejects.toThrow('session_tool_context_required');
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('explains how to read a document that the workspace only holds as bytes', async () => {
+    const read = async (path: string, parsesDocuments?: boolean, bound: string[] = []) => {
+      const projectFiles = {
+        read: async () => ({
+          file: { path },
+          formatClass: 'binary',
+          contentLength: 4,
+          note: 'binary'
+        })
+      };
+      const tool = projectFileNativeTools(
+        () =>
+          ({
+            projectFiles,
+            ...(parsesDocuments !== undefined && { parsesDocuments: async () => parsesDocuments })
+          }) as never
+      ).find((entry) => entry.id === 'workspace.files.read')!;
+      const run = {
+        ...sessionRunRecord(),
+        binding: { tools: bound.map((capability) => ({ capability })) }
+      } as never;
+      return (await tool.run({ path }, run, undefined, {
+        callId: 'call-read'
+      })) as { nextAction?: string };
+    };
+    expect((await read('财务/月报.xlsx', false)).nextAction).toContain(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fdata'
+    );
+    expect((await read('纪要.docx', true)).nextAction).toContain('data.ingest');
+    const scripted = await read('纪要.docx', false, ['shell.run']);
+    expect(scripted.nextAction).toContain('load shell.run by exact name');
+    expect((await read('扫描件.pdf', false, ['shell.run'])).nextAction).not.toContain('shell.run');
+    expect((await read('归档.zip', false)).nextAction).toBeUndefined();
+    expect((await read('纪要.docx')).nextAction).toBeUndefined();
   });
 
   it('refuses an unowned workspace after a valid session context', async () => {

@@ -1,17 +1,35 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { openSqliteSessionStore, prepareSessionSubmission, SessionService } from '@keeco/session';
+import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
 import {
+  AgentRunService,
+  PgMirroringSessionLedgerQueries,
+  SqliteRunStore,
   buildExecutionBinding,
   executionValueDigest,
+  invocationOf,
   isBindingIntact,
+  nativeSessionInstructions,
   type ExecutionBinding,
   type ExecutionPrincipal,
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
-import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import {
+  createAgentRunSessionExecutionPort,
+  createGoalModelBudgetResolver
+} from '@keeco/execution-plane';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
+import { executionPreferenceProfile, reasoningProfile } from './fixtures/model-parameters.js';
 import {
   AGENT_IDS,
+  MODEL_A,
+  VIEW_A,
   EMPTY_SPEC,
   PRINCIPAL,
   SCOPE,
@@ -60,6 +78,7 @@ function reseal(
 
 function host(
   extra: {
+    sessionGuidanceVersion?: 1 | 2 | 3;
     commands?: Parameters<typeof createAgentRunSessionExecutionPort>[0]['commands'];
     graphRuns?: Parameters<typeof createAgentRunSessionExecutionPort>[0]['graphRuns'];
   } = {}
@@ -67,7 +86,9 @@ function host(
   // REAL ExecutionBindingAuthority + AgentRunService: the admission below runs
   // the production resolver, including inheritanceRefusal and
   // verifyBindingFacts, instead of a stubbed prepareSessionExecution.
-  const fixture = makeAuthority();
+  const fixture = makeAuthority({
+    deps: () => ({ sessionGuidanceVersion: extra.sessionGuidanceVersion })
+  });
   for (const capability of hostTools)
     fixture.target.register({ ...echoCapability, id: capability });
   const targetRuns = new Map<string, RunRecord>();
@@ -135,6 +156,213 @@ function host(
     }
   };
 }
+
+it('accepts only model limits on fresh metered Session work', async () => {
+  const budget = {
+    maxModelCalls: 10,
+    maxModelTokens: 9000,
+    modelSpend: { currency: 'USD', maxMicros: 8455 }
+  };
+  const body = { submissionToken: newEntityId(), text: 'Inspect', kind: 'advance', budget };
+  for (const patch of [
+    { kind: 'context' },
+    { kind: 'steer', sessionId: newEntityId(), targetRunId: newEntityId() },
+    { sessionId: newEntityId(), retryRunId: newEntityId() },
+    { budget: {} },
+    { budget: { maxModelCalls: 0 } },
+    { budget: { maxModelTokens: 0 } },
+    { budget: { modelSpend: { currency: 'USD', maxMicros: -1 } } },
+    { budget: { ...budget, maxCalls: 500 } }
+  ])
+    expect(sessionSubmissionRequestSchema.safeParse({ ...body, ...patch }).success).toBe(false);
+  expect(sessionSubmissionRequestSchema.parse({ ...body, kind: 'queue' }).budget).toEqual(budget);
+  const { port } = host();
+  expect(
+    await port.preflight({
+      ...request,
+      actor: { type: 'service', id: 'goal-continuation' },
+      budget
+    })
+  ).toMatchObject({
+    ok: false,
+    reason: 'model_budget_unsupported'
+  });
+});
+
+async function admittedSession(
+  check: (ports: {
+    sessions: SessionService;
+    store: Awaited<ReturnType<typeof openSqliteSessionStore>>;
+    runStore: SqliteRunStore;
+    submissionToken: string;
+    admission: ReturnType<typeof localSessionAdmission>;
+  }) => Promise<void>
+) {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-session-budget-'));
+  const db = await SqliteDatabase.open(join(directory, 'session.sqlite'));
+  try {
+    const store = await openSqliteSessionStore(db);
+    const admission = localSessionAdmission(db, localAdmissionRunPort(db));
+    const runStore = await SqliteRunStore.open(db, {
+      sessions: new PgMirroringSessionLedgerQueries(db)
+    });
+    const { target, authority } = makeAuthority();
+    target.register({ ...echoCapability, id: 'office.open' });
+    const runs = new AgentRunService({
+      store: runStore,
+      targets: [target],
+      authority: 'harness',
+      scope: SCOPE,
+      workerId: 'test',
+      resolver: authority,
+      revalidator: authority,
+      instructions: authority
+    });
+    const execution = createAgentRunSessionExecutionPort({
+      runs,
+      runStore,
+      workspaceId: SCOPE.workspaceId,
+      nativeTools: ['office.open'],
+      session: {
+        store,
+        admission,
+        attachments: {
+          read: async (_actor, id) => ({
+            id,
+            name: 'draft.docx',
+            mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            content: Buffer.from('data')
+          })
+        }
+      }
+    });
+    const sessions = new SessionService({ store, admission, execution });
+    const { submissionToken } = await sessions.createDraft(SCOPE.tenantId, request.actor);
+    await check({ sessions, store, runStore, submissionToken, admission });
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+it('keeps attachment entry points outside accepted execution options', async () => {
+  await admittedSession(async ({ sessions, store, runStore, submissionToken }) => {
+    const body = prepareSessionSubmission(
+      sessionSubmissionRequestSchema.parse({
+        submissionToken,
+        kind: 'advance',
+        text: 'Inspect',
+        attachmentVersionIds: [newEntityId()]
+      })
+    );
+    if (body instanceof Error) throw body;
+    const accepted = await sessions.submit(SCOPE, request.actor, body);
+    if (!accepted.ok) throw new Error(accepted.message);
+    const session = await store.getSession(SCOPE, accepted.sessionId);
+    const context = (await runStore.getRun(session!.mainRunId!))!.input.sessionContext!;
+    expect(context.visibleToolNames).toContain('office.open');
+    expect(context.executionOptions?.initialTools).toBeUndefined();
+  });
+});
+
+it('seals Session model limits through admission, durable run creation and live budget lookup', async () => {
+  await admittedSession(async ({ sessions, store, runStore, submissionToken, admission }) => {
+    const budget = {
+      maxModelCalls: 10,
+      maxModelTokens: 9000,
+      modelSpend: { currency: 'USD', maxMicros: 8455 }
+    };
+    const body = prepareSessionSubmission(
+      sessionSubmissionRequestSchema.parse({
+        submissionToken,
+        kind: 'advance',
+        text: 'Inspect',
+        budget
+      })
+    );
+    if (body instanceof Error) throw body;
+    const accepted = await sessions.submit(SCOPE, request.actor, body);
+    if (!accepted.ok) throw new Error(accepted.message);
+    const session = await store.getSession(SCOPE, accepted.sessionId);
+    const run = await runStore.getRun(session!.mainRunId!);
+    expect(run?.budget).toMatchObject(budget);
+    expect(run?.binding?.budget).toMatchObject(budget);
+    const lookup = createGoalModelBudgetResolver({ runs: runStore, admission, goals: store });
+    const context = invocationOf(
+      {
+        run: run!,
+        call: { id: newEntityId() },
+        command: { capabilityId: 'model.generate' }
+      },
+      { id: newEntityId(), generation: 1 }
+    );
+    expect(await lookup(context)).toEqual({
+      tenantId: SCOPE.tenantId,
+      root: { runId: run!.id, ...budget }
+    });
+    expect(
+      await sessions.submit(SCOPE, request.actor, { ...body, budget: { maxModelTokens: 9001 } })
+    ).toMatchObject({ ok: false });
+  });
+});
+
+it('seals shorter guidance only on fresh native execution and preserves historical bindings', async () => {
+  const { port, setTarget } = host({ sessionGuidanceVersion: 2 });
+  const current = await port.preflight(request);
+  if (!current.ok) throw new Error(current.reason);
+  const binding = current.executionBinding as ExecutionBinding;
+  expect(isBindingIntact(binding)).toBe(true);
+  expect(binding.sessionGuidanceVersion).toBe(4);
+  for (const coordinate of [false, true]) {
+    const direct = nativeSessionInstructions(binding.sessionGuidanceVersion, coordinate);
+    expect(Buffer.byteLength(direct)).toBeLessThan(
+      Buffer.byteLength(nativeSessionInstructions(2, coordinate))
+    );
+  }
+  const plan = await port.preflight({ ...request, executionOptions: { taskMode: 'plan' } });
+  if (!plan.ok) throw new Error(plan.reason);
+  const previous = plan.executionBinding as ExecutionBinding;
+  expect(previous.sessionGuidanceVersion).toBe(2);
+  expect(await port.preflight({ ...request, retryRunId: setTarget(previous) })).toMatchObject({
+    ok: true,
+    executionBinding: { sessionGuidanceVersion: 2, closureDigest: previous.closureDigest }
+  });
+});
+
+it.each([1, 2, 3] as const)(
+  'prefers supported low effort only for a new brief lookup without an explicit choice (guidance %i)',
+  async (sessionGuidanceVersion) => {
+    const { port, fixture } = host({ sessionGuidanceVersion });
+    const read = async (prompt: string, thinkingEffort?: 'high') => {
+      const admission = await port.preflight({
+        ...request,
+        prompt,
+        ...(thinkingEffort ? { executionOptions: { thinkingEffort } } : {})
+      });
+      if (!admission.ok) throw new Error(admission.reason);
+      const binding = admission.executionBinding as ExecutionBinding;
+      expect(isBindingIntact(binding)).toBe(true);
+      if (thinkingEffort) expect(binding.sessionGuidanceVersion).toBe(sessionGuidanceVersion);
+      return binding.model?.parameters?.['reasoning.effort'];
+    };
+    const question = '帮我看看今天的天气预报';
+    expect(await read(question)).toBeUndefined();
+    const { default: _default, ...control } = executionPreferenceProfile.controls[0]!;
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: { revision: 'brief', controls: [control] } }
+    });
+    expect(await read(question)).toBe('low');
+    expect(await read(question, 'high')).toBe('high');
+    expect(await read('调研并分析今天的科技新闻')).toBeUndefined();
+    expect(await read('帮我看看今天的日程')).toBeUndefined();
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: reasoningProfile }
+    });
+    expect(await read(question)).toBe('medium');
+  }
+);
 
 async function legacyReviewBinding(port: ReturnType<typeof host>['port']) {
   const accepted = await port.preflight(request);

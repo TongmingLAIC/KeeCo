@@ -15,6 +15,7 @@ it.each(['mcp', 'bundle'])(
   'restricts an external skill to explicitly selected operations in its own %s installation and rechecks them at dispatch',
   async (mode) => {
     const source = {
+      standalone: false,
       installationId: newEntityId(),
       controlVersion: 3,
       packageDigest: sha('package')
@@ -90,6 +91,7 @@ it.each(['mcp', 'bundle'])(
         scope: SCOPE,
         agent: null,
         existing: null,
+        catalogConsultation: true,
         submission: { idempotencyKey: 'skill-composition', prompt: 'Query' },
         skills: [
           ...(includeStandard ? [{ skillId: base.skillId, revisionId }] : []),

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 export * from './context-statistics.js';
 export type * from './monitor-performance.js';
+export * from './harness-observation.js';
+export * from './review-protocol.js';
 export type {
   AutomationSignalReader,
   ContentTrust,
@@ -26,7 +28,13 @@ export * from './capability-origin.js';
 export * from './recorded-capability.js';
 export type {
   NativeToolDispatchReference,
+  PlanReadDispatchReference,
   NativeToolPreparationReference
+} from './native-tool-dispatch.js';
+export {
+  nativeToolReceiptLocator,
+  goalCompletionErrorCodes,
+  memoryErrorCodes
 } from './native-tool-dispatch.js';
 export * from './model-origin.js';
 export * from './model-preference.js';
@@ -36,9 +44,9 @@ export * from './session-commands.js';
 export * from './research.js';
 export * from './authoring-execution.js';
 export * from './execution-options.js';
-export * from './session-office-scenario.js';
 import {
   toolApprovalModeSchema,
+  modelSpendSchema,
   modelParameterSelectionsSchema,
   thinkingEffortSchema,
   speedPreferenceSchema
@@ -160,7 +168,11 @@ export type RunFailureCode = z.infer<typeof runFailureCodeSchema>;
 export const runBudgetSchema = z.strictObject({
   maxCalls: z.number().int().min(1).max(1000).nullable(),
   maxAttemptsPerCall: z.number().int().min(1).max(10).nullable(),
-  runDeadlineMs: z.number().int().min(1000).max(86_400_000).nullable()
+  runDeadlineMs: z.number().int().min(1000).max(86_400_000).nullable(),
+  /** Lifetime inference limits shared with the root's children and explicit continuations. */
+  maxModelCalls: z.number().int().positive().optional(),
+  maxModelTokens: z.number().int().positive().optional(),
+  modelSpend: modelSpendSchema.optional()
 });
 export type RunBudget = z.infer<typeof runBudgetSchema>;
 
@@ -611,6 +623,7 @@ export * from './user-terminal.js';
 export * from './peer-files.js';
 export * from './memory-call-record.js';
 export * from './personal-todos.js';
+export * from './operation-result.js';
 export * from './owner-items.js';
 
 export * from './running-agents.js';
@@ -618,7 +631,7 @@ export * from './running-agents.js';
 export * from './session-import.js';
 
 export type * from './desktop-local-files.js';
-export { isPrivateArtifactPathSegment } from './desktop-local-files.js';
+export { desktopOriginalFileSchema, isPrivateArtifactPathSegment } from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './gateway-key-transfer.js';
 export * from './agent-card-link.js';

@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/nfc-reader.js';
+export { default } from '../../../../libraries/devices/nfc-reader/actions.js';

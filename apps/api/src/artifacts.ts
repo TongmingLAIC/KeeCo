@@ -3,7 +3,7 @@ import type { FileReadPolicy } from './files.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco/artifacts';
-import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
+import { REPORT_MEDIA_TYPE } from '@keeco/plugins/composition/libraries/evidence/report';
 
 /**
  * Artifact REST surface. Session-guarded, tenant-scoped: any

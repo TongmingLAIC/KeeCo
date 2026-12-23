@@ -1,0 +1,8 @@
+[
+  {
+    "tools": ["workspace.files.read"],
+    "all": ["\"previewUrl\""],
+    "order": 20,
+    "hint": "工作区图片用 ![简短说明](previewUrl)，原样替换为该图片的 previewUrl。"
+  }
+]

@@ -1,3 +1,5 @@
+import type { ProjectGrantView, ProjectAccess } from '../../libraries/external-protocol.js';
+export type { ProjectGrantView, ProjectAccess } from '../../libraries/external-protocol.js';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
@@ -6,20 +8,6 @@ import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import type { DesktopProvider } from './desktop-protocols.js';
 
-export type ProjectGrantView = {
-  id: string;
-  provider: DesktopProvider | 'codex';
-  path: string;
-  state: 'pending' | 'active' | 'revoked';
-  sessionId: string | null;
-  projectId: string | null;
-};
-export interface ProjectAccess {
-  id: string;
-  path: string;
-  projectId?: string;
-  validate(): Promise<void>;
-}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const within = (parent: string, child: string) => {
   const path = relative(parent, child);

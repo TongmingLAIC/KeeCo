@@ -77,7 +77,7 @@ export interface HostRuns {
       approvals: {
         port: Approvals['port'];
         runs: Parameters<typeof createRunToolApprovalPolicy>[0];
-        officeUse: Parameters<typeof sessionOwnershipPolicy>[0]['officeUse'];
+        engine: Parameters<typeof sessionOwnershipPolicy>[0]['engine'];
         sessionOwnedTools(): readonly string[];
         permissions(): Parameters<typeof createRunToolApprovalPolicy>[2];
         policy?: Parameters<typeof createRunToolApprovalPolicy>[3];
@@ -142,7 +142,7 @@ export async function composeRunOrchestration(d: {
     const waivers = approvals
       ? sessionOwnershipPolicy({
           runs: approvals.runs,
-          officeUse: approvals.officeUse,
+          engine: approvals.engine,
           sessionOwnedTools: approvals.sessionOwnedTools
         })
       : null;

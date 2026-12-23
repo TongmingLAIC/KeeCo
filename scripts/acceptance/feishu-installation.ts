@@ -124,7 +124,9 @@ try {
       row.revision.packageKey === '@keeco/plugins/feishu'
   );
   const base = `/api/v1/plugins/installations/${feishu.installation.id}/feishu-calendar`;
-  const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+  const { feishuSource } = host.runtime.context.pluginResources;
+  assert.ok(feishuSource, 'Missing Feishu installation provider');
+  const { item } = await feishuSource.ensure({
     kind: 'local-owner',
     id: owner.ownerId
   });

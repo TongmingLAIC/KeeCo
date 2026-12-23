@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { startMcpDshToolSync } from '@keeco/execution-plane';
+import { mcpToolPrefixes } from '@keeco/plugins/composition/mcp-registry';
 
 const component = (): InstalledMcpReadyComponent => ({
   tenantId: 'tenant-a',
@@ -36,6 +37,26 @@ const recorder = () => {
 afterEach(() => vi.useRealTimers());
 
 describe('installed plugin lifecycle through the unified capability registration', () => {
+  it('keeps recorded MCP aliases stable without changing the operation or unrelated tools', () => {
+    const library = { ...component(), packageKey: 'linkeemem', componentId: 'mcp:linkeemem' };
+    library.tools[0] = { ...library.tools[0]!, name: 'memory_recall' };
+    const r = recorder();
+    const sync = startMcpDshToolSync({
+      owner: { readyComponents: () => [library, component()] },
+      toolPrefixes: mcpToolPrefixes,
+      register: r.register,
+      pollMs: 0
+    });
+    try {
+      expect(
+        r.live.get('linkeemem_memory_recall_7cd7335e74e3189f986c')?.executionPin?.operation
+      ).toBe('memory_recall');
+      expect(r.live.has('mcp.example.mcp:remote.search')).toBe(true);
+    } finally {
+      sync.stop();
+    }
+  });
+
   it('refreshes closures on configuration/version changes without renaming the authorized operation', () => {
     let current = component();
     const r = recorder();

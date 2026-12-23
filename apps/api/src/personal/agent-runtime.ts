@@ -1,17 +1,21 @@
-import {
-  kleinAnalysisInstruction,
-  kleinAnalysisPending,
-  kleinAnalysisTools
-} from '@keeco/plugins/klein/host/tools';
+import communityProviderEntries, {
+  type CommunityProvider
+} from '@keeco/plugins/composition/bindings/community.provider';
+import searchProviderEntries, {
+  type SearchProvider
+} from '@keeco/plugins/composition/bindings/search.provider';
+import modelProviderEntries, {
+  type ModelProvider
+} from '@keeco/plugins/composition/bindings/model.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { profileEntries, coreSessionToolIds } from '@keeco/plugins/composition';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import {
   createModelMediaOperation,
-  modelToolContributions,
-  requireBoundModelMediaCall,
-  type ModelToolOwners
-} from '@keeco/plugins/model-routing';
-import { sessionHumanInputTool } from '@keeco/plugins/interactions';
-import { sessionAttachmentReader } from '@keeco/plugins/sessions';
-import { localPathSearchAccess } from '@keeco/plugins/system-shared/local-path-search';
+  requireBoundModelMediaCall
+} from '@keeco/plugins/composition/libraries/model/media-operations';
+import { type ModelToolOwners } from '@keeco/plugins/composition/libraries/model/tools';
+import { desktopPathSearch } from '../desktop-file-support.js';
 import { coreFilePermissions } from '../core-file-permissions.js';
 import { ownerItemSessionOwnedTools, ownerItemTools } from '../owner-item-tools.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
@@ -30,23 +34,15 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { ClientPortError } from '@keeco/interaction-view';
 import { SqlReplyFeedbackStore } from '../feedback-store.js';
-import { agendaTools } from '@keeco/plugins/agenda';
-import {
-  ExternalSkillPublicationSource,
-  shippedPermissionDefinitions,
-  knowledgeRegistration,
-  webSearchRegistration
-} from '@keeco/plugins/composition';
-import { websearchTools } from '@keeco/plugins/websearch';
-import { communitySkillSource } from '@keeco/plugins/linkee-community';
-import { memoryProjection } from '@keeco/plugins/memory';
-import { notificationToolDefinitions, notificationTools } from '@keeco/plugins/notifications';
-import {
-  createPeerHandoffPlugin,
-  createPeerSyncPlugin,
-  type PeerFileAuthority
-} from '@keeco/plugins/project-files';
-import { personalTodoToolDefinitions, personalTodoTools } from '@keeco/plugins/todos';
+
+import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
+import { communitySkillSource } from '@keeco/plugins/composition/libraries/community/client';
+import memoryContextEntries, {
+  type MemoryContext
+} from '@keeco/plugins/composition/bindings/memory.context';
+
+import type { PeerFileAuthority } from '@keeco/plugins/composition/libraries/workspace/peers';
+
 import {
   openSqliteSessionHandoff,
   openSqliteSyncReplicas,
@@ -68,33 +64,22 @@ import { LocalPeerSyncContent } from '../local-peer-sync-content.js';
 import { LocalPeerSync } from '../local-peer-sync.js';
 import { LocalRunContinuation } from '../local-run-continuation.js';
 import { LocalSessionHandoff, sessionHandoffCapture } from '../local-session-handoff.js';
-import { type HostActor } from '../host.js';
-import {
-  skillUpgradeAdmin,
-  skillUpgradeApproval,
-  skillUpgradeRegistration
-} from '../skill-upgrades.js';
-import type { RunRecord } from '@keeco/agent-runtime';
-import { installedMemoryGuide } from '../memory-guide.js';
+import { upgradeProvider, skillUpgradeRegistration } from '../skill-upgrades.js';
 import { catalogActor, sessionRuntimeSummaries } from '../session-catalog.js';
 import { workspaceSkillProvider } from '../workspace-skill-provider.js';
 import { createAuthoringPluginExecution, runtimeDecisionPlugin } from '@keeco/execution-plane';
 import { modelRoutingStore } from '../model-routing.js';
 import { ResumableMaterialTransfer } from '@keeco/artifacts';
-import { automationCreatorNativeTools, createAutomationCreatorPlugin } from '@keeco/automation';
-import {
-  catalogDiscoveryTools,
-  type Principal,
-  type SessionPluginSelection
-} from '@keeco/contracts';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
+import { type Principal, type SessionPluginSelection } from '@keeco/contracts';
 import {
   AgentRunOrchestrator,
   CapabilityPermissions,
   NativeAgentTools,
   SessionModelMessages,
+  hydrateSessionMessages,
   SqliteCapabilityPermissionStorage,
   applicationDomain,
-  applicationDomains,
   workspaceProjectPermission,
   applicationPolicyCapability,
   supportsPeerProjectFileCall,
@@ -125,49 +110,20 @@ import {
 import { gatewayTtsMediaSynthesis, resolveSpeechModelByName } from '../gateway-tts.js';
 import { permissionSource } from '@keeco/plugins/catalog';
 import { createLocalPluginContributions } from '@keeco/plugins/composition';
-import { createDataPluginHost, dataChatCapabilities, dataChatSchemas } from '@keeco/plugins/data';
-import type { DataProjectFilesPort } from '@keeco/plugins/data/host/project-files';
-import { personalContactTools } from '@keeco/plugins/directory';
-import {
-  DesktopExternalAgentDiscovery,
-  DesktopExternalAgentSetup,
-  ExternalProjectGrants,
-  desktopSearchDirectories,
-  loadExternalConnection,
-  nodeDiscoveryIo,
-  nodeDiscoverySystem,
-  type ExternalConnectionHost,
-  openExternalAgentStore,
-  projectExternalActivity
-} from '@keeco/plugins/external-agents';
+import { personalAnalysis, analysisOperations } from '../personal-analysis.js';
+import type { DataProjectFilesPort } from '@keeco/plugins/composition/libraries/workspace/extraction';
+import { externalIntegration } from '@keeco/plugins/composition/libraries/external-integration';
 import { fileBuiltinTools } from '../core-file-tools.js';
-import {
-  createSessionMeetingEvidenceReader,
-  createSessionMeetingTaskTools,
-  meetingToolContributions,
-  meetingRunEvidence,
-  type MeetingToolOwners
-} from '@keeco/plugins/meeting';
-import {
-  createMemoryContextPlugin,
-  memoryPreferenceInstructions,
-  createMemoryPlugin,
-  memoryWriteContributor
-} from '@keeco/plugins/memory';
-import { createPeerFilesPlugin } from '@keeco/plugins/project-files';
+
+import { workspaceProfile } from '../local-workspace-profile.js';
 import {
   SessionItemProjection,
   SessionPreviewHub,
   sqliteProjectFiles,
   SessionTitles,
   effectiveRole
-} from '@keeco/plugins/sessions';
-import { whiteboardTools } from '@keeco/plugins/whiteboard';
-import {
-  SqlWorkManagementReader,
-  WorkManagement,
-  workManagementToolsFor
-} from '@keeco/plugins/work-management';
+} from '@keeco/session';
+import { workspaceManagement, workManagementToolsFor } from '@keeco/plugins/composition';
 import {
   SessionContextService,
   SyncService,
@@ -175,8 +131,7 @@ import {
   sqliteTimeParam
 } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { delimiter, dirname, join } from 'node:path';
-import process from 'node:process';
+import { join } from 'node:path';
 import { WebsiteAdmissionError } from '../cordis-native-services.js';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
 import { dataSourceDependencies, hasDataSourceDependencies } from '../data-dependencies.js';
@@ -185,7 +140,10 @@ import { createExternalFileApproval } from '../external-agent-approvals.js';
 import { createExternalMemoryBroker } from '../external-agent-memory.js';
 import { registerExternalAgentRoutes } from '../external-agents.js';
 import { registerExternalProjectRoutes } from '../external-projects.js';
-import { knowledgeConfigSchema, openKnowledge } from '@keeco/plugins/knowledge';
+import {
+  knowledgeProvider,
+  type KnowledgeSource
+} from '@keeco/plugins/composition/knowledge-provider';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
 import { openLocalAgents } from '../local-agents.js';
@@ -194,25 +152,33 @@ import { connectedAuthoringModels } from '../local-authoring-models.js';
 import { openLocalAuthoring } from '../local-authoring.js';
 import { mountLocalBuiltinTools } from '../local-builtin-tools.js';
 import { localDataArtifactRetainer, mountLocalDataChat } from '../local-data-chat.js';
-import { localDataGateway, localModelGovernance } from '../local-data-models.js';
+import {
+  configureLocalModelBudget,
+  localDataGateway,
+  localModelGovernance
+} from '../local-data-models.js';
 import { LocalDataPluginAuthority } from '../local-data-plugin-authority.js';
 import { requirePeerConnections } from '../local-delegation.js';
 import { createDelegationSourceReader } from '../local-delegation-sources.js';
+import { localDeliveredDocuments } from '../local-delivered-documents.js';
+import { templateProvider } from '../template-library-invoker.js';
 import { mountLocalDocumentFiles } from '../local-document-files.js';
 import { localDocumentsAuthority } from '../local-documents-authority.js';
 import { coreFilesPermissionScope, localFilesAuthority } from '../local-files-authority.js';
 import { LocalFolderRunLedger, originalFolderWrite } from '../local-folder-write-recovery.js';
 import { mountLocalInteraction } from '../local-interaction.js';
 import { openLocalMemory } from '../local-memory.js';
-import { createLocalOfficePublicationReview } from '../local-office-publication-review.js';
+import {
+  createLocalOfficePublicationReview,
+  type PublicationSource
+} from '../local-office-publication-review.js';
 import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes.js';
 import { localProjectContextSource, localWorkspaceTargetGuard } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
-import { officeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import { residentDocumentRead } from './resident-document-read.js';
 import { createLocalSkillServices, openLocalSkills } from '../local-skills.js';
 import { openLocalStandardPlugins } from '../local-standard-plugins.js';
-import { pluginPermissionScope } from '../plugin-permission-scope.js';
 import { localResourceInsights } from '../plugin-resource-insights.js';
 import { resourceUsageNavigation } from '../plugin-resource-usage-navigation.js';
 import { protocolAgentRunTool } from '../protocol-agent-execution.js';
@@ -221,14 +187,23 @@ import {
   registerProtocolAgentRoutes
 } from '../protocol-agent-registry.js';
 import type { ApplicationsScope } from './applications.js';
-import { applyAkoSchema, applyDataSchema } from '@keeco/local-schema';
+import { applyAkoSchema } from '@keeco/local-schema';
 import { personalWebSearchOptions } from './websearch.js';
-import { SqlAkoStore } from '@keeco/plugins/skills';
+import { SqlAkoStore } from '@keeco/skills';
+const communityProvider = optionalProvider<CommunityProvider>(
+  communityProviderEntries,
+  'community.provider'
+);
+
+const searchProvider = optionalProvider<SearchProvider>(searchProviderEntries, 'search.provider');
+
+const modelProvider = optionalProvider<ModelProvider>(modelProviderEntries, 'model.provider');
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
   sessionContext: SessionContextService;
   sessionMessages: SessionModelMessages | undefined;
+  messageLedger: import('@keeco/plugin-platform').LocalRunLedger;
   readLocalCordisCatalog: (
     actor: {
       tenantId: string;
@@ -243,7 +218,7 @@ type Later = {
     purpose?: 'context'
   ) => Promise<import('@keeco/contracts').SessionCatalogResult>;
   localDelegates: Parameters<typeof sessionRuntimeSummaries>[0];
-  sessionSkills: import('@keeco/plugins/skills').SessionSkillProviders;
+  sessionSkills: import('@keeco/plugins/composition/libraries/catalog/skill-providers').SessionSkillProviders;
   bridge:
     | {
         readonly orchestrator: AgentRunOrchestrator;
@@ -257,13 +232,11 @@ type Later = {
 /** @internal */
 export async function composeAgentRuntime(d: ApplicationsScope) {
   // Before anything that reads the data plugin's tables.
-  await applyDataSchema(d.database);
-  let knowledgeService: Awaited<ReturnType<typeof openKnowledge>>['service'] | undefined;
+  await personalAnalysis?.initialize(d.database);
+  let knowledgeService: KnowledgeSource | undefined;
   let releaseComputerRun: ((runId: string) => Promise<void>) | undefined;
   const {
-    agendaPlugin,
     app,
-    appweavePlugin,
     artifacts,
     automationSessions,
     catalogAccounts,
@@ -275,7 +248,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     delegation,
     delegationBilling,
     desktopAgents,
-    directoryPlugin,
     documentAccess,
     documentsPlugin,
     externalPluginActive,
@@ -290,9 +262,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     hostInstallationIds,
     hostedMemory,
     restoreLocalBundles,
-    kleinPlugin,
-    kleinWorkflows,
-    knowledgePlugin,
+    browserWorkflows,
+    workflowProvider,
     layout,
     localExecutionOwnerActive,
     localExecutionPrincipal,
@@ -300,14 +271,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     localProviderFetch,
     materialPolicy,
     materials,
-    meetingPlugin,
     meetingSkillService,
     memoizedOwner,
     memoryTarget,
     meta,
     nativeCatalogLinks,
     nativeLibrary,
-    notificationPlugin,
     observeCalendar,
     openPluginPlatform,
     options,
@@ -317,11 +286,9 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     pluginNetwork,
     producerContributions,
     projects,
-    projectsPlugin,
     readPersonalArtifact,
     remoteCloudLinks,
     remoteConnectionTargets,
-    requireNativeService,
     ownerItems,
     residentAgentStore,
     resolveActor,
@@ -332,28 +299,32 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     secrets,
     sessionPluginContexts,
     sessions,
-    sessionsPlugin,
     snapshotReadiness,
     sqlitePlaceholder,
     syncQuery,
     syncState,
-    todoPlugin,
     videoJobs,
-    whiteboardPlugin,
     withLocalBindingCommitGuard
   } = d;
   const later = d as unknown as Later;
   if (d.runtime.context.personalLocalRuns && meetingSkillService) {
     const runs = d.runtime.context.personalLocalRuns;
+    const goalBudget = createGoalModelBudgetResolver({
+      runs: runs.store,
+      admission: d.runtime.context.personalLocalSessions.admission,
+      goals: d.runtime.context.personalLocalSessions.store
+    });
+    configureLocalModelBudget(d.database, goalBudget);
     const paths = d.desktopFilePlugins?.pathSearch;
     const canSearchPaths =
-      localFolders && paths
+      desktopPathSearch && localFolders && paths
         ? (actor: { tenantId: string; userId: string }, id: string) =>
             paths.enabled() ? localFolders.canSearchPaths(actor, id) : Promise.resolve(false)
         : undefined;
-    const canSearchLocalPaths = canSearchPaths
-      ? localPathSearchAccess({ canSearchPaths }, residentAgentStore?.byHome)
-      : undefined;
+    const canSearchLocalPaths =
+      desktopPathSearch && canSearchPaths
+        ? desktopPathSearch.access({ canSearchPaths }, residentAgentStore?.byHome)
+        : undefined;
     const linkedWorkspace = sqliteProjectFiles(d.database);
     const workspaceOf = async (actor: { tenantId: string; userId: string }, sessionId: string) => {
       const folder = await localFolders?.sessionFolder(actor, sessionId);
@@ -415,7 +386,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             ...definition,
             ...d.externalDiscovery?.capabilityAvailability(definition.id),
             ...shellSandboxAvailability(definition.id),
-            ...(definition.id === 'project.process.run'
+            ...(definition.id === resourceOperation('runProjectProcess')
               ? (snapshotReadiness()?.capabilityAvailability(definition.id) ?? {
                   registered: false,
                   unavailableReason: '工作区命令执行服务不可用。'
@@ -425,7 +396,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       },
       {
         async refresh(ids?: readonly string[]) {
-          if (!ids || ids.includes('project.process.run')) await snapshotReadiness()?.refresh();
+          if (!ids || ids.includes(resourceOperation('runProjectProcess')))
+            await snapshotReadiness()?.refresh();
         }
       }
     );
@@ -452,12 +424,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     resolveDataSourceDependencies.historical = async (...args) => {
       // Static Data calls and metadata receipts also require their original
       // declaration; the live-source subset is deliberately insufficient here.
-      if (!Object.hasOwn(dataChatSchemas, args[2])) return null;
+      if (!analysisOperations.has(args[2])) return null;
       if (!d.localDataDependencies) throw new Error('application_dependency_source_unavailable');
       return d.localDataDependencies.historical?.(...args) ?? null;
     };
     resolveDataSourceDependencies.maintenance = async (...args) => {
-      if (!Object.hasOwn(dataChatSchemas, args[2])) return null;
+      if (!analysisOperations.has(args[2])) return null;
       if (!d.localDataDependencies) throw new Error('application_dependency_source_unavailable');
       return d.localDataDependencies.maintenance?.(...args) ?? null;
     };
@@ -469,113 +441,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       }
     });
     const filesScope = coreFilesPermissionScope(() => d.owners.current());
-    const documentsScope = pluginPermissionScope({
-      owner: () => d.owners.current(),
-      authority: () => documentsPlugin,
-      destination: '本机个人文档与模板',
-      capabilities: applicationDomains.documents,
-      permission: applicationPolicyCapability
-    });
-    const todoScope = pluginPermissionScope({
-      owner: () => d.owners.current(),
-      authority: () => todoPlugin,
-      destination: '本机个人待办',
-      capabilities: personalTodoToolDefinitions.map((entry) => entry.id)
-    });
-    const notificationScope = pluginPermissionScope({
-      owner: () => d.owners.current(),
-      authority: () => notificationPlugin,
-      destination: '本机通知',
-      capabilities: notificationToolDefinitions.map((entry) => entry.id)
-    });
-    const pluginScopes = {
-      ...(d.knowledgePlans
-        ? {
-            'knowledge-subscription': pluginPermissionScope({
-              owner: () => d.owners.current(),
-              authority: () => knowledgePlugin,
-              destination: '当前会话的知识简报与媒体',
-              capabilities: applicationDomains['knowledge-subscription']
-            })
-          }
-        : {}),
-      ...(d.kleinPlugins
-        ? {
-            klein: pluginPermissionScope({
-              owner: () => d.owners.current(),
-              authority: () => kleinPlugin,
-              destination: (id) =>
-                id === 'klein.install'
-                  ? '当前项目的编译产物'
-                  : id === 'klein.observe' || id === 'klein.rehearse'
-                    ? '当前会话网站标签'
-                    : '当前会话授权的项目源码',
-              capabilities: applicationDomains.klein
-            })
-          }
-        : {}),
-      ...(d.appweavePlugins
-        ? {
-            appweave: pluginPermissionScope({
-              owner: () => d.owners.current(),
-              authority: () => appweavePlugin,
-              destination: (id) =>
-                id === 'appweave.capture' ? '当前会话授权的网站标签' : '本机织语任务与授权资料',
-              capabilities: applicationDomains.appweave
-            })
-          }
-        : {}),
-      data: dataScope,
-      files: filesScope,
-      documents: documentsScope,
-      todos: todoScope,
-      notifications: notificationScope,
-      directory: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => directoryPlugin,
-        destination: '本机个人通讯录',
-        capabilities: applicationDomains.directory,
-        permission: applicationPolicyCapability
-      }),
-      whiteboard: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => whiteboardPlugin,
-        destination: '本机白板选区',
-        capabilities: applicationDomains.whiteboard,
-        permission: applicationPolicyCapability
-      }),
-      meeting: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => meetingPlugin,
-        destination: '本机会议记录',
-        capabilities: applicationDomains.meeting,
-        permission: applicationPolicyCapability
-      }),
-      agenda: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => agendaPlugin,
-        destination: (capability) =>
-          ['agenda.events.update', 'agenda.events.delete'].includes(capability)
-            ? '已授权的外部日历'
-            : '本机个人日程',
-        capabilities: applicationDomains.agenda,
-        permission: applicationPolicyCapability
-      }),
-      sessions: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => sessionsPlugin,
-        destination: '本机会话与消息',
-        capabilities: applicationDomains.sessions,
-        permission: applicationPolicyCapability
-      }),
-      projects: pluginPermissionScope({
-        owner: () => d.owners.current(),
-        authority: () => projectsPlugin,
-        destination: '本机项目与代码',
-        capabilities: applicationDomains.projects,
-        permission: applicationPolicyCapability
-      })
-    };
+    const pluginScopes = d.personalPlugins.scopes(
+      () => d.owners.current(),
+      d.producers,
+      new Map([...(dataScope ? [['data', dataScope] as const] : []), ['files', filesScope]])
+    );
     const currentApplicationScope = async (
       principal: import('@keeco/agent-runtime').ExecutionPrincipal,
       capability: string,
@@ -586,7 +456,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       if (!(await localExecutionOwnerActive(principal))) return null;
       const domain = applicationDomain(capability);
       const ownerId = principal.localOwnerAuthentication?.ownerId;
-      if (!ownerId || !domain || !(domain in pluginScopes)) return null;
+      const appScope = domain && pluginScopes.get(domain);
+      if (!ownerId || !appScope) return null;
       const projectPermission = workspaceProjectPermission(capability);
       if (projectPermission) {
         if (!sessionId || principal.subject.kind !== 'user') return null;
@@ -599,30 +470,22 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           (retained.workspace?.rootId !== rootId || retained.workspace.revision !== revision)
         )
           return null;
-        const sessionScope = await pluginScopes.sessions.current(
-          ownerId,
-          capability,
-          retained,
-          exact
-        );
+        const sessionScope = await appScope.current(ownerId, capability, retained, exact);
         if (!sessionScope) return null;
         const workspace: NonNullable<ApplicationPermissionScope['workspace']> = {
           rootId,
           revision
         };
         if (target.kind === 'project') {
-          const scope = await pluginScopes.projects.current(
-            ownerId,
-            projectPermission,
-            retained?.workspace?.project,
-            exact
-          );
+          const scope = await pluginScopes
+            .get(applicationDomain(projectPermission) ?? '')
+            ?.current(ownerId, projectPermission, retained?.workspace?.project, exact);
           if (!scope || (retained && !retained.workspace?.project)) return null;
           workspace.project = scope;
         } else if (retained?.workspace?.project) return null;
         return { ...sessionScope, workspace };
       }
-      return pluginScopes[domain as keyof typeof pluginScopes]!.current(
+      return appScope.current(
         ownerId,
         capability,
         retained ? structuredClone(retained) : undefined,
@@ -650,14 +513,14 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       d.database,
       runs.store,
       runApplicationScope,
-      Object.keys(pluginScopes).map((domain) => ({
+      [...pluginScopes.keys()].map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
-          return domain === 'files'
+          return pluginScopes.get(domain) === filesScope
             ? applicationOwner.ownerId
             : hostInstallationIds.get(`@keeco/plugins/${domain}`);
         },
-        domain: domain as keyof typeof pluginScopes
+        domain
       })),
       resolveDataSourceDependencies,
       async (request, capability, retained) =>
@@ -679,16 +542,15 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       );
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
-      if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
-      const guards = await pluginScopes[domain as keyof typeof pluginScopes]!.predicates(
-        capability,
-        scope
-      );
+      const appScope = domain && pluginScopes.get(domain);
+      if (!appScope) throw new Error('plugin_contribution_unavailable');
+      const guards = await appScope.predicates(capability, scope);
       const permission = workspaceProjectPermission(capability);
-      if (permission && scope.workspace?.project)
-        guards.push(
-          ...(await pluginScopes.projects.predicates(permission, scope.workspace.project))
-        );
+      if (permission && scope.workspace?.project) {
+        const projectScope = pluginScopes.get(applicationDomain(permission) ?? '');
+        if (!projectScope) throw new Error('plugin_contribution_unavailable');
+        guards.push(...(await projectScope.predicates(permission, scope.workspace.project)));
+      }
       return guards;
     });
     applicationDeclarations.bindReadRecovery((run, capability, original) =>
@@ -698,7 +560,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     d.localPermissions.bindSessionOwnership(
       sessionOwnershipPolicy({
         runs: runs.store,
-        officeUse,
+        engine: sqliteEngine(d.database),
         sessionOwnedTools: () => [
           ...(d.localAuthoring?.sessionOwnedTools() ?? []),
           ...ownerItemSessionOwnedTools
@@ -723,55 +585,37 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           ? d.runtime.context.get('memoryCalls')
           : undefined
     });
-    d.localMemory = await openLocalMemory({
-      routes: d.product.coreMemory,
-      app,
-      context: d.runtime.context,
-      db: d.database,
-      runs: runs.store,
-      sessions: sessions.store,
-      permissions: d.localPermissions,
-      projects,
-      actor: resolveActor
-    });
-    await d.runtime.context.plugin(
-      createMemoryContextPlugin({
-        memory: () => (d.runtime.context.get('memory')?.available ? d.localMemory!.provider : null),
+    const memoryProvider = optionalProvider<
+      MemoryContext<Awaited<ReturnType<typeof openLocalMemory>>['provider'], typeof taskContext>
+    >(memoryContextEntries, 'memory.context');
+    if (memoryProvider) {
+      d.localMemory = await openLocalMemory({
+        routes: d.product.coreMemory,
+        app,
+        context: d.runtime.context,
+        db: d.database,
+        runs: runs.store,
+        sessions: sessions.store,
+        permissions: d.localPermissions,
+        projects,
+        actor: resolveActor
+      });
+      await memoryProvider.mount({
+        context: d.runtime.context,
         composer: d.runtime.agentContext,
-        queryFor: taskContext
-      })
-    );
-    await d.runtime.composition.mount({
-      name: '@keeco/plugins/memory',
-      projection: memoryProjection,
-      plugin: runtimePluginControls.wrap(
-        'keeco.memory',
-        createMemoryPlugin({
-          core: () => d.localMemory!.reopen(),
-          async start(ctx) {
-            ctx.effect(
-              () =>
-                d.runtime.agentContext.addContributor(
-                  memoryWriteContributor(d.localMemory!.provider)
-                ),
-              'local-memory-write-policy'
-            );
-          }
-        })
-      ),
-      config: {}
-    });
-    const nativeRunFor = createLedgerNativeRunResolver(sqliteEngine(d.database), runs.store);
-    if (!d.runtime.context.get('memory')) {
-      d.localMemory.core.close();
-      await d.localMemory.core.drain();
+        composition: d.runtime.composition,
+        controls: runtimePluginControls,
+        queryFor: taskContext,
+        source: d.localMemory.provider
+      });
     }
+    const nativeRunFor = createLedgerNativeRunResolver(sqliteEngine(d.database), runs.store);
     d.runtime.context.effect(
       () =>
         d.runtime.agentContext.addInputGuard(
           coreMemoryInputGuard(
             runs.store,
-            () => d.localMemory!.provider,
+            () => d.localMemory?.provider ?? null,
             () => d.localSessionEvidence
           )
         ),
@@ -790,7 +634,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       },
       {
         kind: 'references',
-        instructions: memoryPreferenceInstructions,
+        ...(memoryProvider ? { instructions: memoryProvider.instructions } : {}),
         composer: d.runtime.agentContext,
         requestFor: nativeReferenceRequest(nativeRunFor),
         timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
@@ -804,6 +648,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               options.hostKey!.nativeBrowserRequest!(input)
           }
         : undefined;
+    const parsesDocuments = async (actor: { tenantId: string; userId: string }) =>
+      !!(await d.dataPlugin?.context({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      }));
     const localBuiltins = await mountLocalBuiltinTools({
       projects,
       workspaceOf,
@@ -833,7 +683,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       artifacts,
       config,
       root: layout.root,
-      documentVersionsRoot: layout.documentVersionsRoot
+      documentVersionsRoot: layout.documentVersionsRoot,
+      parsesDocuments
     });
     releaseComputerRun = localBuiltins.computer?.releaseRun;
     d.codingRoot = localBuiltins.codingRoot;
@@ -855,118 +706,117 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       await input.assertCurrent();
       return { projectId: target.projectId, root: access.path };
     };
-    d.borrowPluginBrowser = async (input, task) => {
-      const sessionId = input.invocation.sessionId;
-      if (!sessionId) throw Error('app_engine_session_resource_required');
-      const subjectId = await localBuiltins.directory.subjectOfUser(
-        input.invocation.principal.subjectId
-      );
-      if (!subjectId) throw Error('app_engine_resource_owner_required');
-      const sessionResources = () =>
-        localBuiltins.interactionStore.listSessionResources({
-          ownerSubjectId: subjectId,
-          sessionId
-        });
-      let resourceId = input.arguments.resourceId;
-      if (
-        input.browserOrigin ||
-        (resourceId === undefined && (input.readOnlyBrowser || input.useUniqueBrowser))
-      ) {
-        await input.assertCurrent();
-        const resources = await sessionResources();
-        let tabs = resources.filter(
-          (r) =>
-            r.kind === 'browser' &&
-            (r.status === 'active' || r.status === 'ready') &&
-            (resourceId === undefined || r.id === resourceId)
+    const browser = localBuiltins.browser;
+    if (browser)
+      d.borrowPluginBrowser = async (input, task) => {
+        const sessionId = input.invocation.sessionId;
+        if (!sessionId) throw Error('app_engine_session_resource_required');
+        const subjectId = await localBuiltins.directory.subjectOfUser(
+          input.invocation.principal.subjectId
         );
-        if (!tabs.length) throw new WebsiteAdmissionError('select');
-        if (input.browserOrigin) {
-          const matches = await Promise.all(
-            tabs.map(async (tab) => {
-              const guard = await localBuiltins.browser.service.resourceUseGuard({
-                subjectId,
-                resourceId: tab.id
-              });
-              if ('refused' in guard || tab.launchSpec.providerId !== 'playwright')
-                return undefined;
-              const activation = await localBuiltins.interactionStore.currentActivation(tab.id);
-              if (!activation) return undefined;
-              const info = await localBuiltins.browser.provider
-                .navigationInfo?.(activationBinding(tab, activation))
-                .catch(() => null);
-              return info && new URL(info.url).origin === input.browserOrigin ? tab : undefined;
-            })
-          );
-          tabs = matches.filter((tab) => tab !== undefined);
-        }
-        if (tabs.length !== 1) throw new WebsiteAdmissionError('select');
-        resourceId = tabs[0]!.id;
-      }
-      if (typeof resourceId !== 'string') throw new WebsiteAdmissionError('select');
-      const association = async () => {
-        await input.assertCurrent();
-        const resources = await sessionResources();
+        if (!subjectId) throw Error('app_engine_resource_owner_required');
+        const sessionResources = () =>
+          localBuiltins.interactionStore.listSessionResources({
+            ownerSubjectId: subjectId,
+            sessionId
+          });
+        let resourceId = input.arguments.resourceId;
         if (
-          !resources.some(
+          input.browserOrigin ||
+          (resourceId === undefined && (input.readOnlyBrowser || input.useUniqueBrowser))
+        ) {
+          await input.assertCurrent();
+          const resources = await sessionResources();
+          let tabs = resources.filter(
             (r) =>
-              r.id === resourceId &&
               r.kind === 'browser' &&
-              (r.status === 'active' || r.status === 'ready')
+              (r.status === 'active' || r.status === 'ready') &&
+              (resourceId === undefined || r.id === resourceId)
+          );
+          if (!tabs.length) throw new WebsiteAdmissionError('select');
+          if (input.browserOrigin) {
+            const matches = await Promise.all(
+              tabs.map(async (tab) => {
+                const guard = await browser.service.resourceUseGuard({
+                  subjectId,
+                  resourceId: tab.id
+                });
+                if ('refused' in guard || tab.launchSpec.providerId !== browser.providerId)
+                  return undefined;
+                const activation = await localBuiltins.interactionStore.currentActivation(tab.id);
+                if (!activation) return undefined;
+                const info = await browser.provider
+                  .navigationInfo?.(activationBinding(tab, activation))
+                  .catch(() => null);
+                return info && new URL(info.url).origin === input.browserOrigin ? tab : undefined;
+              })
+            );
+            tabs = matches.filter((tab) => tab !== undefined);
+          }
+          if (tabs.length !== 1) throw new WebsiteAdmissionError('select');
+          resourceId = tabs[0]!.id;
+        }
+        if (typeof resourceId !== 'string') throw new WebsiteAdmissionError('select');
+        const association = async () => {
+          await input.assertCurrent();
+          const resources = await sessionResources();
+          if (
+            !resources.some(
+              (r) =>
+                r.id === resourceId &&
+                r.kind === 'browser' &&
+                (r.status === 'active' || r.status === 'ready')
+            )
           )
-        )
-          throw new WebsiteAdmissionError('select');
-      };
-      await association();
-      const access = { subjectId, resourceId, readOnly: input.readOnlyBrowser === true };
-      const borrow = async (expectedLeaseId?: string) => {
-        const admission = await localBuiltins.browser.service.applicationResourceAdmission({
-          ...access,
-          ...(expectedLeaseId ? { expectedLeaseId } : {})
-        });
-        if (admission.binding.providerId !== 'playwright')
-          throw new Error('app_engine_local_browser_required');
-        const assertCurrent = async () => {
-          await association();
-          await admission.assertCurrent();
+            throw new WebsiteAdmissionError('select');
         };
-        input.browserBinding = { resourceId: access.resourceId, fence: admission.fence };
-        return localBuiltins.browser.provider.borrowApplicationPage(
-          admission.binding,
-          assertCurrent,
-          task,
-          {
+        await association();
+        const access = { subjectId, resourceId, readOnly: input.readOnlyBrowser === true };
+        const borrow = async (expectedLeaseId?: string) => {
+          const admission = await browser.service.applicationResourceAdmission({
+            ...access,
+            ...(expectedLeaseId ? { expectedLeaseId } : {})
+          });
+          if (admission.binding.providerId !== browser.providerId)
+            throw new Error('app_engine_local_browser_required');
+          const assertCurrent = async () => {
+            await association();
+            await admission.assertCurrent();
+          };
+          input.browserBinding = { resourceId: access.resourceId, fence: admission.fence };
+          return browser.provider.borrowApplicationPage(admission.binding, assertCurrent, task, {
             fence: admission.fence,
             readOnly: access.readOnly,
             allowSameOriginPopups: input.allowSameOriginPopups === true
-          }
-        );
-      };
-      if (!input.useUniqueBrowser) return borrow();
-      let admitted = false;
-      try {
-        return await localBuiltins.browser.service.withApplicationRunLease(
-          { ...access, runId: input.invocation.runId },
-          (leaseId) => {
-            admitted = true;
-            return borrow(leaseId);
-          }
-        );
-      } catch (error) {
-        if (
-          !admitted &&
-          input.requireAgentControl &&
-          error instanceof Error &&
-          error.message === 'resource_busy'
-        ) {
-          const active = (await localBuiltins.interactionStore.listActiveLeases()).find(
-            (lease) => lease.resourceId === resourceId
+          });
+        };
+        if (!input.useUniqueBrowser) return borrow();
+        let admitted = false;
+        try {
+          return await browser.service.withApplicationRunLease(
+            { ...access, runId: input.invocation.runId },
+            (leaseId) => {
+              admitted = true;
+              return borrow(leaseId);
+            }
           );
-          throw new WebsiteAdmissionError(active?.holder.kind === 'controller' ? 'human' : 'busy');
+        } catch (error) {
+          if (
+            !admitted &&
+            input.requireAgentControl &&
+            error instanceof Error &&
+            error.message === 'resource_busy'
+          ) {
+            const active = (await localBuiltins.interactionStore.listActiveLeases()).find(
+              (lease) => lease.resourceId === resourceId
+            );
+            throw new WebsiteAdmissionError(
+              active?.holder.kind === 'controller' ? 'human' : 'busy'
+            );
+          }
+          throw error;
         }
-        throw error;
-      }
-    };
+      };
     if (localFolders && d.runtime.context.workspaceFiles) {
       // The Run service has opened its ledger and the mounted file owner has
       // finished migrating its evidence. Other local hosts retain the base port.
@@ -988,6 +838,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               sessionFolder: localFolders
                 ? (actor, id) => localFolders.sessionFolder(actor, id)
                 : undefined,
+              parsesDocuments,
               runsCommands: localBuiltins.runsCommands,
               ...(localFolders
                 ? {
@@ -1005,7 +856,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ),
       'local-project-context'
     );
-    if (outboundSealer) {
+    const peerToolServices = new Set<string>();
+    if (outboundSealer && workspaceProfile.peers.length) {
       const transfers = new ResumableMaterialTransfer(
         d.database,
         join(layout.root, 'material-transfers'),
@@ -1053,29 +905,17 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           userId: principal.subject.id
         };
       };
-      const filesFiber = d.runtime.context.plugin(
-        createPeerFilesPlugin({
-          transfers,
-          authority: peerAuthority,
-          policy: materialPolicy,
-          actor: async () => {
-            const actor = await resolveActor();
-            return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
-          },
-          projects,
-          files: () => d.runtime.context.workspaceFiles
-        })
-      );
-      await filesFiber;
       const replicas = await openSqliteSyncReplicas(d.database);
-      const peerSyncDomains = localPeerMemorySync({
-        query: syncQuery,
-        core: () => d.localMemory?.core,
-        actor: resolveActor
-      });
+      const peerSyncDomains = d.localMemory
+        ? localPeerMemorySync({
+            query: syncQuery,
+            core: () => d.localMemory?.core,
+            actor: resolveActor
+          })
+        : { query: syncQuery };
       const peerSync = new LocalPeerSync({
         content: new LocalPeerSyncContent({
-          assertArtifactTransferable: d.whiteboardMaterial.assertTransferable,
+          assertArtifactTransferable: d.materialAccess.assertTransferable,
           documentAccess,
           get peer() {
             return requirePeerConnections(d.runtime);
@@ -1092,7 +932,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             context: () => later.sessionContext,
             workspaceId: config.runtime.workspaceId,
             attachmentMetadata: async (actor, id) => {
-              await d.whiteboardMaterial.assertTransferable(actor, id);
+              await d.materialAccess.assertTransferable(actor, id);
               return d.sessionAttachments.metadata(actor, id);
             }
           }
@@ -1202,21 +1042,24 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         nodeId: () => requirePeerConnections(d.runtime).authorityNodeId(),
         governance: handoffGovernance
       });
-      const memoryHandoff = new LocalMemoryHandoff({
-        store: handoffs,
-        core: () => d.localMemory!.core,
-        bindAccess: (check) => d.localMemory!.bindHandoffAccess(check),
-        actor: async () => {
-          const actor = await resolveActor();
-          return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
-        },
-        nodeId: () => requirePeerConnections(d.runtime).authorityNodeId(),
-        governance: handoffGovernance
-      });
+      const memoryOwner = d.localMemory;
+      const memoryHandoff = memoryOwner
+        ? new LocalMemoryHandoff({
+            store: handoffs,
+            core: () => memoryOwner.core,
+            bindAccess: (check) => memoryOwner.bindHandoffAccess(check),
+            actor: async () => {
+              const actor = await resolveActor();
+              return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
+            },
+            nodeId: () => requirePeerConnections(d.runtime).authorityNodeId(),
+            governance: handoffGovernance
+          })
+        : undefined;
       const artifactHandoff = new LocalArtifactHandoff({
         authorizeSource: (actor, id, action) =>
           readPersonalArtifact(actor, id, async () => {
-            await d.whiteboardMaterial.assertTransferable(actor, id);
+            await d.materialAccess.assertTransferable(actor, id);
             return action();
           }),
         store: handoffs,
@@ -1224,69 +1067,86 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         nodeId: () => requirePeerConnections(d.runtime).authorityNodeId(),
         governance: handoffGovernance
       });
-      await d.runtime.context.plugin(
-        createPeerHandoffPlugin(
-          new LocalPeerHandoff({
-            documentAccess,
-            artifactRead: (actor, id, action) =>
-              readPersonalArtifact(actor, id, async () => {
-                await d.whiteboardMaterial.assertTransferable(actor, id);
-                return action();
-              }),
-            get peer() {
-              return requirePeerConnections(d.runtime);
-            },
-            store: handoffs,
-            handoff: documentHandoff,
-            documents: localBuiltins.documents,
-            transfers,
-            artifacts,
-            policy: materialPolicy,
-            resourceHandoffs: {
-              session: {
-                handoff: sessionHandoff,
-                read: (actor, id) => sessionHandoffOwner.read(actor, id)
-              },
-              memory: {
-                handoff: memoryHandoff,
-                read: (actor, id) =>
-                  d.localMemory!.core.authorityHandoff.read(
-                    { user: { id: actor.userId, tenantId: actor.tenantId } },
-                    id
-                  )
-              },
-              artifact: {
-                handoff: artifactHandoff,
-                read: async (actor, id) => {
-                  const record = await readPersonalArtifact(actor, id, () =>
-                    artifacts.get(actor.tenantId, id)
-                  );
-                  if (record.createdBy !== actor.userId || record.status !== 'available')
-                    throw new Error('artifact_handoff_unavailable');
-                  return record;
+      const handoff = new LocalPeerHandoff({
+        documentAccess,
+        artifactRead: (actor, id, action) =>
+          readPersonalArtifact(actor, id, async () => {
+            await d.materialAccess.assertTransferable(actor, id);
+            return action();
+          }),
+        get peer() {
+          return requirePeerConnections(d.runtime);
+        },
+        store: handoffs,
+        handoff: documentHandoff,
+        documents: localBuiltins.documents,
+        transfers,
+        artifacts,
+        policy: materialPolicy,
+        resourceHandoffs: {
+          session: {
+            handoff: sessionHandoff,
+            read: (actor, id) => sessionHandoffOwner.read(actor, id)
+          },
+          ...(memoryOwner && memoryHandoff
+            ? {
+                memory: {
+                  handoff: memoryHandoff,
+                  read: (actor, id) =>
+                    memoryOwner.core.authorityHandoff.read(
+                      { user: { id: actor.userId, tenantId: actor.tenantId } },
+                      id
+                    )
                 }
               }
-            },
-            actor: async () => {
-              const actor = await resolveActor();
-              return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
+            : {}),
+          artifact: {
+            handoff: artifactHandoff,
+            read: async (actor, id) => {
+              const record = await readPersonalArtifact(actor, id, () =>
+                artifacts.get(actor.tenantId, id)
+              );
+              if (record.createdBy !== actor.userId || record.status !== 'available')
+                throw new Error('artifact_handoff_unavailable');
+              return record;
             }
-          }),
-          peerAuthority
-        )
-      );
-      const syncFiber = d.runtime.context.plugin(createPeerSyncPlugin(peerSync, peerAuthority));
-      await syncFiber;
+          }
+        },
+        actor: async () => {
+          const actor = await resolveActor();
+          return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
+        }
+      });
+      for (const contribute of workspaceProfile.peers) {
+        const registrations = contribute({
+          transfers,
+          authority: peerAuthority,
+          policy: materialPolicy,
+          actor: async () => {
+            const actor = await resolveActor();
+            return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
+          },
+          projects,
+          files: () => d.runtime.context.workspaceFiles,
+          handoff,
+          sync: peerSync
+        });
+        for (const { service, plugin } of registrations) {
+          if (peerToolServices.has(service)) throw Error('Duplicate peer service: ' + service);
+          peerToolServices.add(service);
+          const fiber = d.runtime.context.plugin(plugin);
+          await fiber;
+          app.addHook('onClose', async () => {
+            await fiber.dispose();
+          });
+        }
+      }
       const replicaSweep = setInterval(() => {
         void replicas.sweep(new Date().toISOString()).catch(() => undefined);
       }, 60000);
       replicaSweep.unref();
       app.addHook('onClose', async () => {
         clearInterval(replicaSweep);
-        await syncFiber.dispose();
-      });
-      app.addHook('onClose', async () => {
-        await filesFiber.dispose();
       });
     }
     const fileAuthority = localFilesAuthority({
@@ -1327,7 +1187,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           };
           if (capability === 'files.import')
             return fileAuthority.input(actor, live, task, capability);
-          // Session reads already hold the file, meeting and whiteboard material guards.
+          // Session reads already hold the file and material guards.
           return documentAccess(actor, 'read', live, task);
         }
       });
@@ -1355,6 +1215,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.localDocumentInput = documentsAuthority.input;
     const localDocuments = await mountLocalDocumentFiles({
+      templatesPlugin: templateProvider && d.localHostPlugin(templateProvider.templatesPackage),
       product: d.product,
       ...(options.hostProfile !== 'mobile'
         ? {
@@ -1410,7 +1271,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               ? { beforeInputSeq: current.answeringInputSeq + 1 }
               : {})
           });
-          const sources = [
+          const sources: PublicationSource[] = [
             ...snapshot.sections
               .filter((section) => section.role === 'input')
               .map((section) => section.text),
@@ -1476,7 +1337,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             // A filename/native placeholder is never evidence of file contents.
             if (material.contentParts.some((part) => part.type !== 'text'))
               throw new Error('office_review_source_requires_visual_reading');
-            sources.push(material.text);
+            sources.push({ attachment: material.text });
             await validate();
           }
           return sources;
@@ -1491,7 +1352,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           return await fileAuthority.admission(
             invocation,
             actor,
-            'files.manage',
+            resourceOperation('manageFiles'),
             {},
             async () => true
           );
@@ -1601,20 +1462,22 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       meetingSkillService,
       externalSkillPackages
     );
-    d.dataPlugin = new LocalDataPluginAuthority({
-      prepare: d.prepareLocalBundle,
-      service: () => d.pluginPlatform!.service,
-      store: () => d.pluginPlatform!.store,
-      host: () => d.pluginPlatform!.hostBundles!,
-      database: d.database,
-      currentOwner: memoizedOwner,
-      lifetime() {
-        const host = d.runtime.context.dataPluginHost;
-        if (!d.localData || host?.service !== d.localData) throw new Error('data_host_unavailable');
-        host.assertLive();
-        return host;
-      }
-    });
+    if (personalAnalysis)
+      d.dataPlugin = new LocalDataPluginAuthority({
+        prepare: d.prepareLocalBundle,
+        service: () => d.pluginPlatform!.service,
+        store: () => d.pluginPlatform!.store,
+        host: () => d.pluginPlatform!.hostBundles!,
+        database: d.database,
+        currentOwner: memoizedOwner,
+        lifetime() {
+          const host = d.runtime.context.dataPluginHost;
+          if (!d.localData || host?.service !== d.localData)
+            throw new Error('data_host_unavailable');
+          host.assertLive();
+          return host;
+        }
+      });
     const readWorkspace = async (
       actor: { tenantId: string; userId: string },
       sessionId: string
@@ -1653,11 +1516,15 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           return localFolders.withFolderPermission(
             actor,
             target.rootId,
-            'projects.files.read',
+            resourceOperation('readProjectFiles'),
             consume
           );
         if (!d.projectApplicationGuard) throw new Error('project_application_unavailable');
-        return d.projectApplicationGuard.withPermissions(actor, ['projects.files.read'], consume);
+        return d.projectApplicationGuard.withPermissions(
+          actor,
+          [resourceOperation('readProjectFiles')],
+          consume
+        );
       });
     };
     const workspaceReads = {
@@ -1671,6 +1538,28 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       extract: localDocuments.extractFileText,
       withCachedExtraction: localDocuments.withCachedFileText
     };
+    const wholeDocument = async (run: import('@keeco/agent-runtime').RunRecord) => {
+      const principal = run.input.principal!;
+      const scopes = await officeUseAuthorizer(sqliteEngine(d.database))({
+        runId: run.id,
+        principal: {
+          tenantId: run.tenantId,
+          workspaceId: run.workspaceId,
+          subjectKind: 'user',
+          subjectId: principal.subject.id
+        }
+      });
+      return !!scopes && scopes.length === 0;
+    };
+    d.deliveredDocuments = localDeliveredDocuments({
+      db: d.database,
+      runs: runs.store,
+      projects: workspaceReads,
+      documents: d.sessionDocuments!,
+      access: documentAccess,
+      extract: localDocuments.extractFileText,
+      wholeDocument
+    });
     d.revisionTasks = new LocalRevisionTasks({
       db: d.database,
       runs: runs.store,
@@ -1686,19 +1575,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         documents: d.sessionDocuments!,
         access: documentAccess,
         extract: localDocuments.extractFileText,
-        wholeDocument: async (run) => {
-          const principal = run.input.principal!;
-          const scopes = await officeUseAuthorizer(sqliteEngine(d.database))({
-            runId: run.id,
-            principal: {
-              tenantId: run.tenantId,
-              workspaceId: run.workspaceId,
-              subjectKind: 'user',
-              subjectId: principal.subject.id
-            }
-          });
-          return !!scopes && scopes.length === 0;
-        }
+        wholeDocument
       })
     });
     await d.revisionTasks.initialize();
@@ -1706,101 +1583,88 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       'agent-skill': skillServices.owner,
       ...(d.localMcp ? { 'mcp-server': d.localMcp.owner } : {})
     });
-    d.localData = await mountLocalDataChat({
-      plugin: d.dataPlugin,
-      documentAccess,
-      skills: skillServices.service,
-      app,
-      db: d.database,
-      artifacts,
-      documents: localBuiltins.documents,
-      attachments: d.sessionAttachments,
-      extractAttachmentText: localDocuments.extractAttachmentText,
-      projectFiles: dataProjectFiles,
-      runs: runs.store,
-      permissions: d.localPermissions,
-      workspaceId: config.runtime.workspaceId,
-      publishCapabilities: (target) => {
-        releaseDataCatalog?.();
-        releaseDataCatalog = target
-          ? d.runtime.harness.registerCapabilityTools(
-              dataChatCapabilities.flatMap((capability) =>
-                defineNativeTargetToolDefinitions({
-                  target,
-                  capabilityId: capability.id,
-                  withBindingCommitGuard: withLocalBindingCommitGuard,
-                  runFor: async (input) => {
-                    input.signal.throwIfAborted();
-                    if (!input.runtimeSessionId) throw new Error('native_run_context_required');
-                    const row = (
-                      await d.database.query(
-                        'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
-                        [input.runtimeSessionId]
-                      )
-                    ).rows[0];
-                    const run = row ? await runs.store.getRun(String(row.run_id)) : null;
-                    if (!run?.binding || run.status !== 'running')
-                      throw new Error('native_run_context_required');
-                    return run;
-                  }
-                })
+    if (personalAnalysis && d.dataPlugin) {
+      const { capabilities } = personalAnalysis;
+      d.localData = await mountLocalDataChat({
+        plugin: d.dataPlugin,
+        documentAccess,
+        skills: skillServices.service,
+        app,
+        db: d.database,
+        artifacts,
+        documents: localBuiltins.documents,
+        attachments: d.sessionAttachments,
+        extractAttachmentText: localDocuments.extractAttachmentText,
+        projectFiles: dataProjectFiles,
+        runs: runs.store,
+        permissions: d.localPermissions,
+        workspaceId: config.runtime.workspaceId,
+        publishCapabilities: (target) => {
+          releaseDataCatalog?.();
+          releaseDataCatalog = target
+            ? d.runtime.harness.registerCapabilityTools(
+                capabilities.flatMap((capability) =>
+                  defineNativeTargetToolDefinitions({
+                    target,
+                    capabilityId: capability.id,
+                    withBindingCommitGuard: withLocalBindingCommitGuard,
+                    runFor: async (input) => {
+                      input.signal.throwIfAborted();
+                      if (!input.runtimeSessionId) throw new Error('native_run_context_required');
+                      const row = (
+                        await d.database.query(
+                          'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
+                          [input.runtimeSessionId]
+                        )
+                      ).rows[0];
+                      const run = row ? await runs.store.getRun(String(row.run_id)) : null;
+                      if (!run?.binding || run.status !== 'running')
+                        throw new Error('native_run_context_required');
+                      return run;
+                    }
+                  })
+                )
               )
-            )
-          : undefined;
-      },
-      identity: async (userId) => {
-        const local = await resolveActor();
-        return local && local.userId === userId && local.ownerId
-          ? { ownerId: local.ownerId, tenantId: local.tenantId }
-          : null;
-      },
-      gateway: async () => {
-        const services = catalogServices.get();
-        return services && secrets
-          ? {
-              catalog: services.catalog,
-              credentials: new ProviderCredentialResolver(await secrets.box())
-            }
-          : null;
-      }
-    });
-    await d.runtime.composition.mountAll([
-      {
-        name: '@keeco/plugins/data',
-        plugin: createDataPluginHost(d.localData)
-      }
-    ]);
+            : undefined;
+        },
+        identity: async (userId) => {
+          const local = await resolveActor();
+          return local && local.userId === userId && local.ownerId
+            ? { ownerId: local.ownerId, tenantId: local.tenantId }
+            : null;
+        },
+        gateway: async () => {
+          const services = catalogServices.get();
+          return services && secrets
+            ? {
+                catalog: services.catalog,
+                credentials: new ProviderCredentialResolver(await secrets.box())
+              }
+            : null;
+        }
+      });
+      await d.runtime.composition.mountAll([personalAnalysis.registration(d.localData)]);
+    }
     // Only the desktop host composition may mount external execution. A cloud
     // backend or a renderer capability flag cannot activate this plugin.
-    // Cross-platform search path: PATH + platform conventions + npm prefix
-    // probe (see executable-discovery.ts; npm is host toolchain, not a
-    // candidate binary). No user-specific path is hardcoded here.
-    const externalAgentPath =
-      options.hostKey && secrets
-        ? (
-            await desktopSearchDirectories({
-              system: nodeDiscoverySystem(),
-              io: nodeDiscoveryIo(),
-              programDir: dirname(process.execPath)
-            })
-          ).join(delimiter)
-        : '';
     const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
-    if (options.hostKey && secrets) {
-      d.externalDiscovery = new DesktopExternalAgentDiscovery(
-        config.personal?.externalAgents ?? {},
-        layout.root,
-        externalAgentPath,
-        externalPluginActive
-      );
-      const discovery = d.externalDiscovery;
-      const setup = new DesktopExternalAgentSetup(
-        d.database,
+    if (options.hostKey && secrets && externalIntegration) {
+      const { projectExternalActivity } = externalIntegration;
+      const {
+        path: externalAgentPath,
         discovery,
-        externalAgentPath,
+        setup,
+        projectGrants,
+        store,
+        connect
+      } = await externalIntegration.open({
+        configured: config.personal?.externalAgents ?? {},
+        db: d.database,
+        root: layout.root,
+        active: externalPluginActive,
         secrets
-      );
-      await setup.initialize();
+      });
+      d.externalDiscovery = discovery;
       d.externalSetup = setup;
       app.addHook('onClose', () => setup.close());
       registerExternalAgentRoutes(
@@ -1817,8 +1681,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         localProviderFetch
       );
       registerProtocolAgentRoutes(app, d.registeredAgents);
-      const projectGrants = new ExternalProjectGrants(d.database, layout.root);
-      await projectGrants.initialize();
+
       if (options.hostKey.chooseProjectDirectory)
         registerExternalProjectRoutes(
           app,
@@ -1848,183 +1711,173 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           async (actor, sessionId) =>
             (await projects.sessionProjects(actor, [sessionId]))[sessionId]
         );
-      const fallback = (provider: string) => ({
-        executable: join(layout.root, 'external-agents', 'not-installed', provider),
-        home: join(layout.root, 'external-agents', provider, 'profile'),
-        workspaceRoot: join(layout.root, 'external-agents', provider, 'workspaces'),
-        writable: false,
-        timeoutMs: 180_000
-      });
-      // Open once: recovery belongs to host startup, not each plugin mount.
-      const store = await openExternalAgentStore(d.database);
       d.externalStore = store;
       const permissions = d.localPermissions;
-      const authority: import('@keeco/plugins/external-agents').ExternalAgentAuthority = {
-        memory: createExternalMemoryBroker({
-          policy: d.permissionPolicy,
-          database: d.database,
-          runs: runs.store,
-          memory: () => (d.runtime.context.get('memory') ? (d.localMemory?.provider ?? null) : null)
-        }),
-        async present(run, activity) {
-          await projectExternalActivity(sessions.store, { tenantId: run.tenantId }, activity, run);
-        },
-        async modelAccess(run, identifier) {
-          const catalog = catalogServices.get()?.catalog;
-          if (!catalog || !secrets || !run.input.principal)
-            throw new Error('external_agent_model_authority_required');
-          const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const policy = new PersonalLocalModelAccessPolicy(catalog, async (actor) => [actor]);
-          const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
-          const protocol = binding.route.protocol;
-          if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
-            throw new Error('external_agent_model_protocol_unsupported');
-          const invoke = await localDataGateway(
-            d.database,
-            catalog,
-            new ProviderCredentialResolver(await secrets.box())
-          );
-          return {
-            identifier,
-            protocol,
-            contextLength: binding.model.contextLength ?? 128_000,
-            maxOutputTokens: binding.model.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
-            async call(request) {
-              await validateNativeBinding(catalog, policy, principal, binding);
-              return invoke({
-                ...principal,
-                modelIdentifier: identifier,
-                request: {
-                  ...request,
-                  validateInput: async (signal) => {
-                    await request.validateInput?.(signal);
-                    await validateNativeBinding(catalog, policy, principal, binding);
-                  }
-                }
-              });
-            }
-          };
-        },
-        approveFile: createExternalFileApproval(d.database, runs.store, d.permissionPolicy),
-        async nativeSession(run, provider, project) {
-          const sessionId = run.input.sessionContext?.sessionId;
-          if (!sessionId || !run.input.principal) return undefined;
-          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const source = (await nativeCatalogLinks?.sources(actor, 'session', [sessionId]))?.[
-            sessionId
-          ];
-          if (!source) return undefined;
-          if (
-            !source.resumeSupported ||
-            source.provider !== provider ||
-            !source.sessionRef ||
-            !project ||
-            source.projectPath !== project.path
-          )
-            throw new Error('native_session_authorization_required');
-          // Refresh provenance before dispatch. A changed/missing native cwd cannot reuse the grant.
-          const current = (await nativeLibrary!.read(source.provider)).sessions.find(
-            (entry) => entry.externalRef === source.sessionRef
-          );
-          if (!current || current.projectPath !== project.path)
-            throw new Error('native_session_project_changed');
-          await project.validate();
-          // Capture the native prefix before dispatch even when the user sends
-          // directly without first opening the transcript in the UI.
-          if (
-            ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
-              provider
-            )
-          ) {
-            await nativeCatalogLinks!.freezeHistory(actor, sessionId);
-          }
-          return source.sessionRef;
-        },
-        async projectAccess(run, provider) {
-          const id = run.input.sessionContext?.externalProjectGrantId;
-          const sessionId = run.input.sessionContext?.sessionId;
-          if (!id) {
-            if (run.input.principal && sessionId) {
-              const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-              const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
-              if (parent) {
-                const source = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
-                  parent
-                ];
-                if ((await projects.get(actor, parent)).localFolder || source?.projectPath)
-                  throw new Error('project_grant_required');
+      const authority: import('@keeco/plugins/composition/libraries/external-protocol').ExternalAgentAuthority =
+        {
+          ...(d.localMemory
+            ? {
+                memory: createExternalMemoryBroker({
+                  policy: d.permissionPolicy,
+                  database: d.database,
+                  runs: runs.store,
+                  memory: () =>
+                    d.runtime.context.get('memory')?.available
+                      ? (d.localMemory?.provider ?? null)
+                      : null
+                })
               }
+            : {}),
+          async present(run, activity) {
+            await projectExternalActivity(
+              sessions.store,
+              { tenantId: run.tenantId },
+              activity,
+              run
+            );
+          },
+          async modelAccess(run, identifier) {
+            const catalog = catalogServices.get()?.catalog;
+            if (!catalog || !secrets || !run.input.principal)
+              throw new Error('external_agent_model_authority_required');
+            const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+            const policy = new PersonalLocalModelAccessPolicy(catalog, async (actor) => [actor]);
+            const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
+            const protocol = binding.route.protocol;
+            if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
+              throw new Error('external_agent_model_protocol_unsupported');
+            const invoke = await localDataGateway(
+              d.database,
+              catalog,
+              new ProviderCredentialResolver(await secrets.box())
+            );
+            return {
+              identifier,
+              protocol,
+              contextLength: binding.model.contextLength ?? 128_000,
+              maxOutputTokens: binding.model.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
+              async call(request) {
+                await validateNativeBinding(catalog, policy, principal, binding);
+                return invoke({
+                  ...principal,
+                  modelIdentifier: identifier,
+                  request: {
+                    ...request,
+                    validateInput: async (signal) => {
+                      await request.validateInput?.(signal);
+                      await validateNativeBinding(catalog, policy, principal, binding);
+                    }
+                  }
+                });
+              }
+            };
+          },
+          approveFile: createExternalFileApproval(d.database, runs.store, d.permissionPolicy),
+          async nativeSession(run, provider, project) {
+            const sessionId = run.input.sessionContext?.sessionId;
+            if (!sessionId || !run.input.principal) return undefined;
+            const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+            const source = (await nativeCatalogLinks?.sources(actor, 'session', [sessionId]))?.[
+              sessionId
+            ];
+            if (!source) return undefined;
+            if (
+              !source.resumeSupported ||
+              source.provider !== provider ||
+              !source.sessionRef ||
+              !project ||
+              source.projectPath !== project.path
+            )
+              throw new Error('native_session_authorization_required');
+            // Refresh provenance before dispatch. A changed/missing native cwd cannot reuse the grant.
+            const current = (await nativeLibrary!.read(source.provider)).sessions.find(
+              (entry) => entry.externalRef === source.sessionRef
+            );
+            if (!current || current.projectPath !== project.path)
+              throw new Error('native_session_project_changed');
+            await project.validate();
+            // Capture the native prefix before dispatch even when the user sends
+            // directly without first opening the transcript in the UI.
+            if (
+              ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
+                provider
+              )
+            ) {
+              await nativeCatalogLinks!.freezeHistory(actor, sessionId);
             }
-            return undefined;
-          }
-          if (!run.input.principal || !sessionId)
-            throw new Error('project_grant_identity_required');
-          const accountId = (await permissions.identity(permissionSource(run.input.principal)))
-            .subjectId;
-          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
-          const access = await projectGrants.resolve(accountId, provider, id, sessionId, parent);
-          const validate = async () => {
-            await access.validate();
-            if ((await projects.sessionProjects(actor, [sessionId]))[sessionId] !== parent)
-              throw new Error('project_grant_path_mismatch');
-          };
-          const source = parent
-            ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
-            : undefined;
-          const parentProject = parent ? await projects.get(actor, parent) : undefined;
-          if (parentProject?.localFolder) {
-            const folder = await d.runtime.context.localProjectFolders!.access(actor, parent!);
-            if (folder.path !== access.path) throw new Error('project_grant_path_mismatch');
+            return source.sessionRef;
+          },
+          async projectAccess(run, provider) {
+            const id = run.input.sessionContext?.externalProjectGrantId;
+            const sessionId = run.input.sessionContext?.sessionId;
+            if (!id) {
+              if (run.input.principal && sessionId) {
+                const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+                const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+                if (parent) {
+                  const source = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                    parent
+                  ];
+                  if ((await projects.get(actor, parent)).localFolder || source?.projectPath)
+                    throw new Error('project_grant_required');
+                }
+              }
+              return undefined;
+            }
+            if (!run.input.principal || !sessionId)
+              throw new Error('project_grant_identity_required');
+            const accountId = (await permissions.identity(permissionSource(run.input.principal)))
+              .subjectId;
+            const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+            const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+            const access = await projectGrants.resolve(accountId, provider, id, sessionId, parent);
+            const validate = async () => {
+              await access.validate();
+              if ((await projects.sessionProjects(actor, [sessionId]))[sessionId] !== parent)
+                throw new Error('project_grant_path_mismatch');
+            };
+            const source = parent
+              ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
+              : undefined;
+            const parentProject = parent ? await projects.get(actor, parent) : undefined;
+            if (parentProject?.localFolder) {
+              const folder = await d.runtime.context.localProjectFolders!.access(actor, parent!);
+              if (folder.path !== access.path) throw new Error('project_grant_path_mismatch');
+              return {
+                ...access,
+                validate: async () => {
+                  await validate();
+                  await folder.validate();
+                }
+              };
+            }
+            if (parentProject?.folderRevision) throw new Error('project_folder_unlinked');
+            if (
+              (source?.projectPath && source.projectPath !== access.path) ||
+              (access.projectId && !source?.projectPath)
+            )
+              throw new Error('native_project_grant_path_mismatch');
             return {
               ...access,
               validate: async () => {
                 await validate();
-                await folder.validate();
+                if (!parent || !source?.projectPath) return;
+                const current = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                  parent
+                ];
+                if (current?.projectPath !== access.path)
+                  throw new Error('native_project_grant_path_mismatch');
               }
             };
+          },
+          async authorize(run, capability, args, callId) {
+            await permissions.assertCall(run, capability, args, callId);
+            if (!run.input.principal) throw new Error('external_agent_principal_required');
+            return (await permissions.identity(permissionSource(run.input.principal))).subjectId;
           }
-          if (parentProject?.folderRevision) throw new Error('project_folder_unlinked');
-          if (
-            (source?.projectPath && source.projectPath !== access.path) ||
-            (access.projectId && !source?.projectPath)
-          )
-            throw new Error('native_project_grant_path_mismatch');
-          return {
-            ...access,
-            validate: async () => {
-              await validate();
-              if (!parent || !source?.projectPath) return;
-              const current = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
-                parent
-              ];
-              if (current?.projectPath !== access.path)
-                throw new Error('native_project_grant_path_mismatch');
-            }
-          };
-        },
-        async authorize(run, capability, args, callId) {
-          await permissions.assertCall(run, capability, args, callId);
-          if (!run.input.principal) throw new Error('external_agent_principal_required');
-          return (await permissions.identity(permissionSource(run.input.principal))).subjectId;
-        }
-      };
-      const host: ExternalConnectionHost = {
-        shared: {
-          environment: { PATH: externalAgentPath, HOME: layout.root },
-          store,
-          runs: runs.store,
-          authority
-        },
-        configured: config.personal?.externalAgents ?? {},
-        fallback,
-        configuration: async (owner, provider) => {
-          await discovery.require(provider);
-          return setup.configuration(owner, provider);
-        }
-      };
+        };
       for (const release of desktopAgents.filter((item) => item.executable)) {
-        const plugin = await loadExternalConnection(release, host);
+        const plugin = await connect(release, runs.store, authority);
         await d.runtime.composition.mountAll([{ name: release.entry.name, plugin }]);
         externalTools.push(...plugin.sessionTools(d.runtime.context));
       }
@@ -2057,11 +1910,16 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         const actor = request.localActor;
         if (!actor || !d.pluginPlatform || !d.localPermissions)
           throw Object.assign(new Error('plugin_actor_required'), { statusCode: 403 });
-        await d.pluginPlatform.service.inspect(
+        const { installation, revision } = await d.pluginPlatform.service.inspect(
           { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
           id
         );
-        if (![...hostInstallationIds.values()].includes(id))
+        if (
+          installation.scopeKind !== 'user' ||
+          installation.scopeId !== actor.userId ||
+          installation.observedState === 'tombstoned' ||
+          !d.pluginPlatform.hostBundles?.binding(revision)
+        )
           throw Object.assign(new Error('plugin_permissions_unavailable'), { statusCode: 404 });
         const policy = await d.localPermissions.applicationPolicy(actor.userId, id);
         return { permissions: d.localPermissions, source: actor.userId, policy };
@@ -2075,41 +1933,44 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       store: d.pluginPlatform.store,
       bootstrap: d.runtime.harness,
       ready: (id) => d.pluginPlatform?.bundleHost?.isReady(id) === true,
-      hostBundle: (digest) => d.pluginPlatform?.hostBundles?.ownsDigest(digest) === true
+      hostBundle: (revision) => !!d.pluginPlatform?.hostBundles?.binding(revision)
     });
     const dependencyDataHost = d.localData;
-    d.localDataDependencies = dataSourceDependencies({
-      archiveAccess: { artifacts, permissions: d.localPermissions },
-      directoryAccess: {
-        permissions: d.localPermissions,
-        executingCompletion: (run, capability, args, origin) =>
-          dependencyDataHost.executingDirectoryCompletion(run, capability, args, origin)
-      },
-      db: d.database,
-      runs: runs.store,
-      owners: d.owners,
-      application: d.dataPlugin,
-      projectFiles: dataProjectFiles,
-      probe: async () => {
-        if (
-          d.localData !== dependencyDataHost ||
-          d.runtime.context.dataPluginHost?.service !== dependencyDataHost
-        )
-          throw new Error('application_dependency_source_unavailable');
-        return dependencyDataHost.probe();
-      }
-    });
+    if (dependencyDataHost && d.dataPlugin)
+      d.localDataDependencies = dataSourceDependencies({
+        archiveAccess: { artifacts, permissions: d.localPermissions },
+        directoryAccess: {
+          permissions: d.localPermissions,
+          executingCompletion: (run, capability, args, origin) =>
+            dependencyDataHost.executingDirectoryCompletion(run, capability, args, origin)
+        },
+        db: d.database,
+        runs: runs.store,
+        owners: d.owners,
+        application: d.dataPlugin,
+        projectFiles: dataProjectFiles,
+        probe: async () => {
+          if (
+            d.localData !== dependencyDataHost ||
+            d.runtime.context.dataPluginHost?.service !== dependencyDataHost
+          )
+            throw new Error('application_dependency_source_unavailable');
+          return dependencyDataHost.probe();
+        }
+      });
     d.dataRetainer = localDataArtifactRetainer(d.database);
     d.localSkills = await openLocalSkills({
       routes: d.product.skills,
       ...(options.hostProfile !== 'mobile' ? { directory: layout.skillsDir } : {}),
       publicSkillNetwork: pluginNetwork,
+      ...(options.hostProfile !== 'mobile' && options.hostKey?.resolveSystemProxy
+        ? { resolveSystemProxy: (url: string) => options.hostKey!.resolveSystemProxy!(url) }
+        : {}),
       community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
       builtinSkills: (actor) => d.residentAgents?.installedSkills(actor) ?? Promise.resolve([]),
-      memoryGuide: (actor, service) =>
-        installedMemoryGuide(d.localMcp?.session, actor, 'trusted-local', service),
+      guideHost: { session: () => d.localMcp?.session, source: 'trusted-local' },
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: d.runtime.context.pluginResources,
       pluginResourcesCurrent: () => d.runtime.context.pluginResources,
@@ -2127,18 +1988,9 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                   })
             }))
           }
-        : { hubSources: [communitySkillSource(config.pluginCommunity)] }),
+        : { hubSources: communityProvider ? [communitySkillSource(config.pluginCommunity)] : [] }),
       services: skillServices,
-      prepareMeetingSkills: async (tenantId) => {
-        await d.runtime.context.get('meetingSkills')?.ensure(tenantId);
-      },
-      ...(meetingSkillService
-        ? {
-            prepareOfficeSkills: async (tenantId: string) => {
-              await d.runtime.context.get('officeSkills')?.ensure(tenantId);
-            }
-          }
-        : {}),
+      context: d.runtime.context,
       app,
       composition: d.runtime.composition,
       db: d.database,
@@ -2159,20 +2011,24 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         })
       })
     );
-    if (options.hostProfile !== 'mobile') {
+    if (
+      options.hostProfile !== 'mobile' &&
+      d.runtime.context.pluginResources.ExternalSkillPublicationSource &&
+      d.runtime.context.pluginResources.externalPublication
+    ) {
       const service = d.localSkills.service;
       const incarnation = newEntityId();
       let active = true;
       app.addHook('onClose', async () => {
         active = false;
       });
-      d.runtime.context.pluginResources.attachSkillHost({
+      d.runtime.context.pluginResources.attachSkillHost?.({
         owner: { kind: 'local-owner', id: applicationOwner.ownerId },
         target: { kind: 'local-device', host: 'desktop', hostId: applicationOwner.deviceId },
         tenantId: applicationOwner.tenantId,
-        externalSource: new ExternalSkillPublicationSource(
+        externalSource: new d.runtime.context.pluginResources.ExternalSkillPublicationSource(
           d.runtime.context.pluginResources.catalog,
-          d.runtime.context.pluginResources.externalPublication!.source,
+          d.runtime.context.pluginResources.externalPublication.source,
           service,
           async () => {
             const actor = await resolveActor();
@@ -2215,7 +2071,9 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             owner.ownerId !== applicationOwner.ownerId ||
             owner.deviceId !== applicationOwner.deviceId ||
             d.localSkills?.service !== service ||
-            d.runtime.composition.healthIssues(['keeco-coding', 'keeco-automation-skills']).length
+            d.runtime.composition.healthIssues(
+              profileEntries('local.skill-check').map((entry) => entry.id)
+            ).length
           )
             throw new Error('skill_application_host_unavailable');
           await d.database.query('SELECT tenant_id FROM skill_owner_state LIMIT 0');
@@ -2316,17 +2174,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           : {})
       });
     }
-    if (d.localAgents && secrets) {
+    if (upgradeProvider && d.localAgents && secrets) {
       const authoringGovernance = {
         ...(await localModelGovernance(d.database)),
 
-        goalBudget: createGoalModelBudgetResolver({
-          runs: {
-            getRun: async (id) => d.runtime.context.personalLocalRuns?.store.getRun(id) ?? null
-          },
-          admission: d.runtime.context.personalLocalSessions.admission,
-          goals: d.runtime.context.personalLocalSessions.store
-        })
+        goalBudget
       };
       const connectedAuthoring = connectedAuthoringModels(d.connectedModels, authoringGovernance);
       const authoringModelCall = connectedAuthoring.wrap(
@@ -2341,8 +2193,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
         })
       );
-      const authorizeSkill = (actor: HostActor) => host.permits(actor, '');
-      const canApproveSkillUpgrade = skillUpgradeApproval(authorizeSkill, sessions.store);
       await applyAkoSchema(d.database);
       const akoStore = new SqlAkoStore(sqliteEngine(d.database));
       await d.runtime.composition.mount(
@@ -2350,17 +2200,10 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           store: akoStore,
           skills: d.localSkills.service,
           modelCall: authoringModelCall,
-          artifacts,
-          authorizeUpgradeDecision: canApproveSkillUpgrade
+          artifacts
         })
       );
       const skillsHost = d.runtime.context.skills;
-      d.skillsAdmin = skillUpgradeAdmin(
-        skillsHost,
-        sessions.store,
-        authorizeSkill,
-        canApproveSkillUpgrade
-      );
       d.localAuthoring = await openLocalAuthoring({
         product: d.product,
         composition: d.runtime.composition,
@@ -2434,7 +2277,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                         d.runtime.context.personalLocalRuns!.store,
                         sessionOwnershipPolicy({
                           runs: d.runtime.context.personalLocalRuns!.store,
-                          officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
+                          engine: sqliteEngine(d.database),
                           sessionOwnedTools: () => []
                         }),
                         d.localPermissions,
@@ -2515,17 +2358,14 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         modelCall: authoringModelCall,
         ako: { store: akoStore, service: skillsHost.service }
       });
-      d.product.skillUpgrades({
-        host: skillsHost,
-        admin: d.skillsAdmin,
-        store: sessions.store
-      });
     }
-    const automationCreatorFiber = d.runtime.context.plugin(
-      createAutomationCreatorPlugin({ port: () => d.localAutomation?.tools ?? null })
-    );
-    await automationCreatorFiber;
-    app.addHook('onClose', () => automationCreatorFiber.dispose());
+    if (automationProvider) {
+      const automationCreatorFiber = d.runtime.context.plugin(
+        automationProvider.creator(() => d.localAutomation?.tools ?? null).plugin
+      );
+      await automationCreatorFiber;
+      app.addHook('onClose', () => automationCreatorFiber.dispose());
+    }
     app.addHook('onClose', async () => releaseDataCatalog?.());
     pluginBrowser.authorizeWorkflowReturn = async (call) => {
       const principal = call.invocation.principal;
@@ -2588,22 +2428,21 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         )
           throw new ClientPortError('resource_use_forbidden', '当前会话不可编辑。');
       },
-      (tenant, user, resource, fence, execute) =>
-        kleinWorkflows.handback(tenant, user, resource, fence, execute),
-      (tenant, user, resource) => kleinWorkflows.requestTakeover(tenant, user, resource),
-      (principal, { sessionId, resourceId, nodeId, handoffId }) =>
-        kleinWorkflows.locateWaitingForm(
-          principal.tenantId,
-          principal.userId,
-          sessionId,
-          resourceId,
-          nodeId,
-          handoffId
-        ),
-      (tenant, user, resource, fence) =>
-        kleinWorkflows.prepareHandback(tenant, user, resource, fence),
-      (tenant, user, resource, fence) =>
-        kleinWorkflows.isHandbackPrepared(tenant, user, resource, fence)
+      browserWorkflows?.handback.bind(browserWorkflows),
+      browserWorkflows?.requestTakeover.bind(browserWorkflows),
+      browserWorkflows
+        ? (principal, { sessionId, resourceId, nodeId, handoffId }) =>
+            browserWorkflows.locateWaitingForm(
+              principal.tenantId,
+              principal.userId,
+              sessionId,
+              resourceId,
+              nodeId,
+              handoffId
+            )
+        : undefined,
+      browserWorkflows?.prepareHandback.bind(browserWorkflows),
+      browserWorkflows?.isHandbackPrepared.bind(browserWorkflows)
     );
     d.product.projects(
       {
@@ -2613,7 +2452,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
         ...(d.sessionApplicationGuard ? { sessionApplication: d.sessionApplicationGuard } : {}),
         ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
-        localFolders,
+        ...(localFolders ? { localFolders } : {}),
         workspaceFilesAvailable: () => Boolean(d.runtime.context.get('workspaceFiles')),
         get workspaceEnvironments() {
           return d.runtime.context.workspaceEnvironments;
@@ -2625,7 +2464,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           return d.runtime.context.workspaceChanges;
         },
         get workspaceGit() {
-          return d.runtime.context.workspaceGit;
+          return d.runtime.context.get('workspaceGit') as
+            import('../projects.js').WorkspaceVersionControl | undefined;
         },
         files: localBuiltins.files,
         materials: localBuiltins.materials
@@ -2656,7 +2496,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         }
       }
     );
-    const management = new WorkManagement({
+    const { management } = workspaceManagement({
       documentAccess,
       documents: localBuiltins.documents,
       permissions: d.localPermissions,
@@ -2666,14 +2506,20 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         sessions: sessions.store,
         questions: sessions.delegations,
         admission: sessions.admission,
-        reader: new SqlWorkManagementReader(sqliteEngine(d.database))
+        engine: sqliteEngine(d.database)
       },
+      hydrateMessages: (scope, items) =>
+        hydrateSessionMessages(scope, items, {
+          runs: runs.store,
+          admission: sessions.admission,
+          ledger: later.messageLedger
+        }),
       reconcileMessages: async (scope, sessionId) => {
         await later.sessionMessages?.reconcile(scope, sessionId);
       }
     });
     const managementTools = ['project', 'session'].flatMap((domain) =>
-      workManagementToolsFor(domain as 'project' | 'session', () => management)
+      workManagementToolsFor(domain, () => management)
     );
     const modelOperations = secrets
       ? await localDataGateway(
@@ -2760,21 +2606,15 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             input
           )
       : undefined;
-    const meetingOwners: MeetingToolOwners = {
-      meetingTask: createSessionMeetingTaskTools(
-        d.localPermissions!,
-        () => requireNativeService('meeting'),
-        async (run, capability, input, native) => {
-          if (!d.localApplicationInvocation) throw new Error('meeting_authority_required');
-          return (await d.localApplicationInvocation.invocation(run, capability, input, native))
-            .invocation;
-        }
-      ),
-      meetingEvidence: createSessionMeetingEvidenceReader(
-        d.localPermissions!,
-        (actor, sessionId, query) => d.runtime.context.meeting.evidence(actor, sessionId, query)
-      )
-    };
+    const meetingOwners = d.records?.bind(
+      d.runtime.context,
+      d.localPermissions!,
+      async (run, capability, input, native) => {
+        if (!d.localApplicationInvocation) throw new Error('meeting_authority_required');
+        return (await d.localApplicationInvocation.invocation(run, capability, input, native))
+          .invocation;
+      }
+    );
     const modelToolOwners: ModelToolOwners | null = modelOperations
       ? {
           call: modelOperations,
@@ -2802,38 +2642,33 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           }
         }
       : null;
-    const localKnowledge = await openKnowledge(
-      d.database,
-      config.knowledge ?? knowledgeConfigSchema.parse({})
-    );
-    knowledgeService = localKnowledge.service;
-    const knowledgeFiber = d.localPermissions
-      ? await d.runtime.composition.mount(
-          knowledgeRegistration({
-            engine: localKnowledge.engine,
-            permissions: d.localPermissions,
-            service: localKnowledge.service,
-            onPollError: (error) => app.log.warn({ err: error }, 'knowledge lifecycle sweep failed')
-          })
-        )
-      : null;
-    d.product.knowledge(localKnowledge.service);
+    const localKnowledge = await knowledgeProvider?.personal({
+      database: d.database,
+      config: config.knowledge,
+      composition: d.runtime.composition,
+      permissions: d.localPermissions,
+      onPollError: (error) => app.log.warn({ err: error }, 'knowledge lifecycle sweep failed')
+    });
+    knowledgeService = localKnowledge?.service;
+    if (localKnowledge) d.product.knowledge(localKnowledge.service);
     const webEnabled =
+      !!searchProvider &&
       options.hostProfile !== 'mobile' &&
       d.localPermissions &&
       d.runtime.compositionProfile.entries.some(
-        (entry) => entry.id === 'keeco-websearch' && !entry.disabled
+        (entry) =>
+          profileEntries('local.search').some((search) => search.id === entry.id) && !entry.disabled
       );
     if (webEnabled) {
       const { quotaGuard } = await localModelGovernance(d.database);
       await d.runtime.composition.mount(
-        webSearchRegistration(
+        searchProvider.register(
           await personalWebSearchOptions(
             d.database,
             host,
             config.websearch,
             quotaGuard,
-            options.hostKey?.resolveSystemProxy
+            options.hostKey
           )
         )
       );
@@ -2843,56 +2678,23 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       store: runs.store,
       withBindingCommitGuard: withLocalBindingCommitGuard,
       permissions: d.localPermissions,
-      coreToolIds: [
-        ...catalogDiscoveryTools,
-        'catalog.consult',
-        'catalog.result',
-        'tools.load',
-        'agent.plan',
-        'agent.finish',
-        'agent.result',
-        'session.prompt',
-        sessionHumanInputTool.id,
-        'session.targets',
-        'session.delegation.events',
-        'session.delegation.respond',
-        'session.delegation.cancel',
-        'session.delegate',
-        'session.continue.remote',
-        'session.delegations',
-        ...(options.sessionPlans === false ? [] : ['agent.executePlan', 'session.member.result']),
-        'session.surface.publish',
-        'genui.catalog',
-        'genui.publish',
-        'session.resource.read',
-        'session.resource.link',
-        'session.title',
-        sessionAttachmentReader.id,
-        'skill.read',
-        'skill.list_installed',
-        'skill-hub.search',
-        'skill-hub.request_install',
-        'memory.read',
-        'memory.write',
-        'session.evidence.read'
-      ],
-      memory: () => (d.runtime.context.get('memory')?.available ? d.localMemory!.provider : null),
+      coreToolIds: coreSessionToolIds(options.sessionPlans !== false),
+      memory: () =>
+        d.runtime.context.get('memory')?.available ? (d.localMemory?.provider ?? null) : null,
       memoryCommands: () =>
-        d.runtime.context.get('memory')?.available ? d.localMemory!.provider : null,
+        d.runtime.context.get('memory')?.available ? (d.localMemory?.provider ?? null) : null,
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
       localSourceRoot: localBuiltins.codingRoot,
-      canUseDesktopFileTool: d.desktopFilePlugins?.canUseTool,
+      canUseDesktopFileTool: (id) => d.desktopFilePlugins?.canUseTool(id) ?? false,
       canUseDesktopTool: d.desktopSystem.canUseTool,
       canSearchLocalPaths,
       sourceToolDeferral: async (run) =>
-        kleinAnalysisPending(
-          run.binding,
-          (await runs.store.listSessionNativeToolCalls?.(run.id, kleinAnalysisTools)) ?? []
-        )
-          ? kleinAnalysisInstruction
-          : undefined,
+        workflowProvider?.defer?.(
+          run,
+          async (tools) => (await runs.store.listSessionNativeToolCalls?.(run.id, tools)) ?? []
+        ),
       availableAutomaticTools: (binding, capabilities) =>
         d.localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),
@@ -2912,15 +2714,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           throw new Error('skill_catalog_unavailable');
         return later.sessionSkills.list(catalogActor(run.input.principal));
       },
-      ...(d.skillsAdmin
-        ? {
-            skillsAdmin: () => d.skillsAdmin,
-            skillSession: async (run: RunRecord) =>
-              run.input.sessionContext && (await runs.store.revalidateSessionRun?.(run.id))?.ok
-                ? run.input.sessionContext.sessionId
-                : null
-          }
-        : {}),
       skillHub: async (run) => {
         const actor = await resolveActor();
         if (
@@ -2943,6 +2736,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               ...d.localSessionCapabilities,
               readProjectMaterial: localBuiltins.readProjectMaterial,
               ...(d.revisionTasks ? { revisionTasks: d.revisionTasks } : {}),
+              ...(d.deliveredDocuments ? { deliveredDocuments: d.deliveredDocuments } : {}),
               remoteDelegation: {
                 continuation: async (run, input) => {
                   if (!delegation.peer) throw new Error('run_continuation_unavailable');
@@ -3077,9 +2871,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                 commandId: (tenantId, sessionId, key) => {
                   if (!delegation.commands) throw new Error('session_plan_storage_unavailable');
                   return delegation.commands.resolve(tenantId, sessionId, key);
-                }
+                },
+                workspace: workspaceReads,
+                operation: async (run, capability, args) =>
+                  (await runs.agent())?.sessionPlanOperation(run, capability, args) ?? null
               },
-              resourceRunEvidence: meetingRunEvidence(meetingOwners),
+              ...(meetingOwners ? { resourceRunEvidence: meetingOwners.evidence } : {}),
               titles: later.sessionTitles,
               ...(d.localSessionEvidence ? { evidence: d.localSessionEvidence } : {}),
               ...(d.sessionDocuments
@@ -3112,51 +2909,55 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       contributions: [
         ...producerContributions,
         ...(webEnabled
-          ? websearchTools({
+          ? searchProvider.tools({
               web: () => d.runtime.context.get('websearch')?.service ?? null,
               authorizeRun: async ({ input }) =>
                 !!input.principal && (await connectionActorActive(input.principal))
             })
           : []),
-        ...(knowledgeFiber?.ctx.knowledge.tools ?? []),
-        ...meetingToolContributions(() => meetingOwners),
-        ...(modelToolOwners ? modelToolContributions(() => modelToolOwners) : []),
-        ...agendaTools(
-          () => d.runtime.context.get('meetingAgenda'),
+        ...(localKnowledge?.tools ?? []),
+        ...(meetingOwners?.tools ?? []),
+        ...(modelToolOwners && modelProvider ? modelProvider.tools(() => modelToolOwners) : []),
+        ...(d.schedule?.tools(
+          d.runtime.context,
           async (run, capability, input, _callId, native) => {
             if (!d.localApplicationInvocation) throw new Error('agenda_authority_required');
             return d.localApplicationInvocation.invocation(run, capability, input, native);
+          },
+          async (run) => {
+            const principal = await d.agendaPrincipalOf(run.id);
+            if (principal?.kind !== 'agent-run' || principal.initiator.kind !== 'local-owner')
+              throw new Error('agenda_authority_required');
+            const read = resourceOperation('readAgenda');
+            const subject = run.input.principal;
+            const offer = run.binding?.tools.some((tool) => tool.capability === read)
+              ? await d.localPermissions?.offer(run, read, {})
+              : null;
+            return {
+              ownerId: principal.initiator.ownerId,
+              invocation: { kind: 'background', principal: principal.initiator },
+              readable:
+                !!offer &&
+                !!subject &&
+                !offer.requiresConfirmation &&
+                !offer.confirmationRequired &&
+                (await d.localPermissions!.allows(permissionSource(subject), offer, run, {}))
+            };
           }
-        ),
-        ...notificationTools(
-          () => d.runtime.context.notifications,
-          async (run, capability, input, native) => {
-            if (!d.localApplicationInvocation) throw new Error('notifications_authority_required');
-            const access = await d.localApplicationInvocation.invocation(
-              run,
-              capability,
-              input,
-              native
-            );
-            const owner = await d.owners.current();
-            if (!owner || owner.ownerId !== access.ownerId)
-              throw new Error('notifications_owner_required');
-            return { ...access, tenantId: owner.tenantId, userId: owner.userId };
-          }
-        ),
-        ...personalTodoTools(
-          () => d.runtime.context.personalTodos,
+        ) ?? []),
+        ...(d.tasks?.tools(
+          () => d.runtime.context.get('personalTodos'),
           async (run, capability, input, native) => {
             if (!d.localApplicationInvocation) throw new Error('todos_authority_required');
             return d.localApplicationInvocation.invocation(run, capability, input, native);
           }
-        ),
-        ...personalContactTools(
-          () => d.runtime.context.personalContacts,
-          async (run, capability, input, native) => {
-            if (!d.localApplicationInvocation) throw new Error('directory_authority_required');
-            return d.localApplicationInvocation.invocation(run, capability, input, native);
-          }
+        ) ?? []),
+        ...d.applicationServices.flatMap(
+          (service) =>
+            service.tools?.(d.runtime.context, async (run, capability, input, native) => {
+              if (!d.localApplicationInvocation) throw new Error('application_authority_required');
+              return d.localApplicationInvocation.invocation(run, capability, input, native);
+            }) ?? []
         ),
         ...managementTools,
         ...(ownerItems
@@ -3171,16 +2972,17 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             })
           : []),
         ...(d.localAuthoring?.tools ?? []),
-        ...automationCreatorNativeTools(() => d.runtime.context.automationCreator ?? null),
+        ...(automationProvider?.creatorTools(() => d.runtime.context.automationCreator ?? null) ??
+          []),
         ...externalTools,
         ...localBuiltins.tools,
         ...localDocuments.tools,
-        ...whiteboardTools(
-          () => d.runtime.context.get('whiteboard'),
-          async (run, capability, input, _callId, native) => {
-            if (!d.localApplicationInvocation) throw new Error('whiteboard_authority_required');
-            return d.localApplicationInvocation.invocation(run, capability, input, native);
-          }
+        ...d.materialProviders.flatMap(
+          (contribution) =>
+            contribution.tools?.(d.runtime.context, async (run, capability, input, native) => {
+              if (!d.localApplicationInvocation) throw new Error('material_authority_required');
+              return d.localApplicationInvocation.invocation(run, capability, input, native);
+            }) ?? []
         ),
         ...fileBuiltinTools(
           () => d.runtime.context.personalFiles,
@@ -3201,9 +3003,9 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     await d.localTools.mountOwners(d.runtime.context);
     const localTools = d.localTools;
-    for (const service of ['peerFiles', 'peerSync', 'peerHandoff'] as const)
+    for (const service of peerToolServices)
       await d.runtime.context.inject([service], (ctx) => {
-        localTools.registerOwnedContributions(ctx[service].tools);
+        localTools.registerOwnedContributions(ctx.get(service).tools);
         sessionPluginContexts.invalidate();
         ctx.effect(() => () => sessionPluginContexts.invalidate());
       });

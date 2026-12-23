@@ -26,18 +26,19 @@ import {
   type SessionCatalogSearchRow,
   type SessionPluginSelection
 } from '@keeco/contracts';
-import type { SessionSkillCatalog } from '@keeco/plugins/skills';
+import type { SessionSkillCatalog } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import type { CatalogSkillPin } from '@keeco/contracts';
 import type { AgentPinAuthority, AgentSubmissionReference } from '@keeco/agent-runtime';
-import { AgentPlatformError } from '@keeco/plugins/agents';
+import { AgentPlatformError } from '@keeco/agent-platform';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import type { AgentLifecycleService, AgentReleaseRecord } from '@keeco/plugins/agents';
-import type { LinkeeCommunity } from '@keeco/plugins/linkee-community';
+import type { AgentLifecycleService, AgentReleaseRecord } from '@keeco/agent-platform';
+import type { LinkeeCommunity } from '@keeco/plugins/composition/libraries/community/client';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { AgentReleaseAccess } from './agent-center.js';
 import { agentItems, publishedAgentItems, externalAgentItems } from './session-catalog/agents.js';
 import { productItems, readyDocument } from './session-catalog/products.js';
 import { skillItems } from './session-catalog/skills.js';
+import { skillSearchKeywords } from './session-skill-search.js';
 import { marketReaders } from './session-catalog/market.js';
 import { modelItems, type CatalogModel } from './session-catalog/models.js';
 import {
@@ -138,7 +139,11 @@ export function readySessionSelections(
   );
 }
 
-export type CatalogDelegate = { name?: string; description?: string } & (
+export type CatalogDelegate = {
+  name?: string;
+  description?: string;
+  keywords?: readonly string[];
+} & (
   | { kind: 'skill'; id: string; skills: CatalogSkillPin[] }
   | { kind: 'agent'; id: string; agent: AgentSubmissionReference }
 );
@@ -151,7 +156,7 @@ type ReadDelegates = (
 ) => Promise<CatalogDelegate[]>;
 
 export function registeredSessionDelegates(
-  registry: import('@keeco/plugins/agents').SessionAgentProviders,
+  registry: import('@keeco/plugins/composition/libraries/catalog/agent-providers').SessionAgentProviders,
   skills: CatalogSources['skills'],
   agents: CatalogSources['agents'],
   published: {
@@ -315,7 +320,8 @@ export function registeredSessionDelegates(
                       id,
                       skills: pins,
                       name: entry.invocationName ?? entry.name,
-                      description: localizedAssetField(entry, 'description')
+                      description: localizedAssetField(entry, 'description'),
+                      keywords: skillSearchKeywords(entry)
                     }
                   ]
                 : [];
@@ -339,6 +345,7 @@ export async function sessionRuntimeSummaries(
     id: item.id,
     name: item.name || item.id,
     description: item.description ?? '',
+    ...(item.keywords?.length ? { keywords: item.keywords } : {}),
     digest: catalogDelegateDigest(item)
   }));
 }

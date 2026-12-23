@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { userInfo } from 'node:os';
 import { spawnProtocolProcess } from '@keeco/agent-runtime';
-import { DesktopAgentRpc } from '../../packages/plugins/dist/modules/external-agents/desktop-rpc.js';
-import { discoverNativeAcp } from '../../packages/plugins/dist/modules/external-agents/native-acp-config.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 
 export async function seedAcpConversation(provider, cwd, memory) {
+  const { DesktopAgentRpc, discoverNativeAcp } = await pluginTool('agents.acp');
   const config =
     parse(await readFile(acceptancePath(undefined, 'config.yaml'), 'utf8')).personal
       .externalAgents?.[provider] ??

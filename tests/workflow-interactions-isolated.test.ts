@@ -97,7 +97,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           const graph: GraphExecutionPort = {
             load: async () => ({ plan, input: parseGraphValue('"input"') }),
             prepare: (request, run) => native.prepare(request, run),
-            decode: (...args) => native.decode(...args),
+            decode: (request, call) => native.decode(request, call),
             poll: (...args) => interactions.poll(...args)
           };
           return new AgentRunService({

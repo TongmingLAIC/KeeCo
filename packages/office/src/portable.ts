@@ -1,7 +1,13 @@
 export * from './service.js';
+export { modelWriteReceipt, pptxInspectionWindow, wordInspectionWindow } from './model-view.js';
 export * from './errors.js';
 export * from './formats-core.js';
-export { requestDigest, parseInvocation, officeOperationArgumentSchema } from './arguments.js';
+export {
+  requestDigest,
+  parseInvocation,
+  officeOperationArgumentSchema,
+  WORD_INSPECT_PARAMETERS
+} from './arguments.js';
 export * from './tools.js';
 export * from './platform.js';
 export * from './attachment-text.js';

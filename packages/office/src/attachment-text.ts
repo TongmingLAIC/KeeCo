@@ -1,16 +1,25 @@
+import type { AttachmentTextExtraction as DocumentAttachmentTextExtraction } from '@keeco/document/portable';
 import type { OfficeFormat } from './formats-core.js';
 
-export interface AttachmentTextExtraction {
-  sheets?: {
-    key: string;
-    name: string;
-    cells: { cell: string; value: string; type: string; formula: string; calculation: string }[];
-  }[];
-  text: string;
-  truncated: boolean;
+export interface AttachmentTextExtraction extends DocumentAttachmentTextExtraction {
   parserVersion: 'office-inspect-v2';
-  contentDigest: string;
-  parseDigest: string;
+}
+
+const object = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+const rows = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.map(object) : [];
+
+export function slideBodyText(slide: Record<string, unknown>) {
+  const lines: string[] = [];
+  for (const element of rows(slide['elements'])) {
+    if (typeof element['text'] === 'string') lines.push(element['text']);
+    for (const cell of rows(element['cells']))
+      if (typeof cell['text'] === 'string') lines.push(cell['text']);
+  }
+  return lines.filter(Boolean).join('\n');
 }
 
 /** Uses the existing format inspections; no second PDF/Office parser. */
@@ -18,12 +27,6 @@ export function attachmentTextFromInspection(
   format: OfficeFormat,
   metadata: unknown
 ): Pick<AttachmentTextExtraction, 'text' | 'truncated' | 'sheets'> {
-  const object = (value: unknown): Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  const rows = (value: unknown): Record<string, unknown>[] =>
-    Array.isArray(value) ? value.map(object) : [];
   const view = object(metadata);
   const lines: string[] = [];
   let truncated = view['textTruncated'] === true;
@@ -49,11 +52,7 @@ export function attachmentTextFromInspection(
   } else if (format === 'pptx') {
     for (const slide of rows(view['slides'])) {
       lines.push(`幻灯片：${String(slide['slideId'] ?? '')}`);
-      for (const element of rows(slide['elements'])) {
-        if (typeof element['text'] === 'string') lines.push(element['text']);
-        for (const cell of rows(element['cells']))
-          if (typeof cell['text'] === 'string') lines.push(cell['text']);
-      }
+      lines.push(slideBodyText(slide));
       if (typeof slide['notes'] === 'string') lines.push(slide['notes']);
     }
   } else if (typeof view['text'] === 'string') lines.push(view['text']);

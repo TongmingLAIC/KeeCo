@@ -1,5 +1,5 @@
-import { type DevicePlugin, paged, confirmed } from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/bluetooth.js';
+import { type DevicePlugin, paged, confirmed } from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/bluetooth/actions.js';
 export default {
   ...shared,
   actions: {

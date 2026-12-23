@@ -14,7 +14,7 @@ export interface MessagingApplicationDefinition {
   readonly catalogKeys: readonly string[];
   /** A multi-capability application can remain usable without messaging configuration. */
   readonly requiredForAvailability: boolean;
-  readonly identity: 'binding-code' | 'enterprise';
+  readonly identity: 'binding-code' | 'enterprise' | 'enterprise-client';
   readonly configuration: {
     readonly fields: Readonly<Record<string, z.ZodType>>;
     readonly required: readonly string[];

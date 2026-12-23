@@ -572,7 +572,6 @@ export function PluginLibraryPage({
         (entry) =>
           entry.kind === 'connection' &&
           entry.standaloneMcp &&
-          !entry.coreMemoryClient &&
           entry.connected &&
           entry.installationId === row.installationId &&
           entry.componentId === row.member?.key

@@ -36,7 +36,7 @@ import type {
   ScreencastCapture,
   ScreencastHandle,
   SessionChange
-} from '@keeco/browser-use-playwright';
+} from '@keeco/interaction-contracts';
 
 /** The driver surface this source needs (PlaywrightProvider implements it). */
 export interface ScreencastCapableProvider {

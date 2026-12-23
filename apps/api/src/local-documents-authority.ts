@@ -10,7 +10,7 @@ import {
   documentApplicationPermissions,
   parseInvocation,
   type OfficeServiceOptions
-} from '@keeco/plugins/documents';
+} from '@keeco/office';
 
 type Scope = { tenantId: string; userId: string };
 const denied = (message: string) =>

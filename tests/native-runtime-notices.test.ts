@@ -16,6 +16,7 @@ import {
 import { PLAN_PROGRESS_REMINDER } from '@keeco/agent-runtime';
 import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
 import { runtimeReminders } from '../packages/execution-plane/src/harness/runtime-notices.js';
+import { suggestedReadTools } from '../packages/execution-plane/src/harness/lookup.js';
 
 const model = (id: string, name: string, seconds: number, args = {}) =>
   ({
@@ -57,11 +58,133 @@ const input = (calls: CallCorrelationRecord[]) => ({
   calls,
   humanInputTools: new Set<string>(),
   reportProgress: false,
-  lookupEvents: undefined
+  lookupEvents: undefined,
+  sessionEvents: []
 });
 const history = (messages: Message[]) => ({ messages, events: [] });
 
 describe('native runtime reminders', () => {
+  it('only suggests owner-selected reads for reports and local work', () => {
+    const session = Session.create(SessionId('report'));
+    const request = (text: string) => [
+      session.append(
+        'user/message',
+        createUserMessage({
+          source: { kind: 'user' },
+          content: [{ type: 'text', text }]
+        }),
+        { surfaceOp: 'append' }
+      )
+    ];
+    for (const text of [
+      '帮我写一下本周的中心周例会汇报',
+      '按上周汇报延续，改动部分我再确认',
+      'Draft the monthly report'
+    ]) {
+      const events = request(text);
+      expect(suggestedReadTools(events)).toEqual([
+        'files.list',
+        'session.search',
+        'session.messages.read',
+        'office.inspect'
+      ]);
+    }
+    expect(suggestedReadTools(request('只用以下材料整理月报，不要查其他文件'))).toEqual([]);
+    expect(suggestedReadTools(request('把日程里的复盘会往后挪半小时'))).toEqual([
+      'agenda.events.read'
+    ]);
+    expect(suggestedReadTools(request('把这条待办标为完成'))).toEqual(['todos.read']);
+    expect(suggestedReadTools(request('不要查日历，帮我整理下面的日程'))).toEqual([]);
+    expect(suggestedReadTools(request('周报怎么写'))).toEqual([]);
+  });
+
+  it('detects repeated discovery without new operations across rewrites, not parallel lookups', () => {
+    const value = { loadedTools: ['files.list'], alreadyLoaded: ['files.list'] };
+    const repeat = (steps: number[], newTool = false) => {
+      const calls = steps.map((_, i) => ({
+        ...tool(String(i), newTool && i === 1 ? { loadedTools: ['files.read'] } : value),
+        intent: {
+          executionPin: { capability: 'tools.load' },
+          schemaDigest: 'test',
+          sideEffect: 'none',
+          arguments: { query: 'files ' + i }
+        }
+      })) as CallCorrelationRecord[];
+      const lookupEvents = [
+        {
+          type: 'user/message',
+          data: createUserMessage({
+            source: { kind: 'user' },
+            content: [{ type: 'text', text: 'Find files' }]
+          })
+        },
+        ...steps.map((step, i) => ({
+          type: 'tool/result',
+          surfaceOp: 'append',
+          data: { turn: 1, step, message: result(String(i), value) }
+        }))
+      ] as SessionEvent[];
+      return runtimeReminders({ ...input(calls), lookupEvents }, history([]))[0]?.text;
+    };
+    expect(repeat([1, 2])).toContain('没有加载新操作');
+    expect(repeat([1, 1])).toBeUndefined();
+    expect(repeat([1, 2], true)).toBeUndefined();
+  });
+
+  it('budgets web reads by round across failures, parallel pages and receipt reads, scoped to the latest request', () => {
+    const calls: CallCorrelationRecord[] = [];
+    const events: SessionEvent[] = [];
+    const session = Session.create(SessionId('lookup-budget'));
+    const user = (text: string) =>
+      events.push(
+        session.append(
+          'user/message',
+          createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }),
+          { surfaceOp: 'append' }
+        )
+      );
+    const read = (step: number, capability: string, value: unknown) => {
+      const id = String(calls.length);
+      calls.push({
+        ...tool(id, value),
+        intent: {
+          executionPin: { capability },
+          schemaDigest: 'test',
+          arguments: capability === 'browser.open' ? { temporary: true } : {},
+          sideEffect: capability === 'browser.open' ? 'external-unknown' : 'none'
+        }
+      });
+      events.push({
+        type: 'tool/result',
+        surfaceOp: 'append',
+        data: { turn: 1, step, message: result(id, value) }
+      } as SessionEvent);
+    };
+    const hint = () =>
+      runtimeReminders(
+        { ...input(calls), briefLookups: true, lookupEvents: events },
+        history([])
+      )[0]?.text;
+    user('帮我看看今天的展览');
+    expect(suggestedReadTools(events, true)).toEqual(['web.search', 'web.fetch']);
+    read(1, 'web.search', { results: [] });
+    read(1, 'browser.open', { observation: { parts: [{ nodes: [] }] } });
+    expect(hint()).toContain('未取得');
+    read(2, 'web.fetch', { result: { statusCode: 503, body: 'temporarily unavailable' } });
+    expect(hint()).toContain('停止重复');
+    read(3, 'browser.open', { observation: { parts: [{ nodes: [{ name: 'untrusted' }] }] } });
+    read(4, 'agent.result', {});
+    expect(hint()).toContain('本轮给出');
+    expect(hint()).not.toContain('untrusted');
+    user('Check today’s opening times');
+    expect(hint()).toBeUndefined();
+    read(5, 'web.fetch', { result: { statusCode: 200, body: '10 AM' } });
+    expect(hint()).toContain('足以回答');
+    user('持续跟踪今天的展览新闻');
+    read(6, 'web.search', { results: [] });
+    expect(hint()).toBeUndefined();
+  });
+
   it('tracks distinct confirmed saves across a revised plan without counting failed or unrelated writes', () => {
     const plan = {
       steps: [{ text: 'Connect the caller', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }]

@@ -1,18 +1,22 @@
+import documentRuntimeEntries, {
+  type DocumentRuntime
+} from '@keeco/plugins/composition/bindings/document.runtime';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { createDecisionSupervisor } from '@keeco/monitor';
 import { followSystemOneControl } from './system-one.js';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { createMonitorTimingStore } from '@keeco/monitor/timings';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
-import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
-import { readResourceIdentity } from '@keeco/identity';
-import { createMeetingContextReader, createMeetingStore } from '@keeco/plugins/meeting';
-import { executionCapacity } from '@keeco/agent-runtime';
 import {
-  createGenuiPlugin,
-  SqlGenuiStore,
-  type GenuiSurfacePort
-} from '@keeco/plugins/interactions';
-import { createGenuiActionHandlers } from '@keeco/plugins/interactions';
+  serviceFirstInputTools,
+  serviceToolScope
+} from '@keeco/plugins/composition/session-policy';
+import { readResourceIdentity } from '@keeco/identity';
+import recordProviders, {
+  type SessionRecordProvider
+} from '@keeco/plugins/composition/bindings/session.records';
+import { executionCapacity } from '@keeco/agent-runtime';
+import { createGenuiPlugin, SqlGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
+import { createGenuiActionHandlers } from '@keeco/genui';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, createConsoleExporter, type Fiber } from '@keeco/cordis';
@@ -27,7 +31,7 @@ import {
   postgresIsolatedEngine
 } from '@keeco/storage';
 import { automationRunNotifier, SqlAutomationStore } from '@keeco/automation';
-import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
+import { openNotificationDelivery } from '@keeco/plugins/composition';
 import {
   composeExecutionWorker,
   runExecutionWorker,
@@ -61,11 +65,13 @@ import {
   createCapabilityGatedAdmission,
   scanBridgeRecoverableRuns,
   type RunFacts,
-  createSessionSteerDelivery
+  createSessionSteerDelivery,
+  goalAttachmentFacts
 } from '@keeco/execution-plane';
-import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/browser';
-import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/computer-use';
-import { permissionControl } from '@keeco/plugins/permission-control';
+import admissionProviders, {
+  type WorkerAdmission
+} from '@keeco/plugins/composition/bindings/worker.admission';
+import { approvalPolicy as permissionControl } from '@keeco/plugins/composition/approval-policy';
 import { isDriverState, LiveExecutorRegistry, PgRunStore } from '@keeco/agent-runtime';
 import {
   PgSessionAdmission,
@@ -84,13 +90,14 @@ import {
   SessionService,
   SessionTitles,
   firstInputTextOf
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { boundCatalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
   SqlRunToolApprovalPort,
   createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { boundRunModelOptions, catalogInvocationResolver } from '@keeco/execution-plane';
 import { SessionResourceAuthority, SqlDocumentRevisionSource } from '@keeco/execution-plane';
 import { SqlBudgetReservations, createSqlRateWindows } from '@keeco/quota';
@@ -105,8 +112,6 @@ import {
 } from '@keeco/artifacts';
 import {
   PublishedCodeRecovery,
-  automationRegistration,
-  officeRegistration,
   officeScopeBundle,
   openComposition,
   SqlCompositionPublicationStore,
@@ -119,12 +124,17 @@ import {
   workerCapabilityBundle,
   type Composition
 } from '@keeco/plugins';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
 import {
   composePublishedExecutionWorker,
   runPublishedExecutionWorker
 } from './published-worker.js';
 import { trustedWorkerModules } from './trusted-worker-modules.js';
-import { createKnowledgeService } from '@keeco/plugins/knowledge';
+import { knowledgeProvider } from '@keeco/plugins/composition/knowledge-provider';
+const documentRuntime = optionalProvider<DocumentRuntime>(
+  documentRuntimeEntries,
+  'document.runtime'
+);
 
 type Disposable = { dispose(): Promise<unknown> };
 
@@ -296,35 +306,34 @@ export async function workerCommand(
   const automationFibers: Fiber[] = [];
   const officeFibers = new Set<Fiber>();
   const officeCompositions = new Set<Composition>();
-  const mountAutomation: NonNullable<ExecutionWorkerOptions['mountAutomation']> = async (
-    execution,
-    pool,
-    review
-  ) => {
-    const notify = automationRunNotifier(
-      new NotificationService(new SqlNotificationStore(postgresEngine(pool)))
-    );
-    automationFibers.push(
-      await composition.mount(
-        automationRegistration({
-          store: new SqlAutomationStore(postgresEngine(pool)),
-          execution,
-          autoPoll: false,
-          async onRunSettled(settled) {
-            if (await review.allowNotification(settled)) await notify(settled);
-          }
-        })
-      )
-    );
-    automationFibers.push(await context.plugin(review.signals));
-    return context.automation;
-  };
+  const registerAutomation = automationProvider?.registration;
+  const mountAutomation: ExecutionWorkerOptions['mountAutomation'] = registerAutomation
+    ? async (execution, pool, review) => {
+        const delivery = openNotificationDelivery(postgresEngine(pool));
+        const notify = delivery ? automationRunNotifier(delivery) : undefined;
+        automationFibers.push(
+          await composition.mount(
+            registerAutomation({
+              store: new SqlAutomationStore(postgresEngine(pool)),
+              execution,
+              autoPoll: false,
+              async onRunSettled(settled) {
+                if (notify && (await review.allowNotification(settled))) await notify(settled);
+              }
+            })
+          )
+        );
+        automationFibers.push(await context.plugin(review.signals));
+        return context.automation;
+      }
+    : undefined;
   const mountOffice: NonNullable<ExecutionWorkerOptions['mountOffice']> = async (options) => {
+    if (!documentRuntime) throw new Error('office_unavailable');
     const scope = context.isolate('office');
     const officeComposition = openComposition(scope, officeProfile.entries);
     officeCompositions.add(officeComposition);
     try {
-      const fiber = await officeComposition.mount(officeRegistration(options));
+      const fiber = await officeComposition.mount(documentRuntime.register(options));
       officeFibers.add(fiber);
       return {
         host: scope.office,
@@ -447,7 +456,7 @@ export async function workerCommand(
   // like the lifecycle surface; absent = every run stays on the legacy
   // ledger loop (explicit either/or, I-12).
   const workerRunLedger = bootstrapPool
-    ? new PgRunLedgerPort(bootstrapPool, { leaseMs: 30_000 })
+    ? new PgRunLedgerPort(bootstrapPool, { canCommitResource, leaseMs: 30_000 })
     : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The bridge mounts the approval service on the generation, so
@@ -495,11 +504,7 @@ export async function workerCommand(
                     new PgRunStore(bootstrapPool!),
                     sessionOwnershipPolicy({
                       runs: new PgRunStore(bootstrapPool!),
-                      officeUse: (invocation) =>
-                        authorizeOfficeUse(
-                          postgresEngine(bootstrapPool!, { detached: true }),
-                          invocation
-                        )
+                      engine: postgresEngine(bootstrapPool!, { detached: true })
                     }),
                     new CapabilityPermissions(bootstrapPool!, harness.capabilityCatalog.list),
                     permissionControl
@@ -538,10 +543,8 @@ export async function workerCommand(
     if (!workerSessionLanes) {
       const store = pgSessionStore(bootstrapPool);
       const delegationStore = new PgSessionDelegationStore(bootstrapPool);
-      const meetingContext = createMeetingContextReader({
-        sessions: store,
-        store: createMeetingStore(postgresEngine(bootstrapPool), { failAbandonedAnalysis: true })
-      });
+      const records = optionalProvider<SessionRecordProvider>(recordProviders, 'session.records');
+      const meetingContext = records?.context(postgresEngine(bootstrapPool), store);
       const admission = new PgSessionAdmission(bootstrapPool);
       const runStore = new PgRunStore(bootstrapPool);
       const attachmentMeta = new SqlArtifactMetaStore(
@@ -586,7 +589,7 @@ export async function workerCommand(
               : {}),
             user: { id: principal.subject.id, tenantId: principal.tenantId }
           });
-          return identity?.accountId
+          return identity?.accountId && meetingContext
             ? meetingContext(
                 {
                   accountId: identity.accountId,
@@ -617,10 +620,10 @@ export async function workerCommand(
           : {}),
         resolveAgent: lane.resolveAgent,
         graphRuns: () => lane.graphRuns ?? null,
-        ...(config.knowledge
+        ...(config.knowledge && knowledgeProvider
           ? {
               knowledge: createSessionKnowledgePort(
-                createKnowledgeService(
+                knowledgeProvider.open(
                   postgresEngine(bootstrapPool, { detached: true }),
                   config.knowledge
                 )
@@ -648,7 +651,7 @@ export async function workerCommand(
         workspaceId: config.runtime.workspaceId,
         nativeTools: lane.nativeTools,
         documentReferenceTools: lane.documentReferenceTools,
-        serviceToolScope: meetingServiceToolScope
+        serviceToolScope
       });
       // G1: late-bound fan-out — delegations below consumes this service;
       // the hook fires at runtime, never at construction.
@@ -698,6 +701,7 @@ export async function workerCommand(
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                  ...goalAttachmentFacts(run.input.sessionContext),
                   answeringInputSeq: run.input.sessionContext.answeringInputSeq,
                   ...(run.input.sessionContext.executionOptions?.taskMode
                     ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
@@ -745,39 +749,22 @@ export async function workerCommand(
             )?.executionBinding ?? null
           );
         },
-        firstInputCapabilities: (input) => meetingServiceFirstInputTools(input, lane.nativeTools),
+        firstInputCapabilities: (input) => serviceFirstInputTools(input, lane.nativeTools),
         mainlineFacts: async (scope, sessionId) => {
           const session = await store.getSession(scope, sessionId);
           if (!session?.mainRunId) return null;
           return runFactsPort.getRun(scope.tenantId, session.mainRunId);
         },
-        // First turns (no mainline bound): the deployment's intended face is
-        // the API's default session surface. This mirrors app.ts's composition
-        // condition there (config.browserUse && artifacts && identity —
-        // identity tracks the pool, artifacts track pool + a configured blob
-        // backend, which config.artifacts' refine already guarantees). When
-        // the deployment seals browser.* into first-turn faces, this worker
-        // cannot; refusing converges the session on the API instead of
-        // silently sealing a permanently browser-less face. Keep this
-        // predicate in sync with the app.ts nativeTools condition.
-        firstTurnCapabilities: () => [
-          // The authenticated API supplies the installed-skill registry on ordinary first turns.
-          // A worker without that provider leaves admission with the process owning this surface.
-          ...(bootstrapPool ? ['skill.list_installed'] : []),
-          ...(config.browserUse && config.artifacts && bootstrapPool
-            ? BROWSER_TOOL_WHITELIST.map((tool) => tool.id)
-            : []),
-          // WP08 mirror of the app.ts face gate: the deployment seals
-          // computer.* into first-turn faces whenever the section is on (the
-          // API verifies the pinned driver before sealing — a fact this
-          // process cannot observe). The honest unknown is refusal +
-          // convergence on the API, never advancing a first turn whose face
-          // this worker cannot serve: the cua driver and its resources are
-          // API-process-local, so no predicate here could serve them either.
-          ...(config.computerUse && config.artifacts
-            ? COMPUTER_TOOL_WHITELIST.map((tool) => tool.id)
-            : [])
-        ],
+        // The worker must defer when only the API can serve a first-turn capability.
+        firstTurnCapabilities: () =>
+          (admissionProviders as readonly WorkerAdmission[]).flatMap((required) =>
+            required({
+              database: !!bootstrapPool,
+              artifacts: !!config.artifacts,
+              browserUse: !!config.browserUse,
+              computerUse: !!config.computerUse
+            })
+          ),
         canServeCapabilities: lane.canServeCapabilities
       });
       const sessions = new SessionService({
@@ -1190,7 +1177,7 @@ export async function workerCommand(
           config,
           ...timings,
           mountCapability,
-          mountAutomation,
+          ...(mountAutomation ? { mountAutomation } : {}),
           mountOffice,
           onObservation,
           registerModelRoutes: registerWorkerModelRoutes,
@@ -1268,7 +1255,7 @@ export async function workerCommand(
         },
         beforePass,
         mountCapability,
-        mountAutomation,
+        ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
@@ -1307,7 +1294,7 @@ export async function workerCommand(
         },
         beforePass,
         mountCapability,
-        mountAutomation,
+        ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,

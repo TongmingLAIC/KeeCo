@@ -777,6 +777,57 @@ it('keeps home shortcuts separate from Apple Shortcuts, reads and removal', () =
   expect(mobileDeviceDiscovery('运行快捷指令“拍照”').initial(ios)).toEqual(['device.shortcut.run']);
 });
 
+it.each(['显示这几张图片', '能显示出来这几个图片吗', 'Show me these photos'])(
+  'does not treat a preview of existing images as a photo library read for %s',
+  (prompt) => {
+    const plan = mobileDeviceDiscovery(prompt);
+    expect(plan.requestsRead('device.photos.read', { kind: 'photo' }, now)).toBe(false);
+    for (const name of [
+      'device.photos.read',
+      'device.photo.fetch',
+      'device.albums.read',
+      'device.media.pick'
+    ]) {
+      expect(plan.accepts(name)).toBe(false);
+      expect(() => assertRequestedDeviceEntry(prompt, name, {})).toThrow(
+        'device_handoff_not_requested'
+      );
+    }
+  }
+);
+
+it.each([
+  '能显示出来这几个图片吗',
+  '展示之前保存到相册的图片',
+  '预览图片，别保存到相册',
+  '保存图片，不要放进相册',
+  '把图片保存到文件夹',
+  '看看“保存到相册”这个提示',
+  '只显示图片\n> 保存到相册',
+  'Show me the photos, do not save them to my camera roll',
+  'Save this image to Files'
+])('keeps album writes out of discovery and dispatch for %s', (prompt) => {
+  const plan = mobileDeviceDiscovery(prompt);
+  for (const tools of [ios, android])
+    expect(plan.initial(tools)).not.toContain('device.photo.save');
+  expect(plan.accepts('device.photo.save')).toBe(false);
+  expect(() => assertRequestedDeviceEntry(prompt, 'device.photo.save', {})).toThrow(
+    'device_handoff_not_requested'
+  );
+});
+
+it.each([
+  '请把这张图存到手机相册里',
+  '保存这几张图片',
+  'Save this image',
+  'Can you save it to my camera roll?'
+])('offers the album write for an explicit save request in %s', (prompt) => {
+  const plan = mobileDeviceDiscovery(prompt);
+  for (const tools of [ios, android]) expect(plan.initial(tools)).toEqual(['device.photo.save']);
+  expect(plan.search(prompt)).toBe('photo.save');
+  expect(() => assertRequestedDeviceEntry(prompt, 'device.photo.save', {})).not.toThrow();
+});
+
 it.each([
   '请把这两个附件一起保存到手机的文件夹里',
   '批量导出这些文件',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { catalogAssetKind, catalogSearchTool } from '@keeco/contracts';
 
 export const modelId = 'harness-storage-fixture';
 const answer = 'HARNESS_STORAGE_COMPLETE';
@@ -45,6 +46,49 @@ export function reply(stream, step, message, usage) {
       .join('') + 'data: [DONE]\n\n',
     { headers: { 'content-type': 'text/event-stream' } }
   );
+}
+
+export function resourceSearches({
+  kind,
+  kinds = kind ? [kind] : catalogAssetKind.options,
+  ...args
+}) {
+  return kinds.map((domain) => [catalogSearchTool(domain), args]);
+}
+
+export function toolRound(body, step, calls, requests) {
+  const tool_calls = requests.map(([name, args], index) => {
+    const wire = name.replaceAll('.', '_');
+    assert(
+      body.tools.some((tool) => tool.function.name === wire),
+      'Missing definition: ' + name
+    );
+    const id = 'step_' + step + '_' + index;
+    calls.push({ id, name, step });
+    return {
+      ...(body.stream ? { index } : {}),
+      id,
+      type: 'function',
+      function: { name: wire, arguments: JSON.stringify(args) }
+    };
+  });
+  return reply(
+    body.stream,
+    step,
+    { role: 'assistant', content: '', tool_calls },
+    usageAt(step, false)
+  );
+}
+
+// Parallel results need not be recorded in the order of the model's calls.
+export function roundResults(body, calls) {
+  return calls
+    .filter((call) => call.step === calls.at(-1).step)
+    .map(({ id }) => {
+      const result = body.messages.findLast((m) => m.role === 'tool' && m.tool_call_id === id);
+      assert(result, 'Missing receipt: ' + id);
+      return JSON.parse(result.content.split('Receipt callId:')[0]);
+    });
 }
 
 export function createScriptedInference({ growing = false, delayMs = 60 } = {}) {

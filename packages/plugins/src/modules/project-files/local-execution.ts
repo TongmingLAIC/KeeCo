@@ -3,10 +3,11 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { ProjectError, type ProjectActor } from '../sessions/index.js';
-import { LocalCodeFiles, allowedCodePath } from './local-files.js';
+import { ProjectError, type ProjectActor } from '@keeco/session';
+import type { LocalCodeFiles } from '../../libraries/workspace/local-files.js';
+import { allowedCodePath } from './local-files.js';
 import { commandDiagnostics } from './command-diagnostics.js';
-import type { LocalProjectEnvironments, ProjectDependencySnapshot } from './local-environments.js';
+import type { LocalProjectEnvironments } from '../../libraries/workspace/execution.js';
 import {
   normalizeProjectSourcePaths,
   projectExecutionQuerySchema,
@@ -56,20 +57,8 @@ function ensureSameFolder(revision: number, current?: number) {
     throw new ProjectError('project_unavailable', '运行目录已变化，请重新核对当前文件。');
 }
 
-/** Injected by the trusted composition root. No plugin may fall back to host execution. */
-export interface CodeSandboxPort {
-  readonly backend?: CodeExecutionRecord['sandboxBackend'];
-  recover(directory: string, backend?: CodeExecutionRecord['sandboxBackend']): Promise<void>;
-  run(input: {
-    directory: string;
-    command: string[];
-    cwd: string;
-    timeoutMs: number;
-    signal: AbortSignal;
-    expectedSourceDigest?: string;
-    dependencies?: ProjectDependencySnapshot;
-  }): Promise<CodeCommandResult>;
-}
+import type { CodeSandboxPort } from '../../libraries/workspace/sandbox.js';
+export type { CodeSandboxPort } from '../../libraries/workspace/sandbox.js';
 export class LocalCodeExecution {
   private readonly lifetime = new AbortController();
   private readonly jobs = new Set<Promise<unknown>>();

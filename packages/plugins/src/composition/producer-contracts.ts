@@ -4,7 +4,7 @@ import type { LocalActor } from './local-authority-contracts.js';
 
 export interface ProducerTool extends Pick<
   BuiltinToolContribution,
-  'id' | 'description' | 'schema' | 'sideEffect' | 'display'
+  'id' | 'description' | 'schema' | 'sideEffect' | 'parallelRead' | 'display'
 > {
   resources: 'browser' | 'host';
   readOnlyBrowser(args: Record<string, unknown>): boolean;

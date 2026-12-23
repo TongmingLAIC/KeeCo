@@ -840,9 +840,9 @@ export const appStoreInstallationDetailSchema = appStoreInstallationResultSchema
   actions: z
     .strictObject({
       openAvailable: z.boolean(),
-      useInSessionAvailable: z.boolean().optional(),
-      feishuCalendarsAvailable: z.boolean().optional()
+      useInSessionAvailable: z.boolean().optional()
     })
+    .catchall(z.boolean())
     .optional(),
   candidate: appStorePlanSchema.nullable(),
   effective: z

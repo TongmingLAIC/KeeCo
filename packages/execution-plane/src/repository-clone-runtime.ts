@@ -17,8 +17,9 @@ import {
   type RepositoryCloneRunner,
   type RepositoryGitCommand,
   type RepositoryGitRuntime
-} from '@keeco/plugins/project-files';
-import { ProjectError, type ProjectGitCommandResult } from '@keeco/plugins/sessions';
+} from '@keeco/plugins/composition/libraries/repository/index';
+import { ProjectError } from '@keeco/session/portable';
+import { type ProjectGitCommandResult } from '@keeco/session';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
 
 type Input = Parameters<RepositoryCloneRunner['run']>[0];

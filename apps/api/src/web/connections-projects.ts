@@ -1,5 +1,11 @@
-import { verifyDriverInstallation } from '@keeco/computer-use-cua';
-import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/linkee-community';
+import communityProviderEntries, {
+  type CommunityProvider
+} from '@keeco/plugins/composition/bindings/community.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
+import { computerIntegration } from '@keeco/plugins/composition/libraries/computer-integration';
+
 import {
   ActiveBrowserResources,
   BrowserToolTarget,
@@ -24,7 +30,11 @@ import {
 } from '../composition/web/connections-assembly.js';
 import type { NativeToolsScope } from './native-tools.js';
 import { feishuAttachments } from '../feishu-attachments.js';
-import { PgSessionAdmission } from '@keeco/plugins/sessions';
+import { PgSessionAdmission } from '@keeco/session';
+const communityProvider = optionalProvider<CommunityProvider>(
+  communityProviderEntries,
+  'community.provider'
+);
 
 /** @internal */
 export async function composeConnectionsAndProjects(d: NativeToolsScope) {
@@ -32,13 +42,12 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     accountIdentity,
     artifacts,
     captureAccountPlugin,
-    captureFeishu,
+    captureDirectory,
     collaborationOfficeTarget,
     composition,
     config,
-    connectionCoreStore,
     credentialStore,
-    feishuChannel,
+    connectorChannels,
     identity,
     installedMcp,
     installedMcpStore,
@@ -70,10 +79,10 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     coreMemory: d.coreMemory,
     credentialStore,
     captureAccountPlugin,
-    connectionCoreStore,
     runtimePluginControls,
     accountIdentity
   });
+  const connectionService = connectionsPlane.webConnection?.operations ?? null;
   const projectWorkspace =
     config.projects && pool
       ? ProjectWorkspaceManager.forPostgres(pool, {
@@ -84,7 +93,7 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
         })
       : null;
   const projectRepositories =
-    credentialStore && pool && projectWorkspace && config.projects
+    connectionsPlane.webConnection?.connectors && pool && projectWorkspace && config.projects
       ? new ProjectRepositories(pool, projectWorkspace, {
           directory: config.projects.workspacesDirectory,
           image: config.projects.sandboxImage,
@@ -92,7 +101,7 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
         })
       : null;
   const projectRepositoryClones =
-    sealedCredentials && pool && config.projects
+    connectionsPlane.webConnection?.connectors && sealedCredentials && pool && config.projects
       ? new ProjectRepositoryClones(pool, {
           directory: config.projects.workspacesDirectory,
           image: config.projects.sandboxImage,
@@ -100,70 +109,60 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
           ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
         })
       : null;
-  await composition.mountAll([
-    {
-      name: '@keeco/plugins/linkee-community',
-      plugin: createLinkeeCommunityPlugin(
-        config.pluginCommunity ?? defaultCommunity,
-        sealedCredentials
-      )
-    }
-  ]);
-  const {
-    repositoryOAuthConfigs,
-    repositoryDns,
-    connectionService,
-    connectionInteractions,
-    connectorTarget
-  } = await assembleConnectorProviders({
-    ...(pool && d.documentAttachments && d.applicationPolicy
-      ? {
-          attachmentsFor: feishuAttachments({
-            store: runStore,
-            inputs: new PgSessionAdmission(pool),
-            files: d.documentAttachments,
-            async guard(run, actor, capability, validate, task) {
-              const proof = run.input.principal?.accountAuthentication;
-              if (proof?.kind !== 'account-session') throw new Error('account_required');
-              return d.applicationPolicy!.withResourceAccess(
-                proof,
-                actor,
-                'files',
-                [capability],
-                async () => {
-                  await validate();
-                  if (capability === 'files.read')
-                    return d.applicationPolicy!.withResourceAccess(
-                      proof,
-                      actor,
-                      'documents',
-                      ['documents.read'],
-                      task
-                    );
-                  return task();
-                },
-                capability === 'files.import'
-              );
-            }
-          })
-        }
-      : {}),
-    pool,
-    runtime,
-    config,
-    credentialStore,
-    projectRepositories,
-    projectRepositoryClones,
-    repositoryHosting: options.repositoryHosting,
-    feishuChannel,
-    secretsBox,
-    captureFeishu,
-    runtimePluginControls,
-    runStore,
-    runActorActive,
-    preparedConnectorAuthority,
-    apiRunLedger: d.apiRunLedger
-  });
+  if (communityProvider)
+    await composition.mountAll([
+      communityProvider.register(config.pluginCommunity, sealedCredentials)
+    ]);
+  const { repositoryOAuthConfigs, repositoryDns, connectionInteractions, connectorTarget } =
+    await assembleConnectorProviders({
+      ...(pool && d.documentAttachments && d.applicationPolicy
+        ? {
+            attachmentsFor: feishuAttachments({
+              store: runStore,
+              inputs: new PgSessionAdmission(pool),
+              files: d.documentAttachments,
+              async guard(run, actor, capability, validate, task) {
+                const proof = run.input.principal?.accountAuthentication;
+                if (proof?.kind !== 'account-session') throw new Error('account_required');
+                return d.applicationPolicy!.withResourceAccess(
+                  proof,
+                  actor,
+                  'files',
+                  [capability],
+                  async () => {
+                    await validate();
+                    if (capability === resourceOperation('readFile'))
+                      return d.applicationPolicy!.withResourceAccess(
+                        proof,
+                        actor,
+                        'documents',
+                        ['documents.read'],
+                        task
+                      );
+                    return task();
+                  },
+                  capability === 'files.import'
+                );
+              }
+            })
+          }
+        : {}),
+      pool,
+      runtime,
+      config,
+      webConnection: connectionsPlane.webConnection,
+      projectRepositories,
+      projectRepositoryClones,
+      repositoryHosting: options.repositoryHosting,
+      connectorChannels,
+      secretsBox,
+      captureDirectory,
+      runtimePluginControls,
+      runStore,
+      runActorActive,
+      preparedConnectorAuthority,
+      apiRunLedger: d.apiRunLedger
+    });
   // WP07: the browser.* ledger target mounts under the SAME condition the
   // interaction block later composes the provider (config + database +
   // artifacts + identity). The invoker binds lazily (the plugin composes after
@@ -181,12 +180,16 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
   const computerUseDriverFailure: string | null =
     config.computerUse === null
       ? null
-      : await verifyDriverInstallation({
-          binaryPath: config.computerUse.driverBinary,
-          expectedSha256: config.computerUse.driverSha256
-        }).then((verdict) =>
-          verdict.ok ? null : `${verdict.reason}: ${verdict.detail ?? 'unverified driver'}`
-        );
+      : !computerIntegration
+        ? 'computer_provider_unavailable'
+        : await computerIntegration
+            .verify({
+              binaryPath: config.computerUse.driverBinary,
+              expectedSha256: config.computerUse.driverSha256
+            })
+            .then((verdict) =>
+              verdict.ok ? null : `${verdict.reason}: ${verdict.detail ?? 'unverified driver'}`
+            );
   const computerUseComposable =
     config.computerUse !== null && computerUseDriverFailure === null && !!artifacts && !!identity;
   // Separate pointer instance from the browser family's: a run may hold one
@@ -198,7 +201,7 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     ...(d.quotaGuard.scheduler ? { scheduler: d.quotaGuard.scheduler } : {}),
     modelClient,
     nativeAgentTools,
-    ...(config.browserUse && artifacts && identity
+    ...(browserIntegration && config.browserUse && artifacts && identity
       ? {
           browserToolTarget: new BrowserToolTarget({
             store: runStore,

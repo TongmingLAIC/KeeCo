@@ -69,6 +69,8 @@ export const invalidRequest = (message = 'office: invalid request'): OfficeServi
   new OfficeServiceError('invalid_request', message);
 export const notFound = (message = 'office: document or proposal not found'): OfficeServiceError =>
   new OfficeServiceError('not_found', message);
+export const OFFICE_WRITE_CONFLICT =
+  'Office version conflict. This write was not saved. Inspect the same documentId without targetVersion. Preserve concurrent edits and use the returned version and digest as baseVersion and baseDigest to transact only the missing changes. Do not recreate the document or replay the stale write.';
 export const conflict = (message = 'office: conflicting document changes'): OfficeServiceError =>
   new OfficeServiceError('version_conflict', message);
 export const idempotencyConflict = (): OfficeServiceError =>

@@ -698,6 +698,8 @@ export class PeerSessions implements PeerSessionPort {
             state: selection.data.devicesOnly ? 'checking' : 'available',
             sessions: []
           };
+          // An incoming relay-only pairing can be a mobile client without a session host.
+          if (pair.endpoint || pair.direction === 'outgoing') group.platform = 'desktop';
           if (selection.data.devicesOnly) return group;
           let failed = false,
             requested = false;
@@ -708,6 +710,7 @@ export class PeerSessions implements PeerSessionPort {
               undefined,
               true
             );
+            group.platform = 'desktop';
             if (ownerPage) {
               if (!selection.data.cursor && ownerPage.projects) group.projects = ownerPage.projects;
               if (!selection.data.cursor && ownerPage.composer) group.composer = ownerPage.composer;

@@ -12,13 +12,22 @@ import {
   ConnectionAuthService,
   ConnectionInvocationService,
   ConnectorRegistry,
+  createConnectionsPlugin,
   EgressService,
   openSqliteConnectionCoreStore,
-  createSecretInputAuthMethod
+  createOAuthPkceAuthMethod
 } from '@keeco/connections';
 import { createRepositoryReadConnector } from '@keeco/repository-hosting';
-import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
-import { giteeProviderDefinition } from '../packages/plugins/src/modules/gitee/provider.js';
+import { InMemoryCredentialStore } from '@keeco/credentials';
+import { openComposition, personalLocalProfile, shippedDeclaration } from '@keeco/plugins';
+import {
+  createGithubProviderPlugin,
+  githubProviderDefinition
+} from '../packages/plugins/src/modules/github/provider.js';
+import {
+  createGiteeProviderPlugin,
+  giteeProviderDefinition
+} from '../packages/plugins/src/modules/gitee/provider.js';
 import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -28,6 +37,46 @@ afterEach(async () => {
 
 for (const provider of ['github', 'gitee'] as const) {
   describe(`${provider} governed native repository call`, () => {
+    const definition =
+      provider === 'github' ? githubProviderDefinition() : giteeProviderDefinition();
+
+    it('offers browser OAuth first and omits manual token entry', () => {
+      expect(definition.authMethods).toEqual(
+        provider === 'github' ? ['oauth-pkce', 'device-code'] : ['oauth-pkce']
+      );
+    });
+
+    it('activates the shipped OAuth plugin with only the repository-scoped adapter', async () => {
+      const ctx = new Context();
+      const host = openComposition(ctx, personalLocalProfile);
+      cleanup.push(
+        () => ctx.fiber.dispose(),
+        () => host.dispose()
+      );
+      const oauth = {
+        clientId: 'local-test',
+        clientSecret: 'fixture',
+        redirectUri: `http://127.0.0.1/integrations/connections/${provider}/callback`,
+        ...(provider === 'github' && { githubAppSlug: 'local-test' })
+      };
+      await host.mountAll([
+        {
+          name: '@keeco/plugins/connections',
+          plugin: createConnectionsPlugin({ store: new InMemoryCredentialStore() })
+        },
+        {
+          name: `@keeco/plugins/${provider}`,
+          plugin:
+            provider === 'github'
+              ? createGithubProviderPlugin({ oauth })
+              : createGiteeProviderPlugin({ oauth })
+        }
+      ]);
+      host.verifyCapabilities([`keeco-connectors-${provider}`], shippedDeclaration(provider));
+      expect(ctx.connections.registry.connectorOf(provider)).toBeTruthy();
+      expect(ctx.connections.registry.connectorOf(`${provider}-repository`)).toBeNull();
+    });
+
     async function fixture(grantedScopes = [provider === 'github' ? 'repo' : 'projects']) {
       const root = await mkdtemp(join(tmpdir(), 'keeco-native-repository-'));
       cleanup.push(() => rm(root, { force: true, recursive: true }));
@@ -42,8 +91,6 @@ for (const provider of ['github', 'gitee'] as const) {
       cleanup.push(() => context.fiber.dispose());
       const egress = new EgressService(context);
       const registry = new ConnectorRegistry();
-      const definition =
-        provider === 'github' ? githubProviderDefinition() : giteeProviderDefinition();
       const endpoint =
         provider === 'github' ? 'https://api.github.com' : 'https://gitee.com/api/v5';
       const state = {
@@ -61,6 +108,11 @@ for (const provider of ['github', 'gitee'] as const) {
             return {
               async send(request) {
                 state.sent.push(request);
+                if (request.url === definition.endpoints.token) {
+                  const params = new URLSearchParams(await request.text());
+                  expect(params.get('code')).toBe('isolated-code');
+                  return Response.json({ access_token: 'isolated-repository-token' });
+                }
                 if (request.url === `${endpoint}/user`) {
                   // GitHub rejects identity requests without an application User-Agent.
                   if (provider === 'github' && !request.headers.get('user-agent'))
@@ -100,7 +152,7 @@ for (const provider of ['github', 'gitee'] as const) {
         }
       });
       registry.connector(createRepositoryReadConnector(repositoryProtocol(provider)));
-      registry.authMethod(createSecretInputAuthMethod());
+      registry.authMethod(createOAuthPkceAuthMethod());
       const hostFacts: HostFacts = {
         profile: 'desktop',
         platform: 'darwin',
@@ -124,7 +176,7 @@ for (const provider of ['github', 'gitee'] as const) {
         clientType: 'public',
         clientId: 'isolated-client',
         tenantId: scope.tenantId,
-        redirectUris: [],
+        redirectUris: ['http://127.0.0.1/api/v1/connections/oauth/callback'],
         owner: { kind: 'local-owner', id: principal.ownerId }
       });
       const auth = new ConnectionAuthService({
@@ -138,15 +190,16 @@ for (const provider of ['github', 'gitee'] as const) {
       const start = await auth.begin({
         providerId: provider,
         appId: app.appId,
-        authMethod: 'secret-input',
         principal,
         scope,
         initiatorKind: 'local-owner',
         requestedScopes: grantedScopes
       });
-      const complete = await auth.continue(start.attemptId, scope, {
-        kind: 'secrets',
-        values: { token: 'isolated-repository-token' }
+      if (start.step.kind !== 'open-url') throw new Error('Expected OAuth authorization');
+      const callbackState = new URL(start.step.url).searchParams.get('state')!;
+      const complete = await auth.continueByState(callbackState, {
+        state: callbackState,
+        code: 'isolated-code'
       });
       if (!complete.completed) throw new Error('Connection required');
       state.sent.length = 0;

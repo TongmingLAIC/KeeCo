@@ -8,7 +8,7 @@ import {
   type ResourceAuthentication,
   visibleAgentCardReleaseIds
 } from '@keeco/identity';
-import type { AgentReleaseRecord, AgentSpec, ReleaseChannel } from '@keeco/plugins/agents';
+import type { AgentReleaseRecord, AgentSpec, ReleaseChannel } from '@keeco/agent-platform';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';

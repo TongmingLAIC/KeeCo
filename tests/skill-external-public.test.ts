@@ -4,7 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import { SkillService, openSqliteSkillStore } from '@keeco/skills';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
-import { externalSkillPackageAccess } from '@keeco/plugins/composition';
+import { externalSkillPackageAccess } from '@keeco/plugins/composition/bindings/skill.publication';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { externalWorld } from './helpers/external-publication-world.js';
 

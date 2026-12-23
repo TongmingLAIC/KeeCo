@@ -2,15 +2,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes } from './host-routes.js';
-import {
-  CoreMemory,
-  CoreMemoryError,
-  memoryOrganizationPlugin,
-  memoryRoutes,
-  memoryUnavailable,
-  saveMemoryDocumentRoute,
-  type MemoryRouteContext
-} from '@keeco/plugins/memory';
+import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
+import type { MemoryRouteContext } from '@keeco/plugins/composition/libraries/memory-host';
+import { type CoreMemory, CoreMemoryError } from '@keeco/memory';
 import type { Context } from '@keeco/cordis';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
@@ -38,8 +32,7 @@ type MemoryRouteService = Pick<
 >;
 /** Mounted while the host composes: later stages read the organization service. */
 export async function mountMemoryOrganization(context: Context): Promise<void> {
-  if (!context.get('memoryOrganization'))
-    await context.plugin({ ...memoryOrganizationPlugin, inject: ['memory'] });
+  await memoryHost?.mountOrganization(context);
 }
 
 export function registerCoreMemoryRoutes(
@@ -48,6 +41,8 @@ export function registerCoreMemoryRoutes(
   context?: Context,
   resolveActor?: (request: FastifyRequest) => ScopedMemoryActor | null
 ) {
+  if (!memoryHost) return;
+  const { memoryRoutes, memoryUnavailable, saveMemoryDocumentRoute } = memoryHost;
   const current = () => (typeof sourceService === 'function' ? sourceService() : sourceService);
   const service: MemoryRouteService = {
     scopes: (...args) => current().scopes(...args),

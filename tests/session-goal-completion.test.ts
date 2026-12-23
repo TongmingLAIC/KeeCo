@@ -6,7 +6,12 @@ import { newEntityId } from '@keeco/ids';
 import { sessionGoalCompletionReportSchema } from '@keeco/contracts';
 import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
-import { historyContentDigest, SqliteRunStore, type CallRecord } from '@keeco/agent-runtime';
+import {
+  executionValueDigest,
+  historyContentDigest,
+  SqliteRunStore,
+  type CallRecord
+} from '@keeco/agent-runtime';
 import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import {
   createMemorySessionCore,
@@ -14,13 +19,18 @@ import {
   InMemorySessionAdmission,
   SessionService,
   SessionGoalContinuation,
+  type CreateGoalInput,
   type SessionDelegationRecord,
   type SessionAdmissionRunPort,
   openSqliteSessionStore
 } from '@keeco/session';
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
-import { createGoalCompletionPreflight } from '../packages/execution-plane/src/goal-completion-preflight.js';
+import {
+  createGoalCompletionPreflight,
+  goalAttachmentFacts,
+  goalCompletionScope
+} from '../packages/execution-plane/src/goal-completion-preflight.js';
 import { goalCompletionEvidence } from '../packages/plugins/src/modules/sessions/goal-completion-evidence.js';
 import { localSessionAdmission } from './helpers/local-stores.js';
 
@@ -75,6 +85,59 @@ it('keeps an unavailable Git preview as observation without rejecting valid stag
   ).resolves.toEqual([expect.objectContaining({ tool: 'git.review' })]);
 });
 
+it('keeps a subtask or consultation report as observation, never as verification', async () => {
+  const report = (purpose?: 'observation') => ({
+    objective: 'Write the report',
+    summary: 'Wrote and reviewed the report',
+    criteria: [
+      { requirement: 'Figures agree', callIds: ['review'], ...(purpose ? { purpose } : {}) }
+    ]
+  });
+  for (const tool of [
+    'session.delegations',
+    'session.member.result',
+    'catalog.result',
+    'agent.executePlan'
+  ]) {
+    const read = async () => ({
+      callId: 'review',
+      tool,
+      arguments: null,
+      result: {
+        encoding: 'stored-json' as const,
+        content: JSON.stringify(
+          tool === 'agent.executePlan'
+            ? {
+                status: 'succeeded',
+                nodes: [{ operation: 'session.member.result' }],
+                result: 'No issues'
+              }
+            : { delegations: [{ state: 'settled', result: 'No issues' }] }
+        )
+      }
+    });
+    await expect(goalCompletionEvidence(report(), read)).rejects.toThrow('purpose=observation');
+    await expect(goalCompletionEvidence(report('observation'), read)).resolves.toMatchObject([
+      { tool, purpose: 'observation' }
+    ]);
+  }
+  await expect(
+    goalCompletionEvidence(report(), async (callId) => ({
+      callId,
+      tool: 'agent.executePlan',
+      arguments: null,
+      result: {
+        encoding: 'stored-json',
+        content: JSON.stringify({
+          status: 'succeeded',
+          nodes: [{ operation: 'session.resource.read' }],
+          result: { text: 'ok' }
+        })
+      }
+    }))
+  ).resolves.toMatchObject([{ tool: 'agent.executePlan' }]);
+});
+
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
@@ -91,7 +154,10 @@ const idle: SessionAdmissionRunPort = {
   inputRun: async () => null,
   sessionHasLiveRuns: async () => false
 };
-async function fixture(sqlite = false) {
+async function fixture(
+  sqlite = false,
+  request: Partial<Pick<CreateGoalInput, 'objective' | 'acceptance' | 'execution'>> = {}
+) {
   const core = createMemorySessionCore();
   let db: SqliteDatabase | undefined;
   let path = '';
@@ -131,7 +197,7 @@ async function fixture(sqlite = false) {
   const source = await service.submit(scope, actor, {
     submissionToken: draft.submissionToken,
     kind: 'context',
-    text: '实现并验证目标'
+    text: request.objective ?? '实现并验证目标'
   });
   if (!source.ok) throw Error(source.message);
   const sessionId = source.sessionId;
@@ -142,7 +208,8 @@ async function fixture(sqlite = false) {
     now: new Date(),
     nextWake: new Date(),
     stopEpoch: 0,
-    quota: { maxWakes: 1 }
+    quota: { maxWakes: 1 },
+    ...request
   });
   expect((await engine.wakeDue())[0]?.outcome).toBe('woken');
   const input = (await admission.listInputs(scope, sessionId)).at(-1)!;
@@ -227,10 +294,90 @@ async function fixture(sqlite = false) {
 }
 
 it.each([
+  'accept',
+  'revise',
+  'partial',
+  'mismatched',
+  'absent',
+  'extra',
+  'duplicate choice',
+  'duplicate reason',
+  'truncated',
+  'tool-call'
+] as const)(
+  'requires an independent acceptance receipt for this exact finish (%s)',
+  async (mode) => {
+    const f = await fixture(true, {
+      acceptance: { purpose: 'verification', attachments: [], semanticReview: true }
+    });
+    const review = { decisionId: newEntityId(), modelCallId: 'dsh:session:review:11' };
+    const malformed: Partial<Record<typeof mode, string>> = {
+      partial: '{"choice":"accept"',
+      'duplicate choice': '{"choice":"revise","choi\\u0063e":"accept","reason":"checked"}',
+      'duplicate reason': '{"choice":"accept","reason":"revise","reason":"checked"}'
+    };
+    const finish = f.run.nativeCalls![1]!;
+    const { value } = finish.receipt!.result as {
+      value: { goalCompletion: Record<string, unknown> };
+    };
+    value.goalCompletion.review = review;
+    value.goalCompletion.reviewDigest = executionValueDigest({
+      ...review,
+      runId: f.run.runId,
+      callId: finish.callId,
+      summary: mode === 'mismatched' ? 'different' : '完成',
+      report: f.report,
+      evidence: f.evidence
+    });
+    await f.reconcile(
+      mode === 'absent'
+        ? f.run
+        : {
+            ...f.run,
+            nativeCalls: [
+              ...f.run.nativeCalls!,
+              {
+                runId: f.run.runId,
+                attemptId: 'review',
+                callId: review.modelCallId,
+                providerOrTool: 'fixture',
+                kind: 'model',
+                dispatchState: 'completed',
+                requestPurpose: 'tool-review',
+                receipt: {
+                  outcome: 'succeeded',
+                  result: {
+                    finish: { kind: mode === 'truncated' ? 'max-tokens' : 'stop' },
+                    toolCalls:
+                      mode === 'tool-call'
+                        ? [{ id: 'late', name: 'unexpected', arguments: '{}' }]
+                        : [],
+                    text:
+                      malformed[mode] ??
+                      JSON.stringify({
+                        choice: mode === 'revise' ? 'revise' : 'accept',
+                        ...(mode === 'extra' ? { approval: true } : {}),
+                        reason: 'Checked "A: page 2" and "B: page 2".'
+                      })
+                  }
+                }
+              }
+            ]
+          }
+    );
+    const updated = await f.store.getGoal(f.scope, f.sessionId, f.goal.id);
+    if (mode === 'accept')
+      expect(updated?.completion).toMatchObject({ reviewDecisionId: review.decisionId });
+    else expect(updated?.completion).toBeNull();
+  }
+);
+
+it.each([
   'matching',
   'different event',
   'different arguments',
   'missing receipt',
+  'not read back',
   'authority changed before write',
   'authority changed after write',
   'authority changed before admission'
@@ -316,8 +463,8 @@ it.each([
     receipt: {
       outcome: 'succeeded' as const,
       result: {
+        verification: { outcome: mode === 'not read back' ? 'unknown' : 'verified' },
         value: {
-          synchronization: 'complete',
           event: {
             id: mode === 'different event' ? peerId : eventId,
             sourceId,
@@ -718,6 +865,20 @@ it.each(['not a command result', 'null', '{}'])(
   }
 );
 
+it('takes a write that was not proven as an observation, never as proof', async () => {
+  const f = await fixture();
+  const read = async () => ({
+    callId: 'check',
+    tool: 'agenda.events.update',
+    arguments: null,
+    unproven: true as const,
+    result: { content: '{"event":{}}', encoding: 'stored-json' as const }
+  });
+  await expect(goalCompletionEvidence(f.report, read)).rejects.toThrow(
+    'goal_completion_evidence_failed'
+  );
+});
+
 it('accepts a reproduced failure as observation while requiring a separate passing verification', async () => {
   const f = await fixture();
   const report = {
@@ -872,6 +1033,296 @@ it.each(['valid', 'missing-purpose', 'changed-purpose', 'changed-receipt', 'fail
     }
   }
 );
+
+it.each(['missing', 'partial', 'stale', 'observation', 'complete'])(
+  'checks both selected versions at preflight and settlement (%s)',
+  async (mode) => {
+    const a = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'a'.repeat(64) };
+    const b = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'b'.repeat(64) };
+    const f = await fixture(mode === 'complete', {
+      objective: '逐页比对两份 PDF',
+      execution: { connectors: [], attachmentVersionIds: [a.attachmentId, b.attachmentId] }
+    });
+    const context: import('@keeco/agent-runtime').RunSessionContext = {
+      sessionId: f.sessionId,
+      policyRevision: 1,
+      digest: 'snapshot',
+      sourceInputSeq: f.input.inputSeq,
+      answeringInputSeq: f.input.inputSeq,
+      goalContinuation: { goalId: f.goal.id, wake: 1 },
+      sections: [a, b].map(({ attachmentId, contentDigest }) => ({
+        role: 'input',
+        inputId: f.input.id,
+        text: '',
+        contentParts: [
+          {
+            type: 'file',
+            source: {
+              kind: 'attachment',
+              attachmentId,
+              digest: contentDigest,
+              mediaType: 'application/pdf'
+            }
+          }
+        ]
+      }))
+    };
+    const validate = createGoalCompletionPreflight({ admission: f.admission, goals: f.store });
+    f.report.criteria = [];
+    f.evidence.length = 0;
+    const calls = [a, b].slice(0, mode === 'missing' ? 1 : 2).map((item, index) => {
+      const wholeAttachment =
+        index && mode === 'stale' ? { ...b, contentDigest: a.contentDigest } : item;
+      const value = {
+        ...wholeAttachment,
+        coverage: index && mode === 'partial' ? 'partial' : 'complete',
+        pageCount: 2,
+        pages: index && mode === 'partial' ? [{ page: 1 }] : [{ page: 1 }, { page: 2 }]
+      };
+      const callId = 'tool:read' + index;
+      const tool = 'session.attachment.read';
+      const purpose = mode === 'observation' ? { purpose: 'observation' as const } : {};
+      f.report.criteria.push({
+        requirement: '逐页核对',
+        callIds: [callId],
+        ...purpose,
+        ...(index && mode === 'partial' ? {} : { wholeAttachment })
+      });
+      f.evidence.push({
+        callId,
+        tool,
+        resultDigest: historyContentDigest(JSON.stringify(value)),
+        ...purpose
+      });
+      return {
+        ...f.run.nativeCalls![0]!,
+        callId,
+        providerOrTool: tool,
+        receipt: { outcome: 'succeeded' as const, result: { value } }
+      };
+    });
+    const check = validate(
+      {
+        id: f.run.runId,
+        tenantId: f.scope.tenantId,
+        input: { sessionContext: context }
+      } as import('@keeco/agent-runtime').RunRecord,
+      f.report
+    );
+    if (mode === 'complete') await expect(check).resolves.toMatchObject({ attachments: [a, b] });
+    else await expect(check).rejects.toThrow('goal_attachment_coverage_incomplete');
+    await f.reconcile({
+      ...f.run,
+      ...goalAttachmentFacts(context),
+      nativeCalls: [...calls, f.run.nativeCalls![1]!]
+    });
+    expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))?.status === 'complete').toBe(
+      mode === 'complete'
+    );
+  }
+);
+
+it.each([
+  ['Read the entire A.pdf and page 3 of B.pdf.', [3]],
+  ['Compare the entire A.pdf with page 3 of B.pdf.', [3]],
+  ['Compare every page of A.pdf with page 3 of B.pdf.', [3], 'all'],
+  ['Review every page of A.pdf. B.pdf is just context.', undefined, 'all'],
+  ['通读 A 和 B 的第 2 至 4 页', [2, 3, 4]],
+  ['Read the entire document A and the first 2 pages of B.', [1, 2]],
+  ['Read A.pdf in full. B.pdf is for reference only.', undefined],
+  ['阅读 A 全文并给出 B 的摘要。', undefined],
+  ['Read A.pdf in full and summarize B.pdf.', undefined]
+] as const)(
+  'binds each named input to its own range, independent of review (%s)',
+  async (objective, pages, firstPages?: 'all') => {
+    const a = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'a'.repeat(64) };
+    const b = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'b'.repeat(64) };
+    const f = await fixture(false, {
+      objective,
+      acceptance: { semanticReview: true },
+      execution: { connectors: [], attachmentVersionIds: [b.attachmentId, a.attachmentId] }
+    });
+    const { goalAttachmentVersions } = goalAttachmentFacts({
+      sessionId: f.sessionId,
+      policyRevision: 1,
+      sourceInputSeq: 1,
+      digest: 'snapshot',
+      goalContinuation: { goalId: f.goal.id, wake: 1 },
+      sections: [
+        {
+          role: 'input',
+          inputId: f.input.id,
+          text: '',
+          contentParts: [
+            {
+              type: 'file',
+              name: 'A.pdf',
+              source: {
+                kind: 'attachment',
+                attachmentId: a.attachmentId,
+                digest: a.contentDigest,
+                mediaType: 'application/pdf'
+              }
+            },
+            {
+              type: 'text',
+              text: '',
+              source: {
+                kind: 'attachment',
+                name: 'B.pdf',
+                attachmentId: b.attachmentId,
+                digest: b.contentDigest,
+                mediaType: 'application/pdf'
+              }
+            }
+          ]
+        }
+      ]
+    });
+    const check = () => goalCompletionScope(f.goal, f.report, goalAttachmentVersions);
+    expect(check).toThrow('goal_attachment_coverage_incomplete');
+    f.report.criteria[0]!.wholeAttachment = a;
+    const first = firstPages ? { ...a, pages: firstPages } : a;
+    expect(check()).toEqual({
+      purpose: 'verification',
+      semanticReview: true,
+      attachments: pages ? [first, { ...b, pages }] : [first]
+    });
+  }
+);
+
+it('distinguishes explicitly reference-only files from an omitted scope on both stored and older goals', async () => {
+  const a = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'a'.repeat(64) };
+  const b = { attachmentId: newEntityId(), contentDigest: 'sha256:' + 'b'.repeat(64) };
+  const f = await fixture(false, {
+    objective: 'Compare all pages, do not send the result.',
+    acceptance: { semanticReview: true },
+    execution: { connectors: [], attachmentVersionIds: [a.attachmentId, b.attachmentId] }
+  });
+  const check = () => goalCompletionScope(f.goal, f.report, [a, b]);
+  expect(check).toThrow('goal_attachment_coverage_incomplete');
+  delete f.goal.authorization!.acceptance;
+  expect(check).toThrow('goal_attachment_coverage_incomplete');
+  f.goal.authorization!.acceptance = { attachments: [], semanticReview: true };
+  expect(check()).toEqual({ purpose: 'verification', attachments: [], semanticReview: true });
+});
+
+it('enforces the selected pages and leaves reference files outside the required scope', async () => {
+  const attachmentId = newEntityId(),
+    other = newEntityId();
+  const contentDigest = 'sha256:' + 'c'.repeat(64);
+  const acceptance = {
+    purpose: 'verification' as const,
+    attachments: [{ attachmentId, contentDigest, pages: [2] }]
+  };
+  const execution = { connectors: [], attachmentVersionIds: [attachmentId, other] };
+  const f = await fixture(false, {
+    objective: 'Review page 2. The second file is for reference only.',
+    acceptance,
+    execution
+  });
+  const validate = createGoalCompletionPreflight({ admission: f.admission, goals: f.store });
+  const scope = await validate(
+    {
+      id: f.run.runId,
+      tenantId: f.scope.tenantId,
+      input: { sessionContext: { sessionId: f.sessionId, answeringInputSeq: f.input.inputSeq } }
+    } as import('@keeco/agent-runtime').RunRecord,
+    f.report
+  );
+  const check = (page: number, id = attachmentId, digest = contentDigest) =>
+    goalCompletionEvidence(
+      f.report,
+      async (callId) => ({
+        callId,
+        tool: 'session.attachment.read',
+        arguments: null,
+        result: {
+          encoding: 'stored-json',
+          content: JSON.stringify({
+            attachmentId: id,
+            contentDigest: digest,
+            pageCount: 2,
+            pages: [{ page }]
+          })
+        }
+      }),
+      undefined,
+      undefined,
+      scope
+    );
+  await expect(check(1)).rejects.toThrow('missing pages 2');
+  await expect(check(2, other)).rejects.toThrow('goal_attachment_coverage_incomplete');
+  await expect(check(2, attachmentId, 'sha256:' + 'd'.repeat(64))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  await expect(check(2)).resolves.toHaveLength(1);
+  await expect(
+    f.engine.createGoal(f.scope, f.sessionId, {
+      actor: f.actor,
+      goalId: newEntityId(),
+      objective: 'Read',
+      now: new Date(),
+      stopEpoch: 0,
+      execution: { connectors: [], attachmentVersionIds: [other] },
+      acceptance
+    })
+  ).rejects.toMatchObject({ code: 'goal_authorization_required' });
+});
+
+it.each([true, false])(
+  'settles observations alone only for observational goals (%s)',
+  async (observe) => {
+    const f = await fixture(false, {
+      objective: observe ? 'Only record the previous failure' : 'Verify the repair'
+    });
+    f.report.criteria[0]!.purpose = 'observation';
+    f.evidence[0]!.purpose = 'observation';
+    await f.reconcile();
+    expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))?.status === 'complete').toBe(
+      observe
+    );
+  }
+);
+
+it('combines long page sets across criteria without concealing gaps, mixed purposes or inconsistent counts', async () => {
+  const wholeAttachment = {
+    attachmentId: newEntityId(),
+    contentDigest: 'sha256:' + 'a'.repeat(64)
+  };
+  const ids = Array.from({ length: 21 }, (_, i) => String(i));
+  const report = sessionGoalCompletionReportSchema.parse({
+    objective: 'Read every page',
+    summary: 'Read',
+    criteria: [ids.slice(0, 20), ids.slice(20)].map((callIds) => ({
+      requirement: 'Review pages',
+      wholeAttachment,
+      callIds
+    }))
+  });
+  const check = (last = 81, count = 81) =>
+    goalCompletionEvidence(report, async (callId) => ({
+      callId,
+      tool: 'session.attachment.read',
+      arguments: null,
+      result: {
+        encoding: 'stored-json',
+        content: JSON.stringify({
+          ...wholeAttachment,
+          pageCount: callId === '20' ? count : 81,
+          pages:
+            callId === '20'
+              ? [{ page: last }]
+              : Array.from({ length: 4 }, (_, i) => ({ page: 4 * Number(callId) + i + 1 }))
+        })
+      }
+    }));
+  await expect(check()).resolves.toHaveLength(21);
+  await expect(check(80)).rejects.toThrow('missing pages 81');
+  await expect(check(81, 82)).rejects.toThrow('goal_attachment_page_count_changed');
+  report.criteria[1]!.purpose = 'observation';
+  await expect(check()).rejects.toThrow('goal_attachment_coverage_incomplete');
+});
 
 it('requires cited reads of the same attachment version to cover every page of a whole-file claim', async () => {
   const contentDigest = 'sha256:' + 'f'.repeat(64);

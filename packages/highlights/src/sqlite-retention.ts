@@ -1,4 +1,4 @@
-import type { SessionSqliteDatabase } from '@keeco/session';
+import type { SqliteDatabase } from '@keeco/storage';
 import {
   memoryWithdrawalRule,
   withdrawnHighlightContent,
@@ -128,11 +128,11 @@ const memoryRetentionMigration = [
   }
 ];
 
-const initialized = new WeakSet<Pick<SessionSqliteDatabase, 'query' | 'migrate'>>();
+const initialized = new WeakSet<Pick<SqliteDatabase, 'query' | 'migrate'>>();
 
 /** Both domains are optional. The second one to initialize installs the transactional projection. */
 export async function enableMemoryHighlightRetention(
-  db: Pick<SessionSqliteDatabase, 'query' | 'migrate'>
+  db: Pick<SqliteDatabase, 'query' | 'migrate'>
 ) {
   if (initialized.has(db)) return;
   const { rows } =

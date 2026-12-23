@@ -5,7 +5,7 @@ import {
   type CoreMemoryPort,
   type ResourceMemoryRequest,
   type MemoryScopeAccess
-} from '@keeco/plugins/memory/portable';
+} from '@keeco/memory/portable';
 import type { CapabilityPermissions } from './capability-permissions-core.js';
 import type { ScopedMemoryActor } from './scoped-memory-authority.js';
 import type { SqlProjects, SessionStore } from '@keeco/session/portable';
@@ -181,7 +181,7 @@ export async function openLocalMemoryOwner(options: {
         user: { id: request.userId, tenantId: request.tenantId }
       };
       resourceRequests.set(source, { request, inspection, write });
-      const scopes = await core.scopes(source);
+      const scopes = await core.scopeAccess(source);
       return { actor: source, scopes, privateTask: scopes.some((s) => s.kind === 'personal') };
     },
     write: (_request, _target, _commandId, write) => write(async () => {})

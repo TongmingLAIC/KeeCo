@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { toBundlePackageSupply } from '@keeco/imports';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins/composition';
@@ -50,6 +51,7 @@ it
         '0130_plugin_installation_dependency_lock',
         '0146_dsh_harness_foundation',
         '0191_plugin_trust_and_effective_versions',
+        '0412_plugin_partial_activation',
         '0880_standard_plugin_columns',
         '1113_plugin_lifecycle_audit_target'
       ])
@@ -209,7 +211,7 @@ it
       );
       const replica = webAccountPluginInstallation(
         pool,
-        feishu.supply.digest,
+        host,
         () => true,
         '@keeco/plugins/' + application,
         application
@@ -250,11 +252,44 @@ it
       );
       await expect(pin()).rejects.toThrow('plugin_unavailable');
       await other();
-      await enterpriseService.enable(first, stoppedFeishu.id, stoppedFeishu.controlVersion);
+      const current = await enterpriseService.enable(
+        first,
+        stoppedFeishu.id,
+        stoppedFeishu.controlVersion
+      );
       await expect(pin()).rejects.toThrow('plugin_unavailable');
-      await (
-        await replica(first.tenantId)
-      )();
+      const previous = await replica(first.tenantId);
+      await previous();
+      if (application === 'feishu') {
+        const release = toBundlePackageSupply(
+          feishu.supply.files.map((file) =>
+            file.path === 'package.json'
+              ? { ...file, content: Buffer.concat([file.content, Buffer.from('\n')]) }
+              : file
+          )
+        );
+        const next = await enterpriseService.importPackage(
+          first,
+          release,
+          'update',
+          feishu.supply.digest,
+          undefined,
+          { channel: 'local' }
+        );
+        expect(next.digest).not.toBe(feishu.supply.digest);
+        const upgraded = await enterpriseService.upgrade(
+          first,
+          current.id,
+          current.controlVersion,
+          next.packageId
+        );
+        await expect(replica(first.tenantId)).rejects.toThrow('plugin_unavailable');
+        await enterpriseService.enable(first, current.id, upgraded.controlVersion, next.digest);
+        await expect(previous()).rejects.toThrow('plugin_unavailable');
+        await (
+          await replica(first.tenantId)
+        )();
+      }
     } finally {
       await composition.dispose();
       if (

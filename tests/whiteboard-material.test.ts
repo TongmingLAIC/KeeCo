@@ -5,7 +5,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { newEntityId } from '@keeco/ids';
 import { bounds, objectBody } from '@keeco/plugins/whiteboard';
 import { renderWhiteboardPng } from '@keeco/plugins/whiteboard/host/render';
-import { parseWhiteboardPublication } from '../apps/api/src/local-whiteboard-material.js';
+import { parseWhiteboardPublication } from '../packages/plugins/src/modules/whiteboard/host/material.js';
 
 it('renders the original whitelisted shapes and rejects external images and excessive dimensions', async () => {
   const objects = ['text', 'stroke', 'rect', 'ellipse', 'diamond', 'arrow', 'sticky', 'frame'].map(

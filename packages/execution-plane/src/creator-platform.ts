@@ -1,4 +1,9 @@
-import { createCreatorAgentDomain, type CreatorAgentDomainOptions } from '@keeco/agent-creator';
+import type { ResearchTools } from '@keeco/plugins/composition/bindings/research.provider';
+import researchProviderEntries, {
+  type ResearchProvider
+} from '@keeco/plugins/composition/bindings/research.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import type { CreatorDomainHost } from '@keeco/plugins/composition/libraries/authoring/domains';
 import { modelDispatchDigest } from '@keeco/agent-runtime';
 import { researchCapabilities } from '@keeco/contracts';
 import {
@@ -30,17 +35,15 @@ import {
   CandidatePluginResolutionService,
   NativeAgentBuildService,
   SqlAgentPlatformStore
-} from '@keeco/plugins/agents';
-import { creatorModelPins } from '@keeco/plugins/authoring';
-import { createCreatorOptimization } from '@keeco/plugins/authoring/host/optimization';
-import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
-import { pgSessionStore, PgSessionDelegationStore } from '@keeco/plugins/sessions';
+} from '@keeco/agent-platform';
+import { creatorModelPins } from '@keeco/plugins/composition/libraries/authoring/creator';
+import { createCreatorOptimization } from '@keeco/plugins/composition/libraries/authoring/optimization-host';
+import { pgSessionStore, PgSessionDelegationStore } from '@keeco/session';
 import {
   SqlSkillPublicationStore,
   SkillPublicationService,
   type SkillService
-} from '@keeco/plugins/skills';
-import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
+} from '@keeco/skills';
 import type { Pool } from 'pg';
 import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { z } from 'zod';
@@ -56,13 +59,18 @@ import {
   SqlCreatorTestLedger,
   type CreatorCandidateTestOptions
 } from './creator-candidate-tests.js';
-import type { CreatorCodeArchive } from './creator-code.js';
+import { boundCreatorDomain, type CreatorCodeArchive } from './creator-code.js';
 import { createCreatorAgentOriginReader, creatorInputCreationContext } from './creator-creation.js';
 import { creatorResearchEvidence } from './creator-research-evidence.js';
 import { modelOriginForActor } from './goal-model-budget.js';
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
+const researchProvider = optionalProvider<ResearchProvider>(
+  researchProviderEntries,
+  'research.provider'
+);
+const researchToolDefinitions = researchProvider?.definitions ?? [];
 
 /** Candidate inference identity, separate from a deployable Agent model publication. */
 export interface CreatorTestModel {
@@ -87,10 +95,10 @@ export interface CreatorAdditionalTestModels {
 }
 
 export interface CreatorHostStorage {
-  sessions: import('@keeco/plugins/sessions').SessionStore;
-  agents: import('@keeco/plugins/agents').AgentPlatformStore;
+  sessions: import('@keeco/session/portable').SessionStore;
+  agents: import('@keeco/agent-platform').AgentPlatformStore;
   models: import('@keeco/model-gateway').ModelPublicationRevisionStore;
-  skills: import('@keeco/plugins/skills').SkillPublicationStore;
+  skills: import('@keeco/skills').SkillPublicationStore;
   jobs: import('@keeco/creator-runtime').CreatorStore;
   tests: import('./creator-candidate-tests.js').CreatorTestLedger;
   canAuthor(actor: { tenantId: string; userId: string }): Promise<boolean>;
@@ -128,10 +136,7 @@ export function createPersonalCreatorServices(options: {
   execution?: AuthoringExecutionPort;
   sandbox?: import('./harness/workflow-runtime.js').SandboxLaneResolver;
   graphDriver?: import('./creator-candidate-tests.js').CreatorCandidateTestOptions['graphDriver'];
-  resolvePluginExecution?: (
-    actor: CreatorActor,
-    content: import('@keeco/agent-creator').CreatorAgentContent
-  ) => Promise<import('@keeco/contracts').AuthoringExecution | undefined>;
+  resolvePluginExecution?: CreatorDomainHost['resolvePluginExecution'];
   optimizers?: OptimizationRegistry;
   evaluation?: EvaluationPort;
 }) {
@@ -396,7 +401,8 @@ export function createPersonalCreatorServices(options: {
       researchCapabilities(input.research).includes(tool.id)
     );
     const observedUrls: string[] = [];
-    if (tools.length && !options.research) throw new CreatorError('creator_research_unavailable');
+    if (researchCapabilities(input.research).length && (!researchProvider || !options.research))
+      throw new CreatorError('creator_research_unavailable');
     for (let round = 0; round < 12; round++) {
       input.signal.throwIfAborted();
       await input.onActivity?.(`模型第 ${round + 1} 轮`);
@@ -536,15 +542,24 @@ export function createPersonalCreatorServices(options: {
       return skill.createdBy === actor.userId && skill.status === 'active';
     })
   });
-  const agentOptions: CreatorAgentDomainOptions = {
+  const domainHost: CreatorDomainHost = {
     creationOrigin: createCreatorAgentOriginReader(
       storage.jobs,
       authorize,
       options.derivation?.principalOf
     ),
-    ...(options.execution?.pin
-      ? { pinExecution: options.execution.pin.bind(options.execution) }
+    ...(options.execution ? { execution: options.execution } : {}),
+    ...(options.research ? { research: options.research } : {}),
+    ...(options.resolvePluginExecution
+      ? { resolvePluginExecution: options.resolvePluginExecution }
       : {}),
+    agentModel,
+    selectedModel,
+    skills,
+    publications,
+    readSkill,
+    resolveModel: (actor, digest) => models.resolve(actor, digest),
+    sandbox: (requirements) => graphRuntimeRequirements(requirements, options.sandbox),
     agents,
     lifecycle,
     authorize,
@@ -554,104 +569,7 @@ export function createPersonalCreatorServices(options: {
       assertExecutableGraphPlan(plan);
       graphRuntimeRequirements(plan.definition.executionRequirements, options.sandbox);
     }),
-    plugins: new CandidatePluginResolutionService(agentsStore),
-    resources: {
-      async resolve(actor, content) {
-        if (
-          content.research &&
-          (!options.research ||
-            (content.research.sources.length && !options.research.availability().webFetch) ||
-            (content.research.htmlReports && !options.research.availability().htmlReports))
-        )
-          throw new CreatorError('creator_research_unavailable');
-        if (content.authoringExecution) {
-          if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
-          await options.execution.validate(actor, content.authoringExecution);
-        }
-        // Only expose capabilities with an implemented isolated test lane.
-        if (
-          (content.pluginSelections.length && !options.resolvePluginExecution) ||
-          content.workflowId
-        )
-          throw new CreatorError(
-            'creator_resource_test_executor_required',
-            '所选资源没有可用的测试执行器，已保留草稿。'
-          );
-        if (content.sandbox)
-          graphRuntimeRequirements(
-            {
-              sandbox: true,
-              networkPolicy: content.research?.sources.length ? 'declared' : 'denied'
-            },
-            options.sandbox
-          );
-        const execution = content.pluginSelections.length
-          ? await options.resolvePluginExecution!(actor, content)
-          : content.authoringExecution;
-        if (execution) {
-          if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
-          await options.execution.validate(actor, execution);
-        }
-        const model = await agentModel(actor, content.modelId);
-        return {
-          ...(execution ? { execution } : {}),
-          ...(model ? { model } : {}),
-          plugins: [],
-          skills: await Promise.all(
-            content.existingSkillIds.map(async (id) => {
-              const skill = await skills.getSkill(actor.tenantId, { id });
-              if (skill.status !== 'active' || !skill.latestRevisionId)
-                throw new CreatorError('creator_skill_unavailable');
-              const pin = await publications.capture(actor.tenantId, skill.latestRevisionId);
-              await readSkill(actor, pin.revisionDigest);
-              return { id, revisionId: pin.revisionId, revisionDigest: pin.revisionDigest };
-            })
-          )
-        };
-      },
-      async validate(actor, resources, content) {
-        if (content.authoringExecution) {
-          if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
-          await options.execution.validate(actor, content.authoringExecution);
-        }
-        if (resources.execution) {
-          if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
-          await options.execution.validate(actor, resources.execution);
-        }
-        if (content.sandbox) graphRuntimeRequirements({ sandbox: true }, options.sandbox);
-        await authorize(actor);
-        if (resources.model) await models.resolve(actor, resources.model.revisionDigest);
-        for (const skill of resources.skills) await readSkill(actor, skill.revisionDigest);
-        if (resources.plugins.length)
-          throw new CreatorError('creator_resource_test_executor_required');
-      }
-    },
-    async verifySkillPublication(actor, artifact) {
-      const pin = await publications.resolve(actor.tenantId, artifact.publication!.digest);
-      if (
-        pin.skillId !== artifact.draft.entityId ||
-        pin.revisionId !== artifact.publication!.revisionId ||
-        (await readSkill(actor, pin.revisionDigest)) !== artifact.candidate?.snapshot['instruction']
-      )
-        throw new CreatorError('creator_dependency_mapping_invalid');
-    }
-  };
-  const skillOptions: CreatorSkillDomainOptions = {
-    ...(options.execution?.pin
-      ? { pinExecution: options.execution.pin.bind(options.execution) }
-      : {}),
-    skills,
-    publications,
-    authorize,
-    model: selectedModel,
-    ...(options.execution
-      ? { validateExecution: (actor, policy) => options.execution!.validate(actor, policy) }
-      : {}),
-    test
-  };
-  const domains = {
-    agent: createCreatorAgentDomain(agentOptions),
-    skill: createCreatorSkillDomain(skillOptions)
+    plugins: new CandidatePluginResolutionService(agentsStore)
   };
   const boundDomains = new Map<string, CreatorDomain>();
   if (options.code)
@@ -660,7 +578,7 @@ export function createPersonalCreatorServices(options: {
     store: storage.jobs,
     registry: options.registry,
     authorize,
-    domains,
+    domains: {},
     ...(options.evaluation
       ? {
           evaluation: {
@@ -752,24 +670,16 @@ export function createPersonalCreatorServices(options: {
           })
         }
       : {}),
-    ...(options.code
-      ? {
-          resolveDomain: async (kind, pin) => {
-            if (!pin.code) throw new CreatorError('creator_code_binding_required');
-            const key = creatorDigest({ kind, pin });
-            const existing = boundDomains.get(key);
-            if (existing) return existing;
-            const module = (await options.code!.load(pin)).module;
-            const factory =
-              module[kind === 'agent' ? 'createCreatorAgentDomain' : 'createCreatorSkillDomain'];
-            if (typeof factory !== 'function')
-              throw new CreatorError('creator_code_factory_missing');
-            const domain = factory(kind === 'agent' ? agentOptions : skillOptions) as CreatorDomain;
-            boundDomains.set(key, domain);
-            return domain;
-          }
-        }
-      : {})
+    resolveDomain: async (kind, pin) => {
+      if (options.code && !pin.code) throw new CreatorError('creator_code_binding_required');
+      const key = creatorDigest({ kind, pin });
+      const existing = boundDomains.get(key);
+      if (existing) return existing;
+      const module = options.code ? (await options.code.load(pin)).module : undefined;
+      const domain = boundCreatorDomain(domainHost, kind, pin, module);
+      boundDomains.set(key, domain);
+      return domain;
+    }
   });
   return {
     service,

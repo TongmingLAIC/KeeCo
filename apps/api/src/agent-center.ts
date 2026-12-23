@@ -6,7 +6,7 @@ import {
   type AgentSpec,
   type AgentReleaseRecord,
   type AgentLifecycleService
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 
 /**
  * Legacy agent-center self-service read surface (`/api/self/v1/agent-center/*`)

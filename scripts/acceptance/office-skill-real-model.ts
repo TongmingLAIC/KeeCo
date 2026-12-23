@@ -2,7 +2,7 @@
  * Deterministic checks prove file structure only.
  */
 import { acceptancePath } from './acceptance-location.mjs';
-import '../../packages/office/src/node-platform.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 import { officeCatalogCases, checkCatalogFile, type CatalogCase } from './office-catalog-cases.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,19 +15,20 @@ import { configSchema } from '@keeco/config';
 import type { SqliteDatabase } from '@keeco/storage';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
-import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
-import { openDocument } from '../../packages/office-kernel/src/document.js';
-import { textOccupancy } from '../../packages/office-kernel/src/model.js';
-import { chartData } from '../../packages/office-kernel/src/package-ops.js';
-import { calculateSheetCells } from '../../packages/office/src/xlsx-calculation.js';
-import {
+import { documentReview, presentationTools } from './office-instruments.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
+
+await pluginTool('office.platform');
+const { createNodeHost, openDocument, textOccupancy, templates } = await presentationTools();
+const {
+  chartData,
+  calculateSheetCells,
   docxStructureFailures,
   officeSkillEvaluationTasks,
   pptStructureFailures,
   templatePartFailures,
   xlsxStructureFailures
-} from '../../packages/plugins/src/modules/office/evaluation.js';
-import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
+} = await documentReview();
 
 interface SkillRow {
   id: string;
@@ -94,14 +95,14 @@ const TASKS: Record<string, CatalogCase> = {
     format: 'xlsx' as const,
     minutes: 15,
     prompt:
-      '使用内置模板「月度经营对比表」做一份月报，先 listtemplates 再 create。两个月的营业收入分别为 132000 元和 120000 元，商品成本分别为 72000 元和 66000 元，填在 B4:C5，其余费用本次不填。保留公式和样式，核对毛利分别为 60000 元和 54000 元，毛利差额为 6000 元。inspect 核对，render 检查，再 export。'
+      '使用内置模板「月度经营分析表」做一份月报，先 listtemplates 再 create。本月和上月的产品销售收入分别为 132000 元和 120000 元，材料及商品成本分别为 72000 元和 66000 元，填在“本月实际”和“上月实际”两列对应的明细行，预算、同期和其余项目本次不填。保留公式和样式，核对毛利分别为 60000 元和 54000 元，毛利环比增加 6000 元。inspect 核对，render 检查，再 export。'
   },
   'weekly-template-pptx': {
     skill: 'builtin.office.template-pptx',
     format: 'pptx' as const,
     minutes: 20,
     prompt:
-      '不要提问。用「周例会汇报」内容模板给录音棚预约更新做九页周例会汇报。测试预约在改期失败时丢失原时段，修复方案为确认新时段后再释放旧预约。预约创建、改期、取消、提醒各有 5、4、3、2 项验收，周一通过 4、2、2、1 项，周二通过 5、3、3、2 项。仍有一条改期失败用例未通过。研发周三上午修复，测试组下午重跑全部 14 项，全部通过才在周四上午给一个录音棚开放；未通过时运营继续人工改期。先 listtemplates（kind=template，format=pptx）选择实际修订，再 create。使用 preserveTemplate、startgeneration 与 generatepage 逐页写入：封面标题保留模板名称，副题写“录音棚预约更新”；按顺序写目录、本周结论、已完成事项（周一）、已完成事项（周二）、进展对比、下周分工、待定事项、谢谢。两张“已完成事项”须在大纲中引用同一模板页，分别写周一和周二的数据。替换全部方括号提示；“进展对比”页的图表按上述四个分组依次列出「周一」与「周二」两个系列；“下周分工”页的原生表格填写修复与复测安排。核对实际页数和结果，再 export。'
+      '不要提问。用「周例会汇报」内容模板给录音棚预约更新做九页周例会汇报。测试预约在改期失败时丢失原时段，修复方案为确认新时段后再释放旧预约。预约创建、改期、取消、提醒各有 5、4、3、2 项验收，周一通过 4、2、2、1 项，周二通过 5、3、3、2 项。仍有一条改期失败用例未通过。研发周三上午修复，测试组下午重跑全部 14 项，全部通过才在周四上午给一个录音棚开放；未通过时运营继续人工改期。本周投入：研发 1 人 3 天，测试 2 人各 2 天，运营 1 人 5 天。没有提供的内容写待确认。先 listtemplates（kind=template，format=pptx）选择实际修订，再 create。使用 preserveTemplate、startgeneration 与 generatepage 逐页写入：封面标题保留模板名称，副题或汇报信息写明“录音棚预约更新”；随后按顺序写上周待办完成情况、项目进展总表、重点项目进展：改期修复、重点项目进展：验收复测、关键指标、人力投入情况、下周工作计划、风险与协调事项。两张“重点项目进展”须在大纲中引用同一模板页。替换全部方括号提示；“关键指标”页的趋势图按上述四个分组依次列出「周一」与「周二」两个系列；“下周工作计划”页的原生表格填写修复与复测安排。核对实际页数和结果，再 export。'
   },
   'notice-docx': {
     skill: 'builtin.office.official-doc',
@@ -379,19 +380,13 @@ try {
       commandKey: `isolated-office-skill-${taskId}`
     })
   ).project as { id: string };
-  const scenarioPins = task.scenario
-    ? ((await api('/api/v1/session-scenarios/prepare', { id: task.scenario, revision: 1 }))
-        .skills as { skillId: string; revisionId: string }[])
-    : [];
   const catalog = (await api('/api/v1/skill')).data as SkillRow[];
   const skill = catalog.find((row) => row.key === task.skill && row.latestRevisionId);
   if (!skill?.latestRevisionId) throw new Error(`skill_missing:${task.skill}`);
   report.skillRevisionId = skill.latestRevisionId;
   // The source-led case exercises normal chat discovery without an explicitly attached skill.
   const skillPins =
-    taskId === 'source-led-pptx'
-      ? []
-      : [{ skillId: skill.id, revisionId: skill.latestRevisionId }, ...scenarioPins];
+    taskId === 'source-led-pptx' ? [] : [{ skillId: skill.id, revisionId: skill.latestRevisionId }];
   report.selectedSkills = skillPins.map((pin) => ({
     ...pin,
     key: catalog.find((row) => row.id === pin.skillId)?.key
@@ -712,9 +707,7 @@ try {
           ? 'summary.xlsx'
           : null);
   if (sourceFile) {
-    const source = await readFile(
-      new URL(`../../packages/office-kernel/templates/${sourceFile}`, import.meta.url)
-    );
+    const source = await readFile(new URL(sourceFile, templates));
     const digests = (file: Uint8Array) =>
       Object.fromEntries(
         Object.entries(unzipSync(file)).map(([name, content]) => [
@@ -1025,27 +1018,26 @@ function checkPptx(bytes: Buffer): string[] {
 function checkWeeklyMeetingPptx(bytes: Buffer): string[] {
   const pages = slidePages(bytes);
   const failures = pptStructureFailures({ pages, plannedPages: 9 });
-  // The cover keeps the deck's name and carries the subject as its subtitle; the other
-  // pages keep the template's page titles.
+  // The cover keeps the deck's name; the other pages keep the template's page titles.
   const titles = [
-    '周例会汇报',
-    '目录',
-    '本周结论',
-    '已完成事项（周一）',
-    '已完成事项（周二）',
-    '进展对比',
-    '下周分工',
-    '待定事项',
-    '谢谢'
+    '部门周例会汇报',
+    '上周待办完成情况',
+    '项目进展总表',
+    '重点项目进展：改期修复',
+    '重点项目进展：验收复测',
+    '关键指标',
+    '人力投入情况',
+    '下周工作计划',
+    '风险与协调事项'
   ];
   titles.forEach((title, index) => {
     if (pages[index]?.title !== title) failures.push(`第 ${index + 1} 页标题应为 ${title}`);
   });
   const allText = pages.map((page) => `${page.title}\n${page.body}`).join('\n');
   if (/\[[^\]\n]+\]/.test(allText)) failures.push('仍有未替换的模板提示');
-  if (allText.includes('占位数据')) failures.push('图表说明仍写着占位数据');
   const doc = openDocument(bytes, createNodeHost());
-  const chart = doc.model.slides[5]?.elements.map((e) => chartData(doc.parts, e)).find(Boolean);
+  const trend = doc.model.slides[5]?.elements.find((e) => e.name === '趋势');
+  const chart = trend && chartData(doc.parts, trend);
   if (
     !isDeepStrictEqual(chart?.categories, ['预约创建', '改期', '取消', '提醒']) ||
     !isDeepStrictEqual(chart?.series.find((s) => s.name === '周一')?.values, [4, 2, 2, 1]) ||
@@ -1116,7 +1108,7 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
   ].map((item) =>
     [...item[0].matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((text) => text[1]).join('')
   );
-  const cells = [...sheet.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map((match) => {
+  const cells = [...sheet.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map((match) => {
     const attrs = match[1] ?? '';
     const body = match[2] ?? '';
     const address = attrs.match(/\br="([A-Z]+)(\d+)"/);
@@ -1141,11 +1133,11 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
   });
   const expected = template
     ? [
-        { cell: 'E4', value: 12000 },
-        { cell: 'E5', value: 6000 },
-        { cell: 'B10', value: 60000 },
-        { cell: 'C10', value: 54000 },
-        { cell: 'E10', value: 6000 }
+        { cell: 'B4', value: 132000 },
+        { cell: 'F4', value: 12000 },
+        { cell: 'B12', value: 60000 },
+        { cell: 'E12', value: 54000 },
+        { cell: 'F12', value: 6000 }
       ]
     : [
         { cell: 'B4', value: 75 },
@@ -1163,7 +1155,7 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
   };
   const failures: string[] = [];
   const inputs = template
-    ? { B4: 132000, C4: 120000, B5: 72000, C5: 66000 }
+    ? { B5: 132000, E5: 120000, B9: 72000, E9: 66000 }
     : { B2: 120, B3: 45, B5: 0.1 };
   for (const [address, expectedValue] of Object.entries(inputs)) {
     const saved = cells.find((entry) => entry.cell === address);
@@ -1183,22 +1175,23 @@ function checkXlsx(bytes: Buffer, template = false): string[] {
   if (template) {
     // Shipped results stay empty until the cells they read are filled in.
     const formulas = {
-      E4: 'IF(COUNT(B4:C4)=2,B4-C4,"")',
-      E5: 'IF(COUNT(B5:C5)=2,B5-C5,"")',
-      B10: 'IF(COUNT(B4:B5)=2,B4-B5,"")',
-      C10: 'IF(COUNT(C4:C5)=2,C4-C5,"")',
-      E10: 'IF(COUNT(B10:C10)=2,B10-C10,"")'
+      B4: 'IF(COUNT(B5:B7)=0,"",SUM(B5:B7))',
+      E8: 'IF(COUNT(E9:E11)=0,"",SUM(E9:E11))',
+      B12: 'IF(COUNT(B4,B8)=2,B4-B8,"")',
+      F12: 'IF(COUNT(B12,E12)=2,B12-E12,"")',
+      B22: 'IF(COUNT(B12,B14)=2,B12-B14,"")'
     };
     for (const [address, formula] of Object.entries(formulas))
       if (cells.find((entry) => entry.cell === address)?.formula.replace(/^=/, '') !== formula)
         failures.push(`原模板公式被改写：${address}`);
     const labels = {
-      A1: '月度经营对比表',
-      A3: '经营项目',
-      E3: '本期减上期',
+      A1: '月度经营分析表',
+      B3: '本月实际',
+      E3: '上月实际',
+      F3: '环比增减额',
       A4: '营业收入',
-      A5: '商品成本',
-      A10: '毛利'
+      A12: '毛利',
+      A22: '经营利润'
     };
     for (const [address, value] of Object.entries(labels))
       if (cells.find((entry) => entry.cell === address)?.value !== value)

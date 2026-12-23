@@ -6,9 +6,9 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { watch } from 'chokidar';
-import { ProjectError, type ProjectActor } from '../sessions/index.js';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
-import { gitNullDevice, localGitMetadata } from '../projects/local-git-metadata.js';
+import { ProjectError, type ProjectActor } from '@keeco/session';
+import type { LocalProjectFolders } from '../../libraries/workspace/folders.js';
+import { gitNullDevice, localGitMetadata } from '../../libraries/workspace/local-git-metadata.js';
 
 const execFileAsync = promisify(execFile);
 

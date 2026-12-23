@@ -2,7 +2,7 @@ import { itWithExternalScanner as it } from './helpers/real-external-scanner.js'
 import { AsyncResource } from 'node:async_hooks';
 import { expect, vi } from 'vitest';
 import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
-import * as composition from '@keeco/plugins/composition';
+import * as publication from '@keeco/plugins/composition/bindings/skill.publication';
 import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
@@ -11,14 +11,14 @@ import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 it('refuses original Skill writes when an external install is disabled at the actual import boundary', async () => {
   const w = await externalWorld();
   const outside = new AsyncResource('independent-install-control');
-  let host: composition.SkillInstallationHost | undefined;
+  let host: publication.SkillInstallationHost | undefined;
   try {
     const queued = await w.service.submit(w.actor, w.input('Summarize the supplied text.'));
     await w.service.runOnce();
     const done = await w.service.detail(w.owner, queued.id);
     expect(done.status).toBe('published');
     const source = done.components[0]!;
-    const access = composition.externalSkillPackageAccess(
+    const access = publication.externalSkillPackageAccess(
       w.catalog,
       w.service.source,
       async () => ({ owner: w.owner, scope: w.actor.scope })
@@ -41,13 +41,13 @@ it('refuses original Skill writes when an external install is disabled at the ac
       }
     };
     const installations = await openSqliteAppStoreInstallations(w.db!);
-    const native = new composition.SkillPublicationSource(
+    const native = new publication.SkillPublicationSource(
       w.catalog,
       skills,
       new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!)),
       { authorize: async () => false, owner: async () => null }
     );
-    const external = new composition.ExternalSkillPublicationSource(
+    const external = new publication.ExternalSkillPublicationSource(
       w.catalog,
       w.service.source,
       skills,
@@ -59,7 +59,7 @@ it('refuses original Skill writes when an external install is disabled at the ac
       hostId: principal.deviceId
     };
     const incarnation = newEntityId();
-    host = new composition.SkillInstallationHost(w.catalog, installations, native, {
+    host = new publication.SkillInstallationHost(w.catalog, installations, native, {
       owner: w.owner,
       target,
       tenantId: w.actor.scope.tenantId,
@@ -114,7 +114,7 @@ it.each(['catalog', 'intake'] as const)(
   'consumes retained external skill bytes after scan expiry and publisher shutdown, but honors %s security revocation',
   async (boundary) => {
     const w = await externalWorld();
-    let host: composition.SkillInstallationHost | undefined;
+    let host: publication.SkillInstallationHost | undefined;
     try {
       const queued = await w.service.submit(w.actor, w.input('Keep the installed instruction.'));
       await w.service.runOnce();
@@ -125,7 +125,7 @@ it.each(['catalog', 'intake'] as const)(
         await openSqliteSkillStore(w.db!),
         undefined,
         undefined,
-        composition.externalSkillPackageAccess(w.catalog, w.service.source, async () => ({
+        publication.externalSkillPackageAccess(w.catalog, w.service.source, async () => ({
           owner: w.owner,
           scope: w.actor.scope
         }))
@@ -142,7 +142,7 @@ it.each(['catalog', 'intake'] as const)(
         }
       };
       const installations = await openSqliteAppStoreInstallations(w.db!);
-      const native = new composition.SkillPublicationSource(
+      const native = new publication.SkillPublicationSource(
         w.catalog,
         skills,
         new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!)),
@@ -154,11 +154,11 @@ it.each(['catalog', 'intake'] as const)(
         hostId: principal.deviceId
       };
       const incarnation = newEntityId();
-      host = new composition.SkillInstallationHost(w.catalog, installations, native, {
+      host = new publication.SkillInstallationHost(w.catalog, installations, native, {
         owner: w.owner,
         target,
         tenantId: w.actor.scope.tenantId,
-        externalSource: new composition.ExternalSkillPublicationSource(
+        externalSource: new publication.ExternalSkillPublicationSource(
           w.catalog,
           w.service.source,
           skills,

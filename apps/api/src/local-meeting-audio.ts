@@ -1,37 +1,17 @@
 import { isEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 import {
   authorizeMeeting,
-  type MeetingApplicationGuard,
-  type MeetingActor
-} from '@keeco/plugins/meeting';
+  type MeetingApplicationGuard
+} from '@keeco/plugins/composition/libraries/recordings';
+import { sessionMaterialGuards } from './local-material-access.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import type { DocumentActor, DocumentAttachment } from '@keeco/document';
 
 const deny = () =>
   Object.assign(new Error('会议录音来源或权限已变化，请保留录音并重试。'), { statusCode: 403 });
-export function meetingSessionGuards(
-  actor: MeetingActor,
-  sessionId: string,
-  write: boolean
-): SqliteStatement[] {
-  return [
-    {
-      sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND lifecycle ${write ? "='open'" : "!='tombstoned'"}`,
-      repeatableRead: true,
-      params: [sessionId, actor.tenantId],
-      expectRows: 1
-    },
-    {
-      sql: `SELECT 1 FROM session_memberships WHERE session_id=? AND tenant_id=? AND principal_type='human' AND principal_id=? AND status='active' ${write ? "AND role IN ('owner','editor')" : ''}`,
-      repeatableRead: true,
-      params: [sessionId, actor.tenantId, actor.userId],
-      expectRows: 1
-    }
-  ];
-}
 /** Original artifact publication key records trusted source identity before bytes become available. */
 export function localMeetingAudio(options: {
   db: SqliteDatabase;
@@ -158,7 +138,7 @@ export function localMeetingAudio(options: {
     return ids.length
       ? options.application(owner, 'meeting.read', () =>
           options.db.withCommitGuard(
-            ids.flatMap((id) => meetingSessionGuards(owner, id, false)),
+            ids.flatMap((id) => sessionMaterialGuards(owner, id, false)),
             consume
           )
         )
@@ -199,7 +179,7 @@ export function localMeetingAudio(options: {
     };
     return options.db.withReadConsumerGuard(() =>
       options.db.withCommitGuard(
-        [...guards, ...sessionIds.flatMap((id) => meetingSessionGuards(owner, id, false))],
+        [...guards, ...sessionIds.flatMap((id) => sessionMaterialGuards(owner, id, false))],
         () => (sessionIds.length ? options.application(owner, 'meeting.read', consume) : consume())
       )
     );
@@ -236,7 +216,7 @@ export function localMeetingAudio(options: {
       return options.application(owner, 'meeting.read', () =>
         options.application(owner, 'meeting.capture', () =>
           options.db.withCommitGuard(
-            [...meetingSessionGuards(owner, sessionId, true), capture],
+            [...sessionMaterialGuards(owner, sessionId, true), capture],
             async () => {
               const scoped = new DocumentHostAttachments(options.artifacts, options.meta, {
                 recoveryPolicy: 'retire-on-interruption',

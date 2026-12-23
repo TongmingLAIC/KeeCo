@@ -3,8 +3,27 @@ import type {
   ArtifactReferenceFact,
   ArtifactReferenceIndex,
   ArtifactReferenceRecord,
+  ArtifactReferenceRetainer,
   ArtifactRetainInput
 } from './references.js';
+
+// These persisted references outlive their plugin. A failed lookup must stop collection.
+export function legacyArtifactReferences(engine: StorageEngine): ArtifactReferenceRetainer {
+  return {
+    async retained({ artifactId, digest }) {
+      const revisions = await engine.query(
+        'SELECT 1 FROM office_template_revisions WHERE artifact_id=? OR digest=? LIMIT 1',
+        [artifactId, digest]
+      );
+      if (revisions.rows.length) return true;
+      const brands = await engine.query(
+        'SELECT 1 FROM office_brand_kits WHERE logo_artifact_id=? OR logo_digest=? LIMIT 1',
+        [artifactId, digest]
+      );
+      return brands.rows.length > 0;
+    }
+  };
+}
 
 /**
  * Durable reference declarations; the host supplies the engine.

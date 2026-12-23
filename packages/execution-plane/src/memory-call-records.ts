@@ -2,26 +2,20 @@ import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { MemoryCallRecord } from '@keeco/contracts';
 import { validNativeModelEntry, validModelDispatchInput, type RunLedgerPort } from '@keeco/harness';
-import {
-  projectReferenceAssembly,
-  type AgentReferenceAssembly,
-  type RunStore
-} from '@keeco/agent-runtime/portable';
+import type { RunStore } from '@keeco/agent-runtime/portable';
 import {
   contentVisible,
   SessionItemProjection,
   readingPositionOf,
   type SessionStore,
   type SessionProjectionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
 import {
-  hasSkillContext,
   memoryMaterialDigest,
-  memorySkillContinuity,
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider,
   type ResourceMemoryMaterials
-} from '@keeco/plugins/memory/portable';
+} from '@keeco/memory/portable';
 
 export interface MemoryCallReader {
   read(
@@ -77,10 +71,9 @@ export class MemoryCallService extends Service implements MemoryCallReader {
   async readForRecall(
     actor: { tenantId: string; userId: string },
     sessionId: string,
-    itemId: string,
-    skillEntries: readonly string[]
+    itemId: string
   ) {
-    const { record, assembly, run } = await this.inspect(actor, sessionId, itemId);
+    const { record, run } = await this.inspect(actor, sessionId, itemId);
     const principal = run.input.principal;
     if (
       record.state !== 'entered' ||
@@ -90,15 +83,7 @@ export class MemoryCallService extends Service implements MemoryCallReader {
       principal.subject.id !== actor.userId
     )
       return null;
-    if (!assembly || !hasSkillContext(skillEntries)) return { record, continuity: undefined };
-    try {
-      const scope = { tenantId: run.tenantId, workspaceId: run.workspaceId };
-      projectReferenceAssembly({ runId: run.id, sessionId, scope, principal }, assembly);
-      return { record, continuity: await memorySkillContinuity(skillEntries, assembly.references) };
-    } catch {
-      // An invalid optional reference cannot supply continuity or affect inspection of memory.
-      return { record, continuity: undefined };
-    }
+    return record;
   }
   private async inspect(
     actor: { tenantId: string; userId: string },
@@ -175,7 +160,6 @@ export class MemoryCallService extends Service implements MemoryCallReader {
       throw new MemoryCallError('memory_call_invalid');
     const proofs: ResourceMemoryMaterials[] = [];
     const owner = this.options.memory();
-    let assembly: AgentReferenceAssembly | undefined;
     if (input && entry?.value !== undefined) {
       result.state = input.entry!.phase;
       const evidence = input.request['contextEvidence'];
@@ -185,8 +169,7 @@ export class MemoryCallService extends Service implements MemoryCallReader {
         .map(object)
         .filter((e) => e?.['kind'] === 'keeco.references');
       if (assemblies.length > 1) throw new MemoryCallError('memory_call_invalid');
-      assembly = assemblies[0]?.['value'] as AgentReferenceAssembly | undefined;
-      const references = assembly?.references;
+      const references = object(assemblies[0]?.['value'])?.['references'];
       const entries = (Array.isArray(references) ? references : [])
         .map(object)
         .filter((e) => e?.['id'] === 'keeco.core-memory');
@@ -272,7 +255,7 @@ export class MemoryCallService extends Service implements MemoryCallReader {
     )
       throw new MemoryCallError('memory_call_changed');
     signal.throwIfAborted();
-    return { record: result, assembly, run: first.run };
+    return { record: result, run: first.run };
   }
   private async allowed(
     owner: ResourceMemoryProvider,

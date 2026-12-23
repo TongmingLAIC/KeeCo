@@ -8,7 +8,7 @@ import {
 } from './workflow-executions.js';
 import { SqlWorkflowExecutionStore } from '@keeco/execution-plane';
 import { postgresEngine } from '@keeco/storage';
-import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import type { FastifyInstance } from 'fastify';
 import {
   allowedEnterpriseResources,

@@ -3,37 +3,15 @@ import {
   deleteScopedMemorySchema,
   memoryRecallPreviewSchema,
   memoryScopeRefSchema,
-  saveMemoryDocumentSchema,
-  type DeleteScopedMemory,
-  type MemoryDocumentView,
-  type MemoryScopeRef,
-  type SaveMemoryDocument
+  saveMemoryDocumentSchema
 } from '@keeco/contracts';
 import { RouteError, type HostRoute, type HostRouteInput } from '@keeco/contracts/host-route';
-import type { ContextPolicyService } from '@keeco/harness';
+
 import { CoreMemoryError } from '@keeco/memory/portable';
 import { previewMemoryRecall } from './recall-preview.js';
 
-/** The caller's memory, already bound to the caller's authenticated identity. */
-export interface MemoryRoutePort {
-  scopes(): Promise<unknown>;
-  document(scope: MemoryScopeRef): Promise<MemoryDocumentView>;
-  saveDocument(input: SaveMemoryDocument): Promise<unknown>;
-  forget(input: DeleteScopedMemory): Promise<unknown>;
-  history(scope: MemoryScopeRef): Promise<unknown>;
-  historyIndex(
-    scope: MemoryScopeRef,
-    page: { beforeRevision?: number; limit?: number }
-  ): Promise<unknown>;
-  historyVersion(scope: MemoryScopeRef, revision: number): Promise<unknown>;
-}
-
-export interface MemoryRouteContext {
-  readonly memory: MemoryRoutePort;
-  /** The active selection policy, absent while the host has none. */
-  selection(): Pick<ContextPolicyService, 'select'> | undefined;
-}
-
+import type { MemoryRouteContext } from '../../composition/slots/memory.host.js';
+export type { MemoryRoutePort, MemoryRouteContext } from '../../composition/slots/memory.host.js';
 export const memoryUnavailable = () =>
   new RouteError(503, 'memory_unavailable', '记忆插件已停用或暂不可用。');
 

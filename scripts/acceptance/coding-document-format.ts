@@ -1,5 +1,5 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { CodeSandboxPort } from '@keeco/plugins/project-files';
+import type { createLocalCodeSandbox } from '@keeco/execution-plane';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -101,7 +101,7 @@ console.log('document format checks passed');
 // Run only the new regression file against the original modules. The public PDF
 // case already fails on the baseline and would mask an ineffective new test.
 export async function regressionExposesFailure(
-  sandbox: CodeSandboxPort,
+  sandbox: Pick<ReturnType<typeof createLocalCodeSandbox>, 'run'>,
   directory: string,
   files: Record<string, string>,
   updated: string,

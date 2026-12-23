@@ -91,6 +91,20 @@ it('reads goal usage only after membership checks and reports a failed ledger re
     });
     // No write or reservation is caused by a read failure or refresh.
     expect(await ledger.usage(tenantId, input.bucket)).toEqual({ charged: 40, reserved: 60 });
+    const { submissionToken } = await sessions.createDraft(tenantId, actor);
+    const quota = { maxWakes: 2, modelSpend: { currency: 'USD', maxMicros: 1000 } };
+    const payload = { creationToken: submissionToken, objective: 'Run checks', quota };
+    const created = await app.inject({ method: 'POST', url, payload });
+    expect(created.statusCode, created.body).toBe(201);
+    const { goal: limited } = created.json();
+    expect(limited.quota).toMatchObject(quota);
+    const changed = await app.inject({
+      method: 'POST',
+      url,
+      payload: { ...payload, quota: { maxWakes: 2 } }
+    });
+    expect(changed.statusCode).toBe(409);
+    expect((await store.getGoal(scope, sessionId, limited.id))?.quota).toMatchObject(quota);
   } finally {
     await app.close();
   }

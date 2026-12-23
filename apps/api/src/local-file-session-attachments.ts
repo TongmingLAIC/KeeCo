@@ -3,8 +3,8 @@ import {
   type SqliteApplicationInvocation
 } from '@keeco/execution-plane';
 import type { DocumentAttachments } from '@keeco/document';
-import type { OfficeHost } from '@keeco/plugins/documents';
-import type { SessionRuntimeHost } from '@keeco/plugins/sessions';
+import type { AttachmentReader } from '@keeco/document/portable';
+import type { SessionRuntimeHost } from '@keeco/plugins/composition/libraries/evidence/ports';
 import type { FileAdmission } from '@keeco/files';
 /** Actual Session native consumer; dispatch identity remains the original tool identity. */
 export function createLocalFileSessionAttachmentReader(options: {
@@ -12,7 +12,7 @@ export function createLocalFileSessionAttachmentReader(options: {
   admission(): FileAdmission | undefined;
   attachments: DocumentAttachments;
   documentAccess: import('@keeco/document').DocumentConsumerGuard;
-  office: Pick<OfficeHost, 'understandAttachment' | 'renderAttachmentPages'>;
+  office: AttachmentReader;
 }): NonNullable<SessionRuntimeHost['attachments']> {
   const read = createSessionAttachmentReader(options.attachments, options.office);
   return async (run, input, signal, dispatch) => {

@@ -1,12 +1,12 @@
 import { newEntityId } from '@keeco/ids';
-import type { CuaProvider } from '@keeco/computer-use-cua';
+import type { ComputerDriver } from '@keeco/plugins/composition/libraries/computer-integration';
 import type { InteractionStore, OwnedAttachmentPort } from '@keeco/interaction-runtime';
 import type { FrameHub } from '@keeco/interaction-view';
 
 /** Bounded capture-only previews. No AX refresh, input, or background agent run. */
 export function startComputerFrames(input: {
   store: InteractionStore;
-  provider: CuaProvider;
+  provider: ComputerDriver;
   attachments: OwnedAttachmentPort;
   hub: FrameHub;
   authorize: (subjectId: string, resourceId: string) => Promise<boolean>;

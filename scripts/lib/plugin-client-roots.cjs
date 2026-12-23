@@ -3,8 +3,7 @@ const path = require('node:path');
 
 /** Discover browser owners for both the real repository and isolated audit fixtures. */
 function pluginClientRoots(repositoryRoot) {
-  const builtin = path.join(repositoryRoot, 'packages/plugins/src/modules');
-  if (!fs.existsSync(builtin)) return [];
+  const source = path.join(repositoryRoot, 'packages/plugins/src');
   const roots = [];
   function visit(directory) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -14,7 +13,10 @@ function pluginClientRoots(repositoryRoot) {
       else visit(child);
     }
   }
-  visit(builtin);
+  for (const name of ['modules', 'libraries']) {
+    const tree = path.join(source, name);
+    if (fs.existsSync(tree)) visit(tree);
+  }
   return roots.sort();
 }
 function clientPluginRoots(clientRoot) {

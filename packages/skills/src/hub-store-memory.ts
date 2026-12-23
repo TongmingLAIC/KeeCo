@@ -69,7 +69,8 @@ export class InMemorySkillHubStore implements SkillHubStore {
     sourceKey: string,
     remoteAssetId: string,
     actualVersion: string,
-    archiveDigest: string
+    archiveDigest: string,
+    manifestDigest: string
   ): Promise<HubAcquisitionRecord | null> {
     return (
       this.scoped(tenantId).find(
@@ -78,6 +79,7 @@ export class InMemorySkillHubStore implements SkillHubStore {
           row.remoteAssetId === remoteAssetId &&
           row.actualVersion === actualVersion &&
           row.archiveDigest === archiveDigest &&
+          row.manifestDigest === manifestDigest &&
           row.status === 'installed'
       ) ?? null
     );

@@ -3,31 +3,39 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { format, resolveConfig } from 'prettier';
 import { releasePluginDeclaration } from '@keeco/contracts';
+import { desktopNativePorts } from '@keeco/plugin-metadata/host';
+import { z } from 'zod';
+import { HOSTS, hostRoster } from './check-plugin-platforms.mjs';
 
 const prefix = 'packages/plugins/src/modules/system/';
 const composition = 'packages/plugins/src/composition/';
 
-function desktopProvider(capabilities) {
-  if (
-    capabilities.some(
-      (op) =>
-        op.id === 'local.paths.search' || op.permissions.some((p) => p.resourceType === 'files')
-    )
-  )
-    return 'files';
-  const providers = new Set(
+const desktopBinding = z.discriminatedUnion('mount', [
+  z.strictObject({ mount: z.literal('native'), port: z.enum(desktopNativePorts) }),
+  z.strictObject({ mount: z.literal('file'), resource: z.string().min(1) }),
+  z.strictObject({ mount: z.literal('resource'), resource: z.string().min(1) })
+]);
+
+async function desktopProvider(root, item, capabilities) {
+  const file = resolve(root, dirname(item.packageFile), 'desktop-host.json');
+  const binding = desktopBinding.parse(JSON.parse(await readFile(file, 'utf8')));
+  const resources = new Set(
     capabilities.flatMap((op) => op.permissions.map((p) => p.resourceType))
   );
-  const [provider] = providers;
+  const resource = binding.mount === 'native' ? binding.port : binding.resource;
+  const needsNativePort = desktopNativePorts.some((port) => resources.has(port));
   if (
-    providers.size !== 1 ||
-    !['agenda', 'computer', 'terminal', 'audio', 'notifications'].includes(provider)
+    needsNativePort !== (binding.mount === 'native') ||
+    !resources.has(resource) ||
+    (binding.mount !== 'file' && resources.size !== 1)
   )
-    throw new Error('Unknown desktop system provider: ' + capabilities[0].id);
-  return provider;
+    throw new Error('Desktop host binding does not match permissions: ' + item.name);
+  if (binding.mount === 'native' && !['macos', 'windows'].includes(item.platforms[0]))
+    throw new Error('Unsupported native host platform: ' + item.name);
+  return binding;
 }
 
-export async function writeSystemRegistry(root, shipped, records, checkOnly) {
+export async function writeSystemRegistry(root, shipped, records, checkOnly, hostServices) {
   const deviceOwners = { android: {}, ios: {} };
   const mobile = [],
     desktop = [],
@@ -40,7 +48,11 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly) {
     } = item;
     const path = dirname(packageFile.slice(prefix.length));
     const onPhone = platform === 'ios' || platform === 'android';
-    if (item.mobileEntry !== onPhone) throw new Error('Invalid system plugin runtime: ' + name);
+    if (
+      item.mobileEntry !== onPhone ||
+      (onPhone && existsSync(resolve(root, dirname(packageFile), 'desktop-host.json')))
+    )
+      throw new Error('Invalid system plugin runtime: ' + name);
     const { entries, supply } = records[name];
     const declaration = releasePluginDeclaration(supply);
     const [entry] = entries;
@@ -74,7 +86,7 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly) {
       id: entry.id,
       packageKey: supply.packageKey,
       version: supply.originalVersion,
-      provider: onPhone ? 'device' : desktopProvider(declaration.capabilities)
+      ...(onPhone ? {} : await desktopProvider(root, item, declaration.capabilities))
     };
     (onPhone ? mobile : desktop).push(row);
   }
@@ -90,17 +102,28 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly) {
     await writeFile(target, text);
   }
   const literal = (key, value) => `export const ${key} = ${JSON.stringify(value)} as const;\n`;
-  const profile = (rows) =>
-    rows.map(({ id, packageKey }) => ({ id, name: packageKey, disabled: true }));
+  const profile = (host) => {
+    const ordered = host.key === 'desktop' ? desktop : host.key === 'mobile' ? mobile : [];
+    const roster = hostRoster(shipped, host);
+    const names = [...new Set([...ordered.map(({ name }) => name), ...roster])];
+    if (names.length !== roster.length)
+      throw new Error('System entry outside host roster: ' + host.key);
+    return names.flatMap((name) =>
+      records[name].entries.map(({ id, name: specifier }) => ({
+        id,
+        name: specifier,
+        ...(host.key !== 'web' && hostServices.get(name) !== host.key && { disabled: true })
+      }))
+    );
+  };
 
   // Keep resource providers ahead of file actions in the established desktop activation order.
-  const order = ({ provider, platform }) =>
-    provider !== 'agenda' ? 1 + ['macos', 'windows', 'linux'].indexOf(platform) : 0;
+  const order = ({ mount, platform }) =>
+    mount === 'resource' ? 0 : 1 + ['macos', 'windows', 'linux'].indexOf(platform);
   desktop.sort((a, b) => order(a) - order(b));
   await generate(
     composition + 'system-profiles.generated.ts',
-    literal('mobileSystemProfile', profile(mobile)) +
-      literal('desktopSystemProfile', profile(desktop))
+    HOSTS.map((host) => literal(host.key + 'PluginProfile', profile(host))).join('')
   );
   function factories(rows, factory, suffix) {
     const imports = rows.map(
@@ -112,27 +135,36 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly) {
   }
   await generate(
     'apps/mobile/host/system-factories.generated.ts',
-    factories(mobile, 'createMobilePlugin', '/mobile')
+    factories(
+      [
+        ...mobile,
+        ...shipped
+          .filter(({ mobileEntry, packageFile }) => mobileEntry && !packageFile.startsWith(prefix))
+          .map(({ name }) => ({ name, packageKey: records[name].supply.packageKey }))
+      ],
+      'createMobilePlugin',
+      '/mobile'
+    )
   );
   const desktopBundles = Object.fromEntries(
-    desktop.map((p) => [p.name, p.provider === 'agenda' ? 'every' : 'desktop'])
+    desktop.map((p) => [p.name, p.mount === 'resource' ? 'every' : 'desktop'])
   );
   await generate(
     'apps/api/src/desktop-file-factories.generated.ts',
     factories(
-      desktop.filter((p) => p.provider === 'files'),
+      desktop.filter((p) => p.mount === 'file'),
       'createDesktopPlugin',
       ''
     )
   );
-  const native = desktop.filter((p) => !['agenda', 'files'].includes(p.provider));
-  if (new Set(native.map((p) => p.platform + '/' + p.provider)).size !== native.length)
+  const native = desktop.filter((p) => p.mount === 'native');
+  if (new Set(native.map((p) => p.platform + '/' + p.port)).size !== native.length)
     throw new Error('Duplicate desktop system provider');
   await generate(
     'apps/api/src/desktop-system-factories.generated.ts',
     factories(native, 'createDesktopPlugin', '') +
       literal('desktopSystemBundles', desktopBundles) +
-      literal('desktopProviders', Object.fromEntries(native.map((p) => [p.name, p.provider])))
+      literal('desktopProviders', Object.fromEntries(native.map((p) => [p.name, p.port])))
   );
   const has = (p, file) => existsSync(resolve(root, prefix, p.path, file));
   const contributors = mobile.filter((p) => has(p, 'device.ts'));
@@ -143,8 +175,8 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly) {
   const bindings = contributors.map(({ name }, i) => `${JSON.stringify(name)}: plugin${i}`);
   await generate(
     composition + 'system-device.generated.ts',
-    `import type { DevicePlugin } from '../modules/system-shared/device/index.js';
-     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from '../modules/system-shared/device/index.js';
+    `import type { DevicePlugin } from './device-protocol.js';
+     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from './device-protocol.js';
      ${imports.join('\n')}
      export const systemDevicePlugins: Readonly<Record<string, DevicePlugin>> = {${bindings.join(',')}};`
   );

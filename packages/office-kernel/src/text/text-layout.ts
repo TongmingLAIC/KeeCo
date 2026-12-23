@@ -72,6 +72,23 @@ const metrics = {
   }
 };
 
+// East Asian line breaking: closing marks never start a line, opening marks never end one.
+const NO_LINE_START = new Set('，。、；：？！）》」』】〕〉”’…—·％‰℃,.;:?!)]}%');
+const NO_LINE_END = new Set('（《「『【〔〈“‘([{');
+
+/** East Asian text breaks between any two characters; the numbers and Latin words in it stay whole. */
+function cjkPieces(segment: string): string[] {
+  const pieces: string[] = [];
+  let word = false;
+  for (const { segment: part } of graphemeSegments(segment)) {
+    const joins = /^[0-9A-Za-z.,%+-]$/.test(part);
+    if (joins && word && pieces.at(-1)!.length < 20) pieces[pieces.length - 1] += part;
+    else pieces.push(part);
+    word = joins;
+  }
+  return pieces;
+}
+
 export function wrapParagraph(
   paragraph: DisplayParagraph,
   maxWidth: number,
@@ -105,7 +122,7 @@ export function wrapParagraph(
         const pieces: string[] = isSpace
           ? [segment]
           : [...segment].some((char) => (char.codePointAt(0) ?? 0) > 0x2e7f)
-            ? [...graphemeSegments(segment)].map((part) => part.segment)
+            ? cjkPieces(segment)
             : segment.length > 20
               ? (segment.match(/.{1,10}/gs) ?? [segment])
               : [segment];
@@ -128,7 +145,18 @@ export function wrapParagraph(
               : [piece];
           for (const fittingPiece of fittingPieces) {
             const advance = measure(fittingPiece);
-            if (line.length && used + advance > maxWidth && !isSpace) push();
+            if (line.length && used + advance > maxWidth && !isSpace) {
+              let keep = line.length;
+              if (NO_LINE_START.has(fittingPiece)) keep -= 1;
+              while (keep > 0 && NO_LINE_END.has(line[keep - 1]!)) keep -= 1;
+              const carried =
+                keep > 0 && !line.slice(keep).some((part) => /\s/.test(part))
+                  ? line.splice(keep)
+                  : [];
+              push();
+              line.push(...carried);
+              used = carried.reduce((total, part) => total + measure(part), 0);
+            }
             endedWithBreak = false;
             line.push(fittingPiece);
             used += advance;

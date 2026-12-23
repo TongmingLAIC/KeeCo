@@ -11,7 +11,8 @@ import { createPool, pgExecutor, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
-import { officeRegistration } from '@keeco/plugins';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
+import { officeRegistration } from '@keeco/plugins/composition/bindings/office.registration';
 
 const {
   config: options,
@@ -89,7 +90,7 @@ const worker = await composeExecutionWorker({
   }
 });
 try {
-  const ledger = new PgRunLedgerPort(pool);
+  const ledger = new PgRunLedgerPort(pool, { canCommitResource });
   const store = new PgRunStore(pool);
   const runId = call.native.runId;
   const previous = await ledger.resolveRunForSession(call.native.runtimeSessionId);

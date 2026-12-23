@@ -306,6 +306,7 @@ const decisionPoints = {
   'session.delegation': '多 Agent 分工',
   'workflow.intent': '工作流意图分支',
   'tool.execution.admit': '工具准入审查',
+  'goal.completion.review': '目标独立复核',
   other: '插件决策'
 } satisfies Record<MonitorDecision['point'], string>;
 

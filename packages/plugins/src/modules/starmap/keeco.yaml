@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/web-installation: shared
   name: starmap
   title: KeeCo 织星
   version: 1.0.0

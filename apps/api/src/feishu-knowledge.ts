@@ -11,8 +11,9 @@ import {
 } from '@keeco/channels';
 import { newEntityId } from '@keeco/ids';
 import { SqlChannelEnterpriseTenantReader } from '@keeco/identity';
-import { knowledgeConsentCard } from '@keeco/plugins/feishu/channels';
-import { createKnowledgeService, type KnowledgeConfig } from '@keeco/plugins/knowledge';
+import { requireCollaboration } from './collaboration-bridge.js';
+import { knowledgeProvider } from '@keeco/plugins/composition/knowledge-provider';
+import type { AppConfig } from '@keeco/config';
 import { pgTransaction, postgresEngine } from '@keeco/storage';
 import type { ChannelRouteOptions } from './channels.js';
 
@@ -77,17 +78,14 @@ async function destination(
 export function feishuKnowledgeInteractions(options: {
   pool: Pool;
   cipher: OutboundCipher;
-  knowledge: KnowledgeConfig | null;
+  knowledge: AppConfig['knowledge'];
   installation(db: PoolClient, actor: Actor): Promise<string | undefined>;
 }): NonNullable<ChannelRouteOptions['interaction']> {
   const { pool, cipher } = options;
   const engine = postgresEngine(pool);
   const members = new SqlChannelEnterpriseTenantReader(engine);
   const outbound = new OutboundService(new SqlOutboundStore(engine), cipher);
-  const service =
-    options.knowledge?.engine === 'embedded'
-      ? createKnowledgeService(engine, options.knowledge)
-      : null;
+  const service = knowledgeProvider?.localWriter(engine, options.knowledge);
   return async ({
     provider,
     tenantId,
@@ -104,7 +102,8 @@ export function feishuKnowledgeInteractions(options: {
       await db.query('SELECT tenant_id FROM plugin_standard_tenants WHERE tenant_id=$1 FOR SHARE', [
         tenantId
       ]);
-      const member = await members.lockFeishuMember(
+      const member = await members.lockClientMember(
+        provider,
         event.providerTenantId,
         event.accountId,
         event.providerUserId
@@ -242,7 +241,7 @@ export function feishuKnowledgeInteractions(options: {
              requested_at=EXCLUDED.requested_at,enabled_at=NULL`,
           [tenantId, actor.accountId, actor.userId, source, base.id, base.key, runId]
         );
-        return reply('请确认收录设置。', knowledgeConsentCard(base.name, runId));
+        return reply('请确认收录设置。', requireCollaboration().consent(base.name, runId));
       }
       if (
         event.action !== 'knowledge.save' ||

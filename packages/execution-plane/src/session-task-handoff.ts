@@ -3,7 +3,7 @@ import type {
   SessionInputRecord,
   SessionService,
   SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import type { RunFacts } from './session-advance.js';
 import {
   askedBlockingQuestion,

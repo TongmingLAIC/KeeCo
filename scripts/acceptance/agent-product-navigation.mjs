@@ -9,8 +9,9 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { UnifiedDataStore, textDigest } from '@keeco/plugins/data';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { UnifiedDataStore, textDigest } = await pluginTool('data.navigation');
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-agent-product-ui-'));
 const evidence = resolve(process.argv[2] || '.local/agent-product-browser');

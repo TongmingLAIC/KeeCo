@@ -13,7 +13,7 @@ import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/do
 import {
   ComparisonConflict,
   OfficeComparisonWatches
-} from '@keeco/plugins/office/host/comparisons';
+} from '@keeco/plugins/composition/libraries/documents/host/comparisons';
 import { requestOwner } from './host.js';
 
 const paramsSchema = z.strictObject({ documentId: z.string().min(1).max(128) });

@@ -184,6 +184,60 @@ describe('api coverage ledger', () => {
     ).toEqual(['GET /api/v1/search/options', 'POST /api/v1/search', 'POST /api/v1/search/options']);
   });
 
+  it('keeps valid test references when a new file fills the locator limit', async () => {
+    const setupState = await setup();
+    const previous = mergeLedger({ fresh: setupState.fresh });
+    const evidenceIndex = new Map(
+      Array.from(
+        { length: 6 },
+        (_, index) => ['tests/' + index + '.ts', new Set(['/api/public/v1/login'])] as const
+      )
+    );
+    const files = () =>
+      buildLedger({ ...setupState, evidenceIndex, previous })
+        .entries.find((entry) => entry.key === 'POST /api/public/v1/login')!
+        .evidence.map((item) => item.ref);
+    evidenceIndex.set('tests/auth.test.ts', new Set(['/api/public/v1/login']));
+    expect(files()).toContain('tests/auth.test.ts');
+    expect(files()).toHaveLength(6);
+    evidenceIndex.delete('tests/auth.test.ts');
+    expect(files()).not.toContain('tests/auth.test.ts');
+  });
+
+  it('credits only registrations reachable through a loaded host contribution', async () => {
+    const root = await ledgerFixture();
+    const module = 'packages/plugins/src/modules/example';
+    await mkdir(join(root, module, 'contributions'), { recursive: true });
+    await writeFile(
+      join(root, 'apps/api/src/app.ts'),
+      `
+      import entry from '../../../packages/plugins/src/modules/example/contributions/routes.js';
+      export function buildApp(app) { entry.value(app); }
+    `
+    );
+    await writeFile(
+      join(root, module, 'contributions/routes.ts'),
+      `
+      import { mount } from '../routes.js';
+      export default { value: mount };
+    `
+    );
+    await writeFile(
+      join(root, module, 'routes.ts'),
+      `
+      export function mount(app) { app.post('/api/v1/example', async () => ({})); }
+      export function orphan(app) { app.delete('/api/v1/example', async () => ({})); }
+    `
+    );
+    const visible = async () =>
+      (await discoverNodeRoutes(root)).routes.filter((route) => route.match === '/api/v1/example');
+    expect(await visible()).toEqual([
+      expect.objectContaining({ method: 'POST', file: module + '/routes.ts' })
+    ]);
+    await writeFile(join(root, 'apps/api/src/app.ts'), 'export function buildApp() {}');
+    expect(await visible()).toEqual([]);
+  });
+
   it('distinguishes lazy SDK module keys from API paths', async () => {
     const root = await ledgerFixture();
     await writeFile(

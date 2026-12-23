@@ -7,6 +7,7 @@ export const fileToolDefinitions = [
     description:
       'Browse the personal file library, not project workspace files. Discover authoritative IDs; never invent IDs.',
     sideEffect: 'none' as const,
+    parallelRead: true as const,
     schema: z.object({
       parentId: z.string().optional(),
       query: z.string().optional(),
@@ -20,6 +21,7 @@ export const fileToolDefinitions = [
     description:
       'Read personal file metadata and a small text preview. Structured Office contents use the document authority.',
     sideEffect: 'none' as const,
+    parallelRead: true as const,
     schema: z.object({ kind: z.enum(['document', 'attachment']), id: z.string() })
   },
   {

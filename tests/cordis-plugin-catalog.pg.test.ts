@@ -39,7 +39,7 @@ import {
 import {
   textPackageFiles,
   textPackageRegistration
-} from '../apps/api/src/first-party-text-package.js';
+} from '@keeco/plugins/composition/bindings/native.normalization';
 import { createPlatformRuntime } from '../apps/api/src/runtime.js';
 import { registerSessionPluginRoutes } from '../apps/api/src/session-plugins.js';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';

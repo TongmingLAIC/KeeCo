@@ -27,6 +27,7 @@ export function openLinkeeMem<Actor>(store: CoreMemoryPort<Actor>): CoreMemoryPo
     close: () => store.close(),
     drain: () => store.drain(),
     authorityHandoff: store.authorityHandoff,
+    scopeAccess: store.scopeAccess.bind(store),
     scopes: store.scopes.bind(store),
     listPersonalEntries: store.listPersonalEntries.bind(store),
     writePersonalEntry: store.writePersonalEntry.bind(store),

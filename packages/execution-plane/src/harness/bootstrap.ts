@@ -1,3 +1,4 @@
+import { decisionAdmitted, type DecisionAdmission } from './decision-principal.js';
 import { capabilityPlugins, type CapabilityPlugin } from '../capability-plugins.js';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemCapabilityCatalog } from '../system-capability-catalog.js';
@@ -289,6 +290,7 @@ export class HarnessBootstrap {
   private dispatchScope?: { context: Context; ready: Promise<void> };
   private decisionEnabled = true;
   private decisionGuard?: () => Promise<boolean>;
+  private decisionAdmission?: DecisionAdmission;
   private readonly mounting = new Map<
     string,
     { publicationId: string; task: Promise<HarnessGeneration> }
@@ -391,6 +393,10 @@ export class HarnessBootstrap {
     this.sessionPersistence = plugin;
   }
 
+  useSystemOneAdmission(admit: DecisionAdmission): void {
+    this.decisionAdmission = admit;
+  }
+
   useSystemOneGuard(guard: () => Promise<boolean>): void {
     this.decisionGuard = guard;
   }
@@ -405,11 +411,12 @@ export class HarnessBootstrap {
       const context = new Context({ label: 'graph decisions' });
       const ready = Promise.resolve().then(async () => {
         new DecisionService(context, {
-          guard: async () =>
+          guard: async (scope) =>
             !this.closing &&
             this.decisionEnabled &&
             this.dispatchScope?.context === context &&
-            ((await this.decisionGuard?.()) ?? true),
+            ((await this.decisionGuard?.()) ?? true) &&
+            (await decisionAdmitted(this.decisionAdmission, scope)),
           ...(this.decisionSupervisor && { supervisor: this.decisionSupervisor })
         });
         await context.plugin(this.decisionContributions.plugin);
@@ -606,10 +613,11 @@ export class HarnessBootstrap {
       ...(request.spec ?? {}),
       decision: this.decisionEnabled && request.spec?.decision !== false,
       ...(this.decisionSupervisor && { decisionSupervisor: this.decisionSupervisor }),
-      decisionGuard: async () =>
+      decisionGuard: async (scope) =>
         this.decisionEnabled &&
         ((await this.decisionGuard?.()) ?? true) &&
-        ((await request.spec?.decisionGuard?.()) ?? true),
+        ((await request.spec?.decisionGuard?.(scope)) ?? true) &&
+        (await decisionAdmitted(this.decisionAdmission, scope)),
       ...(key === 'default'
         ? {
             decisionPlugins: [

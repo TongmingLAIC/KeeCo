@@ -1,9 +1,6 @@
-import {
-  budgetedRunResultView,
-  hasToolResultFailure,
-  workspaceSearchPreview
-} from './tool-result-preview.js';
-import { toolEvidenceOwner } from '@keeco/plugins/sessions';
+import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
+import { toolEvidenceOwner } from '@keeco/plugins/composition/libraries/evidence/failure-readback';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { currentCapabilityId } from '@keeco/contracts';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
@@ -96,7 +93,7 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   if (tool === 'workspace.files.search') {
     shrink(receipt, 'hits');
     if (omitted.includes('hits') && !hasToolResultFailure(value))
-      receipt.searchPreview = workspaceSearchPreview(value.hits);
+      Object.assign(receipt, toolResultPolicy(tool)?.details?.(value)?.fields);
   }
   if (tool === 'git.diff') shrink(receipt, 'patch');
   if (['git.log', 'git.status'].includes(tool)) shrink(receipt, 'entries');

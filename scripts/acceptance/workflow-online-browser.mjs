@@ -8,12 +8,7 @@ import { chromium } from 'playwright';
 import { acquireRuntimeAdmission, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { pgSessionStore } from '@keeco/plugins/sessions';
-import {
-  WorkflowAuthoringService,
-  WorkflowLifecycleService,
-  SqlAgentPlatformStore
-} from '@keeco/plugins/agents';
+import { pgSessionStore } from '@keeco/session';
 import { accountWorld } from '../../tests/helpers/account-world.ts';
 import {
   modelCallGraph,
@@ -23,6 +18,9 @@ import {
   literal
 } from '../../tests/helpers/graph-driver-fixtures.ts';
 import { readWebWorkflowModel, registerWebWorkflowModel } from './web-workflow-model.mjs';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { WorkflowAuthoringService, WorkflowLifecycleService, SqlAgentPlatformStore } =
+  await pluginTool('workflow.authoring');
 
 const evidence = resolve(process.argv[2] ?? '.local/workflow-online-browser');
 await mkdir(evidence, { recursive: true });

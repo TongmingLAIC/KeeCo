@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { attr, directChildren, parseXml, parseZip, zipFromParts } from '@keeco/office-kernel';
 import { draftTemplateManifest } from '../../packages/office/src/service.js';
@@ -1544,75 +1543,6 @@ describe('XLSX read computation', () => {
     expect(cellsOf(original)?.find((cell) => cell['cell'] === 'B1')?.['calculationMismatch']).toBe(
       undefined
     );
-  });
-
-  test('writes only the named input area on the summary template', () => {
-    const engine = new XlsxFormatEngine();
-    const summary = readFileSync(
-      new URL('../../packages/office-kernel/templates/summary.xlsx', import.meta.url)
-    );
-    expect(() =>
-      engine.apply(summary, [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '科目' }])
-    ).toThrow(/单元格 A1 不在可填写区域「输入」内/);
-    expect(() =>
-      engine.apply(summary, [
-        { type: 'setRangeValues', sheetId: 's1', range: 'A2:B2', values: [['成本', 9]] }
-      ])
-    ).toThrow(/单元格 A2 不在可填写区域「输入」内/);
-    const before = engine.inspect(summary).metadata['styleParts'] as Record<string, string>;
-    expect(before['xl/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
-    const amount = (cell: string, number: number) => ({
-      type: 'setTableCell',
-      sheetId: 's1',
-      cell,
-      number
-    });
-    const cellOf = (document: Uint8Array, address: string) =>
-      (
-        engine.inspect(document).metadata as { sheets: { cells: Record<string, unknown>[] }[] }
-      ).sheets[0]!.cells.find((item) => item['cell'] === address);
-    // The shipped sheet is blank: a result stays empty until the cells it reads are filled in.
-    const revenue = engine.apply(summary, [amount('B4', 130000), amount('C4', 114800)]);
-    expect(cellOf(revenue.document, 'E4')).toMatchObject({ value: '15200' });
-    expect(String(cellOf(revenue.document, 'B12')?.value ?? '')).toBe('');
-    const written = engine.apply(revenue.document, [
-      amount('B5', 70600),
-      amount('B6', 24600),
-      amount('B7', 12000),
-      amount('B8', 3400),
-      amount('B9', 1800)
-    ]);
-    expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
-    expect(written.metadata).toMatchObject({
-      sheets: [
-        {
-          cells: expect.arrayContaining([
-            expect.objectContaining({ cell: 'A1', value: '月度经营对比表' }),
-            expect.objectContaining({ cell: 'B4', value: '130000' }),
-            expect.objectContaining({
-              cell: 'E4',
-              formula: 'IF(COUNT(B4:C4)=2,B4-C4,"")',
-              value: '15200'
-            }),
-            expect.objectContaining({
-              cell: 'B10',
-              formula: 'IF(COUNT(B4:B5)=2,B4-B5,"")',
-              value: '59400'
-            }),
-            expect.objectContaining({
-              cell: 'B11',
-              formula: 'IF(COUNT(B6:B9)=0,"",SUM(B6:B9))',
-              value: '41800'
-            }),
-            expect.objectContaining({
-              cell: 'B12',
-              formula: 'IF(COUNT(B10:B11)=2,B10-B11,"")',
-              value: '17600'
-            })
-          ])
-        }
-      ]
-    });
   });
 
   test('edits simple cells and formulas while preserving styles and unknown ZIP records', () => {

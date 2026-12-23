@@ -1,6 +1,7 @@
-import type { GenuiStore } from '@keeco/plugins/interactions';
+import type { GenuiStore } from '@keeco/genui';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
+import { MAX_OUTPUT_RECOVERIES } from '@keeco/contracts/language-protocol';
 import { projectSessionProcess, withSessionProcess } from '@keeco/session/process-projection';
 import { sessionMemberFacts } from './session-member-participation.js';
 import { reviewedApplicationDeclaration } from './session-call-permission.js';
@@ -13,10 +14,10 @@ import {
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type {
   SessionAdmissionStore,
-  SessionSenderDeviceLookup,
   SessionDelegationStore,
   SessionTenantScope
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
+import type { SessionSenderDeviceLookup } from '@keeco/session';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
@@ -87,6 +88,41 @@ function memoizeRead<T>(read: (key: string) => Promise<T>): (key: string) => Pro
     }
     return value;
   };
+}
+
+export function hydrateSessionMessages(
+  scope: SessionTenantScope,
+  items: SessionItemView[],
+  sources: {
+    runs: {
+      getSessionItemRun(tenantId: string, runId: string): Promise<MessageRun | null>;
+      listCalls: HydrationSources['runs']['listCalls'];
+    };
+    ledger: HydrationSources['ledger'];
+    admission: { getSessionItemInput: HydrationSources['admission']['getInput'] };
+  }
+) {
+  const getRun = memoizeRead(async (id) => {
+    const run = await sources.runs.getSessionItemRun(scope.tenantId, id);
+    return run?.runRole === 'child' ? null : run;
+  });
+  return hydrateSessionItems(scope, items, {
+    runs: { getRun, listCalls: (id) => sources.runs.listCalls(id) },
+    ledger: sources.ledger,
+    runBelongsToSession: async (id, sessionId) => (await getRun(id))?.sessionId === sessionId,
+    admission: {
+      getInput: async (scope, sessionId, inputId) => {
+        const input = await sources.admission.getSessionItemInput(scope, sessionId, inputId);
+        return input?.actorType === 'human' &&
+          input.tenantId === scope.tenantId &&
+          input.sessionId === sessionId &&
+          input.id === inputId
+          ? input
+          : null;
+      }
+    },
+    resources: { getSurface: async () => null }
+  });
 }
 
 /** Native call details written before review status was projected still carry the declaration. */
@@ -354,32 +390,41 @@ export async function hydrateSessionItems(
         ) {
           // A page can start at the continuation. Follow only its host-recorded link
           // inside the authorized run, never a message id supplied by the client.
-          let previous: ReturnType<typeof readSessionAssistantMessage> = null;
-          if (call) {
-            const prior = calls.some((entry) => entry.callId === from)
-              ? calls[calls.indexOf(call) - 1]
-              : (await sources.ledger.loadProgressCorrelations?.(run.id, [from]))?.find(
-                  (entry) => entry.callId === from
-                );
-            if (
-              prior?.callId === from &&
-              prior.receipt?.outcome === 'succeeded' &&
-              textGeneration(prior, run.id)?.finish?.kind === 'max-tokens'
-            )
-              previous = readSessionAssistantMessage(prior);
-          } else if (legacy) {
-            const prior = legacyCalls[legacyCalls.indexOf(legacy) - 1];
-            if (
-              prior?.id === from &&
-              prior.status === 'failed' &&
-              prior.error?.code === 'provider_truncated' &&
-              textGeneration(prior, run.id)?.termination === 'max-tokens'
-            )
-              previous = readLegacySessionModelMessage(prior);
-          }
-          if (previous?.text.trim()) {
+          let link: unknown = from;
+          let successor: typeof call | typeof legacy = current;
+          for (let depth = 0; depth < MAX_OUTPUT_RECOVERIES; depth++) {
+            if (typeof link !== 'string' || !link) break;
+            const target: string = link;
+            let previous: ReturnType<typeof readSessionAssistantMessage> = null;
+            if (call) {
+              const prior: typeof call | undefined = calls.some((entry) => entry.callId === target)
+                ? calls[calls.indexOf(successor as typeof call) - 1]
+                : (await sources.ledger.loadProgressCorrelations?.(run.id, [target]))?.find(
+                    (entry) => entry.callId === target
+                  );
+              if (
+                prior?.callId === target &&
+                prior.receipt?.outcome === 'succeeded' &&
+                textGeneration(prior, run.id)?.finish?.kind === 'max-tokens'
+              ) {
+                previous = readSessionAssistantMessage(prior);
+                link = textGeneration(prior, run.id)?.continuedFromCallId;
+                successor = prior;
+              }
+            } else if (legacy) {
+              const prior = legacyCalls[legacyCalls.indexOf(legacy) - 1];
+              if (
+                prior?.id === target &&
+                prior.status === 'failed' &&
+                prior.error?.code === 'provider_truncated' &&
+                textGeneration(prior, run.id)?.termination === 'max-tokens'
+              )
+                previous = readLegacySessionModelMessage(prior);
+              link = undefined;
+            }
+            if (!previous?.text.trim()) break;
             const prefix = previous.text;
-            continuedFromItemId = sessionModelMessageItemId(run.id, from);
+            continuedFromItemId ??= sessionModelMessageItemId(run.id, target);
             if (prefix.length < 16 || !text.startsWith(prefix)) text = prefix + text;
             const summary = previous.reasoningSummary?.trim();
             if (summary && !reasoningSummary?.trimStart().startsWith(summary))

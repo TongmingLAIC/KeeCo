@@ -48,7 +48,8 @@ import {
   nativeCurrentRunContext,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
-import { AgentPublicationSource, SkillPublicationSource } from '@keeco/plugins/composition';
+import { AgentPublicationSource } from '@keeco/plugins/composition/bindings/agent.publication';
+import { SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import { SessionService, type SessionActorRef, openSqliteSessionStore } from '@keeco/session';
 import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
@@ -615,6 +616,7 @@ it('guards native tool consumption with the real installation and refuses missin
         description: 'Isolated dispatch receipt',
         schema: z.strictObject({}),
         sideEffect: 'none' as const,
+        parallelRead: false,
         async run() {
           consumed++;
           return { consumed };

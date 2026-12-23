@@ -393,13 +393,6 @@ export async function runCodingAcceptance(
         commandKey: 'isolated-coding-project'
       }
     );
-    const skill = (
-      await call<{ data: { id: string; key: string; latestRevisionId: string }[] }>(
-        'GET',
-        '/api/v1/skill'
-      )
-    ).data.find((item: { key: string }) => item.key === 'builtin.coding.coding-development');
-    assert.ok(skill?.latestRevisionId, 'development skill is published');
     let objective = scenario.objective;
     let documentId: string | undefined;
     if (options.mixedSession) {
@@ -447,9 +440,6 @@ export async function runCodingAcceptance(
         sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
         execution: {
           modelId: model.id,
-          ...(options.mixedSession
-            ? {}
-            : { skills: [{ skillId: skill.id, revisionId: skill.latestRevisionId }] }),
           executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
         },
         nextWake: new Date().toISOString(),

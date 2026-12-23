@@ -16,7 +16,7 @@ import {
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
-import { feishuAppDescription } from '@keeco/plugins/composition';
+import { feishuAppDescription } from '@keeco/plugins/composition/bindings/calendar.installation';
 import { FeishuCalendarSource } from '../../packages/plugins/dist/modules/feishu/calendar-source.js';
 import type { Principal } from '@keeco/contracts';
 import { feishuProviderDefinition } from '../../packages/plugins/dist/modules/feishu/provider/provider.js';

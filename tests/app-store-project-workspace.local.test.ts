@@ -1,3 +1,4 @@
+import type {} from '@keeco/plugins/git/local';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 // Real isolated host, files and Git. The chooser callback is a host protocol
 // input, not verification of a native OS dialog or installed desktop package.

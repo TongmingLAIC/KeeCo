@@ -244,6 +244,7 @@ export interface InspectView {
       tableGeometry?:
         | {
             headerRows: number;
+            totalRows: number;
             rowHeights: number[];
             columnWidths: number[];
           }
@@ -848,6 +849,7 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
     Boolean(props && ['1', 'true'].includes(attr(props, name) ?? ''));
   const geometry = {
     headerRows: on('firstRow') ? 1 : 0,
+    totalRows: on('lastRow') ? 1 : 0,
     rowHeights: rows.map((row) => Number(attr(row, 'h'))),
     columnWidths: grid
       ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))

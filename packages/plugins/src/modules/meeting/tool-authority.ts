@@ -1,20 +1,10 @@
+import type { MeetingPermissions, NativeGuard } from '../../composition/slots/session.records.js';
 import { personalDataOwnerId, personalDataOwnerRef } from '@keeco/identity/portable';
 import type { MeetingToolOwners } from './tools.js';
 import type { MeetingActor, MeetingEvidenceQuery, MeetingEvidencePage } from './service.js';
 import { permissionSource } from '@keeco/plugin-permissions';
 import { meetingTools, isMeetingTool } from './tool-contract.js';
 
-type MeetingPermissions = {
-  assertCall(
-    run: RunRecord,
-    capability: string,
-    args: Record<string, unknown>,
-    callId?: string
-  ): Promise<unknown>;
-  identity(
-    source: ReturnType<typeof permissionSource>
-  ): Promise<Parameters<typeof personalDataOwnerRef>[0]>;
-};
 import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 import type { RunRecord, RunToolEvidence } from '@keeco/agent-runtime';
 import { meetingEvidenceQuery } from './service.js';
@@ -102,12 +92,7 @@ export function createSessionMeetingEvidenceReader(
 export function createSessionMeetingTaskTools(
   permissions: MeetingPermissions,
   resolve: () => Pick<import('./service.js').MeetingService, 'next' | 'update'>,
-  nativeGuard?: (
-    run: RunRecord,
-    capability: string,
-    input: Record<string, unknown>,
-    native: import('@keeco/contracts').NativeToolDispatchReference | undefined
-  ) => Promise<{ withCommitGuard<T>(action: () => Promise<T>): Promise<T> }>
+  nativeGuard?: NativeGuard
 ): NonNullable<MeetingToolOwners['meetingTask']> {
   const authorize = async (
     run: RunRecord,

@@ -1,5 +1,5 @@
-import { parseZip, readPartBytes, zipFromParts } from '@keeco/office-kernel';
-import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { parseZip, readPartBytes, zipFromParts } from '@keeco/zip/node';
+import { nodeZipHost } from '@keeco/zip/node';
 import { z } from 'zod';
 import { parseCommunitySkill } from './hub-converter.js';
 import {
@@ -168,7 +168,7 @@ export class PublicSkillSource {
           .map((path) => root + path.slice(0, -'SKILL.md'.length))
           .filter((path) => path !== prefix && path.startsWith(prefix));
         const parts: Record<string, Uint8Array> = Object.create(null);
-        const host = createNodeHost();
+
         for (const file of files.filter(
           (f) => f.name.startsWith(prefix) && !nested.some((path) => f.name.startsWith(path))
         )) {
@@ -180,7 +180,7 @@ export class PublicSkillSource {
           if (file.uncompressedSize > 8 * 1024 * 1024)
             throw new SkillHubError('hub_package_too_large', 'Skill file exceeds the size limit.');
           try {
-            parts['skill/' + file.name.slice(prefix.length)] = readPartBytes(file, host);
+            parts['skill/' + file.name.slice(prefix.length)] = readPartBytes(file, nodeZipHost);
           } catch (cause) {
             throw new SkillHubError(
               'hub_archive_unsafe',

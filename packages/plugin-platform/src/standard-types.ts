@@ -169,6 +169,8 @@ export interface StandardResourceContext {
 /** Exact installed contribution admitted by the host. Package coordinates never identify an owner. */
 export type { PluginComponentBinding } from '@keeco/contracts';
 export interface StandardResourceOwner {
+  /** Process-owned resources can disappear before the durable receipt changes. */
+  capabilityReady?(installationId: string, resourceId: string): boolean;
   /** Safe, bounded failure category. Never return remote messages, credentials or process output. */
   failureReason?(cause: unknown): StandardResourceFailureReason | null;
   /** Must be idempotent by acquisitionKey, enforce the supplied fence, and never run untrusted code in the API. */
@@ -221,6 +223,8 @@ export interface ManifestOrigin {
   namespace?: string;
 }
 export interface StandardControl {
+  /** Only the host may advance its own seed without an explicit release selection. */
+  releasePolicy?: 'explicit' | 'host';
   localFileRemoval?: {
     packageIds?: string[];
     artifactIds?: string[];

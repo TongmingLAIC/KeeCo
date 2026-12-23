@@ -6,9 +6,13 @@ import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { createMemorySessionCore, InMemorySessionStore } from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage';
-import { sqliteEngine } from '@keeco/storage/driver';
-import { initializeLinkeeDelivery } from '@keeco/plugins/knowledge-subscription/host/plans';
-import { registerLinkeeBriefings } from '../apps/api/src/linkee-briefings.js';
+import { schemaMismatches, sqliteEngine } from '@keeco/storage/driver';
+import {
+  initializeLinkeeDelivery,
+  knowledgeLinkeeDeliveryTable
+} from '@keeco/plugins/knowledge-subscription/host/plans';
+import { registerLinkeeBriefings } from '../packages/plugins/src/modules/knowledge-subscription/host/briefings.js';
+import { sessionApplicationFailureOf } from '../apps/api/src/session-application-policy.js';
 import { allowedSessionApplication } from './helpers/session-application.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -74,7 +78,10 @@ async function fixture() {
   app.addHook('onRequest', async (request) => {
     request.localActor = actor;
   });
-  registerLinkeeBriefings(app, {
+  registerLinkeeBriefings({
+    app,
+    actor: (request) => request.localActor,
+    failureOf: sessionApplicationFailureOf,
     storage: sqliteEngine(db),
     workspaceId: 'local',
     store,
@@ -88,8 +95,23 @@ async function fixture() {
   const read = async () => app.inject({ method: 'GET', url: endpoint });
   const toggle = async (receiving: boolean) =>
     app.inject({ method: 'POST', url: endpoint, payload: { receiving } });
-  return { core, store, actor, binding, access, item, data, read, toggle };
+  return { db, core, store, actor, binding, access, item, data, read, toggle };
 }
+
+it('keeps the delivery session and edition when initializing an existing subscription', async () => {
+  const { db, toggle, read, data } = await fixture();
+  const { sessionId } = (await toggle(true)).json();
+  await initializeLinkeeDelivery(db);
+  expect(await schemaMismatches(sqliteEngine(db), knowledgeLinkeeDeliveryTable)).toEqual([]);
+  expect((await read()).json()).toMatchObject({ receiving: true, sessionId });
+  expect(
+    (
+      await db.query('SELECT last_edition FROM knowledge_linkee_delivery WHERE session_id=?', [
+        sessionId
+      ])
+    ).rows
+  ).toEqual([{ last_edition: data.issue.id }]);
+});
 
 it('delivers a public edition once to a dedicated personal session and keeps the history on unsubscribe', async () => {
   const { data, core, store, actor, read, toggle, item } = await fixture();

@@ -609,7 +609,7 @@ describePg('personal and shared Document execution through production assemblies
           const fiber = scope.plugin(createOfficePlugin(options));
           officeFibers.add(fiber);
           await fiber;
-          firstOfficeHost ??= scope.office;
+          firstOfficeHost ??= scope.office as OfficeHost;
           return {
             host: scope.office,
             release: async () => {

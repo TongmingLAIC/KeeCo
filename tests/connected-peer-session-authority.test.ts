@@ -241,6 +241,7 @@ it('projects paginated account access and sends a saved account link through the
     const [first] = await w.client.list(w.connection.ownerId);
     expect(first).toMatchObject({
       pairingId: w.session.pairingId,
+      platform: 'web',
       composer,
       nextCursor: 'next-page',
       sessions: [
@@ -403,6 +404,7 @@ it('enumerates local devices without network calls and targets only the selected
     expect(await w.client.list(w.connection.ownerId, { devicesOnly: true })).toEqual([
       expect.objectContaining({
         deviceId: w.connection.instanceId,
+        platform: 'web',
         state: 'checking',
         sessions: []
       })

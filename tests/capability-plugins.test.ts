@@ -1,3 +1,4 @@
+import { composeToolCatalog } from '@keeco/plugins/catalog/portable';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -26,6 +27,45 @@ const definition = (name: string): ToolDefinition => ({
 });
 
 describe('one capability plugin registration and permission boundary', () => {
+  it('attributes exact registered names and accepts a replacement without changing dispatch', () => {
+    const plugin = (id: string) => ({
+      groups: [{ provider: { id, name: id }, capabilities: ['sketch.draw', 'sketch.erase'] }]
+    });
+    const tools = [definition('sketch.draw'), definition('sketch.erase')];
+    const explicit = { id: 'external', name: 'External', kind: 'plugin' as const };
+    for (const name of ['draw-a', 'draw-b']) {
+      const catalog = composeToolCatalog([plugin(name)]);
+      const groups = capabilityPlugins(tools, catalog);
+      expect(groups.map((group) => group.provider)).toEqual([{ id: name, name, kind: 'builtin' }]);
+      expect(groups[0]?.tools).toEqual(
+        tools.map((tool) => ({ ...tool, capabilityProvider: groups[0]!.provider }))
+      );
+      expect(
+        capabilityPlugins(
+          [{ ...definition('sketch.draw'), capabilityProvider: explicit }],
+          catalog
+        )[0]?.provider
+      ).toBe(explicit);
+    }
+    const removed = capabilityPlugins([definition('knowledge.search')], composeToolCatalog([]));
+    expect(removed[0]?.provider).toEqual({
+      id: 'knowledge.search',
+      name: 'knowledge.search',
+      kind: 'plugin'
+    });
+    expect(() => composeToolCatalog([plugin('draw-a'), plugin('draw-b')])).toThrow(
+      /duplicate tool/
+    );
+    const [unknown] = capabilityPlugins([
+      { ...definition('backoffice.example'), display: { provider: '会话管理', operation: '创建' } }
+    ]);
+    expect(unknown?.provider).toEqual({
+      kind: 'plugin',
+      id: 'backoffice.example',
+      name: 'backoffice.example'
+    });
+  });
+
   it('matches scoped enumeration through restrictions, shadows and live replacements', async () => {
     const root = new Context();
     try {

@@ -1,5 +1,5 @@
+import { sessionPolicyFor, sessionToolRole } from '@keeco/plugins/composition/session-policy';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import { localPathSearchId } from '@keeco/plugins/system-shared/desktop-file-copy';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
 import {
@@ -16,12 +16,14 @@ import {
   isBindingIntact,
   nativeToolEvidence,
   runDeadlineAt,
+  toolUserArguments,
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { permissionDigest } from '@keeco/plugin-permissions';
 import { permissionExecutor, type PermissionOffer } from './capability-permissions-core.js';
+import { sealedPlanRead } from './session-plan-read.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 import { documentDeclarationScope } from './document-declaration-scope.js';
 import { assertSessionEvidenceSourceScope } from './session-evidence.js';
@@ -32,7 +34,7 @@ import {
 } from './session-maintenance-evidence.js';
 
 import {
-  applicationDomains,
+  applicationDomainPermissions,
   isBoundResourceRead,
   applicationCallDependencies,
   snapshotApplicationDependencyParent,
@@ -50,7 +52,7 @@ import {
   supportsPeerProjectFileCall
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
-type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
+type ApplicationRunStore = Pick<RunStore, 'getRun' | 'listCalls' | 'revalidateSessionRun'> & {
   nativeSessionSubjectGuards?(
     run: RunRecord,
     residentCall?: boolean
@@ -59,7 +61,7 @@ type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
 type ApplicationPolicy = {
   ownerId: string;
   itemId: string | undefined;
-  domain?: keyof typeof applicationDomains;
+  domain: string;
 };
 export interface ApplicationPermissionScope {
   ownerId: string;
@@ -242,9 +244,7 @@ export class ApplicationPermissionDeclarations {
     return fence(scope, task);
   }
   policyKey(capability: string) {
-    const policy = this.policies().find(
-      (p) => (p.domain ?? 'agenda') === applicationDomain(capability)
-    );
+    const policy = this.policies().find((p) => p.domain === applicationDomain(capability));
     return policy?.itemId ? `application:${policy.itemId}` : undefined;
   }
   private policies(): readonly ApplicationPolicy[] {
@@ -256,10 +256,11 @@ export class ApplicationPermissionDeclarations {
   }
   policyFor(ownerId: string, itemId: string) {
     const policy = this.policies().find((p) => p.ownerId === ownerId && p.itemId === itemId);
-    return policy
+    const capabilities = policy && applicationDomainPermissions(policy.domain);
+    return capabilities?.length
       ? {
           key: `application:${itemId}`,
-          capabilities: applicationDomains[policy.domain ?? 'agenda']
+          capabilities
         }
       : null;
   }
@@ -644,14 +645,15 @@ export class ApplicationPermissionDeclarations {
     const live = await this.runs.getRun(run.id);
     const residentCall = Boolean(
       live?.binding?.agent &&
-      ((capability === localPathSearchId && (await this.canSearchLocalPaths?.(live))) ||
-        (capability === 'office.use' &&
-          args?.operation === 'inspect' &&
+      ((sessionToolRole(capability) === 'localPathSearch' &&
+        (await this.canSearchLocalPaths?.(live))) ||
+        (args &&
+          sessionPolicyFor(capability)?.classify?.(capability, args) === 'selection-read' &&
           (await this.inspectSelection?.(live, args))))
     );
-    const meetingLane = live ? await applicationLaneGuards(this.engine, live, capability) : null;
+    const laneGuards = live ? await applicationLaneGuards(this.engine, live, capability) : null;
     const subjectGuards = live
-      ? ((await this.runs.nativeSessionSubjectGuards?.(live, residentCall)) ?? meetingLane)
+      ? ((await this.runs.nativeSessionSubjectGuards?.(live, residentCall)) ?? laneGuards)
       : null;
     if (
       !applicationPermission(capability) ||
@@ -917,6 +919,8 @@ export class ApplicationPermissionDeclarations {
     workspace?: ApplicationWorkspaceTarget
   ) {
     if (!run.binding) return false;
+    if (sealedPlanRead(run, capability))
+      return this.matchesPlanRead(run, capability, args, offer, callId);
     // Nested resource operations may only be declared on their parent. Without a
     // direct declaration there is no task delegation to validate for this call.
     const recovery = supportsFolderWriteRecovery(capability)
@@ -991,6 +995,51 @@ export class ApplicationPermissionDeclarations {
         return true;
     }
     return false;
+  }
+  /** The dispatched ledger call of a plan read declares it: the call holds the exact arguments. */
+  private async matchesPlanRead(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    offer: PermissionOffer,
+    callId?: string
+  ) {
+    const live = await this.runs.getRun(run.id);
+    const principal = live?.input.principal;
+    const pin = live?.binding?.tools.find((tool) => tool.capability === capability);
+    if (
+      !live?.binding ||
+      !isBindingIntact(live.binding) ||
+      live.binding.closureDigest !== run.binding!.closureDigest ||
+      live.leaseGeneration !== run.leaseGeneration ||
+      live.status !== 'running' ||
+      live.barrier.active ||
+      live.binding.agentDebug ||
+      !principal?.localOwnerAuthentication ||
+      principal.subject.kind !== 'user' ||
+      principal.peerAccess ||
+      permissionDigest(principal) !== permissionDigest(live.binding.principal) ||
+      offer.executorKey !== 'builtin:assistant' ||
+      !pin ||
+      pin.connector ||
+      pin.capabilityVersion !== '1.0.0' ||
+      !((runDeadlineAt(live) ?? Infinity) > Date.now()) ||
+      !(await this.runs.revalidateSessionRun?.(live.id))?.ok
+    )
+      return false;
+    const calls = await this.runs.listCalls(live.id, ['dispatched']);
+    const scope = await this.currentScope(live, capability);
+    return (
+      scope?.ownerId === principal.localOwnerAuthentication.ownerId &&
+      calls.some(
+        (call) =>
+          'tool:' + call.id === callId &&
+          call.capabilityId === capability &&
+          call.generation === live.leaseGeneration &&
+          call.sideEffect === 'none' &&
+          permissionDigest(toolUserArguments(call.input)) === permissionDigest(args)
+      )
+    );
   }
   private async parentDeclarations(
     run: RunRecord,

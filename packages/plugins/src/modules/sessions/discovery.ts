@@ -1,4 +1,19 @@
 import {
+  toolDiscoveryUnavailableMessage,
+  selectToolNames,
+  publicWebLookup,
+  sessionSource
+} from '../../composition/tool-discovery.js';
+export {
+  defaultToolSearchLimit,
+  defaultToolSearchBytes,
+  toolDiscoveryUnavailableMessage,
+  toolDefinitionBytes,
+  unloadedTools,
+  selectToolNames,
+  publicWebLookup
+} from '../../composition/tool-discovery.js';
+import {
   capabilityRelevanceFloor,
   capabilityTerm,
   catalogAssetKind,
@@ -12,48 +27,6 @@ import {
   translatedCapabilityNames
 } from '@keeco/contracts';
 import type { ModelToolSpec } from '@keeco/agent-runtime';
-
-export const defaultToolSearchLimit = 5;
-export const defaultToolSearchBytes = 10_000;
-export const toolDiscoveryUnavailableMessage =
-  'Only tools currently available for this run can be discovered. Use query for a purpose or an ambiguous short name.';
-
-/** A purpose search can return a single oversized match. An automatic load
- * must stay within budget, leaving oversized operations available by name. */
-export function selectToolNames(
-  names: readonly string[],
-  tools: readonly ModelToolSpec[],
-  limit?: number | 'automatic'
-): string[] {
-  if (typeof limit === 'number') return names.slice(0, limit);
-  const byName = new Map(tools.map((tool) => [tool.id, tool]));
-  const selected: string[] = [];
-  let bytes = 0;
-  let operationsFull = false;
-  for (const name of names) {
-    const detail = limit === 'automatic' && catalogDetailTools.includes(name);
-    if (operationsFull && !detail) continue;
-    const tool = byName.get(name);
-    if (!tool) continue;
-    const size = new TextEncoder().encode(
-      JSON.stringify({
-        name,
-        description: tool.description ?? '',
-        parameters: tool.inputSchema ?? {}
-      })
-    ).length;
-    if ((selected.length || limit === 'automatic') && bytes + size > defaultToolSearchBytes) {
-      if (limit !== 'automatic') break;
-      // An oversized operation still permits its small, independent detail definition and vice versa.
-      if (!detail) operationsFull = true;
-      continue;
-    }
-    selected.push(name);
-    bytes += size;
-    if (selected.length === defaultToolSearchLimit) break;
-  }
-  return selected;
-}
 
 export interface ToolSearchContext {
   moduleScoped?: boolean;
@@ -82,24 +55,11 @@ function indexTool(tool: ModelToolSpec) {
   };
 }
 
-const sessionSource = /会话|聊天记录|对话记录|\b(?:sessions?|chat history)\b/iu;
-
-export function publicWebLookup(query: string): 'search' | 'fetch' | undefined {
-  if (
-    sessionSource.test(query) ||
-    /本地|聊天|对话|工作区|项目文件|我的消息|收件箱|离线|(?:不要|不用|禁止|无需|别)(?:联网|上网|搜索|访问|打开链接)|\b(?:local|workspace|files?|chats?|inbox|offline|no web search|(?:do not|don't) (?:browse|search|open|fetch|use the web))\b/iu.test(
-      query
-    )
-  )
-    return;
-  if (/https?:\/\//iu.test(query)) return 'fetch';
-  if (
-    /新闻(?!稿)|实时(?:资讯|行情)|最新消息|有消息[吗么]|(?:上网|网络|联网|网页)(?:检索|搜|查)|\b(?:news|(?:web|internet|online)[ ._-]+search|search (?:the )?(?:web|internet|online)|latest updates?)\b/iu.test(
-      query
-    )
-  )
-    return 'search';
-}
+const lookupAction =
+  /查找|查询|搜索|检索|列出|读取|查看|获取|\b(?:find|search|lookup|query|list|read|get|inspect|view|fetch|retrieve|recall)\b/iu;
+const changeAction =
+  /创建|新建|添加|编辑|修改|更新|保存|写入|发送|发布|删除|移除|\b(?:create|add|insert|append|edit|update|save|write|send|publish|delete|remove|finish)\b/iu;
+const localFile = /文件|目录|路径|\b(?:files?|folders?|director(?:y|ies)|paths?)\b/iu;
 
 function lookupSources(query: string) {
   if (sessionSource.test(query) && /搜索|检索|查找|查询|\bsearch\b/iu.test(query))
@@ -180,9 +140,12 @@ export function rankToolQuery(
   tools: readonly ModelToolSpec[],
   input: { query?: string; limit?: number },
   context: ToolSearchContext = {}
-) {
+): { names: string[]; matchCount: number; held?: string[] } {
   const query = input.query?.trim().toLowerCase() ?? '';
   const sources = lookupSources(query);
+  const lookup =
+    context.catalogFallback === undefined && lookupAction.test(query) && !changeAction.test(query);
+  const localLookup = lookup && /本机|本地|\blocal\b/iu.test(query) && localFile.test(query);
   let corpusTools = context.corpus ?? tools;
   // Resource discovery must not change term rarity or crowd out ordinary operations.
   if (!context.moduleScoped && corpusTools.some((tool) => resourceSearchIds.has(tool.id))) {
@@ -223,7 +186,17 @@ export function rankToolQuery(
         purposeMatch: sources.includes(tool.id) || purposeMatch
       };
     })
-    .filter((tool) => tool.score > 0 || sources.includes(tool.id));
+    .filter((tool) => {
+      if (sources.includes(tool.id) || tool.id.toLowerCase() === query) return true;
+      if (!tool.score) return false;
+      if (!lookup) return true;
+      // A send or create operation can mention the requested object throughout its help.
+      const operation = tools[tool.index]!.operation ?? tool.id.split('.').at(-1)!;
+      const action = operation.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
+      if (changeAction.test(action) && !lookupAction.test(action)) return false;
+      const entry = indexed[tool.index]!;
+      return !localLookup || localFile.test(entry.name) || localFile.test(entry.description);
+    });
   const closest = scored.reduce((count, tool) => Math.max(count, tool.subject), 0);
   // A namespace can also be an ordinary word in another tool's purpose.
   // Only widen the search if the description accounts for more of the request.
@@ -342,9 +315,12 @@ export function rankToolQuery(
     ...preferred,
     ...ordered.filter((tool) => tool.score >= floor && !preferred.includes(tool))
   ];
-  const fresh = relevant.filter((tool) => !context.loaded?.has(tool.id));
+  const fresh: string[] = [];
+  const held: string[] = [];
+  for (const { id } of relevant) (context.loaded?.has(id) ? held : fresh).push(id);
   return {
-    names: (fresh.length ? fresh : relevant).map((tool) => tool.id),
+    names: fresh.length ? fresh : held,
+    ...(fresh.length && held.length ? { held } : {}),
     matchCount: matches.length
   };
 }

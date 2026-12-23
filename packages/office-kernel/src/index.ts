@@ -82,6 +82,7 @@ export { usesBriefingTheme } from './briefing.js';
 export type { DeckPlan, SlideSpec } from './compose.js';
 export { diagnoseLayout } from './layout.js';
 export { displayList, renderSvg } from './render.js';
+export { commandArgumentNames } from './validate-command.js';
 export { COMMAND_REGISTRY, OFFICE_CHART_KINDS } from './protocol.js';
 export { DECK_THEMES, SLIDE_LAYOUTS } from './templates.js';
 export { standardizeCommands } from './standardize-commands.js';

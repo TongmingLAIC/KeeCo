@@ -184,9 +184,11 @@ export interface DisplayChart {
   categoryAxisVisible?: boolean | undefined;
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
   categoryAxisLabelsVisible?: boolean | undefined;
-  /** c:catAx/c:tickLblPos "high" / "low": draw the labels at the far end of the
-   *  axis instead of next to it. */
+  /** c:catAx/c:tickLblPos "high": draw the labels at the far end of the plot. */
   categoryLabelAtFarEnd?: boolean | undefined;
+  /** c:catAx/c:tickLblPos "low": keep the labels at the plot's low end even when the
+   *  axis itself crosses higher up. */
+  categoryLabelsAtLow?: boolean | undefined;
   /** c:catAx/c:lblAlgn: category-label alignment within its slot (ctr default). */
   categoryLabelAlign?: 'ctr' | 'l' | 'r' | undefined;
   /** c:catAx/c:lblOffset: distance of the category labels from the axis as a
@@ -242,8 +244,8 @@ export interface DisplayChart {
         visible: boolean;
         /** False when c:valAx/c:tickLblPos is "none", hiding only its labels. */
         labelsVisible?: boolean | undefined;
-        /** c:valAx/c:tickLblPos "high"/"low": draw the value labels at the far
-         *  end of the category axis instead of next to the value axis. */
+        /** c:valAx/c:tickLblPos "high": draw the value labels at the far end of
+         *  the category axis instead of next to the value axis. */
         labelsAtFarEnd?: boolean | undefined;
         showGridlines: boolean;
         /** c:valAx/c:minorUnit: the step for faint minor gridlines. */
@@ -1438,8 +1440,8 @@ export function parseChart(
     : true;
   const categoryTickValue = categoryTick ? attr(categoryTick, 'val') : undefined;
   const categoryAxisLabelsVisible = categoryTickValue !== 'none';
-  // tickLblPos "high"/"low" draws the category labels at the far end of the axis.
-  const categoryLabelAtFarEnd = categoryTickValue === 'high' || categoryTickValue === 'low';
+  const categoryLabelAtFarEnd = categoryTickValue === 'high';
+  const categoryLabelsAtLow = categoryTickValue === 'low';
   // c:catAx/c:lblAlgn aligns the category label within its slot.
   const categoryLblAlgnNode =
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblAlgn')[0];
@@ -1499,8 +1501,7 @@ export function parseChart(
   const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
   const axisTickValue = axisTick ? attr(axisTick, 'val') : undefined;
   const tickLabelsVisible = axisTickValue !== 'none';
-  // tickLblPos "high"/"low" on the value axis draws its labels at the far end.
-  const valueLabelsAtFarEnd = axisTickValue === 'high' || axisTickValue === 'low';
+  const valueLabelsAtFarEnd = axisTickValue === 'high';
   // c:valAx/c:crosses val="max" puts the category axis at the value axis's far
   // end (the top edge of a column chart).
   const valueCrossesNode = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'crosses')[0];
@@ -1647,6 +1648,7 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
+    ...(categoryLabelsAtLow ? { categoryLabelsAtLow } : {}),
     ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
     ...(categoryAxisAtMax ? { categoryAxisAtMax } : {}),
     ...(categoryAxisAtMin ? { categoryAxisAtMin } : {}),

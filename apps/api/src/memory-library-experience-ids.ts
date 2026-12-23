@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { Pool } from 'pg';
-import type { Experience } from '@keeco/plugins/memory/experience';
-import { ExperienceError } from '@keeco/plugins/memory/experience-workflow';
+import type { Experience } from '@keeco/plugins/composition/libraries/memory-experience';
+import { ExperienceError } from '@keeco/plugins/composition/libraries/memory-experience';
 
 export type ReserveExperienceId = (
   tenantId: string,

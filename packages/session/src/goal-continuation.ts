@@ -15,14 +15,21 @@
  */
 
 import { requireDefaultSessionsHash } from './platform-hash.js';
+import { resolveGoalAcceptance } from './goal-acceptance.js';
+export { resolveGoalAcceptance } from './goal-acceptance.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import {
+  sessionGoalAcceptanceSchema,
+  modelSpendSchema,
+  sessionModelBudgetSchema,
+  type SessionModelBudget,
   sessionGoalExecutionSchema,
   storedSessionGoalExecutionSchema,
   sessionGoalCalendarWatchSchema,
   sessionGoalCalendarChoiceSchema,
   sameLocalOwnerExecutionAuthority,
   type SessionGoalCalendarChoice,
+  type SessionGoalAcceptance,
   type SessionGoalCalendarWatch,
   sessionGoalSourceSchema,
   type SessionGoalExecution,
@@ -48,6 +55,7 @@ export interface SessionGoalQuota {
   maxWakes?: number;
   /** Lifetime native language-model tokens, shared by continuations and children. */
   maxTokens?: number;
+  modelSpend?: SessionModelBudget['modelSpend'];
   /** Maximum elapsed time for admitting continuations, including pauses.
    * Does not cancel an already admitted run or imply a model token budget. */
   maxElapsedMs?: number;
@@ -79,6 +87,9 @@ export interface GoalCalendarDecision {
 }
 
 export interface SessionGoalAuthorization {
+  /** Natural goals have no wake quota. Their accepted input may still cap all inference. */
+  modelBudget?: SessionModelBudget;
+  acceptance?: SessionGoalAcceptance;
   /** Non-secret trusted-host proof retained with the original human delegation. */
   localOwnerAuthentication?: LocalOwnerExecutionProof;
   /** Retained user selections; reauthorized at each wake, never copied as a binding. */
@@ -100,11 +111,55 @@ export interface SessionGoalAuthorization {
 export type SessionGoalRoundOutcome =
   'continued' | 'failed' | 'stalled' | 'interrupted' | 'blocked' | 'asked' | 'completed';
 
+/** A successful tool dispatch can still report a failed operation. */
+export function goalResultFailed(value: unknown, tool: string): boolean {
+  const shell = tool === 'shell.run' || tool === 'shell.wait';
+  const process = tool === 'project.process.run' || shell;
+  if (!value || typeof value !== 'object') return process;
+  const data = value as Record<string, unknown>;
+  if (process) {
+    const command =
+      data.result === undefined ? data : (data.result as Record<string, unknown> | null);
+    if (
+      ((shell || data.result !== undefined) && data.status !== 'completed') ||
+      command?.exitCode !== 0 ||
+      command.timedOut === true ||
+      command.canceled === true ||
+      command.cancelled === true ||
+      command.signal != null ||
+      data.sourceCurrent === false ||
+      data.sourceCurrent === null
+    )
+      return true;
+  }
+  return (
+    data.ok === false ||
+    data.success === false ||
+    data.timedOut === true ||
+    data.canceled === true ||
+    data.cancelled === true ||
+    (data.exitCode !== undefined && data.exitCode !== 0) ||
+    (typeof data.status === 'string' &&
+      ['failed', 'canceled', 'cancelled', 'error', 'interrupted'].includes(data.status))
+  );
+}
+
 export interface SessionGoalRound {
   wake: number;
   outcome: SessionGoalRoundOutcome;
+  /** Read digests can carry over only between adjacent wakes under the same authority. */
+  observations?: {
+    inputSeq: number;
+    controlRevision: number;
+    policyRevision: number;
+    digests: string[];
+  };
   /** Consecutive rounds with this outcome. */
   streak: number;
+  /** Consecutive failed or stalled rounds, in any mix. */
+  unproductive?: number;
+  /** Consecutive rounds that finished while delegated work was still running. */
+  waits?: number;
   at: string;
   runId: string;
 }
@@ -125,8 +180,10 @@ export function naturalGoalFailureRetryMs(streak: number): number {
 }
 /** Recovery cadence only: settling a round re-arms the next one at once. */
 export const NATURAL_GOAL_FALLBACK_MS = 300_000;
-/** A round whose delegated work is still running is re-checked after this delay. */
-export const NATURAL_GOAL_DELEGATION_WAIT_MS = 15_000;
+/** Each re-check of running delegated work costs a model round, so the delay doubles. */
+export function naturalGoalDelegationWaitMs(waits: number): number {
+  return Math.min(15_000 * 2 ** (waits - 1), NATURAL_GOAL_FALLBACK_MS);
+}
 
 export interface SessionGoalRecord {
   completion?: SessionGoalCompletion | null;
@@ -149,6 +206,8 @@ export interface SessionGoalRecord {
 }
 
 export interface CreateGoalInput {
+  modelBudget?: SessionModelBudget;
+  acceptance?: SessionGoalAcceptance;
   calendarWatch?: SessionGoalCalendarWatch;
   execution?: SessionGoalExecution;
   sourceInput?: SessionGoalSource;
@@ -242,11 +301,27 @@ const GOAL_ACTOR: SessionActorRef = { type: 'service', id: 'goal-continuation' }
 
 const wakeToken = (goalId: string, wake: number): string => `goal:${goalId}:wake:${wake}`;
 
-export function goalWakeText(goal: SessionGoalRecord, wake: number): string {
+export function selectedGoalOperation(goal: SessionGoalRecord) {
   const choice = goal.authorization?.calendarDecision;
-  if (choice?.wake === wake)
-    return '执行用户已确认的一次改期。请调用 agenda.events.update，各字段逐项使用工具定义中唯一允许的值。依据工具回执报告是否改期。';
-  return `[goal continuation ${wake}] ${goal.objective}`;
+  if (!choice) return;
+  return {
+    capability: 'agenda.events.update',
+    revision: choice.revision,
+    arguments: choice.arguments
+  };
+}
+
+export function goalWakeText(goal: SessionGoalRecord, wake: number): string {
+  const operation = selectedGoalOperation(goal);
+  if (operation && goal.authorization?.calendarDecision?.wake === wake)
+    return `执行用户已确认的一次改期。请调用 ${operation.capability}，各字段逐项使用工具定义中唯一允许的值。依据工具回执报告是否改期。`;
+  const acceptance = goal.authorization?.acceptance;
+  return (
+    `[goal continuation ${wake}] ${goal.objective}` +
+    (acceptance
+      ? `\n[Goal evidence requirements, separate from objective] ${JSON.stringify(acceptance)}`
+      : '')
+  );
 }
 
 /**
@@ -260,30 +335,35 @@ export async function recordGoalRound(
   scope: SessionTenantScope,
   sessionId: string,
   goal: SessionGoalRecord,
-  round: Omit<SessionGoalRound, 'streak' | 'at'>,
+  round: Pick<SessionGoalRound, 'wake' | 'outcome' | 'runId' | 'observations'>,
   now: Date,
   settle?: {
     failureReason?: SessionGoalAttention['reason'];
-    waitUntil?: Date;
+    delegationPending?: boolean;
   }
 ): Promise<boolean> {
   const grant = goal.authorization;
   if (!grant) return false;
-  const prior = grant.round;
-  const streak =
-    prior?.wake === round.wake - 1 && prior.outcome === round.outcome ? prior.streak + 1 : 1;
+  const prior = grant.round?.wake === round.wake - 1 ? grant.round : undefined;
+  const streak = prior?.outcome === round.outcome ? prior.streak + 1 : 1;
+  const idle = (outcome?: SessionGoalRoundOutcome) => outcome === 'failed' || outcome === 'stalled';
+  const unproductive = idle(round.outcome)
+    ? 1 + (prior?.unproductive ?? (idle(prior?.outcome) ? prior!.streak : 0))
+    : 0;
+  const waits = settle?.delegationPending ? 1 + (prior?.waits ?? 0) : 0;
+  const exhausted = unproductive >= NATURAL_GOAL_FAILURE_LIMIT;
   const attention: SessionGoalAttention | null =
     round.outcome === 'asked'
       ? { kind: 'blocked', reason: 'awaiting_answer', occurredAt: now.toISOString() }
       : round.outcome === 'blocked'
         ? { kind: 'blocked', reason: 'needs_user', occurredAt: now.toISOString() }
-        : round.outcome === 'failed' && streak >= NATURAL_GOAL_FAILURE_LIMIT
+        : round.outcome === 'failed' && exhausted
           ? {
               kind: 'execution_failed',
               reason: settle?.failureReason ?? 'execution_unavailable',
               occurredAt: now.toISOString()
             }
-          : round.outcome === 'stalled' && streak >= NATURAL_GOAL_STALL_LIMIT
+          : round.outcome === 'stalled' && (exhausted || streak >= NATURAL_GOAL_STALL_LIMIT)
             ? { kind: 'blocked', reason: 'no_progress', occurredAt: now.toISOString() }
             : null;
   const paused = attention !== null || round.outcome === 'interrupted';
@@ -291,8 +371,16 @@ export async function recordGoalRound(
     ? null
     : round.outcome === 'failed'
       ? new Date(now.getTime() + naturalGoalFailureRetryMs(streak))
-      : (settle?.waitUntil ?? now);
-  const recorded: SessionGoalRound = { ...round, streak, at: now.toISOString() };
+      : waits
+        ? new Date(now.getTime() + naturalGoalDelegationWaitMs(waits))
+        : now;
+  const recorded: SessionGoalRound = {
+    ...round,
+    streak,
+    ...(unproductive ? { unproductive } : {}),
+    ...(waits ? { waits } : {}),
+    at: now.toISOString()
+  };
   await goals.updateGoal(scope, sessionId, goal.id, {
     authorization: { ...grant, round: recorded },
     expectedRevision: goal.revision,
@@ -492,6 +580,10 @@ export class SessionGoalContinuation {
       throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
     // A pacing plan has nothing to pace against without a quota.
     const natural = input.quota == null && input.continuationPolicy == null;
+    const modelBudget = sessionModelBudgetSchema.optional().safeParse(input.modelBudget);
+    const spend = modelSpendSchema.optional().safeParse(input.quota?.modelSpend);
+    if (!modelBudget.success || !spend.success || (!natural && modelBudget.data))
+      throw new SessionError('goal_authorization_required', '目标模型预算不合法。');
     if (!natural && input.quota == null)
       throw new SessionError('goal_authorization_required', '续行计划需要明确的续行配额。');
     const maxWakes = input.quota?.maxWakes ?? 1;
@@ -500,6 +592,21 @@ export class SessionGoalContinuation {
     if (!parsedExecution.success || !parsedSource.success)
       throw new SessionError('goal_authorization_required', '目标执行选项不合法。');
     const execution = parsedExecution.data;
+    const selected = execution?.attachmentVersionIds ?? [];
+    const parsedAcceptance = sessionGoalAcceptanceSchema.optional().safeParse(input.acceptance);
+    if (!parsedAcceptance.success)
+      throw new SessionError('goal_authorization_required', '目标验收范围不合法。');
+    const acceptance = resolveGoalAcceptance(input.objective, selected, parsedAcceptance.data);
+    if (
+      acceptance?.attachments &&
+      (acceptance.attachments.some((item) => !selected.includes(item.attachmentId)) ||
+        new Set(acceptance.attachments.map((item) => item.attachmentId)).size !==
+          acceptance.attachments.length)
+    )
+      throw new SessionError(
+        'goal_authorization_required',
+        '目标验收范围只能包含已选择的附件，每份附件指定一次。'
+      );
     const sourceInput = parsedSource.data;
     if (sourceInput) {
       if (!contentVisible(position, 'members', sourceInput.inputSeq))
@@ -555,12 +662,15 @@ export class SessionGoalContinuation {
       ? null
       : {
           maxWakes,
+          ...(spend.data ? { modelSpend: spend.data } : {}),
           ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
           ...(maxTokens === undefined ? {} : { maxTokens })
         };
     const creationDigest = requireDefaultSessionsHash().sha256Hex(
       JSON.stringify({
         objective: input.objective,
+        ...(modelBudget.data ? { modelBudget: modelBudget.data } : {}),
+        ...(parsedAcceptance.data ? { acceptance: parsedAcceptance.data } : {}),
         ...(watch ? { calendarWatch: watch } : {}),
         // A natural goal starts as soon as possible; a retry must not hash a new clock reading.
         nextWake: natural ? null : (input.nextWake?.toISOString() ?? null),
@@ -602,6 +712,8 @@ export class SessionGoalContinuation {
             ? { localOwnerAuthentication: structuredClone(localOwnerAuthentication) }
             : {}),
           principalId: input.actor.id,
+          ...(modelBudget.data ? { modelBudget: modelBudget.data } : {}),
+          ...(acceptance ? { acceptance } : {}),
           historyFromInputSeq: position.historyFromInputSeq,
           sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
           policyRevision: session.policyRevision,
@@ -660,7 +772,8 @@ export class SessionGoalContinuation {
     sessionId: string,
     accepted: SessionGoalSource,
     objective: string,
-    execution?: SessionGoalExecution
+    execution?: SessionGoalExecution,
+    modelBudget?: SessionModelBudget
   ): Promise<SessionGoalRecord> {
     const existing = (await this.goals.listGoals(scope, sessionId)).find(
       (goal) =>
@@ -679,6 +792,7 @@ export class SessionGoalContinuation {
       quota: null,
       continuationPolicy: null,
       sourceInput: accepted,
+      ...(modelBudget ? { modelBudget } : {}),
       ...(execution ? { execution } : {}),
       now
     });

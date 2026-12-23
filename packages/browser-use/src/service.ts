@@ -204,6 +204,15 @@ export class BrowserUseService {
   private readonly leases: LeaseManager;
   private readonly operations: OperationController;
   private readonly leaseTtlMs: number;
+  private provisioning = 0;
+  private activeLookups = 0;
+  private capacityChanged = new AbortController();
+
+  private notifyCapacityChange() {
+    const previous = this.capacityChanged;
+    this.capacityChanged = new AbortController();
+    previous.abort();
+  }
 
   constructor(private readonly deps: BrowserUseServiceDeps) {
     this.resources = new ResourceManager({ store: deps.store, provider: deps.provider });
@@ -314,27 +323,6 @@ export class BrowserUseService {
     });
     if ('refused' in openGuard)
       return { opened: false, dispatchRefused: true, error: openGuard.refused };
-    // WP12 step 5 capacity limit — checked at the earliest zero-side-effect
-    // point: before attach resolution, authority admission or any resource
-    // row exists. The count is advisory under racing opens (documented on
-    // countResourcesByNode); the single local-driver process is today's only
-    // opener per node.
-    if (this.deps.capacity) {
-      const live = await this.deps.store.countResourcesByNode(
-        this.deps.node.nodeId,
-        CAPACITY_OCCUPYING_STATUSES
-      );
-      if (live >= this.deps.capacity.maxLive)
-        return {
-          opened: false,
-          dispatchRefused: true,
-          error: {
-            code: 'capacity_exceeded',
-            message: `This node is at capacity (${live}/${this.deps.capacity.maxLive}). Leave existing tabs open. Use available evidence or another authorized source.`,
-            recovery: input.temporary ? 'stop' : 'retry'
-          }
-        };
-    }
     // WP12 step 1: an enterprise-resolved attach carries the server-looked-up
     // URL in the spec (the provider connects to it directly); config refs
     // leave it absent and resolve as before.
@@ -404,13 +392,50 @@ export class BrowserUseService {
       ...(attachEndpointId === undefined ? {} : { attachEndpointId }),
       ...(attachTenantId === undefined ? {} : { attachTenantId })
     };
+    if (this.deps.capacity) {
+      // A sibling may hold a slot before its row becomes visible. Once provisioning
+      // settles the store alone accounts for it, including failed cleanup.
+      const changed = this.capacityChanged.signal;
+      const live = await this.deps.store.countResourcesByNode(
+        this.deps.node.nodeId,
+        CAPACITY_OCCUPYING_STATUSES
+      );
+      input.signal?.throwIfAborted();
+      if (changed.aborted) return this.open(input);
+      if (live + this.provisioning >= this.deps.capacity.maxLive) {
+        if (this.provisioning || (input.temporary && this.activeLookups)) {
+          const wake = input.signal ? AbortSignal.any([changed, input.signal]) : changed;
+          await new Promise<void>((resolve) =>
+            wake.addEventListener('abort', () => resolve(), { once: true })
+          );
+          input.signal?.throwIfAborted();
+          return this.open(input);
+        }
+        return {
+          opened: false,
+          dispatchRefused: true,
+          error: {
+            code: 'capacity_exceeded',
+            message: `This node is at capacity (${live}/${this.deps.capacity.maxLive}). Leave existing tabs open. Use available evidence or another authorized source.`,
+            recovery: input.temporary ? 'stop' : 'retry'
+          }
+        };
+      }
+    }
     if (spec.temporary) input.signal?.throwIfAborted();
-    const provisioned = await this.resources.provision({
-      scope: input.scope,
-      ownerSubjectId: admitted.dispatch.subjectId,
-      spec,
-      exclusivityKey: null
-    });
+    let provisioned: ProvisionResult;
+    this.provisioning++;
+    try {
+      provisioned = await this.resources.provision({
+        scope: input.scope,
+        ownerSubjectId: admitted.dispatch.subjectId,
+        spec,
+        exclusivityKey: null
+      });
+    } finally {
+      this.provisioning--;
+      this.notifyCapacityChange();
+    }
     if (provisioned.status !== 'ready')
       return {
         opened: false,
@@ -421,6 +446,7 @@ export class BrowserUseService {
         }
       };
     if (!spec.temporary) return this.activate(input, provisioned, capabilities);
+    this.activeLookups++;
     let result: OpenResult | undefined;
     let closed: boolean;
     let cleanup: ReturnType<ResourceManager['close']> | undefined;
@@ -438,7 +464,12 @@ export class BrowserUseService {
       input.signal?.throwIfAborted();
     } finally {
       input.signal?.removeEventListener('abort', abort);
-      closed = (await release()).status === 'closed';
+      try {
+        closed = (await release()).status === 'closed';
+      } finally {
+        this.activeLookups--;
+        this.notifyCapacityChange();
+      }
     }
     if (!result.opened) return result;
     if (!closed)

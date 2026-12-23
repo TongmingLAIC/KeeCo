@@ -6,13 +6,8 @@ import type {
   PluginPackageRecord
 } from '@keeco/plugin-platform';
 import { PluginActivationCleanupError } from '@keeco/plugin-platform';
-import {
-  OFFICE_PACKAGE_DIGEST,
-  OFFICE_PACKAGE_KEY,
-  OFFICE_PACKAGE_NAMESPACE,
-  OFFICE_PACKAGE_VERSION
-} from '@keeco/plugins/office/package-identity';
-
+import releases, { type TrustedRelease } from '@keeco/plugins/composition/bindings/trusted.release';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 /**
  * Trusted plugin module registry: the ONLY code that may be activated
  * in-process. Entries are statically imported first-party modules keyed by
@@ -40,19 +35,19 @@ export class CordisPluginActivator implements PluginActivator {
     _installation: PluginInstallationRecord
   ): Promise<PluginActivationHandle> {
     const key = `${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version}#${pkg.digest}`;
-    if (
-      pkg.sourceNamespace === OFFICE_PACKAGE_NAMESPACE &&
-      pkg.packageKey === OFFICE_PACKAGE_KEY &&
-      pkg.version === OFFICE_PACKAGE_VERSION
-    ) {
-      if (pkg.digest !== OFFICE_PACKAGE_DIGEST)
-        throw new Error('Office package digest does not match the compiled first-party release');
-      // The Cordis Office service is mounted once by application bootstrap.
-      // A tenant installation is an authorization record, not a second
-      // executable scope. It owns no process resource to release here.
-      if (!this.root.office || this.root.office.released)
-        throw new Error('Cordis Office service is unavailable');
-      return { release: async () => {} };
+    const release = optionalProvider<TrustedRelease>(
+      (releases as readonly TrustedRelease[]).filter(
+        (item) =>
+          item.sourceNamespace === pkg.sourceNamespace &&
+          item.packageKey === pkg.packageKey &&
+          item.version === pkg.version
+      ),
+      key
+    );
+    if (release) {
+      if (release.digest !== pkg.digest)
+        throw new Error('Package digest does not match the compiled first-party release');
+      return release.activate(this.root);
     }
     const plugin = this.registry[key];
     if (!plugin) {

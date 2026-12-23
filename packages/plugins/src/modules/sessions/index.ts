@@ -9,13 +9,19 @@
  */
 export * from './discovery.js';
 export * from './tools.js';
-export { sessionHumanInputTool } from '../interactions/human-input-tool.js';
+export { sessionHumanInputTool } from '../../libraries/catalog/human-input.js';
 
 export * from '@keeco/session';
 export * from './evidence-page.js';
 export * from './failure-readback.js';
 export * from './goal-completion-evidence.js';
-export { sessionFinishView, sessionProgressTools } from './progress-tools.js';
+export {
+  finishConditionSchema,
+  finishWithoutCondition,
+  mayFinishOnCondition,
+  sessionFinishView,
+  sessionProgressTools
+} from './progress-tools.js';
 export * from './result-index.js';
 
 export { capabilityDiscoveryTool, sessionCatalogOwnsTool } from './capability-discovery.js';

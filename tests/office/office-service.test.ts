@@ -7,6 +7,7 @@ import { officeDocumentId, documentDigest } from '@keeco/document';
 import { parseInvocation, requestDigest } from '../../packages/office/src/arguments.js';
 import { type DocumentActor } from '../../packages/document/src/types.js';
 import { OfficeService } from '../../packages/office/src/service.js';
+import { modelWriteReceipt } from '../../packages/office/src/model-view.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
@@ -427,10 +428,15 @@ describe('16 operations over the Document authority', () => {
     ]);
     const docx = caps.formatCapabilities.find((entry) => entry.format === 'docx');
     expect(docx?.commandSchemas?.insertTable).toMatchObject({
-      required: ['type', 'rows', 'columns'],
+      required: ['type', 'rows'],
       additionalProperties: false,
       properties: {
-        rows: { type: 'integer', minimum: 1 },
+        rows: {
+          anyOf: [
+            { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+            { type: 'integer', minimum: 1 }
+          ]
+        },
         columns: { type: 'integer', minimum: 1 }
       }
     });
@@ -438,7 +444,7 @@ describe('16 operations over the Document authority', () => {
       required: ['type', 'blockId', 'text'],
       additionalProperties: false
     });
-    expect(docx?.tableWorkflow).toContain('Inspect the saved revision');
+    expect(docx?.tableWorkflow).toContain('omit columns');
     const xlsx = caps.formatCapabilities.find((entry) => entry.format === 'xlsx');
     expect(xlsx?.commandSchemas?.setTable).toMatchObject({
       required: ['type', 'sheetId', 'range'],
@@ -652,7 +658,18 @@ describe('16 operations over the Document authority', () => {
       JSON.stringify({ attachmentId: 'att-1' }),
       'open-1'
     )) as { version: number };
-    expect(replay.version).toBe(1);
+    expect(replay).toMatchObject({ version: 1, attachmentCopy: 'new' });
+    const reopened = await context.service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'att-1' }),
+      'open-2'
+    );
+    expect(reopened).toMatchObject({
+      documentId: opened.documentId,
+      version: 1,
+      attachmentCopy: 'existing'
+    });
   });
 
   test('inspect and render cover the current revision', async () => {
@@ -1353,6 +1370,13 @@ describe('Word operations over the Document authority', () => {
       baseDigest: saved.digest,
       commands: [
         { type: 'insertParagraph', style: 'Heading1', text: '2. Evaluation' },
+        {
+          type: 'insertTable',
+          rows: [
+            ['Measure', 'Result'],
+            ['Retention', '7 days']
+          ]
+        },
         { type: 'insertParagraph', text: 'Verify source attribution, updates and deletion.' }
       ]
     };
@@ -1380,6 +1404,10 @@ describe('Word operations over the Document authority', () => {
       'Episodic',
       'Evidence',
       '2. Evaluation',
+      'Measure',
+      'Result',
+      'Retention',
+      '7 days',
       'Verify source attribution, updates and deletion.'
     ]);
     expect(final.version).toBe(3);
@@ -2462,6 +2490,64 @@ describe('input budgets and authorized image assets', () => {
 });
 
 describe('generation state machine', () => {
+  test.each(['initial', 'generated'])(
+    'preserves human changes to the %s slide during newTheme generation',
+    async (stage) => {
+      const context = await createdDeck();
+      const { service, documentId } = context;
+      let call = 0;
+      const invoke = (operation: string, input: Record<string, unknown>) =>
+        service.invokeWithContext(
+          humanContext({ source: operation === 'transact' ? 'human' : 'model' }),
+          operation,
+          JSON.stringify({ documentId, ...input }),
+          `manual-slide-${++call}`
+        );
+      const generate = (pageIndex: number, text: string, overwrite = false) =>
+        invoke('generatepage', {
+          pageIndex,
+          plan: { slides: [{ bullets: [text] }] },
+          ...(overwrite ? { overwrite } : {})
+        });
+      await invoke('startgeneration', {
+        outline: {
+          title: '季度总结',
+          designMode: 'newTheme',
+          theme: 'tech',
+          replaceExisting: true,
+          pages: [
+            { title: '进度', purpose: '进度概览', layout: 'bullets' },
+            { title: '计划', purpose: '下一步', layout: 'bullets' }
+          ]
+        }
+      });
+      if (stage === 'generated') await generate(1, '初稿');
+      const before = await inspectView(context);
+      const slideId = before.metadata.slides[0]!.slideId;
+      const notes = '现场补充的口径说明';
+      await invoke('transact', {
+        baseVersion: before.version,
+        baseDigest: before.digest,
+        commands: [{ type: 'setNotes', slideId, text: notes }]
+      });
+      const edited = await inspectView(context);
+      await expect(generate(1, '改写进度')).rejects.toThrow('手动修改');
+      expect(await inspectView(context)).toEqual(edited);
+      if (stage === 'generated') {
+        await generate(2, '下季度计划');
+        const next = await inspectView(context);
+        expect(next.metadata.slides).toHaveLength(2);
+        expect(next.metadata.slides[0]).toMatchObject({ slideId, notes });
+        expect(next.metadata.slides[1]!.elements).toContainEqual(
+          expect.objectContaining({ text: '下季度计划' })
+        );
+      }
+      await expect(generate(1, '改写进度', true)).resolves.toMatchObject({
+        metadata: { generatedPage: 1 }
+      });
+    }
+  );
+
   test('uses the matching opening as a cover and keeps it when revising its subtitle', async () => {
     const { service } = makeService();
     const title = '两地配送试行结果';
@@ -3312,6 +3398,144 @@ test('lays out repeated prototypes atomically, protects edits, restores versions
   expect(await invoke('inspect', {})).not.toHaveProperty('generation');
 });
 
+test('model slide text reads keep the full inspection and respect selected slides', async () => {
+  const context = await createdDeck();
+  const { service, documentId, digest, version } = context;
+  const raw = await inspectView(context);
+  const slideId = raw.metadata.slides[0]!.slideId;
+  const args = JSON.stringify({ documentId, offset: 0, targetVersion: version });
+  const model = humanContext({ source: 'model' });
+  const view = await service.invokeWithContext(model, 'inspect', args, '');
+  expect(view).toMatchObject({
+    version,
+    digest,
+    metadata: {
+      coverage: 'slide-text',
+      slideCount: raw.metadata.slides.length,
+      slides: expect.arrayContaining([
+        expect.objectContaining({ slideId, text: expect.stringContaining('季度总结') })
+      ])
+    }
+  });
+  const title = raw.metadata.slides[0]!.elements[0] as { elementId: string };
+  const page = view as { metadata: { slides: Array<{ elements: unknown[] }> } };
+  expect(page.metadata.slides[0]!.elements).toEqual([
+    { elementId: title.elementId, kind: 'shape', name: 'Title', firstLine: '季度总结' }
+  ]);
+  expect(
+    await service.invokeWithContext(model, 'inspect', JSON.stringify({ documentId }), '')
+  ).toEqual({ ...raw, metadata: { ...raw.metadata, issues: [] } });
+  await expect(
+    service.invokeWithReviews(
+      model,
+      [{ documentId, version, digest, format: 'pptx', slideId }],
+      'inspect',
+      args,
+      ''
+    )
+  ).rejects.toMatchObject({ code: 'invalid_request' });
+});
+
+test('Word model receipts index saved chapters and tables, with bounded reads pinned to their revision', async () => {
+  const { service } = makeService();
+  const invoke = (operation: string, args: object) =>
+    service.invokeWithContext(
+      humanContext({ source: 'model' }),
+      operation,
+      JSON.stringify(args),
+      newEntityId()
+    );
+  const title = '研究报告';
+  const text = '正文🧭「示例」'.repeat(600);
+  const saved = (await invoke('create', {
+    format: 'docx',
+    title,
+    plan: {
+      kind: 'docx',
+      title,
+      blocks: [
+        { type: 'paragraph', style: 'Heading1', text: '研究方法' },
+        { type: 'paragraph', text },
+        ...Array.from({ length: 32 }, (_, i) => ({
+          type: 'paragraph',
+          style: 'Heading2',
+          text: '方法细节 ' + i
+        })),
+        { type: 'paragraph', style: 'Heading1', text: '研究结果' },
+        {
+          type: 'table',
+          rows: [
+            ['名称', '数量'],
+            ['样本', '19']
+          ]
+        }
+      ]
+    }
+  })) as {
+    documentId: string;
+    digest: string;
+    version: number;
+    metadata: { outline: { blockId: string; text?: string; type?: string; offset: number }[] };
+  };
+  const { documentId, version, digest } = saved;
+  expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThan(4096);
+  expect(saved.metadata).toMatchObject({
+    statistics: { tables: 1 },
+    outlineOmitted: expect.any(Number)
+  });
+  expect(saved.metadata).not.toHaveProperty('blocks');
+  const heading = saved.metadata.outline.find((b) => b.text === '研究结果')!;
+  const table = saved.metadata.outline.find((b) => b.type === 'table')!;
+  const inspect = (input: object) =>
+    invoke('inspect', input) as Promise<{
+      metadata: { blocks: { blockId: string; text?: string }[] };
+      next?: { input: object };
+    }>;
+  const first = await inspect({ documentId, offset: 0 });
+  expect(first.metadata).toMatchObject({ partial: true, outline: saved.metadata.outline });
+  expect(first.next?.input).toMatchObject({ documentId, targetVersion: version });
+  const cells = await inspect({ documentId, target: { blockId: table.blockId } });
+  expect(cells.metadata.blocks.filter((b) => b.text).map((b) => b.text)).toEqual([
+    '名称',
+    '数量',
+    '样本',
+    '19'
+  ]);
+  expect((await inspect({ documentId, offset: heading.offset })).metadata.blocks[0]).toMatchObject({
+    text: '研究结果'
+  });
+  await expect(
+    service.invokeWithReviews(
+      humanContext({ source: 'model' }),
+      [{ documentId, version, digest, format: 'docx', blockId: heading.blockId }],
+      'inspect',
+      JSON.stringify({ documentId, offset: 0 }),
+      ''
+    )
+  ).rejects.toMatchObject({ code: 'invalid_request' });
+  const updated = await invoke('transact', {
+    documentId,
+    baseVersion: version,
+    baseDigest: digest,
+    commands: [{ type: 'setTextBody', blockId: heading.blockId, text: '修订结果' }]
+  });
+  expect(updated).toMatchObject({
+    metadata: { outline: expect.arrayContaining([expect.objectContaining({ text: '修订结果' })]) }
+  });
+  let page = first;
+  let body = '';
+  for (let i = 0; i < 10; i++) {
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(7168);
+    body += page.metadata.blocks.map((b) => b.text).join('');
+    if (!page.next) break;
+    page = await inspect(page.next.input);
+  }
+  expect(page.next).toBeUndefined();
+  expect(body).toContain(text);
+  expect(body).toContain('研究结果');
+  expect(body).not.toContain('修订结果');
+});
+
 test('native model writes return compact receipts and explicit inspection still reads the saved workbook', async () => {
   const { service } = makeService();
   const made = (await service.invoke(
@@ -3385,4 +3609,48 @@ test('pins ordinary previews to the selected saved revision without mutating it'
     )
   ).rejects.toThrow('同时传入');
   expect((await store.readDocument(actor, doc.documentId, 0)).version).toBe(doc.version);
+});
+
+test('a saved text receipt uses the actual output bytes and preserves the inspection requirement', async () => {
+  const context = await createdDeck();
+  const { service, documentId, version, digest } = context;
+  const slide = (await inspectView(context)).metadata.slides[0]!;
+  const element = slide.elements[0] as { elementId: string };
+  const saved = (await service.invokeWithContext(
+    humanContext({ source: 'model' }),
+    'transact',
+    JSON.stringify({
+      documentId,
+      baseVersion: version,
+      baseDigest: digest,
+      commands: [
+        {
+          type: 'replaceText',
+          elementId: element.elementId,
+          expectedText: '季度总结',
+          text: '年度总结'
+        }
+      ]
+    }),
+    newEntityId()
+  )) as Record<string, unknown>;
+  expect(saved).toMatchObject({
+    version: version + 1,
+    metadata: {
+      inspectionRequired: true,
+      savedText: {
+        coverage: 'slide-text',
+        partial: false,
+        slides: expect.arrayContaining([
+          expect.objectContaining({
+            slideId: slide.slideId,
+            text: expect.stringContaining('年度总结')
+          })
+        ])
+      }
+    }
+  });
+  expect(saved).toStrictEqual(JSON.parse(JSON.stringify(saved)));
+  expect(modelWriteReceipt('transact', saved)).toEqual(saved);
+  expect(modelWriteReceipt('transact', saved, true).metadata).not.toHaveProperty('savedText');
 });

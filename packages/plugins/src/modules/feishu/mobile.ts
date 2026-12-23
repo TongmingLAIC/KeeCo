@@ -34,6 +34,16 @@ import { mobileInboxReads } from './mobile-inbox.js';
 
 export const mobileFeishuReads = [...mobileOfficeReads, ...mobileInboxReads];
 
+export const feishuCalendars = 'feishu-calendar.list-calendars';
+export const feishuEvents = 'feishu-calendar.read-events';
+export const feishuTasks = 'feishu-task.get-my-tasks';
+export const feishuReads = [
+  feishuCalendars,
+  feishuEvents,
+  feishuTasks,
+  ...mobileFeishuReads.map((t) => t.id)
+];
+
 export const createMobilePlugin = mobileHostPlugin('keeco-feishu');
 
 const record = z.object({

@@ -74,6 +74,10 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { bindingDirectories, collectCapabilities } from './plugin-capabilities.mjs';
+import { checkFrameworkDependencies } from './lib/framework-dependencies.mjs';
+import { checkPluginRemovals } from './lib/plugin-removals.mjs';
+import { checkPluginDependencies, ownerOf } from './lib/plugin-dependencies.mjs';
 import { hasServiceEnvironmentAccess } from './lib/environment-boundary.mjs';
 import {
   extractModuleReferences,
@@ -277,6 +281,24 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   // Explicit browser exports define ownership, not exemptions. Every declared
   // entry is checked even if no current screen imports it; its closure is checked too.
   const browserEntries = [];
+  let providers = new Map();
+  try {
+    providers = collectCapabilities(
+      [...existingPaths].filter((path) => !CLIENT_TEST_NOISE.test(path)).sort()
+    );
+  } catch (error) {
+    push('packages/plugins/src/modules', 1, 'plugin-capability-declaration', error.message);
+  }
+  for (const provider of providers.values()) {
+    if (provider.scope !== 'client') continue;
+    for (const file of provider.files) {
+      browserEntries.push(resolve(rootDir, file));
+      if (file.includes('/portable/capabilities/')) {
+        const output = bindingDirectories.server + '/' + provider.name + '.ts';
+        if (existingPaths.has(output)) browserEntries.push(resolve(rootDir, output));
+      }
+    }
+  }
   for (const meta of workspaceByPackage.values()) {
     for (const [key, entry] of Object.entries(meta.exports ?? {})) {
       if (!entry?.browser || key.includes('*')) continue;
@@ -298,13 +320,22 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       browserEntries.push(resolved.browserTarget);
     }
   }
-  // Vite resolves the system UI globs at build time. Include those clients and
-  // their dependency closure even when no literal import names a given view.
+  // Vite glob entries need the same browser checks as explicit exports.
+  const pluginClient =
+    /^packages\/plugins\/src\/(?:modules|libraries)\/(.+?)(?:\/src)?\/client\/(.+)$/;
+  const clientContribution = /^packages\/plugins\/src\/modules\/.+\/client\/contributions\/(.+)$/;
   const systemClient =
-    /^packages\/plugins\/src\/modules\/(?:system\/(?:android|ios|macos|windows|linux)\/[^/]+|system-shared)\/client\//;
+    /^packages\/plugins\/src\/modules\/system\/(?:android|ios|macos|windows|linux)\/[^/]+\/client\//;
   for (const file of allFiles) {
     const rel = relPath(rootDir, file);
-    if (systemClient.test(rel) && isSourceFileName(file) && !CLIENT_TEST_NOISE.test(rel))
+    if (
+      (systemClient.test(rel) ||
+        (rel.startsWith('packages/plugins/src/libraries/') && pluginClient.test(rel)) ||
+        clientContribution.test(rel) ||
+        /^packages\/plugins\/src\/modules\/.+\/web-ui\.ts$/.test(rel)) &&
+      isSourceFileName(file) &&
+      !CLIENT_TEST_NOISE.test(rel)
+    )
       browserEntries.push(file);
   }
   const browserOwnedEntries = new Set(browserEntries.map((file) => relPath(rootDir, file)));
@@ -314,7 +345,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   const browserOwned = (file) => {
     const path = relPath(rootDir, file);
     return (
-      (systemClient.test(path) && path.endsWith('.css')) ||
+      pluginClient.test(path) ||
       browserOwnedEntries.has(path) ||
       browserOwnedDirectories.some((dir) => path.startsWith(dir))
     );
@@ -337,7 +368,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         rel,
         0,
         'console-owner',
-        'Keep console pages and layouts inside their plugins. Use console-ui for shared presentation.'
+        'Keep console pages and layouts inside their plugins. Share reusable presentation through the console library.'
       );
     if (/^src\/client\/features\//.test(rel) && !CLIENT_TEST_NOISE.test(rel))
       push(
@@ -423,6 +454,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       graphFiles.push(file);
   }
   const edgesByFile = new Map(); // abs file → [{ ref, resolved }]
+  const contributionSlots = new Set();
   const sourcesByFile = new Map();
   const relOf = new Map(); // abs file → repo-relative
   for (const file of graphFiles) {
@@ -430,6 +462,27 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     relOf.set(file, rel);
     const sf = parseSource(file, await readFile(file, 'utf8'));
     sourcesByFile.set(file, sf);
+    if (
+      rel.startsWith('src/client/') &&
+      !CLIENT_TEST_NOISE.test(rel) &&
+      sf.text.includes('/client/contributions/')
+    ) {
+      const collect = (node) => {
+        if (
+          ts.isCallExpression(node) &&
+          node.expression.getText(sf) === 'import.meta.glob' &&
+          node.arguments.length &&
+          ts.isStringLiteralLike(node.arguments[0])
+        ) {
+          const slot = /\/modules\/\*\*\/client\/contributions\/([\w.-]+\.ts)$/.exec(
+            node.arguments[0].text
+          );
+          if (slot) contributionSlots.add(slot[1]);
+        }
+        ts.forEachChild(node, collect);
+      };
+      collect(sf);
+    }
     const edges = [];
     for (const ref of extractModuleReferences(sf)) {
       const resolved = ref.specifier
@@ -470,6 +523,68 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     }
     edgesByFile.set(file, edges);
   }
+
+  for (const file of allFiles) {
+    const rel = relPath(rootDir, file);
+    const contribution = clientContribution.exec(rel);
+    if (contribution && !CLIENT_TEST_NOISE.test(rel) && !contributionSlots.has(contribution[1]))
+      push(
+        rel,
+        1,
+        'client-contribution-slot',
+        'No client discovery slot matches ' + contribution[1]
+      );
+  }
+
+  // Browser code still imports plugins directly, so these checks cover the server side.
+  const clientSource =
+    /^(?:src\/client\/|packages\/client-ui\/|packages\/plugins\/src\/modules\/(?:.+\/client|work-methods\/library)\/)/;
+  const pushServer = (file, ...violation) => {
+    if (!clientSource.test(file)) push(file, ...violation);
+  };
+  const frameworkDependencies = await checkFrameworkDependencies({
+    rootDir,
+    existingPaths,
+    relOf,
+    edgesByFile,
+    sourcesByFile,
+    pluginExports: workspaceByPackage.get('@keeco/plugins')?.exports,
+    noise: CLIENT_TEST_NOISE,
+    push: pushServer
+  });
+  const pluginDependencies = checkPluginDependencies({
+    providers,
+    relOf,
+    edgesByFile,
+    sourcesByFile,
+    pluginExports: workspaceByPackage.get('@keeco/plugins')?.exports,
+    noise: CLIENT_TEST_NOISE,
+    push: pushServer
+  });
+
+  const pluginRemovals = providers.size
+    ? await checkPluginRemovals({
+        rootDir,
+        workspaces: workspaceByPackage,
+        existingPaths,
+        providers,
+        pluginDependencies,
+        relOf,
+        edgesByFile,
+        sourcesByFile,
+        pluginExports: workspaceByPackage.get('@keeco/plugins')?.exports,
+        noise: CLIENT_TEST_NOISE,
+        push
+      })
+    : [];
+  for (const { owner, blockers } of pluginRemovals)
+    for (const { file, line, capability, consumer } of blockers)
+      pushServer(
+        file,
+        line,
+        'plugin-removal',
+        'Removing ' + owner + ' breaks ' + consumer + ' via ' + capability
+      );
 
   // ---- closures ----------------------------------------------------------------
   // BFS over runtime file edges (type-only imports are erased and do not count
@@ -517,6 +632,15 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     [
       'agent-protocol',
       ['agent-runtime', 'harness', 'agent-context', 'memory', 'model-gateway', 'model-adapters']
+    ],
+    [
+      'harness',
+      ['agent-runtime', 'execution-plane', 'monitor', 'plugins', 'model-gateway', 'model-adapters']
+    ],
+    ['agent-runtime', ['harness', 'execution-plane', 'monitor', 'plugins']],
+    [
+      'monitor',
+      ['harness', 'agent-runtime', 'execution-plane', 'plugins', 'model-gateway', 'model-adapters']
     ],
     ['model-adapters', ['agent-runtime', 'harness', 'agent-context', 'memory', 'model-gateway']],
     ['model-gateway', ['agent-runtime', 'harness', 'agent-context', 'memory']],
@@ -697,8 +821,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       visit(sf);
     }
 
-    const systemOwner =
-      /^packages\/plugins\/src\/modules\/(system-shared|system\/[^/]+\/[^/]+)\//.exec(rel)?.[1];
+    const systemOwner = ownerOf(rel);
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
       if (
@@ -715,7 +838,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
             rel,
             ref.line,
             'system-plugin-dependency',
-            'Use the generated registry for system contributions. Share implementations through system-shared.'
+            'Use the generated registry for system contributions. Share portable device code through the device libraries.'
           );
       }
       if (
@@ -830,9 +953,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         if (
           owner &&
           !rel.startsWith(`packages/plugins/src/modules/${owner[1]}/client/`) &&
-          (/^packages\/plugins\/src\/modules\/(?:platform-console|tenant-console|console-ui)\/client\//.test(
-            rel
-          ) ||
+          (pluginClient.test(rel) ||
             (rel.startsWith('src/client/') &&
               rel !== 'src/client/app/workspace/menu/fixtures.test-support.ts'))
         )
@@ -1238,6 +1359,9 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   return {
     violations,
     matchedKnown: [...matchedKnown],
+    pluginDependencies,
+    pluginRemovals,
+    frameworkDependencies,
     stats: {
       graphFiles: graphFiles.length,
       contractsClosure: contractsClosure.visited.size,
@@ -1266,6 +1390,9 @@ if (invokedAsCli) {
         {
           root,
           stats: result.stats,
+          pluginDependencies: result.pluginDependencies,
+          pluginRemovals: result.pluginRemovals,
+          frameworkDependencies: result.frameworkDependencies,
           newViolations: fresh.map(renderViolation),
           knownViolations: result.matchedKnown,
           allViolations: result.violations.map(renderViolation)
@@ -1275,6 +1402,16 @@ if (invokedAsCli) {
       )
     );
   } else {
+    const blocked = result.pluginRemovals.filter((row) => row.blockers.length);
+    console.log(
+      'Plugin removal checks: ' +
+        result.pluginRemovals.length +
+        ' owners, ' +
+        blocked.length +
+        ' blocked (' +
+        blocked.filter((row) => row.blockers.some((b) => b.consumer === 'host')).length +
+        ' affect the host).'
+    );
     for (const line of result.matchedKnown) console.warn(`known violation (baseline): ${line}`);
     for (const v of fresh) console.error(renderViolation(v));
   }
@@ -1283,7 +1420,7 @@ if (invokedAsCli) {
       `${fresh.length} boundary violation(s). Fix them or, for pre-existing issues in files you do not own, add a precise KNOWN_VIOLATIONS entry with owner and reason.`
     );
     process.exitCode = 1;
-  } else
+  } else if (!jsonOutput)
     console.log(
       `Architecture guards passed (graph ${result.stats.graphFiles} files; contracts closure ${result.stats.contractsClosure}; browser closure ${result.stats.clientClosure}): Node-only stack, YAML configuration, import-form boundary rules, browser-safe closure verification, workspace dependency closure.`
     );

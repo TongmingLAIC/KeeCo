@@ -1,3 +1,4 @@
+import { bundledSkillProvider } from './skill-providers.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { Principal } from '@keeco/contracts';
 import {
@@ -7,8 +8,7 @@ import {
   mergeAssetLocalization
 } from '@keeco/contracts';
 import { standardInstallationInScope, StandardPluginError } from '@keeco/plugin-platform';
-import { refreshOfficeSkillCatalog } from '@keeco/plugins/office/scenario-skills';
-import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
+import type { SkillPublicationService, SkillService } from '@keeco/skills';
 import {
   MAX_SKILL_ASSET_BYTES,
   sha256Digest,
@@ -21,7 +21,7 @@ import {
   type SkillRecord,
   type SkillRevisionRecord,
   type SkillRevocationRecord
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';
@@ -251,7 +251,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         if (
           installation.scopeKind !== 'user' ||
           installation.scopeId !== actor.userId ||
-          !['@keeco/plugins/meeting', '@keeco/plugins/documents'].includes(revision.packageKey)
+          !bundledSkillProvider(revision.packageKey)
         )
           continue;
         try {
@@ -269,14 +269,6 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       }
     }
     await prepareCatalog(actor.tenantId, active);
-    if (active.has('@keeco/plugins/documents')) {
-      const skills = requireService();
-      await refreshOfficeSkillCatalog(
-        skills,
-        actor.tenantId,
-        await skills.listSkills(actor.tenantId)
-      );
-    }
   };
 
   // ---- reads ----

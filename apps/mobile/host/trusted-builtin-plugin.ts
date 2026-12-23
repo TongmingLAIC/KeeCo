@@ -1,35 +1,23 @@
 import type { SqliteDriverPort, SqliteDriverStatement } from '@keeco/storage/driver';
-import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
-import type { TrustedLocalOwnerView } from './trusted-entries.js';
+import type { MobileApplication } from '@keeco/plugins/composition/bindings/mobile.host';
 import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
-export interface TrustedBuiltinInput {
-  driver: SqliteDriverPort;
-  resolve(): Promise<TrustedLocalOwnerView | null>;
-  permissions: Pick<CapabilityPermissions, 'assertApplicationPolicy'>;
-  plugins: TrustedPluginRegistry;
-  active(): boolean;
-}
+
 /** Resource rows remain in their original repositories. Every SQL batch checks
  * the exact live Bundle component and the active device owner. */
-export async function openTrustedBuiltin(
-  input: TrustedBuiltinInput & {
-    domain: 'todos' | 'directory' | 'agenda' | 'notifications';
-    destination: string;
-  }
-) {
+export async function openTrustedBuiltin(input: {
+  driver: SqliteDriverPort;
+  plugins: TrustedPluginRegistry;
+  domain: Parameters<TrustedPluginRegistry['register']>[0];
+  application: MobileApplication;
+  active(): boolean;
+}) {
   const db = input.driver;
-  const table = {
-    todos: 'personal_todos',
-    directory: 'personal_contacts',
-    agenda: 'meeting_agenda_events',
-    notifications: 'app_notifications'
-  }[input.domain];
+  const { application } = input;
+  await application.prepare(db);
   const host = await input.plugins.register(input.domain, {
-    destination: input.destination,
+    destination: application.destination,
     active: input.active,
-    async probe() {
-      await db.query(`SELECT 1 FROM ${table} LIMIT 1`);
-    }
+    probe: () => application.probe(db)
   });
   return {
     async admit(capability: string) {
@@ -48,7 +36,7 @@ export async function openTrustedBuiltin(
         }
       ];
       const transaction = async (statements: SqliteDriverStatement[]) => {
-        if (!input.active()) throw new Error('todos_host_unavailable');
+        if (!input.active()) throw new Error('application_host_unavailable');
         return db.transaction([...guards, ...statements]);
       };
 
@@ -63,7 +51,7 @@ export async function openTrustedBuiltin(
         transact: (work) =>
           db.transact(async (tx) => {
             const run: typeof tx.run = async (statements) => {
-              if (!input.active()) throw new Error('todos_host_unavailable');
+              if (!input.active()) throw new Error('application_host_unavailable');
               return tx.run(statements);
             };
             await run(guards);
