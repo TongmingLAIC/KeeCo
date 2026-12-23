@@ -12,11 +12,11 @@ vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
 
 const document: KnowledgeDocument = {
   id: 'doc-1',
+  tenantId: 'tenant',
   knowledgeBaseId: 'kb-1',
   name: '产品手册',
   mimeType: 'text/markdown',
   sizeBytes: 1024,
-  chunkCount: 0,
   checksum: 'sha256:0',
   uploaderUserId: 'u1',
   status: 'indexed',
@@ -31,7 +31,7 @@ afterEach(cleanup);
 it('shows when the document was last updated, matching the document list', () => {
   render(
     <KnowledgeChunksDrawer
-      scope="personal"
+      scope="self"
       knowledgeBaseId="kb-1"
       document={document}
       canManage={false}

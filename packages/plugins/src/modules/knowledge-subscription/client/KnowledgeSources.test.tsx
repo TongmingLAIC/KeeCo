@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { SubscriptionPlan } from '@keeco/contracts';
 import { KnowledgeSources } from './KnowledgeSources';
 
@@ -21,24 +22,30 @@ function mount(initial: string[]) {
     days: 7,
     focus: ''
   };
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <KnowledgeSources
-        plan={plan}
-        directory={{
-          plans: [plan],
-          sources: ['示例'],
-          videoAvailable: false,
-          builtinSources: [{ name: '示例', hostname: 'example.org' }]
-        }}
-        saveSources={saveSources}
-        saving={false}
-        error=""
-        close={vi.fn()}
-        manage={vi.fn()}
-      />
-    </QueryClientProvider>
-  );
+  function Fixture() {
+    const [selected, setSelected] = useState(initial);
+    return (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeSources
+          plan={plan}
+          selected={selected}
+          setSelected={setSelected}
+          directory={{
+            plans: [plan],
+            sources: ['示例'],
+            videoAvailable: false,
+            builtinSources: [{ name: '示例', hostname: 'example.org' }]
+          }}
+          saveSources={saveSources}
+          saving={false}
+          error=""
+          close={vi.fn()}
+          manage={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+  }
+  render(<Fixture />);
   return saveSources;
 }
 it('removes obsolete choices before saving and requires one valid source', () => {

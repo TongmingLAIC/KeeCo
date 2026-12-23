@@ -528,7 +528,7 @@ describe('AgentObservabilityPage', () => {
         ...journal.effects[0]!,
         id: 'effect-1',
         status: 'succeeded',
-        failureCode: undefined
+        failureCode: ''
       }
     ];
     executions = [{ ...executions[0]!, id: 'exec-settled-effect', failureCode: '' }];

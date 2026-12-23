@@ -68,7 +68,7 @@ export function RunStatus({ run }: { run: AutomationRunRecord }) {
   );
 }
 
-export function executionTime(run: AutomationRunRecord) {
+export function executionTime(run: Pick<AutomationRunRecord, 'startedAt' | 'finishedAt'>) {
   if (!run.startedAt && !run.finishedAt) return '—';
   const crossesDay =
     run.startedAt && run.finishedAt && !dayjs(run.startedAt).isSame(run.finishedAt, 'day');
