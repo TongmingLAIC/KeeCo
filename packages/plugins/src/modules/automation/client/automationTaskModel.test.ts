@@ -90,7 +90,15 @@ describe('automation run reason projection', () => {
     'history_unavailable',
     'recovery_unavailable',
     'provider_truncated',
-    'task_blocked'
+    'task_blocked',
+    // session-entry outcome reasons for a session-targeted (owner_review) run
+    'session_stopped',
+    'question_continuation_refused',
+    'session_input_failed',
+    'session_input_rejected',
+    'session_input_canceled',
+    'steer_not_supported',
+    'delivery_attempt_5:delivery_unavailable'
   ])('localizes the %s run reason instead of leaking the raw code', (reason) => {
     // run.reason is the persisted RunFailureCode (or execution_canceled) that the
     // dispatcher settles a failed/skipped run with. The desktop table, mobile
