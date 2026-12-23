@@ -261,7 +261,7 @@ export interface ConnectorCatalogEntry {
 /** Effective status: expiry is derived at read time from expiresAt. */
 export function effectiveConnectionStatus(record: ConnectionRecord): ConnectionStatus {
   if (record.status === 'revoked') return 'revoked';
-  if (record.expiresAt && Date.parse(record.expiresAt) <= Date.now()) return 'expired';
+  if (record.expiresAt != null && !(Date.parse(record.expiresAt) > Date.now())) return 'expired';
   return record.status;
 }
 
