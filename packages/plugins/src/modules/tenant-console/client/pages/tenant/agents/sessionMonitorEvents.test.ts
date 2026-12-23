@@ -55,4 +55,28 @@ describe('presentMonitorEvent', () => {
       presentMonitorEvent({ seq: '1', type: 'input.accepted', disposition, requests: [] }).state
     ).toBe(label);
   });
+
+  it.each([
+    ['intended', '待调用'],
+    ['dispatched', '已派发'],
+    ['superseded', '已替代'],
+    ['external-unknown', '结果未知'],
+    ['resolved', '已判断'],
+    ['abstained', '未给出建议'],
+    ['active', '运行中'],
+    ['paused', '已暂停'],
+    ['complete', '已完成'],
+    ['stopped', '已停止'],
+    ['budget_exhausted', '已达到预算限制'],
+    ['draft', '草稿'],
+    ['executing', '执行中'],
+    ['partial', '部分完成'],
+    ['waiting_question', '等待答复'],
+    ['awaiting_resolution', '等待处理'],
+    ['settled', '已完成']
+  ])('names the %s status in Chinese instead of its raw code', (status, label) => {
+    expect(
+      presentMonitorEvent({ seq: '1', type: 'call.updated', status, requests: [] }).state
+    ).toBe(label);
+  });
 });

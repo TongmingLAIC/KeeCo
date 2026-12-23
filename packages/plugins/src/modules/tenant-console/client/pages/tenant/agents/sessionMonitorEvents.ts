@@ -119,7 +119,24 @@ export const states: Record<string, string> = {
   steer_pending: '等待送达',
   processed: '已处理',
   applied: '已应用',
-  runtime_received: '运行已接收'
+  runtime_received: '运行已接收',
+  intended: '待调用',
+  dispatched: '已派发',
+  superseded: '已替代',
+  'external-unknown': '结果未知',
+  resolved: '已判断',
+  abstained: '未给出建议',
+  active: '运行中',
+  paused: '已暂停',
+  complete: '已完成',
+  stopped: '已停止',
+  budget_exhausted: '已达到预算限制',
+  draft: '草稿',
+  executing: '执行中',
+  partial: '部分完成',
+  waiting_question: '等待答复',
+  awaiting_resolution: '等待处理',
+  settled: '已完成'
 };
 export function presentMonitorEvent(e: MonitorEvent) {
   const input = e.type.startsWith('input.');
