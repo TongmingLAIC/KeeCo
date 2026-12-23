@@ -20,7 +20,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      build-runner: ${{ (vars.HYGON_OVERFLOW == 'true' || (github.event.number == 2101 && github.head_ref == 'chore/hygon-scale-set' && github.actor == 'chinrw' && github.run_attempt == '1')) && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
+      build-runner: ${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
@@ -52,11 +52,7 @@ jobs:
             if (!scope) return false;
             const wait = Date.parse(scope.started_at) - Date.parse(scope.created_at);
             core.info(`Hosted scope queue: ${wait} ms`);
-            const trial = context.eventName === 'pull_request' && context.payload.number === 2101 &&
-              context.payload.pull_request.head.ref === 'chore/hygon-scale-set' &&
-              context.payload.pull_request.head.repo?.id === 1453488697 && context.actor === 'chinrw' &&
-              process.env.GITHUB_RUN_ATTEMPT === '1';
-            if (!(wait >= (trial ? 0 : 60000))) return false;
+            if (!(wait >= 60000)) return false;
 
             async function writer(username) {
               const { data } = await repos.getCollaboratorPermissionLevel({ ...repo, username });
