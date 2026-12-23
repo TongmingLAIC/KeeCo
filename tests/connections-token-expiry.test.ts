@@ -18,11 +18,22 @@ it('keeps an omitted lifetime unset', () => {
   });
 });
 
-it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-  'rejects a token lifetime of %s before completion',
-  (expiresIn) => {
-    expect(() =>
-      authResultOf(attempt, { access_token: 'canonical', expires_in: expiresIn }, now)
-    ).toThrow(expect.objectContaining({ code: 'token_exchange_invalid' }));
-  }
-);
+it.each([
+  0,
+  -1,
+  1.5,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  9_000_000_000_000,
+  Number.MAX_SAFE_INTEGER,
+  null,
+  '',
+  '3600',
+  'invalid',
+  false,
+  {}
+])('rejects a token lifetime of %s before completion', (expiresIn) => {
+  expect(() =>
+    authResultOf(attempt, { access_token: 'canonical', expires_in: expiresIn }, now)
+  ).toThrow(expect.objectContaining({ code: 'token_exchange_invalid' }));
+});

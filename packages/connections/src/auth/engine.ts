@@ -1124,8 +1124,8 @@ export class ConnectionAuthService {
         throw new ConnectionAuthError('attempt_forbidden', '无权访问该授权尝试');
       if (
         record.status === 'pending' &&
-        record.expiresAt &&
-        Date.parse(record.expiresAt) <= this.now().getTime()
+        record.expiresAt !== null &&
+        !(Date.parse(record.expiresAt) > this.now().getTime())
       ) {
         const expired = await this.options.store.updateAttempt(attemptId, {
           status: 'expired',
@@ -1373,7 +1373,7 @@ export class ConnectionAuthService {
       updated.status !== 'pending' ||
       updated.leaseOwner !== record.leaseOwner ||
       (record.leaseOwner !== null &&
-        (!updated.leaseUntil || Date.parse(updated.leaseUntil) <= this.now().getTime()))
+        (!updated.leaseUntil || !(Date.parse(updated.leaseUntil) > this.now().getTime())))
     )
       throw new ConnectionAuthError('attempt_busy', '授权状态已改变，请重新读取进度');
     if (step.kind === 'show-code' && method.poll)
