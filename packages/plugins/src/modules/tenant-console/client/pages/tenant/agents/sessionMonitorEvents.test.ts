@@ -27,7 +27,20 @@ describe('presentMonitorEvent', () => {
     // applied; the monitor timeline must name it, not print the ledger code.
     ['model.routing.applied', '自动选用模型'],
     // Skill-admin feedback lands in the session log as this fact.
-    ['skill.notice', '技能反馈']
+    ['skill.notice', '技能反馈'],
+    // Events appended to the session log by other writers (delegation stall,
+    // brief publication, plugin host, session memory) must be named too.
+    ['delegation.pending_stall', '委派长时间未推进'],
+    ['delegation.reconcile_refused', '委派核对被拒绝'],
+    ['delegation.reconcile_local_failure', '委派核对未通过'],
+    ['process.updated', '更新执行进度'],
+    ['plugin.lifecycle', '插件运行状态'],
+    ['external.message.updated', '外部智能体消息'],
+    ['external.turn.updated', '外部智能体回合'],
+    ['knowledge.brief.published', '快报已发布'],
+    ['plugin.delivery', '插件交付'],
+    ['plugin.progress', '插件进度'],
+    ['session.memory.updated', '会话记忆已更新']
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });
