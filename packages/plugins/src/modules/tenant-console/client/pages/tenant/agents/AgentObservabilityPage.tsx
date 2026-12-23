@@ -75,6 +75,7 @@ import { useUsers } from '@keeco/shared/hooks';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import {
   workflowExecutionStatusPresentation,
+  workflowEffectStatusLabel,
   workflowFailurePresentation
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading';
@@ -365,16 +366,10 @@ function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.attestation)
     return effect.attestation.outcome === 'confirmed_applied' ? '已核验发生' : '已核验未发生';
   if (effect.status === 'unknown' || pendingEffect(effect)) return '结果不确定';
-  return effectStatusLabels[effect.status] ?? effect.status;
+  // status can be a resolution outcome (confirmed_applied / confirmed_not_applied)
+  // without an attestation; the shared helper names every ledger code.
+  return workflowEffectStatusLabel(effect.status);
 }
-const effectStatusLabels: Record<string, string> = {
-  succeeded: '已执行',
-  failed: '执行失败',
-  canceled: '已取消',
-  cancelled: '已取消',
-  intended: '待执行',
-  dispatched: '执行中'
-};
 
 function UnknownEffectResolutionModal({
   executionId,
