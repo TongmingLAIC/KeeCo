@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { LocalCodeExecution } from '@keeco/plugins/project-files';
-import { initializeCodingRoots } from '../packages/plugins/src/modules/projects/session-folders.js';
+import { initializeCodingRoots } from '@keeco/local-schema';
 
 it('upgrades the original execution ledger and reopens without changing historical receipts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-execution-upgrade-'));

@@ -65,13 +65,14 @@ export interface ProjectRepository {
    * Hard delete: the project record, every linked session with its messages and
    * attachment references, and the project-scoped file stores. Returns the
    * ladder-created workspace folder for the host to remove from disk after the
-   * records are gone; user-selected folders are never returned.
+   * records are gone, with the identity that folder must still have; user-selected
+   * folders are never returned.
    */
   remove?(
     actor: ProjectActor,
     id: string,
     input: { expectedRevision: number }
-  ): Promise<{ workspaceFolder: string | null }>;
+  ): Promise<{ workspaceFolder: { path: string; device: string; inode: string } | null }>;
 }
 
 /** Document facts resolved through the caller's document authority; never client input. */

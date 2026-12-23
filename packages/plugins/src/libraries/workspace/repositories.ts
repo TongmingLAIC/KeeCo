@@ -3,6 +3,7 @@ export type RepositoryCloneStart = Parameters<NonNullable<RepositoryHostingOptio
 export interface LocalRepositoryClones extends Required<
   NonNullable<RepositoryHostingOptions['cloneJobs']>
 > {
+  initialize(): Promise<void>;
   start: NonNullable<RepositoryHostingOptions['clone']>;
 }
 declare module '@keeco/cordis' {

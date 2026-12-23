@@ -44,7 +44,7 @@ import {
 import { z } from 'zod';
 import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { rm } from 'node:fs/promises';
+import { lstat, rm } from 'node:fs/promises';
 import {
   DOCUMENT_APPLICATION_OPERATIONS,
   OfficeServiceError,
@@ -683,16 +683,27 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const { workspaceFolder } = await projects.remove(actor, id, input);
       if (!workspaceFolder) return { removed: true, workspaceDirectory: null };
+      const { path } = workspaceFolder;
       // Records are already committed; a failed disk removal never rolls them
-      // back. fs.rm with force keeps a retry idempotent for a vanished path.
+      // back. Another folder that took this path belongs to the user.
       try {
-        await rm(workspaceFolder, { recursive: true, force: true, maxRetries: 2 });
-        return { removed: true, workspaceDirectory: { path: workspaceFolder, removed: true } };
+        const stat = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (stat) {
+          if (
+            String(stat.dev) !== workspaceFolder.device ||
+            String(stat.ino) !== workspaceFolder.inode
+          )
+            throw new Error('project_folder_replaced');
+          await rm(path, { recursive: true, force: true, maxRetries: 2 });
+        }
+        return { removed: true, workspaceDirectory: { path, removed: true } };
       } catch (cause) {
         return {
           removed: true,
           workspaceDirectory: {
-            path: workspaceFolder,
+            path,
             removed: false,
             error: cause instanceof Error ? cause.message : String(cause)
           }

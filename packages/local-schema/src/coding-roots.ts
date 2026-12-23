@@ -1,7 +1,20 @@
-import type { SqliteDatabase } from '@keeco/storage/local';
+import { defineTable, type SqliteDriverPort } from '@keeco/storage/driver';
+
+/** The default folder a project had before the user chose another one. */
+export const localProjectDefaultFoldersTable = defineTable({
+  name: 'local_project_default_folders',
+  columns: {
+    project_id: { type: 'text', primaryKey: true },
+    path: { type: 'text' },
+    device: { type: 'text' },
+    inode: { type: 'text' },
+    source: { type: 'text' }
+  }
+});
+
 /** Legacy local projects keep their storage keys. A directory selected in a
  * Session gets its own key and never creates a project or a group membership. */
-export async function initializeCodingRoots(db: SqliteDatabase) {
+export async function initializeCodingRoots(db: Pick<SqliteDriverPort, 'migrate'>) {
   await db.migrate('local-coding-roots', 1, [
     {
       sql: `CREATE TABLE local_coding_roots(id TEXT PRIMARY KEY,
@@ -22,6 +35,13 @@ export async function initializeCodingRoots(db: SqliteDatabase) {
       sql: `CREATE TABLE session_granted_folders(session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
       root_id TEXT NOT NULL REFERENCES local_coding_roots(id),
       access TEXT NOT NULL CHECK(access IN ('read','write')), PRIMARY KEY(session_id,root_id))`
+    }
+  ]);
+  await db.migrate('local-project-default-folders', 1, [
+    {
+      sql: `CREATE TABLE local_project_default_folders(
+        project_id TEXT PRIMARY KEY REFERENCES projects(id),
+        path TEXT NOT NULL, device TEXT NOT NULL, inode TEXT NOT NULL, source TEXT NOT NULL)`
     }
   ]);
 }

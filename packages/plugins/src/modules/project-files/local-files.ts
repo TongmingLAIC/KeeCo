@@ -1,5 +1,5 @@
 import { ProjectFilePreconditionError, unconfirmedEffect } from '@keeco/session/portable';
-import { initializeCodingRoots } from '../../libraries/workspace/coding-roots.js';
+import { initializeCodingRoots } from '@keeco/local-schema';
 import type { ProjectApplicationPermission } from '@keeco/session/portable';
 import {
   initializeLocalWriteEvidence,

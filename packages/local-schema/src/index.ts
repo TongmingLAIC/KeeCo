@@ -6,6 +6,7 @@
  * version: never edit one, append the next version.
  */
 export { applyAkoSchema } from './ako.js';
+export { initializeCodingRoots, localProjectDefaultFoldersTable } from './coding-roots.js';
 export { applyCoreMemorySchema } from './core-memory.js';
 export { applyCreatorSchema } from './creator.js';
 export { applyCredentialsSchema } from './credentials.js';

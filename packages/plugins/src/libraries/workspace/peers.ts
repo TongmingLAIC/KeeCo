@@ -1,6 +1,11 @@
 import type { ProjectActor, SqlProjects } from '@keeco/session';
 import type { PeerTransferView } from '@keeco/contracts';
-import type { PeerConnectionsService, PeerSyncPort, PeerHandoffPort } from '@keeco/connections';
+import type {
+  PeerConnectionsService,
+  PeerFilePort,
+  PeerSyncPort,
+  PeerHandoffPort
+} from '@keeco/connections';
 import type { ResumableMaterialTransfer, MaterialPolicyPort } from '@keeco/artifacts';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../../modules/types.js';
@@ -56,7 +61,7 @@ export interface PeerHandoffCommands extends PeerHandoffPort {
   ): Promise<unknown>;
 }
 
-export interface PeerFiles {
+export interface PeerFiles extends PeerFilePort {
   execute(execution: PeerFileExecution, action: string, input: unknown): Promise<unknown>;
   prepareDelegation(
     execution: PeerFileExecution,
