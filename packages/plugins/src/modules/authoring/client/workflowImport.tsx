@@ -19,6 +19,7 @@ import {
 import { FileJson, UploadCloud } from 'lucide-react';
 import { useState } from 'react';
 import type { ImportWorkflowResult, WorkflowImportSource } from '@keeco/shared/api/types/workflow';
+import { importDiagnosticLabel, importResolutionMessage } from '@keeco/shared/importDiagnostics';
 import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import { useImportWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import {
@@ -301,7 +302,7 @@ function WorkflowKeyField() {
   );
 }
 
-function WorkflowImportDiagnostics({ result }: { result: ImportWorkflowResult }) {
+export function WorkflowImportDiagnostics({ result }: { result: ImportWorkflowResult }) {
   return (
     <div className="agent-create-import-result" aria-live="polite">
       {result.diagnosticCodes.length > 0 ? (
@@ -312,7 +313,7 @@ function WorkflowImportDiagnostics({ result }: { result: ImportWorkflowResult })
           description={
             <Space size={[4, 4]} wrap>
               {result.diagnosticCodes.map((code) => (
-                <Tag key={code}>{code}</Tag>
+                <Tag key={code}>{importDiagnosticLabel(code)}</Tag>
               ))}
             </Space>
           }
@@ -326,8 +327,7 @@ function WorkflowImportDiagnostics({ result }: { result: ImportWorkflowResult })
               key={`${item.code}:${item.path}:${item.sourceElementId}`}
             >
               <div className="agent-create-diagnostic">
-                <Text strong>{item.message || item.code}</Text>
-                <Text type="secondary">{item.code}</Text>
+                <Text strong>{importResolutionMessage(item.code, item.message)}</Text>
                 {item.path ? <Text code>{item.path}</Text> : null}
               </div>
             </div>
