@@ -240,7 +240,7 @@ describe('InteractionLaneClient', () => {
     expect(onWatchResult).toHaveBeenCalledWith(true, undefined);
   });
 
-  it('被拒的 watch_result 令 open 拒绝并给出原因', async () => {
+  it('被拒的 watch_result 令 open 拒绝并给出中文原因而不是原始拒绝码', async () => {
     const onClose = vi.fn();
     const client = new InteractionLaneClient('r1', { onClose });
     const opening = client.open('ticket-dead');
@@ -253,9 +253,40 @@ describe('InteractionLaneClient', () => {
       admitted: false,
       refused: 'ticket_fence_stale'
     });
-    await expect(opening).rejects.toThrow('ticket_fence_stale');
+    await expect(opening).rejects.toThrow('观看被拒绝：控制权已改变，请重新连接画面。');
+    await expect(opening).rejects.not.toThrow(/ticket_fence_stale/);
     expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ticket_unknown', '观看凭据无效，请重新连接画面。'],
+    ['ticket_expired', '观看凭据已过期，请重新连接画面。'],
+    ['ticket_resource_mismatch', '观看凭据与当前资源不匹配，请重新连接画面。'],
+    ['ticket_account_mismatch', '观看凭据与当前账号不匹配，请重新连接画面。']
+  ])('把观看拒绝码 %s 说成中文', async (refused, expected) => {
+    const client = new InteractionLaneClient('r1', {});
+    const opening = client.open('ticket-dead');
+    const socket = FakeWebSocket.instances[0]!;
+    socket.serverOpen();
+    socket.receive({
+      wireVersion: 1,
+      lane: 'watch_result',
+      resourceId: 'r1',
+      admitted: false,
+      refused
+    });
+    await expect(opening).rejects.toThrow(`观看被拒绝：${expected}`);
+  });
+
+  it('把通道关闭的英文原因说成中文而不是泄露服务端原文', async () => {
+    const client = new InteractionLaneClient('r1', {});
+    const opening = client.open('ticket-1');
+    const socket = FakeWebSocket.instances[0]!;
+    socket.serverOpen();
+    socket.serverClose(1008, 'fence moved; renegotiate the view ticket');
+    await expect(opening).rejects.toThrow('交互画面连接已关闭：控制权已改变，请重新连接画面。');
+    await expect(opening).rejects.not.toThrow(/fence moved|renegotiate/);
   });
 
   it('view 帧抵达后可读元数据，ack 回传 upToFrameId', async () => {
