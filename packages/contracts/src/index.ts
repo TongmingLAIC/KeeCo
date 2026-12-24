@@ -16,6 +16,7 @@ export {
   lowestTrust,
   recordTrust
 } from './automation-signals.js';
+export { automationRunReasonLabel, automationRunReasonLabels } from './automation-run-reasons.js';
 export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';

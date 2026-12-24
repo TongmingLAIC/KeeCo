@@ -234,3 +234,37 @@ it('reports the run time in the schedule timezone rather than the server timezon
   } as unknown as AutomationRunSettled);
   expect(bodies).toEqual(['「每日简报」已于 2026/11/26 09:00:00 完成，可查看运行结果。']);
 });
+
+it('names a failed run reason in the notification body instead of the raw code', async () => {
+  const bodies: string[] = [];
+  const notify = automationRunNotifier({
+    create: async (input: { body: string }) => {
+      bodies.push(input.body);
+      return input;
+    }
+  });
+  const definition = {
+    name: '每日简报',
+    prompt: 'Summarise the day.',
+    agentId: newEntityId(),
+    notifyOnCompletion: true,
+    enabled: true,
+    schedule: { kind: 'daily', time: '09:00', timezone: 'America/New_York' }
+  };
+  const run = {
+    id: newEntityId(),
+    taskId: newEntityId(),
+    tenantId: newEntityId(),
+    ownerUserId: newEntityId(),
+    scheduledAt: '2026-11-26T14:00:00Z'
+  };
+  await notify({
+    input: definition,
+    run,
+    status: 'failed',
+    reason: 'automation_agent_required'
+  } as unknown as AutomationRunSettled);
+  expect(bodies).toEqual([
+    '「每日简报」于 2026/11/26 09:00:00 执行失败（启用前请选择智能体或插件方案。），可查看运行记录处理。'
+  ]);
+});
