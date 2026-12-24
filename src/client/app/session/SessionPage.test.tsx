@@ -1514,10 +1514,11 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   ];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  expect(screen.getByRole('button', { name: '技能优化 待确认采用' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '技能优化 待确认采用' }));
   expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
-});
+  // jsdom getComputedStyle in the reopened reviewing card is slow; the default
+  // 15s budget is not enough for the role queries alone.
+}, 90_000);
 
 it('keeps new-tab controls in one place, replaces the chooser and restores the last viewed tab', async () => {
   localStorage.clear();
