@@ -1078,11 +1078,11 @@ export default function ModelDetailPage({
                               items={[
                                 failedRoute && {
                                   label: '入口协议',
-                                  value: failedRoute.ingressProtocol
+                                  value: protocolRouteProtocolLabel(failedRoute.ingressProtocol)
                                 },
                                 failedRoute && {
                                   label: '上游协议',
-                                  value: failedRoute.upstreamProtocol
+                                  value: protocolRouteProtocolLabel(failedRoute.upstreamProtocol)
                                 },
                                 routeGraph?.routing?.requiredTags?.length && {
                                   label: '必需标签',
