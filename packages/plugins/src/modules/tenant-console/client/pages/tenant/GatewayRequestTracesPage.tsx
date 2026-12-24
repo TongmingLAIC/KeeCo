@@ -2,6 +2,7 @@ import './TenantListToolbar.css';
 import './GatewayRequestTracesPage.css';
 import { formatByteCount } from './trace-byte-count';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { gatewayTraceMessage, gatewayTraceReasonLabel } from '@keeco/shared/gatewayTraceFailure';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
@@ -750,16 +751,22 @@ const failureTabs = [
 const failureStageNames: Record<string, string> = {
   request_received: '网关接收',
   route_selected: '路由选择',
+  authentication: '身份认证',
+  model_inference: '模型推理',
   provider: '供应商响应',
   completed: '请求结束',
   failed: '请求失败',
   cancelled: '已取消'
 };
 
+function failureStageLabel(stage: string) {
+  return Object.hasOwn(failureStageNames, stage) ? failureStageNames[stage] : '其他阶段';
+}
+
 function FailureSteps({ trace, onShow }: { trace: GatewayRequestTrace; onShow: () => void }) {
   const stages = trace.stageEvents?.length
     ? trace.stageEvents.map(({ stage, status }) => ({
-        label: Object.hasOwn(failureStageNames, stage) ? failureStageNames[stage] : stage,
+        label: failureStageLabel(stage),
         status
       }))
     : (trace.spans ?? []).map((span) => ({ label: spanDisplayName(span), status: span.status }));
@@ -894,7 +901,10 @@ function TraceFailureDrawer({
                       { label: '发起人', value: userIdentity(trace).name },
                       { label: '调用方', value: resolveCallerPresentation(trace).name },
                       { label: 'HTTP 状态码', value: trace.statusCode || null },
-                      { label: '错误原因', value: trace.errorReason }
+                      {
+                        label: '错误原因',
+                        value: trace.errorReason ? gatewayTraceReasonLabel(trace.errorReason) : null
+                      }
                     ]}
                   />
                 </div>
@@ -1361,8 +1371,8 @@ export function TraceSpanDetail({
         <Alert
           type="error"
           showIcon
-          title={span.errorReason || '步骤执行失败'}
-          description={span.errorMessage}
+          title={span.errorReason ? gatewayTraceReasonLabel(span.errorReason) : '步骤执行失败'}
+          description={gatewayTraceMessage(span.errorMessage)}
         />
       ) : null}
 
@@ -1896,14 +1906,22 @@ function TraceIdentityRecord({ trace }: { trace: GatewayRequestTrace }) {
                   <Tag color={traceStatusColor(trace)} variant="filled">
                     {traceStatusLabel(trace)}
                   </Tag>
-                  <Text type="secondary">{recordValue(trace.status)}</Text>
+                  <Text type="secondary">
+                    {trace.status ? gatewayTraceReasonLabel(trace.status) : '—'}
+                  </Text>
                 </span>
               )
             },
             { label: 'HTTP 状态码', value: trace.statusCode || null },
-            { label: '结束阶段', value: trace.stage?.trim() },
+            {
+              label: '结束阶段',
+              value: trace.stage?.trim() ? failureStageLabel(trace.stage.trim()) : null
+            },
             { label: '请求模式', value: trace.streaming ? '流式' : '非流式' },
-            failed && { label: '错误原因', value: trace.errorReason?.trim() },
+            failed && {
+              label: '错误原因',
+              value: trace.errorReason?.trim() ? gatewayTraceReasonLabel(trace.errorReason) : null
+            },
             failed && { label: '错误说明', value: error.description, wide: true }
           ]}
         />
@@ -1935,13 +1953,22 @@ function TraceCallerRecord({
               )
             },
             { label: '接入信息', value: caller.client },
-            { label: '调用方类型', value: recordCodeValue(caller.label, trace.callerType) },
+            {
+              label: '调用方类型',
+              value: recordCodeValue(
+                caller.label,
+                trace.callerType ? callerTypeLabel(trace.callerType) : undefined
+              )
+            },
             { label: '调用方名称', value: trace.callerName?.trim() },
             { label: '调用运行时', value: trace.callerRuntime?.trim() },
             { label: '智能体名称', value: trace.agentName?.trim() },
             { label: '智能体 ID', value: trace.agentId?.trim(), copy: true },
             { label: '应用 ID', value: trace.applicationId?.trim(), copy: true },
-            { label: '应用类型', value: trace.appKind?.trim() }
+            {
+              label: '应用类型',
+              value: trace.appKind?.trim() ? kindCodeLabel(trace.appKind) : undefined
+            }
           ]}
         />
       </DetailSection>
@@ -1959,10 +1986,18 @@ function TraceCallerRecord({
           items={[
             { label: '客户端名称', value: trace.clientLabel?.trim() },
             { label: '客户端 ID', value: trace.clientId?.trim(), copy: true },
-            { label: '客户端类型', value: trace.clientKind?.trim() },
+            {
+              label: '客户端类型',
+              value: trace.clientKind?.trim() ? kindCodeLabel(trace.clientKind) : undefined
+            },
             { label: '客户端应用', value: trace.clientApp?.trim() },
             { label: '客户端版本', value: trace.clientVersion?.trim() },
-            { label: '识别方式', value: trace.clientDetection?.trim() }
+            {
+              label: '识别方式',
+              value: trace.clientDetection?.trim()
+                ? clientDetectionLabel(trace.clientDetection)
+                : undefined
+            }
           ]}
         />
       </DetailSection>
@@ -2034,7 +2069,9 @@ function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
                   请求协议：
                   {normalizeProtocolRouteProtocol(resolvedRoute.requestedProtocol) ??
                     resolvedRoute.requestedProtocol}
-                  {resolvedRoute.protocolMode ? ` · 模式 ${resolvedRoute.protocolMode}` : ''}
+                  {resolvedRoute.protocolMode
+                    ? ` · 模式 ${protocolModeLabel(resolvedRoute.protocolMode)}`
+                    : ''}
                 </Text>
               ) : null}
               {showHighlightGraph ? (
@@ -2060,7 +2097,7 @@ function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
                       <Space orientation="vertical" size={0}>
                         <Text>
                           #{attempt.order ?? attempt.attempt ?? index + 1}{' '}
-                          {attempt.phase ? `${attempt.phase} · ` : ''}
+                          {attempt.phase ? `${routePhaseLabel(attempt.phase)} · ` : ''}
                           {attemptOutcomeLabel(attempt.outcome, attempt.phase)}
                         </Text>
                         <Text type="secondary">
@@ -2073,7 +2110,7 @@ function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
                               : null,
                             attempt.strategy ? protocolRouteStrategyLabel(attempt.strategy) : null,
                             attempt.channel ? `通道 ${attempt.channel}` : null,
-                            attempt.reason
+                            attempt.reason ? gatewayTraceReasonLabel(attempt.reason) : null
                           ]
                             .filter(Boolean)
                             .join(' · ') || '—'}
@@ -2749,8 +2786,16 @@ function SpanFacts({ span, offsetMs }: { span: GatewayRequestTraceSpan; offsetMs
               ? { label: '费用', value: formatTraceCost(span.costCents, span.costCurrency) }
               : null,
             span.message ? { label: '消息', value: span.message, wide: true } : null,
-            span.errorReason ? { label: '错误原因', value: span.errorReason } : null,
-            span.errorMessage ? { label: '错误信息', value: span.errorMessage, wide: true } : null
+            span.errorReason
+              ? { label: '错误原因', value: gatewayTraceReasonLabel(span.errorReason) }
+              : null,
+            span.errorMessage
+              ? {
+                  label: '错误信息',
+                  value: gatewayTraceMessage(span.errorMessage) ?? '请查看原始记录继续排查。',
+                  wide: true
+                }
+              : null
           ]}
         />
       </DetailSection>
@@ -2834,11 +2879,7 @@ function StageTimeline({ stages }: { stages: NonNullable<GatewayRequestTrace['st
             content: (
               <div className="gateway-stage-timeline-item">
                 <Flex gap={8} wrap align="center">
-                  <Text strong>
-                    {Object.hasOwn(failureStageNames, stage.stage)
-                      ? failureStageNames[stage.stage]
-                      : stage.stage}
-                  </Text>
+                  <Text strong>{failureStageLabel(stage.stage)}</Text>
                   <Tag color={spanStatusTagColor(tone)} variant="filled">
                     {stageStatusLabel(stage.status)}
                   </Tag>
@@ -3309,8 +3350,8 @@ function resolveTraceRouteCallVerification(
         upstreamProtocol: upstream,
         strategy: resolvedRoute.strategy,
         status: 'failed',
-        code: channel.reason || channel.outcome,
-        message: channel.reason || '通道调用失败'
+        code: gatewayTraceReasonLabel(channel.reason || channel.outcome),
+        message: channel.reason ? gatewayTraceReasonLabel(channel.reason) : '通道调用失败'
       };
     }
     if (
@@ -3323,7 +3364,7 @@ function resolveTraceRouteCallVerification(
         upstreamProtocol: upstream,
         strategy: resolvedRoute.strategy,
         status: 'ok',
-        code: channel.reason || channel.outcome,
+        code: gatewayTraceReasonLabel(channel.reason || channel.outcome),
         message: '通道调用成功'
       };
     }
@@ -3333,7 +3374,7 @@ function resolveTraceRouteCallVerification(
         upstreamProtocol: upstream,
         strategy: resolvedRoute.strategy,
         status: 'failed',
-        code: channel.reason || channel.outcome,
+        code: gatewayTraceReasonLabel(channel.reason || channel.outcome),
         message: '通道未转发'
       };
     }
@@ -3345,8 +3386,8 @@ function resolveTraceRouteCallVerification(
       upstreamProtocol: upstream,
       strategy: resolvedRoute.strategy,
       status: 'failed',
-      code: trace.errorReason || trace.status,
-      message: trace.errorMessage || '请求失败'
+      code: gatewayTraceReasonLabel(trace.errorReason || trace.status),
+      message: gatewayTraceMessage(trace.errorMessage) || '请求失败'
     };
   }
   if (trace.status === 'succeeded') {
@@ -3355,11 +3396,35 @@ function resolveTraceRouteCallVerification(
       upstreamProtocol: upstream,
       strategy: resolvedRoute.strategy,
       status: 'ok',
-      code: 'succeeded',
+      code: gatewayTraceReasonLabel('succeeded'),
       message: '请求成功'
     };
   }
   return null;
+}
+
+function routePhaseLabel(phase?: string) {
+  switch (phase?.trim().toLowerCase()) {
+    case 'edge':
+      return '路由边';
+    case 'channel':
+      return '通道';
+    default:
+      return '路由阶段';
+  }
+}
+
+function protocolModeLabel(mode?: string) {
+  switch (mode?.trim().toLowerCase()) {
+    case 'native':
+    case 'native_passthrough':
+      return '原生透传';
+    case 'translated':
+    case 'pass':
+      return '协议转换';
+    default:
+      return '其他模式';
+  }
 }
 
 function attemptOutcomeLabel(outcome?: string, phase?: string) {
@@ -3370,7 +3435,7 @@ function attemptOutcomeLabel(outcome?: string, phase?: string) {
   if (outcome === 'failed') return '失败';
   if (outcome === 'rejected') return '未选中';
   if (outcome === 'skipped' || outcome === 'not_forwarded') return '未转发';
-  return outcome;
+  return '其他结果';
 }
 
 function attemptOutcomeColor(outcome?: string): 'green' | 'red' | 'gray' {
@@ -3386,8 +3451,39 @@ function attemptOutcomeColor(outcome?: string): 'green' | 'red' | 'gray' {
   return 'gray';
 }
 
-function recordValue(value?: string | null) {
-  return value?.trim() || '—';
+function kindCodeLabel(value: string) {
+  switch (value.trim().toLowerCase()) {
+    case 'agent':
+      return '智能体';
+    case 'coding_agent':
+      return 'Coding Agent';
+    case 'api_key':
+      return 'API 密钥';
+    case 'api_agent':
+    case 'gateway_api':
+      return 'API';
+    case 'gateway':
+      return '网关';
+    case 'self_gateway':
+      return '自助网关';
+    case 'tl_agent':
+    case 'aaas_runtime':
+    case 'agent_runtime':
+    case 'instance_gateway':
+      return 'TL-Agent';
+    case 'web':
+      return '网页';
+    case 'desktop':
+      return '桌面端';
+    case 'mobile':
+      return '移动端';
+    case 'cli':
+      return '命令行';
+    case 'unknown':
+      return '未识别';
+    default:
+      return '其他类型';
+  }
 }
 
 function recordCodeValue(label: string, code?: string | null) {
@@ -3605,8 +3701,8 @@ function traceErrorPresentation(reason?: string, message?: string) {
       return { title: '请求已取消', description: '调用方在请求完成前中止了连接。' };
     default:
       return {
-        title: reason ? `请求处理失败（${reason}）` : '请求处理失败',
-        description: message || '请结合失败阶段和 Trace Span 继续排查。'
+        title: reason ? gatewayTraceReasonLabel(reason) : '请求处理失败',
+        description: gatewayTraceMessage(message) || '请结合失败阶段和 Trace Span 继续排查。'
       };
   }
 }
@@ -3643,6 +3739,7 @@ function spanDisplayName(span: GatewayRequestTraceSpan) {
     if (span.name === 'request_received') return '接收请求';
     if (span.name === 'provider') return '调用模型供应商';
     if (span.name === 'completed') return '完成';
+    if (Object.hasOwn(failureStageNames, span.name)) return failureStageNames[span.name]!;
   }
   return span.name;
 }
@@ -3704,7 +3801,7 @@ function stageStatusLabel(status?: string) {
     case 'queued':
       return '排队中';
     default:
-      return status || '未知状态';
+      return '未知状态';
   }
 }
 
@@ -4081,6 +4178,7 @@ function callerRuntimeLabel(value?: string) {
 function clientDetectionLabel(value?: string) {
   switch (nonUnknown(value)?.toLowerCase()) {
     case 'explicit_header':
+    case 'header':
       return '显式标识';
     case 'user_agent':
       return 'User-Agent';
