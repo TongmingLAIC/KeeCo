@@ -147,3 +147,31 @@ export function registerKnowledgePlanBriefRoute(
     }
   );
 }
+
+/** Briefs delivered in the seven days ending at `day`, newest first. */
+export function registerKnowledgeBriefHistoryRoute(
+  { app, actor: actorFor, store, workspaceId }: PersonalProducerSessionRoutes,
+  plans: KnowledgeSubscriptionPlans
+) {
+  app.get(
+    '/api/v1/knowledge-subscription/history',
+    {
+      errorHandler(error, request, reply) {
+        if (!(error instanceof KnowledgeSubscriptionError)) throw error;
+        return reply.code(error.statusCode).send({
+          error: {
+            code: 'knowledge_subscription_request',
+            message: error.message,
+            requestId: request.id
+          }
+        });
+      }
+    },
+    async (request, reply) => {
+      const actor = actorFor(request);
+      if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
+      reply.header('Cache-Control', 'private, no-store');
+      return plans.briefHistory(actor, store, workspaceId, request.query, request.signal);
+    }
+  );
+}

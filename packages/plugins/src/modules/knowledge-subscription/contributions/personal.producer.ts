@@ -2,6 +2,7 @@ import { isKnowledgeSubscription } from '@keeco/contracts';
 import { createPluginBriefContext } from '../host/brief-context.js';
 import { registerLinkeeBriefings } from '../host/briefings.js';
 import {
+  registerKnowledgeBriefHistoryRoute,
   registerKnowledgePlanBriefRoute,
   registerKnowledgePlanRoutes,
   registerKnowledgeTtsModelsRoute
@@ -70,6 +71,7 @@ export default {
         },
         registerSessionRoutes(routes) {
           registerKnowledgePlanBriefRoute(routes, plans);
+          registerKnowledgeBriefHistoryRoute(routes, plans);
           registerLinkeeBriefings({
             ...routes,
             plugin: admission,

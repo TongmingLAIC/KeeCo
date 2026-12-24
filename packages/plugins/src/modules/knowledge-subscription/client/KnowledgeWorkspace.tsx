@@ -37,6 +37,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { LinkeeCard, BriefSearch } from './LinkeeBrief';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { PersonalBrief } from './PersonalBrief';
 import { currentBrief, latestPlanPublication, planPublication } from './deliveredBrief';
 import { KnowledgeSources } from './KnowledgeSources';
@@ -629,6 +630,7 @@ export function KnowledgeWorkspace({
           </div>
         </aside>
       </div>
+      <KnowledgeBriefHistory />
       {page === 'sources' && (
         <KnowledgeSources
           plan={plan ?? { name: copy('新建个人订阅'), sources: selected }}
