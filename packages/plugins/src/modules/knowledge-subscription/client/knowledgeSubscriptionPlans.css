@@ -123,6 +123,8 @@
   color: var(--keeco-color-text-heading);
 }
 .knowledge-history-issue ol {
+  /* A global `ol, ul, menu { list-style: none }` reset strips every marker. */
+  list-style-type: disc;
   margin-block: var(--keeco-space-2) 0;
   padding-inline-start: var(--keeco-space-5);
   line-height: var(--keeco-leading-body);
