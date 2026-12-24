@@ -3,8 +3,12 @@ import {
   validAuthoringKey
 } from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
 import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
-import { buildExternalWorkflowImportSource } from '@keeco/plugins/authoring/client/workflowImport';
-import { describe, expect, it } from 'vitest';
+import {
+  buildExternalWorkflowImportSource,
+  WorkflowImportDiagnostics
+} from '@keeco/plugins/authoring/client/workflowImport';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   agentLibraryPath,
   agentStudioPath,
@@ -78,5 +82,31 @@ describe('workflow import helpers', () => {
       graph: { schemas: [], limits: spec.graph.limits }
     });
     expect(source.coze.scaffold).not.toHaveProperty('editor');
+  });
+});
+
+afterEach(cleanup);
+
+describe('workflow import diagnostics', () => {
+  it('names resolution messages and diagnostic codes in Chinese instead of English', () => {
+    render(
+      <WorkflowImportDiagnostics
+        result={{
+          status: 'needs_resolution',
+          diagnosticCodes: ['source_node_llm_unsupported'],
+          resolutionItems: [
+            {
+              code: 'source_node_llm_unsupported',
+              path: '/source/coze/export/nodes/0',
+              sourceElementId: 'node-0',
+              message: 'LLM nodes require an explicit platform model binding.'
+            }
+          ]
+        }}
+      />
+    );
+    expect(screen.getAllByText('LLM 节点缺少模型绑定').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/source_node_llm_unsupported/)).toBeNull();
+    expect(screen.queryByText(/LLM nodes require/)).toBeNull();
   });
 });
