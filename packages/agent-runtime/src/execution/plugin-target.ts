@@ -2,7 +2,7 @@ import type { ExecutionCommand, ExecutionReceipt, SideEffect } from '@keeco/cont
 import { toolUserArguments } from '../domain/toolInput.js';
 import { PLUGIN_CAPABILITY_PREFIX, pluginCapabilityId } from './target.js';
 import type { ExecutionTarget, ToolCapability } from './target.js';
-import { PRINCIPAL_SOURCES, type InvocationContext } from './binding.js';
+import { accountProofForPrincipal, PRINCIPAL_SOURCES, type InvocationContext } from './binding.js';
 import { withModelInvocationOrigin } from './model-origin.js';
 
 /**
@@ -247,6 +247,7 @@ const TRUSTED_CONTEXT_KEYS = [
   'invocation',
   'actor',
   'principal',
+  'accountAuthentication',
   'subject',
   'subjectId',
   'subjectKind',
@@ -614,6 +615,21 @@ export class PluginExecutionTarget implements ExecutionTarget {
           message: `the invocation context of ${command.capabilityId} is missing recognizable trusted fields (principal/run/call/binding); call refused`
         }
       });
+    let accountAuthentication: InvocationContext['principal']['accountAuthentication'];
+    try {
+      accountAuthentication = accountProofForPrincipal(
+        isRecord(invocationPrincipal) ? invocationPrincipal['accountAuthentication'] : undefined,
+        pKind,
+        source
+      );
+    } catch {
+      return commandReceipt(command, 'failed', {
+        error: {
+          code: 'invocation_mismatch',
+          message: 'the account proof does not match the sealed principal'
+        }
+      });
+    }
     const invocationContext: InvocationContext = {
       ...(typeof invocation['sessionId'] === 'string'
         ? { sessionId: invocation['sessionId'] }
@@ -624,6 +640,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       generation: command.leaseGeneration,
       bindingDigest,
       principal: {
+        ...(accountAuthentication ? { accountAuthentication } : {}),
         tenantId: pTenantId,
         workspaceId: pWorkspaceId,
         subjectId: pSubjectId,
