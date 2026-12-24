@@ -91,6 +91,8 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
     !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
   if (pluginPage)
     return <CapabilitiesWorkspace embedded={embedded}>{pluginPage}</CapabilitiesWorkspace>;
+  if (mobile && location.pathname === marketRootPath && !params.has('plugin'))
+    return <MobileCapabilities key={JSON.stringify([owner, user?.tenantId])} />;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
   if (!category && !management) {
     const workspace = bundledCatalogWorkspaces.find(({ path }) => path === location.pathname);
