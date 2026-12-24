@@ -299,10 +299,13 @@ test.each(['light', 'dark'])(
             document.querySelector(selector)!.getBoundingClientRect();
           const row = box('.office-document-statusbar-row');
           const slot = box('.office-sheet-status-formula-slot');
-          const input = box('.office-sheet-formula-value');
+          const formula = document.querySelector('.office-sheet-formula-value')!;
+          const input = formula.getBoundingClientRect();
+          const minWidth = input.left - slot.left + parseFloat(getComputedStyle(formula).minWidth);
           const footer = box('.office-document-statusbar');
           return {
-            ratio: slot.width / (row.width - 24),
+            slotWidth: slot.width,
+            expectedWidth: Math.max((row.width - 24) / 4, minWidth),
             height: footer.height,
             inputHeight: input.height,
             inputWidth: input.width,
@@ -315,7 +318,7 @@ test.each(['light', 'dark'])(
           };
         });
         expect(geometry.height).toBe(40);
-        expect(geometry.ratio).toBeCloseTo(0.25, 2);
+        expect(Math.abs(geometry.slotWidth - geometry.expectedWidth)).toBeLessThan(1);
         expect(geometry.inputHeight).toBeLessThanOrEqual(28);
         expect(geometry.inputWidth).toBeGreaterThanOrEqual(40);
         expect(geometry.contained).toBe(true);
