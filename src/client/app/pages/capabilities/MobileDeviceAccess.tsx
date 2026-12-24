@@ -566,8 +566,7 @@ function OperationDetails({
                 code: receipt.failureCode
               }) ??
                 deviceOperationFailure(receipt.failureCode, action) ??
-                copy('操作失败')}{' '}
-              · {receipt.failureCode}
+                copy('操作失败')}
             </dd>
           </>
         )}
