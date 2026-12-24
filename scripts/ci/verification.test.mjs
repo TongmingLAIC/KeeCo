@@ -1018,6 +1018,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
     jobs['backend-tests'].strategy.matrix,
     '${{ fromJSON(needs.scope.outputs.backend-matrix) }}'
   );
+  assert.equal(jobs['backend-tests'].strategy['max-parallel'], backendMatrix('system').length);
   assert(
     jobs['client-builds'].steps.some((step) => step.run === 'npm run bundle -w @keeco/client')
   );
