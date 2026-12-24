@@ -115,6 +115,18 @@ export function resourceFileName(name: string, fallback: string): string {
     : short;
 }
 
+async function holds(path: string, content: Uint8Array) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await handle.stat();
+    return (
+      info.isFile() && info.size === content.length && (await handle.readFile()).equals(content)
+    );
+  } finally {
+    await handle.close();
+  }
+}
+
 export class LocalResourceDirectory {
   static async open(db: SqliteDatabase, adapter: ResourceDirectoryAdapter) {
     await mkdir(adapter.root, { recursive: true, mode: 0o700 });
@@ -378,7 +390,11 @@ export class LocalResourceDirectory {
           )
             throw new Error('local_resource_file_changed');
           await rename(staged, target);
-        } else await link(staged, target);
+        } else
+          await link(staged, target).catch(async (error: NodeJS.ErrnoException) => {
+            // An interrupted first copy leaves finished files behind; any other content is the user's.
+            if (error.code !== 'EEXIST' || !(await holds(target, file.content))) throw error;
+          });
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
@@ -486,7 +502,14 @@ export class LocalResourceDirectory {
         }
       }
 
+      // Half of a package is not a package of its own.
+      const seeding = new Set(
+        [...indexed.values()]
+          .filter((row) => row.state === 'seeding' && sources.has(row.id))
+          .map((row) => parent(row.path))
+      );
       for (const candidate of matches.unindexed) {
+        if (seeding.has(parent(candidate.path))) continue;
         const snapshot = snapshots.get(candidate.path)!;
         if (this.rejected.get(candidate.path) === snapshot.stamp) continue;
         try {

@@ -23,6 +23,7 @@ import {
   type SkillRevocationRecord
 } from '@keeco/skills';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { boundedMap } from './bounded-map.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
@@ -81,6 +82,7 @@ function sendError(error: unknown, reply: FastifyReply): FastifyReply {
   if (error instanceof SkillError) {
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
+  reply.log.error({ err: error }, 'Skill request failed');
   return fail(reply, 'skill_unavailable', 'Skill service is unavailable.', 503);
 }
 
@@ -286,45 +288,41 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const available = skills.filter(
         (skill) => !files?.has(skill.id) || files.get(skill.id)?.state === 'available'
       );
-      const data = await Promise.all(
-        available.map(async (skill) => {
-          const disk = files?.get(skill.id);
-          const view = (digest?: string) => ({
-            ...skillWire(skill, digest),
-            ...(disk ? { localPath: disk.path } : {})
-          });
-          if (
-            !options.publications ||
-            skill.status !== 'active' ||
-            skill.latestRevisionStatus !== 'ready' ||
-            skill.latestRevisionRevoked ||
-            !skill.latestRevisionId
-          )
-            return view();
-          try {
-            // Materialize the immutable publication that candidate resolution consumes.
-            // A broken revision remains visible in the catalog but cannot be selected.
-            const publication = await options.publications.capture(
-              actor.tenantId,
-              skill.latestRevisionId
-            );
-            return view(publication.revisionDigest);
-          } catch (error) {
-            if (error instanceof SkillError) return view();
-            throw error;
-          }
-        })
-      );
+      const data = await boundedMap(available, async (skill) => {
+        const disk = files?.get(skill.id);
+        const view = (digest?: string) => ({
+          ...skillWire(skill, digest),
+          ...(disk ? { localPath: disk.path } : {})
+        });
+        if (
+          !options.publications ||
+          skill.status !== 'active' ||
+          skill.latestRevisionStatus !== 'ready' ||
+          skill.latestRevisionRevoked ||
+          !skill.latestRevisionId
+        )
+          return view();
+        try {
+          // Materialize the immutable publication that candidate resolution consumes.
+          // A broken revision remains visible in the catalog but cannot be selected.
+          const publication = await options.publications.capture(
+            actor.tenantId,
+            skill.latestRevisionId
+          );
+          return view(publication.revisionDigest);
+        } catch (error) {
+          if (error instanceof SkillError) return view();
+          throw error;
+        }
+      });
       const enterpriseProvided = (await options.enterpriseSource?.(actor.tenantId)) === true;
       return reply.send({
-        data: await Promise.all(
-          data.map(async (item, index) => ({
-            ...item,
-            ...(await catalogMetadata(actor, available[index]!)),
-            enterpriseProvided,
-            canManage: await canManage(actor, available[index]!)
-          }))
-        )
+        data: await boundedMap(data, async (item, index) => ({
+          ...item,
+          ...(await catalogMetadata(actor, available[index]!)),
+          enterpriseProvided,
+          canManage: await canManage(actor, available[index]!)
+        }))
       });
     } catch (error) {
       return sendError(error, reply);
@@ -387,69 +385,66 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
           right.sequence - left.sequence
       );
       return reply.send({
-        data: await Promise.all(
+        data: await boundedMap(
           catalogRevisions.flatMap((revision) =>
             revision.components
               .filter((component) => component.kind === 'agent-skill')
-              .map(async (component) => {
-                const metadata = component.descriptor['metadata'];
-                const description =
-                  metadata &&
-                  typeof metadata === 'object' &&
-                  !Array.isArray(metadata) &&
-                  typeof (metadata as Record<string, unknown>)['description'] === 'string'
-                    ? String((metadata as Record<string, unknown>)['description'])
-                    : '';
-                const bindings = installations
-                  .filter(({ installation }) => installation.packageId === revision.packageId)
-                  .flatMap(({ installation, control }) =>
-                    control.acquisitions
-                      .filter(
-                        (item) => item.componentId === component.id && item.resourceId !== null
-                      )
-                      .map((item) => ({ installation, control, item }))
-                  );
-                const current = bindings.find(
-                  ({ installation, control, item }) =>
-                    installation.desiredState === 'enabled' &&
-                    ['active', 'partially_active'].includes(installation.observedState) &&
-                    control.phase === 'idle' &&
-                    !item.released
-                );
-                const binding = current ?? bindings[0];
-                const skillRevision =
-                  binding?.item.resourceId && service
-                    ? await service.getRevision(actor.tenantId, binding.item.resourceId)
-                    : null;
-                const published =
-                  current !== undefined &&
-                  skillRevision?.status === 'ready' &&
-                  skillRevision.revoked === false;
-                const publicationDigest =
-                  published && options.standardSkillPublication
-                    ? await options.standardSkillPublication(actor.tenantId, current.item.key)
-                    : null;
-                return {
-                  packageId: revision.packageId,
-                  packageKey: revision.packageKey,
-                  packageDigest: revision.digest,
-                  componentId: component.id,
-                  ...assetLocalization(component.descriptor['display'] ?? {}),
-                  name: component.name,
-                  description,
-                  version: revision.originalVersion,
-                  importedAt: revision.createdAt,
-                  availability:
-                    published && publicationDigest
-                      ? ('published' as const)
-                      : ('package-only' as const),
-                  ...(publicationDigest ? { publicationDigest } : {}),
-                  ...(skillRevision
-                    ? { skillId: skillRevision.skillId, revisionId: skillRevision.id }
-                    : {})
-                };
-              })
-          )
+              .map((component) => ({ revision, component }))
+          ),
+          async ({ revision, component }) => {
+            const metadata = component.descriptor['metadata'];
+            const description =
+              metadata &&
+              typeof metadata === 'object' &&
+              !Array.isArray(metadata) &&
+              typeof (metadata as Record<string, unknown>)['description'] === 'string'
+                ? String((metadata as Record<string, unknown>)['description'])
+                : '';
+            const bindings = installations
+              .filter(({ installation }) => installation.packageId === revision.packageId)
+              .flatMap(({ installation, control }) =>
+                control.acquisitions
+                  .filter((item) => item.componentId === component.id && item.resourceId !== null)
+                  .map((item) => ({ installation, control, item }))
+              );
+            const current = bindings.find(
+              ({ installation, control, item }) =>
+                installation.desiredState === 'enabled' &&
+                ['active', 'partially_active'].includes(installation.observedState) &&
+                control.phase === 'idle' &&
+                !item.released
+            );
+            const binding = current ?? bindings[0];
+            const skillRevision =
+              binding?.item.resourceId && service
+                ? await service.getRevision(actor.tenantId, binding.item.resourceId)
+                : null;
+            const published =
+              current !== undefined &&
+              skillRevision?.status === 'ready' &&
+              skillRevision.revoked === false;
+            const publicationDigest =
+              published && options.standardSkillPublication
+                ? await options.standardSkillPublication(actor.tenantId, current.item.key)
+                : null;
+            return {
+              packageId: revision.packageId,
+              packageKey: revision.packageKey,
+              packageDigest: revision.digest,
+              componentId: component.id,
+              ...assetLocalization(component.descriptor['display'] ?? {}),
+              name: component.name,
+              description,
+              version: revision.originalVersion,
+              importedAt: revision.createdAt,
+              availability:
+                published && publicationDigest ? ('published' as const) : ('package-only' as const),
+              ...(publicationDigest ? { publicationDigest } : {}),
+              ...(skillRevision
+                ? { skillId: skillRevision.skillId, revisionId: skillRevision.id }
+                : {})
+            };
+          }
         )
       });
     } catch (error) {

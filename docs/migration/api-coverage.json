@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-23T20:42:26.765Z",
+  "updatedAt": "2026-12-24T01:47:16.065Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -9552,7 +9552,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1056",
+        "locator": "apps/api/src/skill.ts:1051",
         "route": "GET /api/self/v1/skill"
       },
       "evidence": [
@@ -9603,7 +9603,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1059",
+        "locator": "apps/api/src/skill.ts:1054",
         "route": "GET /api/self/v1/skill/assets/detail"
       },
       "evidence": [],
@@ -9636,7 +9636,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1057",
+        "locator": "apps/api/src/skill.ts:1052",
         "route": "GET /api/self/v1/skill/detail"
       },
       "evidence": [
@@ -9673,7 +9673,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1060",
+        "locator": "apps/api/src/skill.ts:1055",
         "route": "GET /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9710,7 +9710,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1061",
+        "locator": "apps/api/src/skill.ts:1056",
         "route": "POST /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9753,7 +9753,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1058",
+        "locator": "apps/api/src/skill.ts:1053",
         "route": "GET /api/self/v1/skill/revisions/detail"
       },
       "evidence": [],
@@ -35542,7 +35542,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:916",
+        "locator": "apps/api/src/skill.ts:911",
         "route": "GET /api/v1/skill"
       },
       "evidence": [
@@ -35599,7 +35599,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:981",
+        "locator": "apps/api/src/skill.ts:976",
         "route": "POST /api/v1/skill"
       },
       "evidence": [
@@ -35812,7 +35812,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1048",
+        "locator": "apps/api/src/skill.ts:1043",
         "route": "POST /api/v1/skill/assets"
       },
       "evidence": [
@@ -35862,7 +35862,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1050",
+        "locator": "apps/api/src/skill.ts:1045",
         "route": "GET /api/v1/skill/assets/detail"
       },
       "evidence": [
@@ -35904,7 +35904,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1001",
+        "locator": "apps/api/src/skill.ts:996",
         "route": "POST /api/v1/skill/delete"
       },
       "evidence": [
@@ -35949,7 +35949,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:980",
+        "locator": "apps/api/src/skill.ts:975",
         "route": "GET /api/v1/skill/detail"
       },
       "evidence": [
@@ -36006,7 +36006,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:917",
+        "locator": "apps/api/src/skill.ts:912",
         "route": "GET /api/v1/skill/installed"
       },
       "evidence": [
@@ -36053,7 +36053,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:935",
+        "locator": "apps/api/src/skill.ts:930",
         "route": "GET /api/v1/skill/installed/document"
       },
       "evidence": [
@@ -36088,7 +36088,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1004",
+        "locator": "apps/api/src/skill.ts:999",
         "route": "POST /api/v1/skill/personal"
       },
       "evidence": [
@@ -36135,7 +36135,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1005",
+        "locator": "apps/api/src/skill.ts:1000",
         "route": "POST /api/v1/skill/personal/revisions"
       },
       "evidence": [
@@ -36178,7 +36178,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:982",
+        "locator": "apps/api/src/skill.ts:977",
         "route": "POST /api/v1/skill/profile"
       },
       "evidence": [
@@ -36217,7 +36217,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1002",
+        "locator": "apps/api/src/skill.ts:997",
         "route": "GET /api/v1/skill/revisions"
       },
       "evidence": [
@@ -36272,7 +36272,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1003",
+        "locator": "apps/api/src/skill.ts:998",
         "route": "POST /api/v1/skill/revisions"
       },
       "evidence": [
@@ -36329,7 +36329,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1006",
+        "locator": "apps/api/src/skill.ts:1001",
         "route": "GET /api/v1/skill/revisions/detail"
       },
       "evidence": [
@@ -36374,7 +36374,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1007",
+        "locator": "apps/api/src/skill.ts:1002",
         "route": "POST /api/v1/skill/revisions/revocations"
       },
       "evidence": [
@@ -36423,7 +36423,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:979",
+        "locator": "apps/api/src/skill.ts:974",
         "route": "GET /api/v1/skill/standard-packages"
       },
       "evidence": [
@@ -50817,25 +50817,25 @@
       "method": "POST",
       "path": "/api/v1/skill/revisions/:id/publication-revisions",
       "matchPath": "/api/v1/skill/revisions/{}/publication-revisions",
-      "locator": "apps/api/src/skill.ts:1008"
+      "locator": "apps/api/src/skill.ts:1003"
     },
     {
       "method": "GET",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1051"
+      "locator": "apps/api/src/skill.ts:1046"
     },
     {
       "method": "POST",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1052"
+      "locator": "apps/api/src/skill.ts:1047"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1053"
+      "locator": "apps/api/src/skill.ts:1048"
     },
     {
       "method": "GET",

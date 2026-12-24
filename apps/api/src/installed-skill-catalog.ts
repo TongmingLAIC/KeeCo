@@ -1,4 +1,5 @@
 import type { LocalActor } from './app-core.js';
+import { boundedMap } from './bounded-map.js';
 import {
   assetLocalization,
   isStandaloneSkillRevision,
@@ -203,22 +204,7 @@ async function standardEntries(
       });
     }
   }
-  const concurrency = Math.min(8, pending.length);
-  let next = 0;
-  let failed = false;
-  await Promise.all(
-    Array.from({ length: concurrency }, async () => {
-      while (!failed && next < pending.length) {
-        const index = next++;
-        try {
-          await pending[index]!();
-        } catch (error) {
-          failed = true;
-          throw error;
-        }
-      }
-    })
-  );
+  await boundedMap(pending, (read) => read());
   return entries;
 }
 
