@@ -1466,7 +1466,8 @@ async function composeExecutionWorkerWithPool(
       });
     if (standardPluginsRef.current) {
       await standardPluginsRef.current.restoreProcessResources(['model-service']);
-      readInstalledModelServicesFrom(standardPluginsRef.current);
+      const releaseModelServices = readInstalledModelServicesFrom(standardPluginsRef.current);
+      ownedReleases.push({ name: 'model-services', close: async () => releaseModelServices() });
     }
     const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
