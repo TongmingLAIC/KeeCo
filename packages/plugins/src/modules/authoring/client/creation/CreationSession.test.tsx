@@ -61,6 +61,12 @@ beforeEach(() => {
   auth.status = 'authenticated';
 });
 
+it('names the creation kind in Chinese instead of the raw enum', () => {
+  mount();
+  expect(screen.getByText('技能 · 0.1.0')).toBeTruthy();
+  expect(screen.queryByText('Skill · 0.1.0')).toBeNull();
+});
+
 it('distinguishes structural validation from execution and keeps files readable', () => {
   mount();
   expect(screen.getByText('结构校验已通过。业务行为尚未在此候选上验证。')).toBeTruthy();

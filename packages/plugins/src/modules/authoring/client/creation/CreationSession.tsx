@@ -5,7 +5,11 @@ import { CircleCheck } from 'lucide-react';
 import creationIcon from '@keeco/plugins/authoring/icon.svg';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
+import type {
+  KeeCoCreationCandidate,
+  KeeCoCreationKind,
+  KeeCoCreationRelease
+} from '@keeco/contracts';
 import {
   useSessionContribution,
   type SessionExtensionOwner
@@ -120,6 +124,17 @@ export function CreationSession(owner: SessionExtensionOwner) {
   return null;
 }
 
+const creationKindLabels: Record<KeeCoCreationKind, string> = {
+  Skill: '技能',
+  Agent: '智能体',
+  Plugin: '插件',
+  Workflow: '工作流'
+};
+
+function creationKindLabel(kind: KeeCoCreationKind, zh: boolean) {
+  return zh ? creationKindLabels[kind] : kind;
+}
+
 export function CreationCandidateCard({
   candidate,
   sessionId,
@@ -181,7 +196,7 @@ export function CreationCandidateCard({
             <div>
               <strong>{candidate.title}</strong>
               <p className="sess-creation-scope">
-                {candidate.kind} · {candidate.version}
+                {creationKindLabel(candidate.kind, zh)} · {candidate.version}
               </p>
             </div>
           </div>
