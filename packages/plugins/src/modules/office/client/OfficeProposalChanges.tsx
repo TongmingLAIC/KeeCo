@@ -280,6 +280,7 @@ const shapePresetValues: Record<string, string> = {
   line: '直线',
   text: '文本框'
 };
+const shapePresetLabel = (preset: string) => shapePresetValues[preset] ?? '其他形状';
 const readingOrderValues: Record<string, string> = {
   '0': '上下文',
   '1': '从左到右',
@@ -306,6 +307,7 @@ const chartKindValues: Record<string, string> = {
   pie: '饼图',
   doughnut: '圆环图'
 };
+const chartKindLabel = (kind: string) => chartKindValues[kind] ?? '其他图表';
 // A PDF page carries every annotation the file declares; its `type` is the raw
 // PDF subtype. Name the common ones; an unlisted subtype stays as written.
 const pdfAnnotationTypes: Record<string, string> = {
@@ -444,6 +446,9 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   lineSpacingRule: lineSpacingRuleValues,
   textAlignment: textAlignmentValues
 };
+const codeValueFallbacks: Record<string, string> = {
+  shapePreset: '其他形状'
+};
 const cellAnchorValues: Record<string, string> = {
   top: '顶端',
   center: '居中',
@@ -523,7 +528,7 @@ function describeWordBlock(block: DocxBlock): string[] {
       .map(
         (image) =>
           `图片（${image.imageId}）：不可预览${
-            image.reason ? `（${imageReasonValues[image.reason] ?? image.reason}）` : ''
+            image.reason ? `（${imageReasonValues[image.reason] ?? '其他原因'}）` : ''
           }`
       ),
     block.pageBreakBefore ? '段前分页：是' : '',
@@ -534,7 +539,7 @@ function describeWordBlock(block: DocxBlock): string[] {
     // diff over text alone would miss an added shape, text box or ruby guide.
     ...(block.shapes ?? []).map(
       (shape) =>
-        `形状：${shapePresetValues[shape.preset] ?? shape.preset}（${shape.widthPt} × ${shape.heightPt} pt）`
+        `形状：${shapePresetLabel(shape.preset)}（${shape.widthPt} × ${shape.heightPt} pt）`
     ),
     ...(block.textBoxes ?? []).map(
       (box) => `文本框：${box.text}（${box.widthPt} × ${box.heightPt} pt）`
@@ -918,7 +923,7 @@ function describe(value: Record<string, unknown>) {
             ? '是'
             : '否'
           : typeof entry === 'string' || typeof entry === 'number'
-            ? (codeValueLabels[key]?.[String(entry)] ?? entry)
+            ? (codeValueLabels[key]?.[String(entry)] ?? codeValueFallbacks[key] ?? entry)
             : String(entry);
       return [`${label}：${text}`];
     }),
@@ -1145,7 +1150,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           }) ?? []),
           ...(element.chart
             ? [
-                `图表类型：${chartKindValues[element.chart.kind] ?? element.chart.kind}`,
+                `图表类型：${chartKindLabel(element.chart.kind)}`,
                 element.chart.title ? `图表标题：${element.chart.title}` : '',
                 element.chart.showLegend !== undefined
                   ? `显示图例：${element.chart.showLegend ? '是' : '否'}`

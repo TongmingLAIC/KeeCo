@@ -652,6 +652,48 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('names unknown chart kinds, shape presets and image reasons in Chinese instead of leaking raw codes', () => {
+  const after = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'c1',
+            kind: 'chart',
+            name: 'Chart 1',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            chart: {
+              kind: 'future_chart' as never,
+              title: '季度趋势',
+              categories: ['Q1'],
+              series: [{ name: '收入', values: [12], color: '#396FC5' }]
+            }
+          },
+          {
+            elementId: 'sh1',
+            kind: 'shape',
+            name: 'Shape 1',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            shapePreset: 'future_shape'
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={{ slides: [] }} after={after} stale={false} />
+  );
+  expect(container.textContent).toContain('图表类型：其他图表');
+  expect(container.textContent).toContain('形状：其他形状');
+  expect(container.textContent).not.toContain('future_chart');
+  expect(container.textContent).not.toContain('future_shape');
+});
+
 it('shows Word paragraph page/column break and checkbox changes in Chinese', () => {
   const before: OfficeInspectResult = {
     blocks: [
@@ -1999,6 +2041,36 @@ it('shows a Word block section, text segments and an unpreviewable image reason'
   expect(text).toContain('文字分段：前段 ｜ 后段');
   expect(text).toContain('图片（img1）：不可预览（外部图片）');
   expect(text).not.toContain('不可预览（external）');
+});
+
+it('names an unknown unpreviewable image reason in Chinese instead of leaking the raw code', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文',
+        images: [
+          {
+            imageId: 'img1',
+            textOffset: 0,
+            alt: '',
+            placement: 'inline',
+            previewable: false,
+            reason: 'future_reason' as never
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  expect(container.textContent).toContain('不可预览（其他原因）');
+  expect(container.textContent).not.toContain('future_reason');
 });
 
 it('shows a slide canvas size and layout catalog change', () => {

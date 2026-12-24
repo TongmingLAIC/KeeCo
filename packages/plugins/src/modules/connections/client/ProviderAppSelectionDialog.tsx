@@ -232,6 +232,7 @@ const clientTypeCopy: Record<string, string> = {
   public: interfaceCopy('公共客户端'),
   confidential: interfaceCopy('机密客户端')
 };
+const clientTypeLabel = (type: string) => clientTypeCopy[type] ?? '其他客户端类型';
 
 function defaultClientType(
   allowed: readonly ('public' | 'confidential')[]
@@ -470,7 +471,7 @@ export function ProviderAppSelectionDialog({
                   <Radio key={app.appId} value={app.appId} disabled={app.status !== 'active'}>
                     <span className="provider-app-selection-app">{app.clientId}</span>
                     <span className="provider-app-selection-meta">
-                      {clientTypeCopy[app.clientType] ?? app.clientType}
+                      {clientTypeLabel(app.clientType)}
                       {app.status !== 'active' ? ` · ${interfaceCopy('已停用')}` : ''}
                     </span>
                   </Radio>
@@ -515,7 +516,7 @@ export function ProviderAppSelectionDialog({
                   >
                     {allowedTypes.map((type) => (
                       <Radio key={type} value={type}>
-                        {clientTypeCopy[type] ?? type}
+                        {clientTypeLabel(type)}
                       </Radio>
                     ))}
                   </Radio.Group>

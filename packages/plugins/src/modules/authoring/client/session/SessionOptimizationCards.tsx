@@ -27,6 +27,12 @@ export const optimizationStateLabels: Record<SessionOptimizationView['state'], s
   failed: '未完成',
   cancelled: '已停止'
 };
+export function optimizationStateLabel(state: string): string {
+  return optimizationStateLabels[state as SessionOptimizationView['state']] ?? '状态待确认';
+}
+export function optimizationReasonLabel(reason: string): string {
+  return reasons[reason] ?? '优化结果说明待补充，请查看候选与验证记录。';
+}
 const reasons: Record<string, string> = {
   gain_uncertain: '独立验证集提升尚未达到统计可信标准，保留候选供参考。',
   model_call_budget_unverifiable:
@@ -256,8 +262,7 @@ export function SessionOptimizationCards(host: Props) {
               </div>
               <span className="sess-optimization-state" data-state={job.state}>
                 {working && <Loader2 size={13} className="sess-optimization-spin" />}
-                {job.state === 'adopted' && <Check size={13} />}{' '}
-                {optimizationStateLabels[job.state]}
+                {job.state === 'adopted' && <Check size={13} />} {optimizationStateLabel(job.state)}
               </span>
             </header>
             <AuthoringRequirements notes={job.requirements} />
@@ -410,7 +415,7 @@ export function SessionOptimizationCards(host: Props) {
             )}
             {job.final?.reasons.map((r) => (
               <StatusNotice as="p" tone="info" key={r} className="sess-optimization-notice">
-                {reasons[r] ?? r}
+                {optimizationReasonLabel(r)}
               </StatusNotice>
             ))}
             {job.failure && (

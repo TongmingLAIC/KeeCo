@@ -13,6 +13,14 @@ export const TYPE_LABELS: Record<string, string> = {
   container: '容器'
 };
 
+export function serviceTypeLabel(type: string): string {
+  return TYPE_LABELS[type] ?? '其他服务类型';
+}
+
+export function serviceStatusLabel(status: ServiceCollectionStatus): string {
+  return STATUS_LABELS[status] ?? '状态未知';
+}
+
 export const STATUS_LABELS: Record<ServiceCollectionStatus, string> = {
   ok: '采集正常',
   unknown: '状态未知',
@@ -72,7 +80,7 @@ export function ServiceListPanel({
         {
           title: '类型',
           width: '23.4%',
-          render: (_, service) => TYPE_LABELS[service.type] ?? service.type
+          render: (_, service) => serviceTypeLabel(service.type)
         },
         {
           title: '最近采集',
@@ -83,7 +91,7 @@ export function ServiceListPanel({
           title: '采集状态',
           render: (_, service) => (
             <Tag variant="filled" color={STATUS_TAG_COLORS[service.status]}>
-              {STATUS_LABELS[service.status]}
+              {serviceStatusLabel(service.status)}
             </Tag>
           )
         }
