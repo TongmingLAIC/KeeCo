@@ -589,7 +589,8 @@ it('keeps the app secret only with its app and injects the verified user token a
     await f.credentials.readRecord(f.scope.tenantId, credentialKey('provider-app', f.app.appId))
   ).toEqual({ clientSecret: 'isolated-app-secret' });
   expect((await f.invoke(id)).output).toEqual({
-    calendars: [{ id: 'external-calendar', title: 'Work' }]
+    calendars: [{ id: 'external-calendar', title: 'Work' }],
+    coverage: { total: 1, returned: 1 }
   });
   expect(new Set(f.resources)).toEqual(new Set(['feishu.calendar']));
   expect(

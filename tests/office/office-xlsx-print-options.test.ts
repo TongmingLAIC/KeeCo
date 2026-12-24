@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

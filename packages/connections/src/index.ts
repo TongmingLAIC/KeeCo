@@ -13,6 +13,7 @@ export {
   type DeviceConnectionFacts,
   type ConnectorSelection,
   type ConnectionsOptions,
+  type ConnectionOperations,
   type ConnectionRecord,
   type ConnectionStatus,
   type ConnectionView,
@@ -91,3 +92,5 @@ export * from './egress-audit.js';
 
 export type { AuthAttemptSecretCommit } from './auth-attempt-secret.js';
 export * from './public-https-transport.js';
+
+export { authorizationResultPage } from './authorization-result.js';

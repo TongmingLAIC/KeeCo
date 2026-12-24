@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { configSchema, type AppConfig } from '@keeco/config';
 import type { createPool } from '@keeco/storage';
+import delivery from '@keeco/plugins/composition/bindings/notification.delivery';
 import { assembleContentServices } from '../apps/api/src/composition/web/content-services-assembly.js';
 import type { ModelCatalogCore } from '../apps/api/src/composition/web/model-catalog-assembly.js';
 import type { PlatformRuntime } from '../apps/api/src/runtime.js';
@@ -23,7 +24,10 @@ function fakePool() {
 
 const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } });
 
-function harness(overrides: { pool: Pool | null; full?: boolean }) {
+function harness(
+  overrides: { pool: Pool | null; full?: boolean },
+  assembleServices = assembleContentServices
+) {
   const borrowed: Array<{ name: string; close: () => unknown }> = [];
   const documentHost = { store: { marker: 'document-store' }, close: async () => {} };
   const context: Record<string, unknown> = {};
@@ -57,7 +61,7 @@ function harness(overrides: { pool: Pool | null; full?: boolean }) {
         modelPolicy: null
       };
   const assemble = () =>
-    assembleContentServices({
+    assembleServices({
       pool: overrides.pool,
       runtime,
       startupCleanup: {
@@ -89,6 +93,31 @@ function harness(overrides: { pool: Pool | null; full?: boolean }) {
 }
 
 describe('assembleContentServices', () => {
+  it('preserves other services without the knowledge provider and rejects ambiguous replacements', async () => {
+    vi.resetModules();
+    const { default: entries } =
+      await import('@keeco/plugins/composition/bindings/knowledge.provider');
+    const removed = entries.splice(0);
+    try {
+      expect(removed).toHaveLength(1);
+      const { assembleContentServices: withoutKnowledge } =
+        await import('../apps/api/src/composition/web/content-services-assembly.js');
+      const { selectKnowledgeProvider } =
+        await import('@keeco/plugins/composition/knowledge-provider');
+      expect(() => selectKnowledgeProvider([...removed, ...removed])).toThrow(
+        'duplicate_knowledge_provider'
+      );
+      const { pool } = fakePool();
+      const next = await harness({ pool }, withoutKnowledge).assemble();
+      expect(next.knowledge).toBeNull();
+      expect(next.documentStore).not.toBeNull();
+      expect(next.coreMemory).not.toBeNull();
+    } finally {
+      entries.push(...removed);
+      vi.resetModules();
+    }
+  });
+
   it('keeps every surface unmounted without a database', async () => {
     const h = harness({ pool: null });
     const assembly = await h.assemble();
@@ -121,6 +150,22 @@ describe('assembleContentServices', () => {
     expect(assembly.asr).toBeNull();
     expect(assembly.enterpriseSpeechBinding).toBeUndefined();
     expect(assembly.speechModels).toBeUndefined();
+  });
+
+  it('keeps storage-backed services running without a notification delivery provider', async () => {
+    const { pool } = fakePool();
+    const entries = delivery.splice(0);
+    try {
+      expect(entries).toHaveLength(1);
+      const assembly = await harness({ pool }).assemble();
+      expect(assembly.notifications).toBeNull();
+      expect(assembly.documentStore).not.toBeNull();
+      expect(assembly.coreMemory).not.toBeNull();
+      delivery.push(...entries, ...entries);
+      await expect(harness({ pool }).assemble()).rejects.toThrow('ambiguous_notification_delivery');
+    } finally {
+      delivery.splice(0, delivery.length, ...entries);
+    }
   });
 
   it('builds the speech plane with full catalog access and resolves budget ports lazily', async () => {

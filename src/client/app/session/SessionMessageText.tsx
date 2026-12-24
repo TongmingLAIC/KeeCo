@@ -1,5 +1,10 @@
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import { Button, PickerPopover } from '@keeco/components/basic';
+import { MessageMarkdownTable } from '@keeco/components/advanced/conversation/MessageBlockTools';
+import { isFileImage, isDeviceImage, mediaId } from './sessionImageSources';
+import { DeviceFileLink, LocalFileLink } from './LocalFileLink';
+import { catalogSetupLocation } from './catalogRequests';
+import { SessionCatalogLink } from './SessionCatalogLink';
 import { SessionImageGallery } from './SessionImageGallery';
 import {
   articleLink,
@@ -14,17 +19,17 @@ import {
   SessionImage,
   SessionLinkCard,
   attachmentLinkId,
+  DeviceImage,
   attachmentDownloadUrl
 } from './SessionMedia';
-import { useRemoteSession } from './SessionAccess';
 import { interfaceCopy as copy, useInterfaceLanguage } from '../../shared/interfaceCopy';
 import remarkGfm from 'remark-gfm';
 import { remarkAttentionSources } from '@keeco/shared/attentionSourceText';
 import { remarkMemberTables } from './remarkMemberTables';
-import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
+import { timelineRemarkPlugins } from '../plugins/sessionTimeline';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
-import type { ProjectFileAction } from './TurnProjectFiles';
+import type { ProjectFileAction } from '../plugins/sessionProjects';
 import {
   createStreamingMarkdownSplitState,
   splitStreamingMarkdown,
@@ -33,11 +38,11 @@ import {
 
 const REMARK_PLUGINS_DEFAULT: NonNullable<Options['remarkPlugins']> = [
   remarkGfm,
-  remarkLineBreakTags
+  ...timelineRemarkPlugins
 ];
 const REMARK_PLUGINS_MEMBER_REPORT: NonNullable<Options['remarkPlugins']> = [
   remarkGfm,
-  remarkLineBreakTags,
+  ...timelineRemarkPlugins,
   remarkMemberTables
 ];
 const REHYPE_PLUGINS: NonNullable<Options['rehypePlugins']> = [rehypeSessionMedia];
@@ -79,7 +84,7 @@ const MemoMarkdownChunk = memo(function MemoMarkdownChunk({
   // Only bypass Markdown for unambiguous literal tails. Parse again as soon as
   // formatting, an autolink, or a possible closing fence arrives.
   if (streaming && !markdown.includes('\0')) {
-    if (/^\p{L}/u.test(markdown) && !/[\r\n\t\\`*_~<[&@]|www\.|:\/\//i.test(markdown)) {
+    if (/^\p{L}/u.test(markdown) && !/[\r\n\t\\`*_~<[&@]|www\.|:\/\/|\/market\//i.test(markdown)) {
       let end = markdown.length;
       while (markdown[end - 1] === ' ') end--;
       return <p>{markdown.slice(0, end)}</p>;
@@ -131,17 +136,16 @@ function SessionMessageText({
     );
   }
   const language = useInterfaceLanguage();
-  const remote = useRemoteSession();
   const components = useMemo<Components>(
     () => ({
       pre: streaming
         ? ({ children }) => <SessionCodeBlock renderDiagrams={false}>{children}</SessionCodeBlock>
         : SessionCodeBlock,
       code: ({ node, children, ...props }) => {
-        const open =
-          node?.properties.dataInlineCode === true && typeof children === 'string'
-            ? projectFileAction?.(children)
-            : undefined;
+        const inline = node?.properties.dataInlineCode === true && typeof children === 'string';
+        const target = inline && catalogSetupLocation(children);
+        if (target) return <SessionCatalogLink target={target} />;
+        const open = inline && projectFileAction?.(children);
         return (
           <code className={props.className}>
             {open ? (
@@ -158,10 +162,8 @@ function SessionMessageText({
           </code>
         );
       },
-      table: ({ children }) => (
-        <div className="sess-markdown-table">
-          <table>{children}</table>
-        </div>
+      table: ({ node: _node, ...props }) => (
+        <MessageMarkdownTable regionClass="sess-markdown-table" {...props} />
       ),
       p: ({ node, children }) => {
         const photos = paragraphImages(node);
@@ -174,21 +176,17 @@ function SessionMessageText({
               }))}
             />
           );
+        const photo = photos[0];
+        if (photo)
+          return (
+            <SessionImage
+              key={photo.src}
+              src={photo.src}
+              caption={photo.caption || copy('图片', {}, language)}
+            />
+          );
         const sole = node?.children.length === 1 ? node.children[0] : undefined;
-        if (sole?.type === 'element') {
-          if (
-            sole.tagName === 'img' &&
-            typeof sole.properties.src === 'string' &&
-            (attachmentLinkId(sole.properties.src) || /^https?:\/\//i.test(sole.properties.src))
-          ) {
-            return (
-              <SessionImage
-                key={sole.properties.src}
-                src={sole.properties.src}
-                caption={String(sole.properties.alt || copy('图片', {}, language))}
-              />
-            );
-          }
+        if (sourceListCards && sole?.type === 'element') {
           const link = articleLink(sole);
           if (link && !sole.properties.dataSourceTitle) return <SessionLinkCard {...link} />;
         }
@@ -210,14 +208,29 @@ function SessionMessageText({
         return <li {...props}>{children}</li>;
       },
       img: ({ src, alt }) => {
-        const id = typeof src === 'string' ? attachmentLinkId(src) : undefined;
-        return remote && id ? (
-          <InlineAttachmentImage id={id} alt={alt ?? ''} />
-        ) : (
-          <img src={src} alt={alt ?? ''} loading="lazy" />
-        );
+        if (!src || typeof src !== 'string') return alt;
+        if (isDeviceImage(src))
+          return <DeviceImage key={src} src={src} caption={alt || copy('图片', {}, language)} />;
+        if (attachmentLinkId(src) || isFileImage(src))
+          return <InlineAttachmentImage src={src} alt={alt ?? ''} />;
+        return /^https?:\/\//i.test(src) ? <img src={src} alt={alt ?? ''} loading="lazy" /> : alt;
       },
       a: ({ node, href, children }) => {
+        const target = href && catalogSetupLocation(href);
+        if (target) return <SessionCatalogLink target={target}>{children}</SessionCatalogLink>;
+        if (href?.startsWith('#folder/'))
+          return <DeviceFileLink href={href}>{children}</DeviceFileLink>;
+        if (href?.startsWith('/api/v1/files/local-content')) {
+          const prefix = '/api/v1/files/local-content?id=';
+          const id = href.startsWith(prefix) && href.slice(prefix.length);
+          return id && mediaId.test(id) ? (
+            <LocalFileLink key={id} id={id}>
+              {children}
+            </LocalFileLink>
+          ) : (
+            children
+          );
+        }
         if (href && typeof node?.properties.dataSourceTitle === 'string')
           return (
             <PickerPopover
@@ -260,11 +273,15 @@ function SessionMessageText({
         );
       }
     }),
-    [sourceListCards, remote, downloadFile, streaming, language, projectFileAction]
+    [sourceListCards, downloadFile, streaming, language, projectFileAction]
   );
   const urlTransform = useCallback<NonNullable<Options['urlTransform']>>(
     (url, key) => {
-      if (key === 'href' && deliveredFileIds?.length && /^https?:\/\//i.test(url)) {
+      if (
+        (key === 'href' || key === 'src') &&
+        deliveredFileIds?.length &&
+        /^https?:\/\//i.test(url)
+      ) {
         const parsed = URL.parse(url);
         if (parsed && !parsed.username && !parsed.password && !parsed.hash) {
           const id = attachmentLinkId(parsed.pathname + parsed.search);
@@ -290,7 +307,7 @@ function SessionMessageText({
       )
     : { chunks: [] as readonly string[], tail: markdown };
   return (
-    <div className="sess-message-markdown">
+    <div className="sess-message-markdown keeco-message-markdown">
       {chunks.map((chunk, index) => (
         <Fragment key={index}>
           {index > 0 ? '\n' : null}

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AuthContext } from '../../shared/auth/AuthContext';
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
+import { queryKeys } from '../../shared/hooks/queryKeys';
 import { toolPluginHref } from './ToolPluginLink';
 import RunTree from './RunTree';
 
@@ -42,13 +43,15 @@ function Location() {
   );
 }
 it('keeps plugin navigation separate from disclosure and carries the session return path', async () => {
-  api.get.mockResolvedValue({ items: [catalogItem()] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData([...queryKeys.sessionPluginCatalog.current, 'owner', undefined], {
+    items: [catalogItem()]
+  });
   render(
     <QueryClientProvider client={client}>
       <AuthContext.Provider
         value={{
-          user: null,
+          user: { kind: 'local-owner', ownerId: 'owner', id: '', name: '', email: '', roles: [] },
           status: 'authenticated',
           login: vi.fn(),
           activateLogin: vi.fn(),
@@ -84,6 +87,7 @@ it('keeps plugin navigation separate from disclosure and carries the session ret
     </QueryClientProvider>
   );
   const link = await screen.findByRole('link', { name: 'DataMind' });
+  expect(api.get).not.toHaveBeenCalled();
   expect(link.closest('button')).toBeNull();
   const toggle = screen.getByRole('button', { name: /接入指定资料/ });
   fireEvent.click(toggle);

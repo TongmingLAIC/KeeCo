@@ -1,6 +1,10 @@
 import { pathToFileURL } from 'node:url';
-import { WebSearchError, type SafeWebTransport } from '@keeco/websearch';
-import { pluginNetworkReader } from '../../../composition/network-reader.js';
+import { operationLabels } from '../portable/capabilities/knowledge-subscription.operations.js';
+import { WebSearchError } from '@keeco/websearch';
+import {
+  pluginNetworkReader,
+  type NetworkReaderTransport
+} from '../../../composition/network-reader.js';
 import { KnowledgeSubscriptionError, type KnowledgeSubscriptionPlans } from './plans.js';
 import type { LocalActor } from '../../../composition/local-authority-contracts.js';
 import { basename, dirname, join } from 'node:path';
@@ -16,7 +20,11 @@ import {
 import type { BoundSessionPlugin, RunRecord } from '@keeco/agent-runtime';
 import { z } from 'zod';
 import type { HostBundle } from '@keeco/plugins/composition';
-import { materialize, realDirectory, type SkillSnapshot } from '../../skills/host/snapshots.js';
+import {
+  materialize,
+  realDirectory,
+  type SkillSnapshot
+} from '../../../libraries/skills/snapshots.js';
 import type { ProducerToolContext } from '../../../composition/producer-contracts.js';
 import {
   cdnSettingsLock,
@@ -412,7 +420,7 @@ export class KnowledgeSubscriptionHost {
 
   async preview(
     listing: string,
-    network: SafeWebTransport,
+    network: NetworkReaderTransport,
     tenantId: string,
     check: () => Promise<void>,
     caller?: AbortSignal
@@ -530,24 +538,6 @@ export function knowledgeBriefArguments(
     request: plan.focus ? `${args.request}\n\n订阅方案关注点：${plan.focus}` : args.request
   };
 }
-
-const operationLabels = {
-  'knowledge.brief': '生成简报',
-  'knowledge.video': '制作视频',
-  'knowledge.plans.list': '查看订阅来源和方案',
-  'knowledge.plans.save': '保存订阅方案',
-  'knowledge.sources.preview': '预览订阅来源',
-  'knowledge.sources.add': '添加订阅来源',
-  'knowledge.sources.update': '修改订阅来源',
-  'knowledge.sources.remove': '删除订阅来源',
-  'knowledge.plans.remove': '删除订阅方案',
-  'knowledge.speech.get': '查看配音设置',
-  'knowledge.speech.save': '保存配音设置',
-  'knowledge.speech.verify': '验证配音',
-  'knowledge.speech.voice.remove': '删除音色',
-  'knowledge.config.get': '查看本机运行配置',
-  'knowledge.config.save': '保存本机运行配置'
-} as const;
 
 export function knowledgeTools(
   options: ProducerToolContext,

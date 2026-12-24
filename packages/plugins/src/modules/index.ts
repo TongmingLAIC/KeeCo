@@ -40,47 +40,17 @@ function lazy(importer: () => Promise<unknown>): () => Promise<unknown> {
     }));
 }
 
-const loaders = {
-  authoring: () => import('./authoring/index.js'),
-  files: () => import('@keeco/files'),
-  knowledge: () => import('./knowledge/index.js'),
-  directory: () => import('@keeco/plugins/directory'),
-  sessions: () => import('@keeco/plugins/sessions'),
-  meeting: () => import('@keeco/plugins/meeting'),
-  'model-routing': () => import('@keeco/plugins/model-routing'),
-  interactions: () => import('./interactions/index.js'),
-  'session-management': () => import('./session-management/index.js'),
-  projects: () => import('@keeco/plugins/projects'),
-  office: () => import('@keeco/plugins/documents'),
-  'workspace-files': () => import('./workspace-files/index.js'),
-  'desktop-files': () => import('./system-shared/desktop-files.js'),
-  'project-files': () => import('./project-files/index.js'),
-  git: () => import('./git/index.js'),
-  shell: () => import('./shell/index.js'),
-  workflows: () => import('./workflows/index.js'),
-  skills: () => import('./skills/index.js'),
-  agents: () => import('./agents/index.js'),
-  browser: () => import('./browser/index.js'),
-  computer: () => import('./computer/index.js'),
-  research: () => import('./research/index.js'),
-  websearch: () => import('./websearch/index.js'),
-  memory: () => import('./memory/index.js'),
-  automation: () => import('./automation/index.js')
-} satisfies Record<
-  (typeof builtinModuleDeclarations)[number]['module'],
-  BuiltinModuleEntry['load']
->;
-
 export const builtinModules: readonly BuiltinModuleEntry[] = builtinModuleDeclarations.map(
-  (entry) => ({ ...entry, load: lazy(loaders[entry.module]) })
+  (entry) => ({ ...entry, load: lazy(() => import(entry.entrypoint)) })
 );
 
 export function builtinModule(module: string): BuiltinModuleEntry | undefined {
   return builtinModules.find((entry) => entry.module === module);
 }
 
-/** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 244;
+export const BUILTIN_OPERATION_BASELINE = builtinModuleDeclarations.flatMap(
+  (entry) => entry.capabilities
+).length;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

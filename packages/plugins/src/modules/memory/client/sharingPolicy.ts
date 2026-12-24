@@ -1,7 +1,8 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 type Grant = { read: boolean; write: boolean };
-const policy = {
+export const memorySharingPolicy = {
+  packageKey: 'keeco.memory',
   title: '按记忆范围授权',
   description: '为每个范围单独选择读取和写入权限。',
   scopeLabel: '记忆范围',
@@ -19,4 +20,3 @@ const policy = {
       .filter(Boolean)
       .join(' · ')
 };
-export const memorySharingPolicy = (key: string) => (key === 'keeco.memory' ? policy : undefined);

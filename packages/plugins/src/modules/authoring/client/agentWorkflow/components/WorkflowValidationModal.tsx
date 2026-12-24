@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Button, Modal } from '@keeco/components/basic';
 import { AlertCircle } from 'lucide-react';
-import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import { presentWorkflowIssue } from '../model/workflowIssuePresentation';
 import {
   isRemovableWorkflowEdgeIssue,

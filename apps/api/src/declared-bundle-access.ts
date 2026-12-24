@@ -16,10 +16,12 @@ import {
   type PluginConnectionDeclaration,
   type Principal
 } from '@keeco/contracts';
-import type {
-  StandardActor,
-  StandardPluginService,
-  StandardResourceContext
+import {
+  StandardPluginError,
+  standardInstallationInScope,
+  type StandardActor,
+  type StandardPluginService,
+  type StandardResourceContext
 } from '@keeco/plugin-platform';
 import type { ToolExecution } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
@@ -103,8 +105,7 @@ export async function resolvePluginProvider(
       r.revision.originalVersion === version &&
       r.codeApproved &&
       r.installation.observedState === 'active' &&
-      (r.installation.scopeKind === 'tenant' ||
-        (r.installation.scopeKind === 'user' && r.installation.scopeId === actor.subjectId))
+      standardInstallationInScope(r.installation, actor)
   );
   if (candidates.length !== 1) throw Error('plugin_provider_reference_unavailable');
   const source = candidates[0]!,
@@ -158,6 +159,14 @@ function oauthProvider(installation: string, d: DeclaredProvider): ProviderDefin
     }
   };
 }
+function providerSettings({
+  hooks: _hooks,
+  transport: _transport,
+  ...settings
+}: ProviderDefinition) {
+  return settings;
+}
+
 /** Register trusted connection machinery in the host; only the narrow request closure enters the package. */
 export function declaredBundleAccess(context: StandardResourceContext, host: BundleAccessHost) {
   const declaration = releasePluginDeclaration({
@@ -165,11 +174,12 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
     components: [context.component]
   });
   if (declaration?.specVersion !== '1.1') return undefined;
+  type ProviderPin = { signal: AbortSignal; controlVersion: number };
   const bindings = new Map<
     string,
     {
       id: string;
-      current: (actor: StandardActor) => Promise<void>;
+      current: (actor: StandardActor, held?: ProviderPin) => Promise<ProviderPin | void>;
       exported?: { permission: PluginCapabilityPermission; effect: string | undefined }[];
     }
   >();
@@ -191,16 +201,18 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
     for (const d of declaration.connections ?? []) {
       if (!registry || !connections) throw Error('plugin_connection_authority_unavailable');
       if ('providerRef' in d) {
-        const { id, source } = await resolvePluginProvider(
-          context.installationId,
-          d,
-          context.actor,
-          host,
-          { packageKey: context.component.name, digest: context.revisionDigest }
-        );
+        const resolve = (actor: StandardActor) =>
+          resolvePluginProvider(context.installationId, d, actor, host, {
+            packageKey: context.component.name,
+            digest: context.revisionDigest
+          });
+        const { id, source, manifest } = await resolve(context.actor);
         if (!source) throw Error('plugin_provider_reference_invalid');
         const original = registry.providerOf(id);
-        if (!original) throw Error('plugin_provider_reference_unavailable');
+        const registered = registry.providerSignal(id);
+        if (!original || !registered) throw Error('plugin_provider_reference_unavailable');
+        const settings = providerSettings(original);
+        let latest = { signal: registered, controlVersion: source.installation.controlVersion };
         const sourceDeclaration = releasePluginDeclaration(source.revision);
         const exported =
           sourceDeclaration?.specVersion === '1.1'
@@ -213,22 +225,47 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
         bindings.set(d.id, {
           id,
           exported,
-          current: async (actor) => {
-            if (
-              source.installation.scopeKind === 'user' &&
-              source.installation.scopeId !== actor.subjectId
-            )
+          current: async (actor, held) => {
+            if (!standardInstallationInScope(source.installation, actor))
               throw Error('plugin_provider_reference_unavailable');
-            await host
-              .platform()
-              .authorizeComponent(
-                actor,
-                source.installation.id,
-                'host',
-                source.installation.controlVersion,
-                source.revision.digest
-              );
-            if (registry.providerOf(id) !== original) throw Error('plugin_provider_changed');
+            const pin = held ?? latest;
+            try {
+              await host
+                .platform()
+                .authorizeComponent(
+                  actor,
+                  source.installation.id,
+                  'host',
+                  pin.controlVersion,
+                  source.revision.digest
+                );
+            } catch (error) {
+              // A fresh call can follow a restart of the same approved installation. An
+              // in-flight call must never switch credential owners or generations.
+              if (held || !(error instanceof StandardPluginError) || error.code !== 'cas_conflict')
+                throw error;
+              const next = await resolve(actor);
+              const definition = registry.providerOf(id);
+              const signal = registry.providerSignal(id);
+              if (
+                !definition ||
+                !signal ||
+                next.id !== id ||
+                next.source?.installation.id !== source.installation.id ||
+                next.source.revision.packageId !== source.revision.packageId ||
+                next.source.revision.digest !== source.revision.digest ||
+                !isDeepStrictEqual(next.manifest, manifest) ||
+                !isDeepStrictEqual(providerSettings(definition), settings)
+              )
+                throw Error('plugin_provider_changed', { cause: error });
+              const version = next.source.installation.controlVersion;
+              if (version > latest.controlVersion) latest = { signal, controlVersion: version };
+              if (latest.controlVersion !== version || latest.signal !== signal)
+                throw Error('plugin_provider_changed', { cause: error });
+              return latest;
+            }
+            if (pin.signal.aborted) throw Error('plugin_provider_changed');
+            return pin;
           }
         });
       } else {
@@ -379,6 +416,7 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
       );
     const { capability, choices } = await check();
     const connections = host.connections()?.invocation;
+    const pins = new Map<string, ProviderPin>();
     const current = async (p: PluginCapabilityPermission, i: number) => {
       if (!active || scope.signal.aborted || execution.signal.aborted)
         throw Error('plugin_operation_ended');
@@ -394,7 +432,8 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
         }
         return;
       }
-      await ref.current(actor);
+      const provider = await ref.current(actor, pins.get(ref.id));
+      if (provider) pins.set(ref.id, provider);
       const principal = await host.principalOf(invocation.runId);
       if (
         principal?.kind !== 'agent-run' ||

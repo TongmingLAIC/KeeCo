@@ -1,4 +1,4 @@
-import { type DevicePlugin, text, summary } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, text, summary } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'usb.read': { guide: '列举当前连接的 USB 外设类别、厂商编号和产品编号。不能读取设备内容。' }

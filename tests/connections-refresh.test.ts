@@ -248,6 +248,20 @@ it.each([false, true])(
   }
 );
 
+it('never refreshes through a product application absent from the current host', async () => {
+  const app = await store.saveApp({
+    providerId: 'fixture',
+    appType: 'product',
+    clientType: 'public',
+    clientId: 'retired-product',
+    redirectUris: [],
+    tenantId: null
+  });
+  await db.query('UPDATE connections SET provider_app_id=? WHERE id=?', [app.appId, connectionId]);
+  expect(await services[0]!.refresh(request())).toBeNull();
+  expect(calls).toBe(0);
+});
+
 it('reads a personal app secret from its persisted partition after an account scope change', async () => {
   const appTenant = newEntityId();
   const app = await store.saveApp({

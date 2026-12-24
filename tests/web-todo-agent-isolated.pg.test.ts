@@ -53,11 +53,9 @@ it('binds an account Todo to the installed Web host and consumes the original na
         sessionId: identity.session
       }
     };
-    const components = (
-      await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
-        w.runtime.context.get('personalTodos')
-      )
-    ).components;
+    const components = (await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
+      w.runtime.context.get('personalTodos')
+    ))!.components;
     const create: BoundTool = {
       capability: 'todos.create',
       capabilityVersion: '1.0.0',
@@ -260,11 +258,9 @@ it('binds an account Todo to the installed Web host and consumes the original na
     ]);
     await w.restart();
     expect((await visible()).statusCode).toBe(503);
-    const restarted = (
-      await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
-        w.runtime.context.get('personalTodos')
-      )
-    ).components;
+    const restarted = (await webTodoRuntime(w.pool, w.runtime.harness.capabilityCatalog.list, () =>
+      w.runtime.context.get('personalTodos')
+    ))!.components;
     expect(await restarted.resolve(principal, create)).toBeNull();
     const saved = await w.pool.query(
       'SELECT desired_state,observed_state,control_version FROM plugin_installations WHERE id=$1',

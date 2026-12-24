@@ -134,8 +134,13 @@ export interface McpPackageSource {
   publisher?: string;
 }
 
+export interface ManagedMcpConnection {
+  serviceKey: string;
+  endpoint?: string;
+}
+
 export type McpRegistryEntry = { icon?: string } & (
-  | ({ kind: 'discovered'; role: 'client'; managedByMemory?: true } & DiscoveredMcpService)
+  | ({ kind: 'discovered'; role: 'client'; managedBy?: string } & DiscoveredMcpService)
   | {
       kind: 'connection';
       role: 'client';
@@ -149,9 +154,8 @@ export type McpRegistryEntry = { icon?: string } & (
       connected: boolean;
       /** This connection was registered separately by its owner. */
       standaloneMcp?: true;
-      memoryLibrary?: true;
-      /** The single outbound connection selected by the built-in LinkeeMem plugin. */
-      coreMemoryClient?: true;
+      /** The service's primary connection also accepts links addressed to that service. */
+      management?: { serviceKey: string; primary?: true };
       serverOrigin?: string;
       detectedUrl?: string;
     }

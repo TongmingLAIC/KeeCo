@@ -1,8 +1,5 @@
 import { validNativeModelEntry, type CallCorrelationRecord } from '@keeco/harness';
-import {
-  memoryMaterialDigest,
-  parseResourceMemoryMaterials
-} from '@keeco/plugins/memory/materials';
+import { memoryMaterialDigest, parseResourceMemoryMaterials } from '@keeco/memory/portable';
 
 // Before verifying the full request, inspect only its own JSON data properties.
 function field(value: unknown, key: string | number): unknown {

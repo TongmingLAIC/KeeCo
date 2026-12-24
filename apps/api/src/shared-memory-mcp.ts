@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { memoryManagement } from '@keeco/plugins/memory/public';
+import { memoryHost, type MemoryTarget } from '@keeco/plugins/composition/libraries/memory-host';
 import { z } from 'zod';
 import { memoryScopeRefSchema, type MemoryScopeRef, type Principal } from '@keeco/contracts';
 import type { RuntimePluginControls } from '@keeco/plugins/composition';
-import type { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
+
 import type { SqliteDatabase } from '@keeco/storage';
 import type { openLocalMemory } from './local-memory.js';
 import type { SharedPluginTool } from './plugin-mcp-sharing.js';
@@ -21,8 +21,8 @@ const writeInput = readInput.extend({
 });
 type LocalOwner = Extract<Principal, { kind: 'local-owner' }>;
 export type MemoryBinding = {
-  packageKey: 'keeco.memory';
-  installationId: 'keeco.memory';
+  packageKey: string;
+  installationId: string;
   version: string;
   scopeKey: string;
   revision: number;
@@ -31,9 +31,11 @@ export type MemoryBinding = {
 export function sharedMemoryMcp(
   db: SqliteDatabase,
   controls: RuntimePluginControls,
-  serverControl: Awaited<ReturnType<typeof openLocalLinkeeMem>>['serverControl'],
+  serverControl: MemoryTarget['serverControl'],
   current: () => Awaited<ReturnType<typeof openLocalMemory>>['core'] | undefined
 ) {
+  if (!memoryHost) throw Error('memory_unavailable');
+  const { memoryManagement, memoryMcpServerName } = memoryHost;
   const service = () => {
     const core = current();
     if (!core || core.closed) throw Error('memory_unavailable');
@@ -93,20 +95,21 @@ export function sharedMemoryMcp(
     }
   ];
   return {
-    key: 'keeco.memory' as const,
+    key: memoryManagement.key,
+    serverName: memoryMcpServerName,
     tools,
     scopes: (owner: LocalOwner) => service().scopes(actor(owner)),
     async resolve(id: string, ownerId: string): Promise<MemoryBinding | null> {
-      if (id !== 'keeco.memory' || !current() || current()!.closed) return null;
+      if (id !== memoryManagement.key || !current() || current()!.closed) return null;
       const [state, server] = await Promise.all([
-        controls.authorizationSnapshot('keeco.memory'),
+        controls.authorizationSnapshot(memoryManagement.key),
         serverControl.read(ownerId)
       ]);
       if (server?.enabled === false) return null;
       return state
         ? {
-            packageKey: 'keeco.memory',
-            installationId: 'keeco.memory',
+            packageKey: memoryManagement.key,
+            installationId: memoryManagement.key,
             version: memoryManagement.version,
             scopeKey: state.scopeKey,
             revision: state.revision,

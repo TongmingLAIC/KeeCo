@@ -11,7 +11,7 @@ import {
   updateAsrPreferenceRoute,
   type AsrEvent,
   type AsrPreferenceRouteContext,
-  type AsrService,
+  type AsrRouteService,
   type AsrSettingsView
 } from '@keeco/asr';
 import { RouteError } from '@keeco/contracts/host-route';
@@ -51,7 +51,7 @@ export interface AsrActor {
 }
 
 export interface AsrRouteOptions {
-  service: AsrService | (() => AsrService);
+  service: AsrRouteService | (() => AsrRouteService);
   personalOnly?: boolean;
   enterpriseBinding?: EnterpriseSpeechBinding;
   models?: SpeechModelResources | undefined;
@@ -209,7 +209,7 @@ export interface AsrStreamRouteOptions {
   requireModel?: boolean;
   allowEnterpriseBinding?: boolean;
   revalidate?: (request: FastifyRequest) => Promise<void>;
-  service: AsrService | (() => AsrService);
+  service: AsrRouteService | (() => AsrRouteService);
   /**
    * Resolves the verified upgrade principal; trusted-local assemblies (no
    * identity) fall back to the legacy placeholder scope.

@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import { z } from 'zod';
+import { attachmentToolNames } from '@keeco/plugins/composition/session-policy';
+import { personalTodoToolDefinitions } from '../packages/plugins/src/modules/personal-todos/tools.js';
 import { projectTextWindow } from '@keeco/session';
 import {
   attachmentReadGuidance,
@@ -6,6 +9,7 @@ import {
   nativeToolReceiptLocator,
   SESSION_TOOL_RESULT_BYTES
 } from '@keeco/agent-runtime/portable';
+import { historyContentDigest } from '@keeco/agent-runtime';
 import { attachmentTextWindow } from '../packages/execution-plane/src/attachment-text-window.js';
 import { budgetedRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
 import type { ToolRunContext } from '@keeco/harness/runtime/tools';
@@ -26,9 +30,24 @@ const page = (source: string, offset = 0, lines?: { start: number; count: number
   instructions
 });
 
-async function read(value: Record<string, unknown>, readback = true, id = 'workspace.files.read') {
+async function read(
+  value: Record<string, unknown>,
+  readback = true,
+  id = 'workspace.files.read',
+  outputSchema?: Record<string, unknown>,
+  readResult?: import('@keeco/contracts').ReadResultPolicy
+) {
   const [definition] = defineNativeToolDefinitions({
-    specs: [{ id, description: 'read', schema: {}, sideEffect: 'none' }],
+    specs: [
+      {
+        id,
+        description: 'read',
+        schema: {},
+        sideEffect: 'none',
+        ...(readResult ? { readResult } : {}),
+        ...(outputSchema ? { outputSchema } : {})
+      }
+    ],
     invoke: async () => value,
     runFor: async () => ({}) as never
   });
@@ -73,6 +92,63 @@ it('delivers the full attachment window and its next cursor in both loops', asyn
   expect(
     legacyToolEvidence({ ...call, capabilityId: 'other', result: { text: 'ok' } }).result
   ).toEqual({ encoding: 'text', content: 'ok' });
+});
+
+it('shows how to reference the original image on upload and on follow-up turns', () => {
+  const source = {
+    kind: 'attachment' as const,
+    attachmentId: '01900000-0000-7000-8000-000000000001',
+    mediaType: 'image/jpeg'
+  };
+  const upload = {
+    role: 'user' as const,
+    content: '',
+    contentParts: [{ type: 'image' as const, source }]
+  };
+  const receipt = {
+    role: 'tool' as const,
+    content: JSON.stringify({ outcome: 'succeeded', result: { preview: source } })
+  };
+  const followUp = { role: 'user' as const, content: '能显示出来这几个图片吗' };
+  const photo = {
+    ...receipt,
+    toolName: 'device.photo.fetch',
+    content: JSON.stringify({ status: 'completed', attachmentId: source.attachmentId })
+  };
+  for (const image of [upload, receipt, photo]) {
+    expect(attachmentReadGuidance([image, followUp]).join('')).toContain(
+      '![简短说明](/api/v1/agent-attachments/download?attachmentId=UUID)'
+    );
+  }
+  expect(attachmentReadGuidance([{ ...receipt, isError: true }, followUp])).toEqual([]);
+  const listed = {
+    ...receipt,
+    toolCallId: callId,
+    content: JSON.stringify({ records: [{ kind: 'photo', ref: 'opaque' }] })
+  };
+  const preview = attachmentReadGuidance([
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: callId, name: 'device.photos.read', arguments: '{}' }]
+    },
+    listed,
+    followUp
+  ]).join('');
+  expect(preview).toContain('![简短说明](#photo/REF)');
+  expect(preview).not.toContain('attachmentId=');
+  expect(
+    attachmentReadGuidance([
+      {
+        ...receipt,
+        toolName: 'files.list',
+        content: JSON.stringify({
+          data: [{ id: source.attachmentId, mediaType: source.mediaType, localFile: true }]
+        })
+      },
+      followUp
+    ]).join('')
+  ).toContain('/api/v1/files/local-content?id=UUID');
 });
 
 it('finds the exact remaining range even after a seek to the end of a document', () => {
@@ -160,4 +236,120 @@ it('keeps oversized directory instructions available through the original receip
     tool: 'agent.result',
     callId: 'tool:' + callId
   });
+});
+
+it('shows the declared fields of a large result, how much of it is shown and where the rest is', async () => {
+  const row = (index: number) => ({ id: `event-${index}`, title: '周会'.repeat(40) });
+  const value = {
+    events: Array.from({ length: 50 }, (_, index) => ({ ...row(index), raw: 'x'.repeat(400) })),
+    coverage: { total: 61, returned: 50 },
+    nextCursor: 'event-49'
+  };
+  const text = { type: 'string' };
+  const count = { type: 'integer' };
+  const { visible, body } = await read(value, true, 'agenda.events.read', {
+    type: 'object',
+    properties: {
+      events: {
+        type: 'array',
+        items: { type: 'object', properties: { id: text, title: text }, required: ['id'] }
+      },
+      coverage: { type: 'object', properties: { total: count, returned: count } },
+      nextCursor: text
+    },
+    required: ['events', 'coverage']
+  });
+  const shown = (visible![0] as { text: string }).text;
+  expect(Buffer.byteLength(shown)).toBeLessThanOrEqual(SESSION_TOOL_RESULT_BYTES);
+  const view = JSON.parse(shown);
+  expect(view.historicalEvidence.read).toMatchObject({
+    tool: 'agent.result',
+    expectedDigest: historyContentDigest(body)
+  });
+  const rows = view.result.events.length;
+  expect(rows).toBeGreaterThan(20);
+  expect(rows).toBeLessThan(50);
+  expect(view.result).toEqual({
+    events: Array.from({ length: rows }, (_, index) => row(index)),
+    coverage: { total: 61, returned: 50, shown: rows },
+    nextCursor: 'event-49'
+  });
+});
+
+it('keeps every edit reference from the named list and leaves unshown details recoverable', async () => {
+  const tool = personalTodoToolDefinitions.find((entry) => entry.id === 'todos.read')!;
+  const schema = z.toJSONSchema(tool.outputSchema, { io: 'input' });
+  const rows = Array.from({ length: 50 }, (_, i) => ({
+    id: 'item-' + i,
+    revision: 7,
+    title: '计划' + i,
+    completed: false,
+    updatedAt: 'today',
+    details: {
+      status: 'pending',
+      priority: 'high',
+      start: null,
+      due: null,
+      timeZone: 'UTC',
+      list: 'tasks',
+      tags: ['x'.repeat(500)],
+      recurrence: null
+    }
+  }));
+  const result = { todos: rows, coverage: { total: 72, returned: 50 }, nextCursor: 'end' };
+  const { visible, body } = await read(result, true, tool.id, schema, tool.readResult);
+  const text = (visible![0] as { text: string }).text;
+  const view = JSON.parse(text);
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(SESSION_TOOL_RESULT_BYTES);
+  expect(view.result.coverage).toEqual({ total: 72, returned: 50, shown: 50 });
+  expect(view.result.todos.at(-1)).toEqual({
+    id: 'item-49',
+    revision: 7,
+    title: '计划49',
+    completed: false
+  });
+  expect(view.historicalEvidence.rowPath).toBe('/todos/{index}');
+  expect(view.historicalEvidence.read.expectedDigest).toBe(historyContentDigest(body));
+  expect(JSON.parse(body)).toEqual(result);
+  const unavailable = await read(result, false, tool.id, schema, tool.readResult);
+  expect(unavailable.visible![0]).toEqual({ type: 'text', text: body });
+  await expect(
+    read(result, true, tool.id, schema, { list: { field: 'todos', columns: ['secret'] } })
+  ).rejects.toThrow('native_tool_read_fields_undeclared');
+});
+
+it('locates omitted rows using owner-selected columns without disclosing undeclared fields', async () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    title: 'row-' + i,
+    time: i,
+    body: 'x'.repeat(600),
+    hidden: 'private'
+  }));
+  const output = z.toJSONSchema(
+    z.object({ rows: z.array(z.object({ title: z.string(), time: z.number(), body: z.string() })) })
+  );
+  const { visible } = await read({ rows }, true, 'test.list', output, {
+    list: { field: 'rows', columns: ['title', 'time', 'body'], indexBy: ['title', 'time'] }
+  });
+  const text = (visible![0] as { text: string }).text;
+  const view = JSON.parse(text);
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(SESSION_TOOL_RESULT_BYTES);
+  expect(view.result.coverage.shown).toBeLessThan(40);
+  expect(view.historicalEvidence.rowIndex.entries.at(-1)).toEqual([39, 'row-39', 39]);
+  expect(text).not.toContain('private');
+  await expect(
+    read({ rows }, true, 'test.list', output, {
+      list: { field: 'rows', columns: ['title'], indexBy: ['hidden'] }
+    })
+  ).rejects.toThrow('native_tool_read_fields_undeclared');
+});
+
+it('suggests the owner entry point for a supported attachment without matching arbitrary text', () => {
+  expect(
+    attachmentToolNames(
+      'Application/Vnd.Openxmlformats-Officedocument.PresentationML.Presentation; version=1'
+    )
+  ).toContain('office.open');
+  expect(attachmentToolNames('text/plain; charset=utf-8')).not.toContain('office.open');
+  expect(attachmentToolNames('application/octet-stream')).not.toContain('office.open');
 });

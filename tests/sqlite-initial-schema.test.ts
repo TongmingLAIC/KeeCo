@@ -5,10 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 
-async function fixture(work: (db: SqliteDatabase, path: string) => Promise<void>) {
+async function fixture(
+  work: (db: SqliteDatabase, path: string) => Promise<void>,
+  options?: Parameters<typeof SqliteDatabase.open>[1]
+) {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-initial-schema-'));
   const path = join(dir, 'fixture.sqlite');
-  const db = await SqliteDatabase.open(path);
+  const db = await SqliteDatabase.open(path, options);
   try {
     await work(db, path);
   } finally {
@@ -149,4 +152,34 @@ it('refuses reuse if the verified snapshot has changed', async () => {
       { version: 1 }
     ]);
   });
+});
+
+it('never shares a point across a replaced connection, whose change count starts over', async () => {
+  await fixture(
+    async (db) => {
+      const reconnect = () =>
+        expect(
+          db.query(
+            'WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000000) SELECT sum(x) FROM n'
+          )
+        ).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+      const changes = async () =>
+        Number((await db.query('SELECT total_changes() AS n')).rows[0]!['n']);
+      const backup = vi.spyOn(db, 'verifiedBackup');
+      db.beginInitialSchema();
+      await step(db, 1);
+      await db.query("INSERT INTO facts_1 VALUES('analyzed')");
+      await reconnect();
+      await step(db, 2);
+      const counted = await changes();
+      await reconnect();
+      for (let n = await changes(); n < counted; n++)
+        await db.query("INSERT INTO facts_1 VALUES('later')");
+      expect(await changes()).toBe(counted);
+      const taken = backup.mock.calls.length;
+      await step(db, 3);
+      expect(backup).toHaveBeenCalledTimes(taken + 1);
+    },
+    { requestDeadlineMs: 400 }
+  );
 });

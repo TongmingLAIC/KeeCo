@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -6,6 +7,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
+import { prepareAttachmentInput } from '../packages/execution-plane/src/attachment-understanding.js';
 import { localFileMetadataBatch } from '../apps/api/src/local-file-metadata-batch.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
@@ -21,7 +23,15 @@ async function world() {
   const owner = await ensureTestLocalOwner(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const meta = await openSqliteArtifactMetaStore(db);
-  const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'blobs')));
+  const disk = join(root, 'original.txt');
+  const artifacts = new ArtifactService(
+    meta,
+    new FsBlobStore(join(root, 'blobs')),
+    undefined,
+    undefined,
+    undefined,
+    { read: () => readFile(disk) }
+  );
   const source = new DocumentHostAttachments(artifacts, meta);
   const ids: string[] = [];
   for (let index = 0; index < 4; index++) {
@@ -87,6 +97,8 @@ async function world() {
     counts,
     hooks,
     artifacts,
+    source,
+    disk,
     db,
     stop: () => {
       active = false;
@@ -102,6 +114,45 @@ it('reads the real four owned artifacts inside one fresh policy interval and ret
   await expect(w.batch({ ...w.actor, userId: newEntityId() }, w.ids, w.validate)).rejects.toThrow();
   await w.remove();
   await expect(w.batch(w.actor, w.ids, w.validate)).rejects.toThrow();
+});
+it('uses edits made before submission while retaining the exact stored original grant', async () => {
+  const w = await world();
+  await writeFile(w.disk, 'selected');
+  const record = await w.artifacts.referenceOriginal({
+    tenantId: w.actor.tenantId,
+    createdBy: w.actor.userId,
+    name: 'original.txt',
+    mediaType: 'text/plain',
+    content: await readFile(w.disk),
+    seal: async () => 'isolated-grant'
+  });
+  await writeFile(w.disk, 'edited before sending');
+  const updated = await readFile(w.disk);
+  const digest = 'sha256:' + createHash('sha256').update(updated).digest('hex');
+  expect(digest).not.toBe(record.digest);
+  const prepared = await prepareAttachmentInput({
+    attachment: await w.source.read(w.actor, record.id),
+    protocol: 'openai.chat'
+  });
+  expect(JSON.parse(prepared.text)).toMatchObject({
+    attachmentId: record.id,
+    text: 'edited before sending',
+    contentDigest: digest
+  });
+  const [current] = await w.batch(w.actor, [record.id, ...w.ids], w.validate);
+  expect(current).toMatchObject({
+    id: record.id,
+    originalFile: true,
+    digest,
+    sizeBytes: updated.length
+  });
+  await expect(
+    w.batch({ ...w.actor, userId: newEntityId() }, [record.id], w.validate)
+  ).rejects.toThrow();
+  w.hooks.afterSources = async () => {
+    await w.db.query("UPDATE artifacts SET blob_key=blob_key||'-changed' WHERE id=?", [record.id]);
+  };
+  await expect(w.batch(w.actor, [record.id], w.validate)).rejects.toThrow();
 });
 it.each(['read', 'files', 'sources'] as const)(
   'rejects deletion of an earlier artifact during the %s boundary',

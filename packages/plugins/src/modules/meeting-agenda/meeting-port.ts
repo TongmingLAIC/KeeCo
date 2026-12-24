@@ -1,31 +1,10 @@
-import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity/portable';
-import { effectiveRole, type SessionStore, type ProjectRepository } from '../sessions/index.js';
+import { personalDataOwnerId } from '@keeco/identity/portable';
+import { effectiveRole } from '@keeco/session';
 
-export interface AgendaMeetingPort {
-  ensureProject(accountId: string): Promise<string>;
-  assertProject(accountId: string, projectId: string): Promise<void>;
-  ensureSession(
-    accountId: string,
-    session: { id: string; title: string; projectId: string }
-  ): Promise<void>;
-  assertSession(accountId: string, sessionId: string, projectId: string): Promise<void>;
-  /** Trusted host, not an arbitrary renderer URL or shell bridge. */
-  openExternal?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
-}
-
+import type { AgendaMeetingPort, AgendaMeetingHost } from '../../libraries/calendar/agenda.js';
+export type { AgendaMeetingPort } from '../../libraries/calendar/agenda.js';
 /** Uses the same session identity, membership and lifecycle authority as the meeting plugin. */
-export function createAgendaMeetingPort(options: {
-  sessions: SessionStore;
-  projects: Pick<ProjectRepository, 'create' | 'get' | 'sessionProjects'>;
-  /** Fixed by the trusted composition; identical ID strings never merge owner kinds. */
-  ownerKind: 'local-owner' | 'account';
-  actor: (
-    subjectId: string
-  ) => Promise<(PersonalDataOwner & { tenantId: string; userId: string }) | null>;
-  workspaceId: string;
-  openExternal?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
-}): AgendaMeetingPort {
+export function createAgendaMeetingPort(options: AgendaMeetingHost): AgendaMeetingPort {
   const fail = () =>
     Object.assign(new Error('当前账号不能访问这场会议的会话。'), { statusCode: 403 });
   const actorFor = async (accountId: string) => {

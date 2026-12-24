@@ -15,6 +15,8 @@ import { feishuAppDescription, feishuCalendarReleases } from './calendar-release
 
 /** The Feishu host verifies the exact published bytes before admitting a calendar source. */
 export class FeishuCalendarSource implements AppStorePublicationVerifier {
+  readonly sourceKey = feishuAppDescription().sourceKey;
+  readonly brandKey = 'feishu';
   private readonly definitions = feishuCalendarReleases();
   private readonly definitionBytes = new Map(
     this.definitions.map((entry) => [JSON.stringify(entry), entry])

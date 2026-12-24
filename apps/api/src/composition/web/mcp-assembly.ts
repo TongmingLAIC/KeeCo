@@ -1,6 +1,7 @@
 import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import { documentModelOutputWriter, startMcpDshToolSync } from '@keeco/execution-plane';
+import { mcpToolPrefixes } from '@keeco/plugins/composition/mcp-registry';
 import {
   INSTALLED_MCP_ACTION_PERMISSIONS,
   pgOwnsPersonalPluginPartition,
@@ -182,6 +183,7 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
   // prompts stay unsupported.
   if (installedMcp) {
     const mcpDshSync = startMcpDshToolSync({
+      toolPrefixes: mcpToolPrefixes,
       owner: installedMcp,
       writeMedia: documentModelOutputWriter(
         artifacts && artifactMeta ? new DocumentHostAttachments(artifacts, artifactMeta) : undefined

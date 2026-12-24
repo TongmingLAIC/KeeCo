@@ -1,5 +1,5 @@
 import { tencentMeetingLogoUrl } from '@keeco/shared/assets/logos';
-import type { AccountPresentation } from '../../connections/client/AccountPresentation';
+import type { AccountPresentation } from '@keeco/shared/pluginUI/connectionAccounts';
 import { apiCommand } from '@keeco/shared/api';
 import { TencentConnectionDialog } from './dialog';
 import { CaldavConnectionDialog } from './caldav-connection';

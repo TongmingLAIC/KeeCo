@@ -2,6 +2,14 @@ import type { CSSProperties } from 'react';
 import { inlineLoadingMarkUrl } from '@keeco/shared/productBrand';
 import './LoadingLogo.css';
 
+export const loadingMarkSize = {
+  startup: 64,
+  fill: 40,
+  section: 32,
+  compact: 20,
+  inline: 18
+} as const;
+
 /** Decorative indicator. The owning status or control supplies its accessible label. */
 export function LoadingLogo({
   size = '1em',

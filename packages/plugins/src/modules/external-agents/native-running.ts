@@ -1,29 +1,22 @@
+import type {
+  NativeRunningSession,
+  NativeRunningObservation
+} from '../../libraries/external-protocol.js';
+export type {
+  NativeRunningSession,
+  NativeRunningObservation
+} from '../../libraries/external-protocol.js';
 import { execFile } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import WebSocket from 'ws';
-import type {
-  ExternalAgentLibrary,
-  ExternalAgentProvider,
-  RunningAgentsSnapshot
-} from '@keeco/contracts';
+import type { ExternalAgentLibrary, ExternalAgentProvider } from '@keeco/contracts';
 
 import { ownedStatusSocket } from './native-status-socket.js';
 import { readCodexDesktopRunning, readZCodeRunning } from './native-desktop-running.js';
 
 const execute = promisify(execFile);
-export interface NativeRunningSession {
-  externalRef: string;
-  title: string;
-  projectPath: string | null;
-}
-export interface NativeRunningObservation {
-  provider: ExternalAgentProvider;
-  state: RunningAgentsSnapshot['originalApps'][number]['state'];
-  coverage?: 'local-sessions' | 'connected-instance';
-  sessions: NativeRunningSession[];
-}
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

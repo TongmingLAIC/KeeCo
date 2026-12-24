@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/notifications.js';
+export { default } from '../../../../libraries/devices/notifications/actions.js';

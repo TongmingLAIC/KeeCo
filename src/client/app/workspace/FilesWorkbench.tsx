@@ -32,13 +32,13 @@ import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { useWorkspaceGuards } from './useWorkspaceGuards';
-import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
-import { FileEditingProvider } from '@keeco/plugins/documents/client/FileEditingState';
+import { DocumentNavigationGuard } from '@keeco/components/advanced/DocumentNavigationGuard';
+import { FileEditingProvider } from '@keeco/components/advanced/FileEditingState';
 import {
   DesktopWindowContext,
   useDesktopWindow
 } from '@keeco/components/advanced/DesktopWindowContext';
-import '@keeco/plugins/projects/client/workspace/WorkspaceFiles.css';
+import './FilesWorkbench.css';
 
 /** The Files application and conversation share the same tab host and file surfaces. */
 export function FilesWorkbench({
@@ -46,7 +46,7 @@ export function FilesWorkbench({
   directoryTab
 }: {
   children: ReactNode;
-  directoryTab?: { id: FileSection; title: string } | undefined;
+  directoryTab?: { id: FileSection; title: string; navigationKey?: string | undefined } | undefined;
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
@@ -65,7 +65,7 @@ export function FilesWorkbench({
   const tabId = useId();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const browseTab =
-    directoryTab && !compact
+    directoryTab && !compact && (!directoryTab.navigationKey || tabs.tabs.length > 0)
       ? {
           ...directoryTab,
           tabId,
@@ -79,7 +79,7 @@ export function FilesWorkbench({
           )
         }
       : undefined;
-  const directory = directoryTab?.id;
+  const directory = directoryTab?.navigationKey ?? directoryTab?.id;
   const previousDirectory = useRef(directory);
   useLayoutEffect(() => {
     if (directory === previousDirectory.current) return;

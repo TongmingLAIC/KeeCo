@@ -1,38 +1,30 @@
-import { agendaApprovalDisplay } from '@keeco/plugins/agenda/client/approvalDisplay';
+import { discoverContributions } from '@keeco/shared/pluginUI/discovery';
 import type { ApprovalDisplay } from '@keeco/shared/pluginUI/approvalDisplay';
 import type {
   ConnectionInteractionView,
-  AgendaEvent,
-  AgendaSnapshot,
   SessionAttentionDetail,
   SessionAttentionPage
 } from '@keeco/contracts';
-import { groupAgendaOccurrences } from '@keeco/plugins/agenda/occurrences';
 import { pendingApprovals, type ApprovalRequest } from '../genui/approvalPresentation';
 import { openQuestions } from '../session/sessionReducer';
 import { apiGet } from '@keeco/shared/api';
 import { record, decodeCallValue } from '../session/callPresentation';
 import type { SessionItemView } from '../session/types';
 
-export function upcomingHomeAgenda(snapshot: AgendaSnapshot, now: Date): AgendaEvent[] {
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const enabled = new Set(
-    snapshot.sources.filter((source) => source.enabled).map((source) => source.id)
-  );
-  return groupAgendaOccurrences(snapshot.events, snapshot.sources)
-    .map(({ event }) => event)
-    .filter((event) => {
-      if (event.status !== 'scheduled' || event.calendarMissing || !enabled.has(event.sourceId))
-        return false;
-      if (event.calendarDates) return event.calendarDates.end > today;
-      if (!event.startsAt) return true;
-      return Date.parse(event.endsAt ?? event.startsAt) >= now.getTime();
-    })
-    .sort((a, b) =>
-      (a.calendarDates?.start ?? a.startsAt ?? '9999').localeCompare(
-        b.calendarDates?.start ?? b.startsAt ?? '9999'
-      )
-    );
+const presenters = discoverContributions<
+  (tool: unknown, input: unknown) => ApprovalDisplay | undefined
+>(
+  'home.approvalDisplay',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/home.approvalDisplay.ts',
+    { eager: true, import: 'default' }
+  )
+);
+function approvalDisplay(tool: unknown, input: unknown) {
+  for (const present of presenters) {
+    const display = present(tool, input);
+    if (display) return display;
+  }
 }
 
 export interface HomeTodo {
@@ -97,7 +89,7 @@ export function homeTodos(detail: SessionAttentionDetail, items: SessionItemView
       const item = items.find((entry) => entry.itemId === approval.itemId)!;
       const payload = record(item.payload);
       const input = decodeCallValue(payload?.input);
-      const display = agendaApprovalDisplay(payload?.tool, input);
+      const display = approvalDisplay(payload?.tool, input);
       return {
         ...base,
         itemId: approval.itemId,

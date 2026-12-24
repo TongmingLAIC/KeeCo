@@ -4,7 +4,7 @@ import { chromium, type Browser } from 'playwright';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 
 test('paints saved header and footer PAGE fields in the actual story component', async () => {
   const engine = new DocxFormatEngine();

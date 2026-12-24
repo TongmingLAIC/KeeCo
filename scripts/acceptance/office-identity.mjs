@@ -10,10 +10,8 @@ import { createPool, migrate } from '@keeco/storage';
 import { documentDigest, officeDocumentId } from '@keeco/document';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { buildApp } from '../../apps/api/dist/app.js';
-import {
-  parseInvocation,
-  requestDigest
-} from '../../packages/plugins/src/modules/office/service/dist/arguments.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { parseInvocation, requestDigest } = await pluginTool('office.invocation');
 
 const { fetch, FormData } = globalThis;
 const schema = `office_identity_${randomBytes(8).toString('hex')}`;

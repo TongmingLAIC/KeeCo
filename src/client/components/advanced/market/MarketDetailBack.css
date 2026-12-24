@@ -3,3 +3,17 @@
   align-items: center;
   margin-bottom: 16px;
 }
+.market-detail-loading {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, var(--keeco-width-reading));
+  margin-inline: auto;
+  height: 100%;
+}
+.market-detail-loading > .keeco-icon-button {
+  align-self: flex-start;
+  flex: none;
+  width: var(--keeco-touch-target);
+  height: var(--keeco-touch-target);
+  color: var(--keeco-color-text-secondary);
+}

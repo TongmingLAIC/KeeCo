@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Profiler } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { formatDateTime } from '@keeco/shared/dateTime';
-import type { Whiteboard } from '../model';
+import { objectBody, type Whiteboard } from '../model';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
 // The drawing surface is a real Excalidraw canvas; these cases only observe how
@@ -125,18 +125,7 @@ it('shows when each change was made in the history panel', async () => {
         {
           id: 'object-1',
           version: 1,
-          kind: 'rect',
-          x: 0,
-          y: 0,
-          width: 10,
-          height: 10,
-          text: '',
-          stroke: '#334155',
-          fill: 'none',
-          lineWidth: 2,
-          fontSize: 18,
-          points: [],
-          locked: false
+          ...objectBody.parse({ kind: 'rect', x: 0, y: 0, width: 10, height: 10 })
         }
       ]
     }

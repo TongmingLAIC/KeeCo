@@ -19,7 +19,7 @@ import {
 import { FileJson, UploadCloud } from 'lucide-react';
 import { useState } from 'react';
 import type { ImportWorkflowResult, WorkflowImportSource } from '@keeco/shared/api/types/workflow';
-import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import { useImportWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import {
   buildWorkflowKey,

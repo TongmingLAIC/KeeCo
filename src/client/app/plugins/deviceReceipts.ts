@@ -1,5 +1,5 @@
 import type { DeviceReceipts, ReceiptRenderer } from '@keeco/shared/pluginUI/deviceReceipt';
-import { devicePresentations } from './devicePresentations';
+import { devicePresentations } from '@keeco/shared/pluginUI/devicePresentations';
 
 export const findDeviceReceipt = devicePresentations<ReceiptRenderer>(
   import.meta.glob<DeviceReceipts>(

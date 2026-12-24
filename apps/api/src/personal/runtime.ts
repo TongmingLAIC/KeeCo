@@ -1,7 +1,7 @@
+import { scheduleProvider } from '../meeting-agenda.js';
+import { profileEntries } from '@keeco/plugins/composition';
 import { mountDesktopSystemPlugins } from '../desktop-system-plugins.js';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
-import { openSqliteEgressAuditStore } from '@keeco/connections';
-import { Inject } from '@keeco/cordis';
 import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
 import {
   openSqliteVideoJobStore,
@@ -9,20 +9,17 @@ import {
   createModelProviderFetch
 } from '@keeco/model-gateway';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
-import { authMethodRegistration, externalSkillPackageAccess } from '@keeco/plugins/composition';
-import {
-  createEnterpriseLinkPlugin,
-  createLocalDeviceLinkPlugin
-} from '@keeco/plugins/starmap/host';
-import { createStarmapPlugin, starmapPackage, starmapProjection } from '@keeco/plugins/starmap';
 import { migrateLocalConnectorCredentials } from '../local-connector-migration.js';
 import { createLocalGoalCalendarObserver } from '../local-goal-calendar.js';
+import { DesktopOriginalFiles } from '../desktop-original-files.js';
+import { DesktopProjectAccess } from '../desktop-project-access.js';
 import { requestPrincipal, type StoredHost } from '../host.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { externalArtifactCipher } from '../plugin-resource-external.js';
 import { createRemoteConnectionTargets } from '../remote-connection-targets.js';
-import { mountSystemOne, openRuntimePluginControls } from '../runtime-plugin-management.js';
+import { decisionProvider } from '../system-one-admission.js';
+import { openRuntimePluginControls } from '../runtime-plugin-management.js';
 import {
   ArtifactService,
   FsBlobStore,
@@ -60,26 +57,10 @@ import {
   sqlitePluginArtifactRetainer
 } from '@keeco/plugin-platform';
 import { openSqliteCompositionPublicationStore } from '@keeco/plugins';
-import {
-  openSqliteConnectionCoreStore,
-  migrateSqliteProviderAppOwners,
-  connectionsProjection,
-  createCliAuthMethod,
-  createConnectionsPlugin,
-  createDeviceCodeAuthMethod,
-  createDeviceDiscoveryPlugin,
-  createEgressPlugin,
-  createHostFactsPlugin,
-  createHostNetworkPlugin,
-  createHttpRemoteConnectionIndex,
-  createHttpRemoteInvokeChannel,
-  createMcpAuthMethod,
-  createMdnsDeviceDiscoveryDriver,
-  createOAuthPkceAuthMethod,
-  createPeerAdvertisement,
-  createSecretInputAuthMethod,
-  personalHostFacts
-} from '@keeco/plugins/connections';
+import connectionProviders, {
+  type LocalConnectionProvider
+} from '@keeco/plugins/composition/bindings/local.connection';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { applyCredentialsSchema } from '@keeco/local-schema';
 import {
@@ -101,7 +82,6 @@ import { LocalConnectedModels } from '../local-connected-models.js';
 import { configureLocalModelTransport } from '../local-data-models.js';
 import { createLocalGraphPort } from '../local-graph.js';
 import { LocalMaintenanceSweep, pinLegacyOwnerDatabase } from '../local-maintenance.js';
-import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalPlatformRuntime } from '../runtime.js';
 import { SessionCommandPlugins } from '../session-command-plugins.js';
 import { createLocalActorResolver, localCapabilities } from '../local-entry.js';
@@ -149,6 +129,7 @@ export async function composeRuntime(d: BootScope) {
         subjectKind: 'user' as const,
         subjectId: owner.userId
       };
+      if (!d.permissionPlugin) throw new PluginUnavailableError();
       const binding = await d.permissionPlugin.resolve(actor);
       const policy = runtime.context.get('permissionControl');
       if (!binding || !policy) throw new PluginUnavailableError();
@@ -158,9 +139,11 @@ export async function composeRuntime(d: BootScope) {
     }
   };
   const runtime = await createLocalPlatformRuntime({
-    patches: config.composition.api.filter((entry) => entry.id === 'keeco-websearch'),
+    patches: config.composition.api.filter((entry) =>
+      profileEntries('local.search').some((search) => search.id === entry.id)
+    ),
     workspaceEntries: [
-      ...(nativeComputer ? [{ id: 'keeco-computer', name: '@keeco/plugins/computer-use' }] : []),
+      ...(nativeComputer ? profileEntries('local.computer') : []),
       ...workspacePlugins.map(({ id, name }) => ({ id, name })),
       ...desktopAgents.map(({ entry }) => ({ ...entry, disabled: true }))
     ],
@@ -203,7 +186,7 @@ export async function composeRuntime(d: BootScope) {
                   runs.store,
                   sessionOwnershipPolicy({
                     runs: runs.store,
-                    officeUse: officeUseAuthorizer(sqliteEngine(database)),
+                    engine: sqliteEngine(database),
                     sessionOwnedTools: () => [
                       ...(d.localAuthoring?.sessionOwnedTools() ?? []),
                       ...ownerItemSessionOwnedTools
@@ -283,9 +266,8 @@ export async function composeRuntime(d: BootScope) {
   });
   const commandPlugins = new SessionCommandPlugins(
     runtime.context,
-    (id) =>
-      d.pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/permission-control', id).active ===
-      true
+    (id, row) =>
+      d.pluginPlatform?.hostBundles?.lifetime(row.revision.packageKey, id).active === true
   );
   const database = runtime.context.sqliteDatabase;
   Object.defineProperty(d, 'database', {
@@ -345,7 +327,11 @@ export async function composeRuntime(d: BootScope) {
     { sqlite: database },
     config.runtime.workspaceId
   );
-  await mountSystemOne(runtime, runtimePluginControls);
+  if (decisionProvider) {
+    const decision = decisionProvider.registration(runtime.harness, null);
+    await runtime.composition.mount({ name: decision.name, plugin: decision.plugin });
+    await runtime.composition.setEnabled(decision.plugin.name!, false);
+  }
   // S23 backup sweep (A01 composition, 2026-10-18): verified same-disk
   // snapshots of THIS owner database into `<dataRoot>/backups/`, with a
   // bounded retention set and a measured recovery point. A restart scans the
@@ -430,12 +416,27 @@ export async function composeRuntime(d: BootScope) {
       (await sessionRetainer.retained(fact)) ||
       (await d.dataRetainer?.retained(fact)) === true
   };
+  const originalFiles =
+    outboundSealer && options.hostProfile !== 'mobile' && options.hostKey
+      ? new DesktopOriginalFiles(
+          options.hostKey,
+          outboundSealer,
+          () => owners.current(),
+          meta,
+          new DesktopProjectAccess(
+            () => owners.current(),
+            () => runtime.context.get('localProjectFolders')
+          ),
+          (): ArtifactService => artifacts
+        )
+      : undefined;
   const artifacts = new ArtifactService(
     meta,
     new FsBlobStore(layout.objectsDir),
     undefined,
     undefined,
-    artifactRetainer
+    artifactRetainer,
+    originalFiles
   );
   // Crash residue from an interrupted upload blocks its idempotent key on this
   // host (no periodic GC tick here). Heal at boot: verifying rows whose bytes
@@ -587,19 +588,21 @@ export async function composeRuntime(d: BootScope) {
     personalWorkspace: async () => true
   };
   actorResolution.resolve = resolveActor;
-  const externalSkillPackages = externalSkillPackageAccess(
-    runtime.context.pluginResources.catalog,
-    runtime.context.pluginResources.externalPublication!.source,
-    async () => {
-      const actor = await resolveActor();
-      return actor
-        ? {
-            owner: { kind: 'local-owner', id: actor.ownerId },
-            scope: { tenantId: actor.tenantId, userId: actor.userId }
-          }
-        : null;
-    }
-  );
+  const externalSkillPackages =
+    runtime.context.pluginResources.externalPublication &&
+    runtime.context.pluginResources.externalSkillPackageAccess?.(
+      runtime.context.pluginResources.catalog,
+      runtime.context.pluginResources.externalPublication.source,
+      async () => {
+        const actor = await resolveActor();
+        return actor
+          ? {
+              owner: { kind: 'local-owner', id: actor.ownerId },
+              scope: { tenantId: actor.tenantId, userId: actor.userId }
+            }
+          : null;
+      }
+    );
   const authorityCeilingSource = await openSqliteAuthorityCeilingSource(database);
   const localExecutionPrincipal = async (actor: { tenantId: string; userId: string }) => {
     const owner = await owners.current();
@@ -625,8 +628,8 @@ export async function composeRuntime(d: BootScope) {
       ? createLocalGoalCalendarObserver({
           database,
           principal: localExecutionPrincipal,
-          todos: () => runtime.context.personalTodos,
-          agenda: () => runtime.context.meetingAgenda
+          todos: () => runtime.context.get('personalTodos'),
+          agenda: () => scheduleProvider()?.current(runtime.context)
         })
       : undefined;
   // Owner facts a credential write depended on must still hold where it commits.
@@ -664,7 +667,6 @@ export async function composeRuntime(d: BootScope) {
   // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
   // 平台事实 + 出站网关先于连接条目挂载；桌面/移动是设备权威宿主。
   const authorizationAudit = await openSqliteAuthorizationAuditStore(database);
-  const egressAudit = await openSqliteEgressAuditStore(database);
   await runtime.composition.mount({
     name: '@keeco/identity/authorization',
     plugin: createAuthorizationPortPlugin({
@@ -673,35 +675,6 @@ export async function composeRuntime(d: BootScope) {
       auditSink: (entry) => authorizationAudit.append(entry)
     })
   });
-  const localHostFacts = personalHostFacts(
-    options.hostProfile === 'mobile' ? 'mobile' : 'desktop',
-    options.hostProfile === 'mobile'
-      ? { platform: 'ios' }
-      : {
-          confidentialAppStorage:
-            credentialStore !== null && (await secrets.state()) === 'available'
-        }
-  );
-  Object.defineProperty(d, 'localHostFacts', {
-    value: localHostFacts,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  });
-  await runtime.composition.mount({
-    name: '@keeco/connections/host-facts',
-    plugin: createHostFactsPlugin(localHostFacts)
-  });
-  await runtime.composition.mount({
-    name: '@keeco/connections/egress',
-    plugin: createEgressPlugin({
-      auditRequired: true,
-      auditSink: (entry) => egressAudit.append(entry)
-    })
-  });
-  // §5 核心存储：每安装 SQLite；schema 随域迁移（工厂内建表）。
-  const connectionCoreStore = await openSqliteConnectionCoreStore(database);
-  await migrateSqliteProviderAppOwners(database);
   // §7.5 设备端远端调用面：已关联（connected）云端账号给出目标；凭据逐次
   // 取自出站登记（轮换/撤销即时生效）。无关联或无登记时通道如实拒绝，
   // 按固定linkId核验归属与登记来源，绝不取首条链接或回退到其他账号。
@@ -716,15 +689,26 @@ export async function composeRuntime(d: BootScope) {
     links: remoteCloudLinks,
     trust: deviceTrust
   });
-  const connections = createConnectionsPlugin({
-    ...(credentialStore ? {} : { store: null }),
-    ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
-    egress: runtime.context.egress,
-    hostFacts: localHostFacts,
-    authorization: runtime.context.authorization,
-    evaluatorPort: runtime.context.authorization,
-    remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
-    remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
+  const openConnections = optionalProvider<LocalConnectionProvider>(
+    connectionProviders,
+    'local.connection'
+  );
+  const localConnection = await openConnections?.({
+    context: runtime.context,
+    composition: runtime.composition,
+    controls: runtimePluginControls,
+    database,
+    platform: options.hostProfile ?? 'desktop',
+    peerNetwork: options.peerNetwork,
+    hasCredentials: !!credentialStore,
+    confidentialAppStorage:
+      options.hostProfile !== 'mobile' &&
+      credentialStore !== null &&
+      (await secrets.state()) === 'available',
+    remote: remoteConnectionTargets,
+    enabled: (name) =>
+      runtime.compositionProfile.entries.some((entry) => entry.name === name && !entry.disabled),
+    capture: d.captureConnectionProvider,
     legacyOwner: async (accountId, reader) => {
       const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
       const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
@@ -745,81 +729,39 @@ export async function composeRuntime(d: BootScope) {
       return ownerId;
     }
   });
-  await runtime.composition.mount({
-    name: '@keeco/plugins/connections',
-    projection: connectionsProjection,
-    plugin: {
-      ...connections,
-      inject: Inject.resolve(connections.inject, { sqliteDatabase: null })
-    }
+  const connectionCoreStore = localConnection?.core;
+  const localHostFacts = localConnection?.facts ?? null;
+  Object.defineProperty(d, 'localHostFacts', {
+    value: localHostFacts,
+    enumerable: true,
+    configurable: true,
+    writable: true
   });
-  // 认证方式（§12）：桌面/移动发起授权（含 CLI）；设备码与秘密表单常备。
-  await runtime.composition.mount(
-    authMethodRegistration(
-      '@keeco/connections/auth-device-code',
-      createDeviceCodeAuthMethod(),
-      runtimePluginControls
-    )
-  );
-  await runtime.composition.mount(
-    authMethodRegistration(
-      '@keeco/connections/auth-oauth-pkce',
-      createOAuthPkceAuthMethod(),
-      runtimePluginControls
-    )
-  );
-  await runtime.composition.mount(
-    authMethodRegistration(
-      '@keeco/connections/auth-secret-input',
-      createSecretInputAuthMethod(),
-      runtimePluginControls
-    )
-  );
-  await runtime.composition.mount(
-    authMethodRegistration(
-      '@keeco/connections/auth-cli',
-      createCliAuthMethod({ command: 'tencent-meeting' }),
-      runtimePluginControls
-    )
-  );
-  await runtime.composition.mount(
-    authMethodRegistration(
-      '@keeco/connections/auth-mcp',
-      createMcpAuthMethod(),
-      runtimePluginControls
-    )
-  );
-  await runtime.composition.mount({
-    name: '@keeco/plugins/connections/host-network',
-    plugin: createHostNetworkPlugin(options.peerNetwork)
-  });
-  await runtime.composition.mount({
-    name: '@keeco/plugins/connections/device-discovery',
-    plugin: createDeviceDiscoveryPlugin(createMdnsDeviceDiscoveryDriver())
-  });
-  const enterprise = createEnterpriseLinkPlugin({
-    links: openSqliteAccountConnections(database, outboundSealer),
-    credentials: deviceTrust,
-    newDeviceKey: newSessionToken,
-    deviceName: 'KeeCo 桌面应用',
-    userAgent: 'KeeCo Desktop',
-    ...(options.outboundEnrollment?.fetchImpl
-      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
-      : {})
-  });
-  const device = outboundSealer
-    ? createLocalDeviceLinkPlugin(
-        await openSqlitePeerTrustStore(database, outboundSealer),
-        options.peerAdvertisement ?? createPeerAdvertisement()
-      )
-    : undefined;
-  await runtime.composition.mountAll([
-    {
-      name: starmapPackage,
-      plugin: createStarmapPlugin({ enterprise, ...(device ? { device } : {}) }),
-      projection: starmapProjection
-    }
-  ]);
+  if (d.personalPlugins.links) {
+    const registration = await d.personalPlugins.links({
+      authorization: {
+        links: remoteCloudLinks,
+        credentials: deviceTrust,
+        newDeviceKey: newSessionToken,
+        deviceName: 'KeeCo 桌面应用',
+        userAgent: 'KeeCo Desktop',
+        ...(options.outboundEnrollment?.fetchImpl
+          ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+          : {})
+      },
+      ...(outboundSealer && localConnection
+        ? {
+            peer: {
+              trust: () => openSqlitePeerTrustStore(database, outboundSealer),
+              ...(options.peerAdvertisement ? { publisher: options.peerAdvertisement } : {})
+            }
+          }
+        : {})
+    });
+    if (registration.name !== d.personalPlugins.linkAuthority?.packageKey)
+      throw Error('Personal link owner mismatch');
+    await runtime.composition.mountAll([registration]);
+  }
   const desktopSystem = await mountDesktopSystemPlugins({
     platform: d.hostPlatform,
     composition: runtime.composition,
@@ -853,6 +795,7 @@ export async function composeRuntime(d: BootScope) {
       localVideoGateway = value;
     },
     artifacts,
+    originalFiles,
     materialPolicy,
     materials,
     publications,
@@ -874,6 +817,7 @@ export async function composeRuntime(d: BootScope) {
     observeCalendar,
     credentialStore,
     localHostFacts,
+    localConnection,
     connectionCoreStore,
     remoteCloudLinks,
     remoteConnectionTargets

@@ -18,13 +18,10 @@ import {
   scopedMemoryLineageGuard,
   taskWorkingStateContributor
 } from '@keeco/execution-plane';
-import { memoryRegistration } from '@keeco/plugins';
-import { pgSessionStore, PgSessionAdmission } from '@keeco/plugins/sessions';
-import {
-  createMemoryContextPlugin,
-  memoryPreferenceInstructions,
-  memoryWriteContributor
-} from '@keeco/plugins/memory';
+import contextProviders, {
+  type MemoryContext
+} from '@keeco/plugins/composition/bindings/memory.context';
+import { pgSessionStore, PgSessionAdmission } from '@keeco/session';
 import { readResourceIdentity } from '@keeco/identity';
 import { postgresEngine, type createPool } from '@keeco/storage';
 import { SqlReplyFeedbackStore } from '../../feedback-store.js';
@@ -34,6 +31,15 @@ import type { ContentServicesAssembly } from './content-services-assembly.js';
 
 type Pool = ReturnType<typeof createPool>;
 type RuntimePluginControls = Awaited<ReturnType<typeof openRuntimePluginControls>>;
+
+type Provider = MemoryContext<
+  NonNullable<ContentServicesAssembly['coreMemory']>,
+  ReturnType<typeof memoryQueryFor>
+>;
+export function memoryContextProvider(entries: readonly Provider[] = contextProviders) {
+  if (entries.length > 1) throw new Error('duplicate_memory_context_provider');
+  return entries[0];
+}
 
 export interface AgentContextAssemblyDeps {
   readonly pool: Pool | null;
@@ -59,6 +65,7 @@ export async function assembleAgentContextPlane(
   deps: AgentContextAssemblyDeps
 ): Promise<AgentContextAssembly> {
   const { pool, runtime, runtimePluginControls, coreMemory, runStore, config } = deps;
+  const provider = memoryContextProvider();
   let memoryFiber: Awaited<ReturnType<PlatformRuntime['composition']['mount']>> | null = null;
   // Core memory (P16 batch 2): self + collaboration memory snapshots and CAS
   // updates over identity/agent/Session memory columns. Database-
@@ -113,7 +120,9 @@ export async function assembleAgentContextPlane(
     );
     runtime.context.effect(
       () =>
-        runtime.agentContext.addInputGuard(scopedMemoryLineageGuard(pool, runStore, coreMemory!)),
+        runtime.agentContext.addInputGuard(
+          scopedMemoryLineageGuard(pool, runStore, provider ? coreMemory : null)
+        ),
       'memory-lineage'
     );
   }
@@ -126,30 +135,16 @@ export async function assembleAgentContextPlane(
       calls: () =>
         runtime.context.get('memory')?.available ? runtime.context.get('memoryCalls') : undefined
     });
-    await runtime.context.plugin(
-      createMemoryContextPlugin({
-        memory: () => (runtime.context.get('memory')?.available ? coreMemory! : null),
+    if (provider && coreMemory) {
+      if (!runtimePluginControls) throw new Error('missing_runtime_plugin_controls');
+      memoryFiber = await provider.mount({
+        context: runtime.context,
         composer: runtime.agentContext,
+        composition: runtime.composition,
+        controls: runtimePluginControls,
+        source: coreMemory,
         queryFor: taskContext
-      })
-    );
-    memoryFiber = await runtime.composition.mount(
-      runtimePluginControls!.registration(
-        'keeco.memory',
-        memoryRegistration({
-          core: async () => coreMemory!.reopen(),
-          async start(ctx) {
-            ctx.effect(
-              () => runtime.agentContext.addContributor(memoryWriteContributor(coreMemory!)),
-              'memory-write-context'
-            );
-          }
-        })
-      )
-    );
-    if (!runtime.context.get('memory')) {
-      coreMemory!.close();
-      await coreMemory!.drain();
+      });
     }
     // One reference port serves ordinary execution and native generations.
     // Providers register once on agentContext; native generation disposal
@@ -165,7 +160,7 @@ export async function assembleAgentContextPlane(
       },
       {
         kind: 'references',
-        instructions: memoryPreferenceInstructions,
+        ...(provider && coreMemory ? { instructions: provider.instructions } : {}),
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(
           createLedgerNativeRunResolver(postgresEngine(pool, { detached: true }), runStore)

@@ -6,7 +6,10 @@ import {
   useSessionContribution,
   type SessionExtensionOwner
 } from '@keeco/shared/pluginUI/sessionExtensions';
-import { MeetingAgendaHandoff, hasPendingAgendaRecording } from '@keeco/plugins/agenda/client';
+import {
+  MeetingAgendaHandoff,
+  hasPendingAgendaRecording
+} from '@keeco/shared/pluginUI/agendaRecording';
 import { isRecordedMeetingTool } from '../tool-contract';
 import { useResidentMeeting, useRetainedMeeting } from './resident';
 import {
@@ -41,7 +44,7 @@ function MeetingSessionExtension({
   const contribution = useMeetingSessionContribution(meeting, {
     scope: scopeKey,
     beforeControls:
-      agenda && sessionId && subjectId ? (
+      MeetingAgendaHandoff && agenda && sessionId && subjectId ? (
         <MeetingAgendaHandoff sessionId={sessionId} subjectId={subjectId} meeting={meeting} />
       ) : undefined
   });
@@ -81,7 +84,7 @@ export function MeetingExtension(owner: SessionExtensionOwner) {
     [retained, subjectId, sessionId]
   );
   if (!sessionId || !subjectId) return <RecordingAction {...owner} />;
-  const pendingAgenda = hasPendingAgendaRecording(subjectId, sessionId);
+  const pendingAgenda = hasPendingAgendaRecording?.(subjectId, sessionId) ?? false;
   const initiallyOpen = requested || pendingAgenda;
   const agenda = pendingAgenda || (requested && params.get('agenda') === '1');
   if (

@@ -17,7 +17,7 @@ import {
   type SkillManifest,
   type SkillRecord,
   type SkillService
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import type { LocalActor } from './app-core.js';
 import {
   mountResourceDirectory,

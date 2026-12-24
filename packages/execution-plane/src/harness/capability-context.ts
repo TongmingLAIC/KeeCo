@@ -1,9 +1,15 @@
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { rankSessionCatalog, type SessionCatalogItem } from '@keeco/contracts';
+import {
+  catalogSearchTool,
+  catalogSearchTools,
+  rankSessionCatalog,
+  type SessionCatalogItem,
+  type SessionCatalogSearchRow
+} from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { AssembledContext } from '@keeco/harness/runtime/context';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { sessionCatalogOwnsTool } from '@keeco/plugins/sessions';
+import { sessionCatalogOwnsTool } from '@keeco/plugins/composition/tool-discovery';
 
 const sections = {
   skill: 'available_skills',
@@ -11,9 +17,8 @@ const sections = {
   plugin: 'available_plugins'
 } as const;
 
-export type CapabilityEntry = Pick<SessionCatalogItem, 'id' | 'name' | 'description'> & {
-  kind: keyof typeof sections;
-};
+export type CapabilityEntry = Pick<SessionCatalogItem, 'id' | 'name' | 'description'> &
+  Pick<SessionCatalogSearchRow, 'keywords'> & { kind: keyof typeof sections };
 
 export function boundProductSummaries(
   products: readonly SessionCatalogItem[],
@@ -45,6 +50,12 @@ export function boundProductSummaries(
   });
 }
 
+export function searchableProducts(products: CapabilityEntry[], tools: ReadonlySet<string>) {
+  return tools.has('tools.load')
+    ? products.filter((item) => tools.has(catalogSearchTool(item.kind)))
+    : [];
+}
+
 const maxCatalogBytes = 6 * 1024;
 const maxDescriptionCharacters = 96;
 const capabilityGuidance =
@@ -54,7 +65,7 @@ export function capabilityContexts(
   entries: readonly CapabilityEntry[],
   query?: string,
   preferred?: CapabilityEntry,
-  canSearch = false
+  tools?: ReadonlySet<string>
 ): AssembledContext[] {
   const groups = (Object.keys(sections) as CapabilityEntry['kind'][]).map((kind) => {
     const tag = sections[kind];
@@ -89,14 +100,21 @@ export function capabilityContexts(
     return { tag, pending, rows: [] as string[] };
   });
 
+  const searches = catalogSearchTools.filter((name) => tools?.has(name));
   const loaders = [
     groups[0]!.pending.length ? 'Read a matching Skill by name with skill.read.' : '',
-    canSearch || groups.slice(1).some((group) => group.pending.length)
-      ? 'If a requested plugin, MCP service, skill or agent is missing, check catalog.search by name. Explain the confirmed status and guide setup using the supplied link or request card. For enterprise administrator review use catalog.search with reviewRequests=true. Only a human can submit or approve. Never infer permission from a listing. After a change verify access again.'
+    searches.length
+      ? `Check missing resources by name with the matching search (${searches.join(', ')}). Explain the confirmed status and guide setup using the supplied link or request card. For enterprise administrator review use the relevant search with reviewRequests=true. Only a human can submit or approve. Never infer permission from a listing. After a change verify access again.`
       : ''
   ].filter(Boolean);
   const guidance = [entries.length && capabilityGuidance, ...loaders].filter(Boolean).join(' ');
-  let remaining = maxCatalogBytes - utf8ByteLength(guidance) - 2;
+  const total = groups.reduce((count, group) => count + group.pending.length, 0);
+  // An unlisted capability must not read as a missing one.
+  const omission = (count: number) =>
+    ` ${count} more are available but not listed below. Look them up with ${
+      searches.length ? 'the searches above or ' : ''
+    }tools.load before concluding that one is missing.`;
+  let remaining = maxCatalogBytes - utf8ByteLength(guidance) - utf8ByteLength(omission(total)) - 2;
   for (let index = 0; groups.some((group) => index < group.pending.length); index++) {
     for (const group of groups) {
       const row = group.pending[index];
@@ -107,12 +125,20 @@ export function capabilityContexts(
       remaining -= added;
     }
   }
+  const omitted = total - groups.reduce((count, group) => count + group.rows.length, 0);
   const catalogs = groups.flatMap(({ tag, rows }) =>
     rows.length
       ? [{ name: tag, interpolate: false, text: '{"' + tag + '":[' + rows.join(',') + ']}' }]
       : []
   );
-  return catalogs.length || canSearch
-    ? [{ name: 'session_capabilities', interpolate: false, text: guidance }, ...catalogs]
+  return catalogs.length || searches.length
+    ? [
+        {
+          name: 'session_capabilities',
+          interpolate: false,
+          text: guidance + (omitted ? omission(omitted) : '')
+        },
+        ...catalogs
+      ]
     : [];
 }

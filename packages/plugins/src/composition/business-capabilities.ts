@@ -1,21 +1,13 @@
-import type { Context, Fiber } from '@keeco/cordis';
-import type { Pool } from 'pg';
-import { postgresEngine } from '@keeco/storage';
-import type { KnowledgeService } from '@keeco/knowledge';
-import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
+import type { Fiber } from '@keeco/cordis';
 import type { BuiltinToolContribution } from '../modules/types.js';
-import { directoryRegistration, knowledgeRegistration } from './rows.js';
 import type { PluginRegistration } from './mount.js';
+import resources, {
+  type BusinessOptions,
+  type BusinessResource,
+  type BusinessServices
+} from './bindings/business.resource.js';
 
-/** API and Worker use the same service instances and Cordis-owned tool handlers. */
-export async function mountBusinessCapabilities(options: {
-  context: Context;
-  pool: Pool;
-  permissions: CapabilityPermissionPort;
-  knowledge: KnowledgeService | null;
-  mount?: (registration: PluginRegistration) => Promise<Fiber>;
-  onPollError?: (error: unknown) => void;
-}) {
+export async function mountBusinessCapabilities<T extends BusinessOptions>(options: T) {
   const fibers: Fiber[] = [];
   const tools: BuiltinToolContribution[] = [];
   const mount = async (registration: PluginRegistration) => {
@@ -39,20 +31,19 @@ export async function mountBusinessCapabilities(options: {
     if (failures.length) throw new AggregateError(failures, 'business_plugin_cleanup_failed');
   };
   try {
-    if (options.knowledge) {
-      const fiber = await mount(
-        knowledgeRegistration({
-          engine: postgresEngine(options.pool, { detached: true }),
-          permissions: options.permissions,
-          service: options.knowledge,
-          ...(options.onPollError ? { onPollError: options.onPollError } : {})
-        })
-      );
-      tools.push(...fiber.ctx.knowledge.tools);
+    const result: {
+      tools: BuiltinToolContribution[];
+      close: typeof close;
+    } & Partial<BusinessServices> = { tools, close };
+    for (const register of resources as readonly BusinessResource[]) {
+      const resource = await register(options, mount);
+      if (!resource) continue;
+      tools.push(...resource.tools);
+      for (const key of Object.keys(resource.services ?? {}))
+        if (key in result) throw new Error('duplicate_business_service: ' + key);
+      Object.assign(result, resource.services);
     }
-    const directory = await mount(directoryRegistration(options.pool, options.permissions));
-    tools.push(...directory.ctx.directory.tools);
-    return { tools, directory: directory.ctx.directory.service, close };
+    return result;
   } catch (cause) {
     try {
       await close();

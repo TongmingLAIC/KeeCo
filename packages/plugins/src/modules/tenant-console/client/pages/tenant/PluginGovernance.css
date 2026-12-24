@@ -334,7 +334,7 @@
   }
   .keeco-plugin-related-actions > .keeco-button {
     justify-content: flex-start;
-
+    background: var(--keeco-color-bg-layout);
     min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
   }
 }

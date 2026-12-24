@@ -7,12 +7,12 @@ import {
   Note,
   type Controls,
   type Value
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 import { useState, useRef } from 'react';
-import { Time, digits } from '../../../../system-shared/client/Phone';
+import { Time, digits } from '../../../../../libraries/devices/communication/client/Phone';
 import { mobileDeviceActions, mobileDeviceValues } from '@keeco/contracts/mobile-device';
 import { Input, Segmented, StatusNotice } from '@keeco/components/basic';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 const decisions = { allow: '标记并放行', silence: '静音', reject: '拒接' } as const;
 const outcomes = { allow: '已请求放行', silence: '已请求静音', reject: '已请求拒接' } as const;
 type Rule = Value<'screening.status'>['rules'][number];

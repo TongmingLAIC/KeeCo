@@ -7,7 +7,7 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   auditDetailText,
   buildAuditActivitySummary
-} from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+} from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 import { platformAuditObject, platformAuditTitle } from './platformAuditDisplay';
 
 export function AuditDetailDrawer({

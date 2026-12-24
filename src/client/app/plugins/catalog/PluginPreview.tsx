@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 import { Button, ListItemButton } from '@keeco/components/basic';
+import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { Plus } from 'lucide-react';
 import { PromptChoice } from '@keeco/components/basic/PromptChoice';
-import type { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import type { bundledCatalogDisplay } from '@keeco/shared/pluginUI/catalogDisplay';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import arrow from './preview-arrow.svg';
 import './PluginPreview.css';
@@ -46,6 +48,21 @@ export function PluginPreview({
   return (
     <section className="plugin-preview" aria-label={copy(preview.title)}>
       {showSummary && <p>{copy(preview.summary)}</p>}
+      {onOpen && preview.createLabel && (
+        <PluginDetailSectionHeading
+          title={copy(preview.title)}
+          actions={
+            <Button
+              type="link"
+              inline
+              icon={<Plus size={16} aria-hidden />}
+              onClick={() => onOpen(true)}
+            >
+              {copy(preview.createLabel)}
+            </Button>
+          }
+        />
+      )}
       {onOpen ? (
         <ListItemButton variant="row" aria-label={copy(preview.title)} onClick={() => onOpen()}>
           {steps}
@@ -73,11 +90,6 @@ export function PluginPreview({
           </PromptChoice>
         );
       })}
-      {onOpen && preview.createLabel && (
-        <Button type="primary" onClick={() => onOpen(true)}>
-          {copy(preview.createLabel)}
-        </Button>
-      )}
     </section>
   );
 }

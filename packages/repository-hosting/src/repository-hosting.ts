@@ -165,9 +165,17 @@ export function createRepositoryHostingApi(
         token,
         ...(signal ? { signal } : {})
       });
-    } catch {
+    } catch (cause) {
       if (signal?.aborted)
         throw new ConnectorInvokeError('repository_canceled', '仓库请求已取消。');
+      if (
+        cause instanceof ConnectorInvokeError &&
+        ['http_request_dns_failed', 'http_request_blocked_host'].includes(cause.code)
+      )
+        throw new ConnectorInvokeError(
+          'repository_dns_failed',
+          '仓库服务的域名未解析到可用的公网地址，请检查网络或 DNS 设置。'
+        );
       throw new ConnectorInvokeError(
         'repository_unavailable',
         '无法连接仓库服务，请检查网络后重试。'
@@ -204,7 +212,7 @@ export function createRepositoryHostingConnector(
     );
   return {
     id: provider,
-    defaultAuthorizationMethod: 'access-token',
+    defaultAuthorizationMethod: options.oauth ? 'oauth' : 'access-token',
     title: endpoint.title,
     resultFailure(operation, output) {
       if (operation === 'integrate') {
@@ -332,7 +340,10 @@ export function createRepositoryHostingConnector(
     ],
     async connect(input) {
       const consent = repositoryOAuthConsent(input);
-      if (mode && (consent?.access?.kind !== mode || consent.clientId !== options.oauth?.clientId))
+      if (
+        options.oauth &&
+        (consent?.clientId !== options.oauth.clientId || consent?.access?.kind !== mode)
+      )
         throw needsAuthorization();
       const token = consent?.tokens.accessToken ?? input.accessToken;
       if (typeof token !== 'string' || token.length < 8 || token.length > 4096 || /\s/.test(token))
@@ -355,7 +366,7 @@ export function createRepositoryHostingConnector(
       if (previous.externalAccountId !== updated.externalAccountId)
         throw new ConnectorInvokeError(
           'repository_account_mismatch',
-          '新令牌属于另一个账号，请单独连接，原连接保持不变。'
+          '授权账号与原连接不一致，请使用原账号重新授权。'
         );
       return updated;
     },

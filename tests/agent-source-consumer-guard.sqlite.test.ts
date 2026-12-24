@@ -13,7 +13,7 @@ import {
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import { openSqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
-import { AgentPublicationSource } from '@keeco/plugins/composition';
+import { AgentPublicationSource } from '@keeco/plugins/composition/bindings/agent.publication';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

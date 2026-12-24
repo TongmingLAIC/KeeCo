@@ -84,7 +84,7 @@ export interface ResourceSources {
 
 /**
  * US09 structural port: session-side resource relations stay ONE authority
- * (packages/plugins/src/modules/sessions/service SessionResources). The collaboration catalog mirrors a
+ * (packages/session SessionResources). The collaboration catalog mirrors a
  * fact only after its own verified save/ingest succeeded; the composition
  * root resolves the collaboration→session binding and skips when unbound.
  * Bytes and document versions never move through this port — only the

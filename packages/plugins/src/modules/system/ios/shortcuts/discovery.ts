@@ -1,6 +1,6 @@
 import { capabilityActionText } from '@keeco/contracts';
-import { requestText } from '../../../system-shared/discovery/text.js';
-import { alarm, timer } from '../../../system-shared/discovery/schedule.js';
+import { requestText } from '../../../../libraries/devices/request.js';
+import { alarm, timer } from '../../../../libraries/devices/clock/request.js';
 
 // Keep quoted names opaque while dropping examples and negated requests.
 export function requestedShortcut(prompt: string) {

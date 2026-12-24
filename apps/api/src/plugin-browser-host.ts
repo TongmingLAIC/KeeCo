@@ -5,7 +5,7 @@ import type {
   StandardPluginService,
   StandardResourceContext
 } from '@keeco/plugin-platform';
-import type { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
+import type { MountedWorkflow } from '@keeco/plugins/composition/bindings/browser.workflow';
 import type { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -334,7 +334,7 @@ export class PluginBrowserHost {
     request: Parameters<BundleHost['mount']>[0],
     bytes?: Uint8Array,
     browserKind: 'read' | 'page' = 'read',
-    workflow?: Awaited<ReturnType<KleinWorkflowHost['mount']>>
+    workflow?: MountedWorkflow
   ): Plugin[] {
     if (!bytes) return [];
     const document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));

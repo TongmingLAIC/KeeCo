@@ -6,7 +6,6 @@ import {
   type AgendaRecordingRequest
 } from './recording-request';
 import type { AgendaEvent } from '@keeco/contracts';
-import type { UnifiedMeeting } from '@keeco/plugins/meeting/client';
 import { Button } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
@@ -18,16 +17,8 @@ function agendaPluginUnavailable(cause: unknown) {
   return message.startsWith('日程插件暂不可用');
 }
 
-export interface AgendaHandoffProps {
-  subjectId: string;
-  sessionId: string;
-  meeting: Pick<
-    UnifiedMeeting,
-    'start' | 'recording' | 'busy' | 'startError' | 'setOpen' | 'audioSource'
-  > & { record?: UnifiedMeeting['record']; open?: boolean };
-  assertActive: () => void;
-}
-
+import type { AgendaHandoffProps } from '@keeco/shared/pluginUI/agendaRecording';
+export type { AgendaHandoffProps };
 /** A contribution inside the existing meeting controls. It never owns a second recorder. */
 export default function AgendaHandoff({
   subjectId,

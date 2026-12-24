@@ -1,7 +1,7 @@
-import { downloadPreview } from './deviceJobs';
+import { downloadPreview } from '../../../libraries/devices/downloads/client/preview';
 
-export { deviceJobOutcome } from './deviceJobs';
-export { handoffOutcome } from './deviceHandoff';
+export { deviceJobOutcome } from '../../../libraries/devices/client/deviceJobs';
+export { handoffOutcome } from '../../../libraries/devices/client/deviceHandoff';
 
 // Old activity snapshots may repeat a private URL in both the target and query.
 // Redaction must survive plugin removal, failed calls and malformed arguments.

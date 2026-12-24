@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/wifi-info.js';
+export { default } from '../../../../libraries/devices/wifi-info/actions.js';

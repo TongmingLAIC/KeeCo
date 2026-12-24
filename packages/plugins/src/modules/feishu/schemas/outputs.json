@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "list-calendars": {
+      "type": "object",
+      "properties": {
+        "calendars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "title"]
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer"
+            },
+            "returned": {
+              "type": "integer"
+            }
+          },
+          "required": ["total", "returned"]
+        }
+      },
+      "required": ["calendars", "coverage"]
+    },
+    "read-events": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "externalId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string"
+              },
+              "endsAt": {
+                "type": "string"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "calendarDates": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string"
+                  },
+                  "end": {
+                    "type": "string"
+                  }
+                },
+                "required": ["start", "end"]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["scheduled", "cancelled"]
+              },
+              "revisionAt": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "location": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name"]
+              },
+              "recurring": {
+                "type": "boolean"
+              },
+              "participants": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "externalId",
+              "title",
+              "startsAt",
+              "endsAt",
+              "allDay",
+              "status",
+              "revisionAt"
+            ]
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer"
+            },
+            "returned": {
+              "type": "integer"
+            }
+          },
+          "required": ["total", "returned"]
+        }
+      },
+      "required": ["events", "coverage"]
+    }
+  }
+}

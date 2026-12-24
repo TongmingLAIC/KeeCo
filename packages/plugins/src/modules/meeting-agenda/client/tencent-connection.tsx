@@ -1,8 +1,11 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { TencentConnectionDialog as ConnectionDialog } from '../../tencent-meeting/client/dialog';
-export function TencentConnectionDialog(
-  props: Omit<Parameters<typeof ConnectionDialog>[0], 'onSync' | 'onSelectCalendar'>
-) {
+import {
+  CalendarSyncForm as ConnectionDialog,
+  type CalendarSync
+} from '@keeco/shared/pluginUI/calendarDialogs';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
+export function TencentConnectionDialog(props: Omit<CalendarSync, 'onSync' | 'onSelectCalendar'>) {
+  if (!ConnectionDialog) return <UnavailableSurface />;
   return (
     <ConnectionDialog
       {...props}

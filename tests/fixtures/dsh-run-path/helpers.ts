@@ -47,6 +47,8 @@ import {
   foldInputProcessing,
   HarnessHost,
   LateWriteError,
+  cancelledFinishReceipt,
+  cancelledStreamedReadReceipt,
   ModuleResolver,
   RunInputConflictError,
   mintWriterFence,
@@ -560,6 +562,7 @@ export class MemoryRunLedger implements RunLedgerPort {
     readonly callId: string;
     readonly attemptId: string;
     readonly providerOrTool: string;
+    readonly toolProposalSeq?: number;
     readonly kind: 'model' | 'tool';
     readonly intent?: import('@keeco/harness').ToolDispatchIntent;
     readonly modelInput?: import('@keeco/harness').ModelDispatchInput;
@@ -620,6 +623,18 @@ export class MemoryRunLedger implements RunLedgerPort {
       const status = this.runStatusOf(input.ownership.runId);
       if (status !== undefined && status !== 'running')
         return { state: 'refused', reason: 'run-not-running' };
+    }
+    if (input.kind === 'tool' && input.toolProposalSeq !== undefined) {
+      const seq = input.toolProposalSeq;
+      const inputs = await this.loadRunInputs(input.ownership.runId);
+      if (
+        inputs.some(
+          (row) =>
+            row.deliveryBoundary === 'tool' &&
+            (row.sessionEventSeq === undefined || row.sessionEventSeq > seq)
+        )
+      )
+        return { state: 'refused', reason: 'tool-input-changed' };
     }
     if (input.continuedFrom) {
       const link = input.continuedFrom;
@@ -780,6 +795,46 @@ export class MemoryRunLedger implements RunLedgerPort {
       }
     };
     return true;
+  }
+
+  async recordFinishReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt
+  ) {
+    const seq = record.intent?.finishProposalSeq;
+    if (seq === undefined) throw new Error('invalid_finish_proposal');
+    return this.recordProvisionalReceipt(record, receipt, seq, cancelledFinishReceipt());
+  }
+
+  async recordStreamedReadReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt,
+    boundarySeq: number
+  ) {
+    return this.recordProvisionalReceipt(
+      record,
+      receipt,
+      boundarySeq,
+      cancelledStreamedReadReceipt()
+    );
+  }
+
+  private async recordProvisionalReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt,
+    boundarySeq: number,
+    cancelled: DispatchReceipt
+  ) {
+    const saved = this.correlations.get(record.callId)?.receipt;
+    const inputs = await this.loadRunInputs(record.runId);
+    const changed = inputs.some(
+      (row) =>
+        row.deliveryBoundary === 'tool' &&
+        (row.sessionEventSeq === undefined || row.sessionEventSeq > boundarySeq)
+    );
+    const actual = saved ?? (changed ? cancelled : receipt);
+    await this.recordReceipt(record, actual);
+    return actual;
   }
 
   async recordReceipt(

@@ -6,6 +6,7 @@
  * version: never edit one, append the next version.
  */
 export { applyAkoSchema } from './ako.js';
+export { initializeCodingRoots, localProjectDefaultFoldersTable } from './coding-roots.js';
 export { applyCoreMemorySchema } from './core-memory.js';
 export { applyCreatorSchema } from './creator.js';
 export { applyCredentialsSchema } from './credentials.js';
@@ -18,6 +19,7 @@ export {
 export { applyDataModelBudgetSchema } from './data-model-budget.js';
 export { applyDeviceDataSchema } from './device-scopes.js';
 export { applyDocumentCollaborationSchema } from './document-collaboration.js';
+export { applyFeishuWorkSchema } from './feishu-work.js';
 export { applyGenuiSchema } from './genui.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';
@@ -44,4 +46,5 @@ export { applyStarmapSchema } from './starmap.js';
 export { applyWebSearchSchema } from './websearch.js';
 export { applyWhiteboardSchema } from './whiteboard.js';
 export { migrateLegacyDecisionHistory } from './legacy-decision-history.js';
+export { applyPersonalContactsSchema, applyPersonalTodosSchema } from './personal.js';
 export { applyProjectMaterialsSchema } from './project-materials.js';

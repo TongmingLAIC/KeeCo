@@ -1,75 +1,17 @@
-import type { LocalCodeFiles } from '@keeco/plugins/project-files';
-import type { AttachmentTextExtraction, OfficeHost } from '@keeco/plugins/documents';
-import {
-  dataSheetSnapshot,
-  textDigest,
-  type DataResourceOwner,
-  type DataInvocation,
-  type VersionRef
-} from '@keeco/plugins/data';
+import type { DataResourceOwner, DataInvocation, VersionRef } from '@keeco/plugins/data';
 import { decodeTextSource } from './text-encoding.js';
-
-/** The current owner proved the same file identity at a newer revision. Digest,
- * parser and identity mismatches remain ordinary integrity failures. */
-export class ProjectFileRevisionChanged extends Error {
-  constructor() {
-    super('data_source_changed');
-  }
-}
-
-export interface DataProjectFilesPort {
-  /** Owner-scoped workspace membership metadata only. */
-  hasProject?(actor: { tenantId: string; userId: string }, sessionId: string): Promise<boolean>;
-  files: Pick<LocalCodeFiles, 'readBytes' | 'sourcePath' | 'list'>;
-  withWorkspaceRead?<T>(
-    actor: { tenantId: string; userId: string },
-    sessionId: string,
-    projectId: string | undefined,
-    task: () => Promise<T>
-  ): Promise<T>;
-  withCachedExtraction?: OfficeHost['withCachedFileText'];
-  target(
-    actor: { tenantId: string; userId: string },
-    sessionId: string
-  ): Promise<{ projectId: string; revision?: number }>;
-  extract(
-    name: string,
-    content: Uint8Array,
-    signal?: AbortSignal
-  ): Promise<AttachmentTextExtraction>;
-}
-
-export function sessionSourceFiles(
-  port: DataProjectFilesPort,
-  sessionId: string
-): DataProjectFilesPort['files'] {
-  const read = port.withWorkspaceRead;
-  if (!read) return port.files;
-  return {
-    readBytes: (actor, id, ...args) =>
-      read(actor, sessionId, id, () => port.files.readBytes(actor, id, ...args)),
-    sourcePath: (actor, id, fileId) =>
-      read(actor, sessionId, id, () => port.files.sourcePath(actor, id, fileId)),
-    list: (actor, id, ...args) =>
-      read(actor, sessionId, id, () => port.files.list(actor, id, ...args))
-  };
-}
-
-export function extractedFileText(path: string, digest: string, parsed: AttachmentTextExtraction) {
-  if (parsed.contentDigest !== digest || parsed.parseDigest !== textDigest(parsed.text))
-    throw new Error('data_source_changed');
-  if (parsed.truncated) throw new Error('data_project_file_partial_extraction');
-  if (/\.xlsx$/i.test(path)) {
-    if (!parsed.sheets) throw new Error('data_sheet_structure_unavailable');
-    const text = dataSheetSnapshot(parsed.sheets);
-    return { text, extraction: { digest: textDigest(text), parserVersion: 'office-sheets-v1' } };
-  }
-  return {
-    text: parsed.text,
-    extraction: { digest: parsed.parseDigest, parserVersion: parsed.parserVersion }
-  };
-}
-
+import {
+  extractedFileText,
+  ProjectFileRevisionChanged,
+  sessionSourceFiles,
+  type DataProjectFilesPort
+} from '../../../libraries/workspace/extraction.js';
+export {
+  extractedFileText,
+  ProjectFileRevisionChanged,
+  sessionSourceFiles,
+  type DataProjectFilesPort
+} from '../../../libraries/workspace/extraction.js';
 function projectSourceId(source: VersionRef) {
   if (
     source.resource.kind !== 'keeco' ||

@@ -5,14 +5,14 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
-import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { RemoteDelegationService } from '../packages/session/src/delegation-remote.js';
+import { createAgentRunDelegationExecution } from '../packages/session/src/delegation-execution-agentrun.js';
+import type { RemoteDelegationExecutionPort } from '../packages/session/src/delegation-remote.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // A03's real quota ledger — admit-time verification needs the sealed

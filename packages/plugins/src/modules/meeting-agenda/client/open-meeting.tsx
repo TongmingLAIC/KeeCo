@@ -3,10 +3,8 @@ import { AgendaTodoBacklinks } from './todo-backlinks';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { meetingJoinUrl, type AgendaEvent, type MeetingLaunchReceipt } from '@keeco/contracts';
-import {
-  acquireMeetingAudio,
-  type SpeechAudioSource
-} from '@keeco/plugins/speech/client/audio-source';
+import { meetingSpeech } from '@keeco/shared/pluginUI/meetingSpeech';
+import type { SpeechAudioSource } from '@keeco/shared/pluginUI/speechCapture';
 import { useSystemAudioAvailable } from '@keeco/shared/host/useHostStatus';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Button, Modal } from '@keeco/components/basic';
@@ -56,7 +54,7 @@ export function OpenMeetingButton({
     };
   }, []);
   async function open(record = false) {
-    if (disabled || pending.current) return;
+    if (disabled || pending.current || (record && (!meetingSpeech || !onRecord))) return;
     pending.current = true;
     setBusy(true);
     setRecordingRequested(record);
@@ -65,9 +63,9 @@ export function OpenMeetingButton({
     let audio: SpeechAudioSource | undefined;
     try {
       assertActive();
-      if (record && systemAudio) {
+      if (record && systemAudio && meetingSpeech) {
         capture.current = new AbortController();
-        audio = await acquireMeetingAudio(capture.current.signal);
+        audio = await meetingSpeech.acquireMeetingAudio(capture.current.signal);
       }
       if (!active.current) return;
       if (record && nativeLaunch) {
@@ -194,19 +192,19 @@ export function OpenMeetingButton({
           <Button
             variant="outlined"
             className="meeting-agenda-open"
-            disabled={disabled || busy || !onRecord || systemAudio === undefined}
+            disabled={disabled || busy || !meetingSpeech || !onRecord || systemAudio === undefined}
             loading={busy && recordingRequested}
             onClick={() => void open(true)}
           >
             打开会议并开启会议记录
           </Button>
         </div>
-        {onRecord && systemAudio !== undefined && (
+        {meetingSpeech && onRecord && systemAudio !== undefined && (
           <p className="meeting-agenda-audio-scope">
             {systemAudio ? '记录系统声音和麦克风' : '仅记录麦克风，不含系统音频'}
           </p>
         )}
-        {!onRecord && (
+        {(!meetingSpeech || !onRecord) && (
           <StatusNotice as="p" tone="warning" role="status">
             会议记录暂不可用
           </StatusNotice>

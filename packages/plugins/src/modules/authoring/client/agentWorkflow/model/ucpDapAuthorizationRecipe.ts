@@ -4,7 +4,7 @@ import type {
   ValueSchema,
   WorkflowNodeSpec,
   WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import { createCatalogNode, TENANT_APPROVAL_POLICY_REF } from './agentDraftFactory';
 
 export const UCP_DAP_AUTHORIZATION_MATERIAL_KEY = 'ucp-dap-authorization' as const;

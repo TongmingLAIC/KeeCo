@@ -9,9 +9,10 @@ import {
   mkdtemp,
   rename
 } from 'node:fs/promises';
+import { prepareCapabilities } from './plugin-capabilities.mjs';
 import { Buffer } from 'node:buffer';
-import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, globSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
@@ -21,11 +22,14 @@ import {
 } from '@keeco/contracts';
 import { compileNativeProfile } from '@keeco/harness';
 import { parseBundlePatch } from '@keeco/harness/bundle-patch';
-import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
+import { importManifestPackage } from '@keeco/imports';
 import { parseManifest } from '@keeco/imports/manifest';
 import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import { build } from 'esbuild';
 import { format, resolveConfig } from 'prettier';
+import ts from 'typescript';
+import { z } from 'zod';
+import { pluginBuildIndex, checkPluginBuild } from './plugin-build.mjs';
 import { HOSTS, hostRoster, readShippedPlugins } from './check-plugin-platforms.mjs';
 import { writeSystemRegistry } from './system-plugin-registry.mjs';
 import { reconcilePluginReleases } from './reconcile-plugin-releases.mjs';
@@ -51,11 +55,13 @@ async function publishBundleDirectory(staging, target) {
 const root = fileURLToPath(new URL('../', import.meta.url));
 const checkOnly = process.argv.includes('--check');
 const modules = resolve(root, 'packages/plugins/src/modules');
-const pluginPackage = JSON.parse(
-  await readFile(resolve(root, 'packages/plugins/package.json'), 'utf8')
-);
 const shipped = await readShippedPlugins(root);
+const buildIndex = pluginBuildIndex(root, shipped);
+checkPluginBuild(buildIndex);
+const pluginPackage = buildIndex.manifest;
+const providers = prepareCapabilities(root, { check: checkOnly });
 const records = {};
+const hostServices = new Map();
 for (const { packageFile: path, sourcePrefix } of shipped) {
   const directory = dirname(resolve(root, path));
   const physicalPrefix = dirname(path) + '/';
@@ -204,7 +210,34 @@ for (const { packageFile: path, sourcePrefix } of shipped) {
       await rm(staging, { recursive: true, force: true });
     }
   }
+  const parsed = parseManifest(Buffer.from(sealed.get('keeco.yaml')).toString('utf8'));
+  const { annotations } = parsed.resources.get(parsed.root).metadata;
+  const hostService = annotations?.['keeco.dev/host-service'];
+  if (hostService !== undefined) {
+    if (
+      !['mobile', 'desktop'].includes(hostService) ||
+      !metadata.runtime.bundle.platforms.includes(hostService)
+    )
+      throw new Error('Invalid host service platform: ' + name);
+    hostServices.set(name, hostService);
+  }
+  const webInstallation = annotations?.['keeco.dev/web-installation'];
+  const desktopMobileCatalog = annotations?.['keeco.dev/desktop-mobile-catalog'];
+  if (
+    desktopMobileCatalog !== undefined &&
+    (!['visible', 'hidden'].includes(desktopMobileCatalog) ||
+      !metadata.runtime.bundle.platforms.includes('desktop'))
+  )
+    throw new Error('Invalid desktop mobile catalog policy: ' + name);
+  if (
+    webInstallation !== undefined &&
+    (!['personal', 'shared', 'account'].includes(webInstallation) ||
+      !metadata.runtime.bundle.platforms.includes('web'))
+  )
+    throw new Error('Invalid Web installation policy: ' + name);
   records[name] = {
+    ...(webInstallation && { webInstallation }),
+    ...(desktopMobileCatalog && { desktopMobileCatalog }),
     supply: {
       ...supply,
       files: supply.files.map((file) => ({
@@ -219,7 +252,7 @@ for (const { packageFile: path, sourcePrefix } of shipped) {
     platforms: metadata.runtime.bundle.platforms ?? []
   };
 }
-await writeSystemRegistry(root, shipped, records, checkOnly);
+await writeSystemRegistry(root, shipped, records, checkOnly, hostServices);
 
 // Give compiled modules a small ESM scope. Otherwise Node repeatedly decodes
 // the entire public export map even when linking private relative imports.
@@ -262,13 +295,47 @@ if (checkOnly) {
     throw new Error('Host plugin rosters are stale; run npm run bundles:build');
 } else await writeFile(rosterTarget, rosterSource);
 
+const webBundles = new Set(hostRoster(shipped, { systems: ['web'] }));
+const webUI = [];
+for (const { name, packageFile } of shipped) {
+  const directory = dirname(resolve(root, packageFile));
+  if (!existsSync(resolve(directory, 'web-ui.ts'))) continue;
+  if (!webBundles.has(name) || !existsSync(resolve(directory, 'client/contributions/runtime.ts')))
+    throw new Error('Shared Web UI requires a shipped Web plugin and runtime: ' + name);
+  webUI.push({
+    path: '../modules/' + relative(modules, directory).replaceAll('\\', '/') + '/web-ui.js',
+    packageKey: records[name].supply.packageKey
+  });
+}
+const webUITarget = resolve(root, 'packages/plugins/src/composition/web-ui.generated.ts');
+const webUISource = await format(
+  '// Generated by build-plugin-bundles.mjs from shipped Web plugins.\n' +
+    "import type { RuntimePluginProjection } from './projection.js';\n" +
+    webUI.map(({ path }, i) => `import projection${i} from ${JSON.stringify(path)};\n`).join('') +
+    'export const sharedWebUI: readonly { packageKey: string; projection: RuntimePluginProjection }[] = [' +
+    webUI
+      .map(
+        ({ packageKey }, i) =>
+          `{ packageKey: ${JSON.stringify(packageKey)}, projection: projection${i} }`
+      )
+      .join(',') +
+    '];\n',
+  { ...(await resolveConfig(webUITarget)), parser: 'typescript' }
+);
+if (checkOnly) {
+  if ((await readFile(webUITarget, 'utf8').catch(() => '')) !== webUISource)
+    throw new Error('Web UI declarations are stale; run npm run bundles:build');
+} else await writeFile(webUITarget, webUISource);
+
 // This portable index is derived from the sealed bundles. Resource owners consume it
 // without loading executable plugin code or embedding release archives in a client.
 const permissionIds = {};
 const sessionToolPermissions = new Map();
+const declarations = new Map();
 for (const [key, { supply }] of Object.entries(records)) {
   const declaration = releasePluginDeclaration(supply);
   if (declaration?.specVersion !== '1.1') continue;
+  declarations.set(key, declaration);
   const ids = declaration.permissions?.length
     ? declaration.permissions.map((permission) => permission.id)
     : declaration.capabilities.flatMap((capability) =>
@@ -292,6 +359,115 @@ for (const [key, { supply }] of Object.entries(records)) {
     sessionToolPermissions.set(capability.id, action);
   }
 }
+
+// Only native tools selected by a shipped resource owner may use its application policy.
+const toolId = z.string().regex(/^[a-zA-Z][a-zA-Z0-9._-]{0,127}$/);
+const selection = z.strictObject({
+  applicationDomain: z.literal(true),
+  linkedActions: z.array(toolId).default([]),
+  operations: z.array(toolId).default([]),
+  goalOperations: z.array(toolId).default([]),
+  aliases: z.record(toolId, z.array(toolId).min(1)).default({})
+});
+const permissionFiles = new Set(
+  globSync('**/tool-permissions.json', {
+    cwd: modules,
+    exclude: ['**/node_modules/**', '**/dist/**']
+  }).map((file) => resolve(modules, file))
+);
+const applicationDomains = new Map();
+const actionOwners = new Map();
+const applicationToolPermissions = new Map();
+const goalOperations = new Map();
+for (const { name, packageFile } of shipped) {
+  const path = resolve(root, dirname(packageFile), 'tool-permissions.json');
+  if (!permissionFiles.delete(path)) continue;
+  const selected = selection.parse(JSON.parse(await readFile(path, 'utf8')));
+  const declaration = declarations.get(name);
+  if (!declaration || !permissionIds[name]?.length)
+    throw new Error('Missing application permission owner: ' + name);
+  // A resource owner may accept actions supplied only by a separate shipped integration.
+  const linked = selected.linkedActions.filter((action) =>
+    [...declarations.values()].some(
+      (provider) =>
+        provider !== declaration &&
+        provider.capabilities.some(
+          (capability) =>
+            capability.kind === 'application' &&
+            capability.availability === 'host' &&
+            capability.permissions?.length === 1 &&
+            capability.permissions[0].resourceType === name &&
+            capability.permissions[0].action === action &&
+            !capability.permissions[0].connection &&
+            !capability.permissions[0].target
+        )
+    )
+  );
+  for (const action of [...permissionIds[name], ...linked]) {
+    if (actionOwners.has(action)) throw new Error('Duplicate application permission: ' + action);
+    actionOwners.set(action, name);
+  }
+  const fromOwner = 'shippedResourcePermissions[' + JSON.stringify(name) + ']';
+  applicationDomains.set(
+    name,
+    linked.length
+      ? '[...' + fromOwner + ',' + linked.map((id) => JSON.stringify(id)).join(',') + ']'
+      : fromOwner
+  );
+  const staticOperation = (id) => {
+    const capability = declaration.capabilities.find((entry) => entry.id === id);
+    if (
+      capability &&
+      (capability.permissions?.length !== 1 ||
+        capability.permissions[0].connection ||
+        capability.permissions[0].target)
+    )
+      throw new Error(`Invalid native tool permission for ${name}: ${id}`);
+    return capability;
+  };
+  const bind = (id, alias) => {
+    const capability = staticOperation(id);
+    const required = capability?.permissions[0];
+    const permission = declaration.permissions?.find(
+      (entry) => entry.id === (alias ?? required?.action)
+    );
+    if (
+      !permission ||
+      (!alias && capability?.kind !== 'application') ||
+      (required && required.resourceType !== permission.resourceType) ||
+      (alias && capability && (capability.kind !== 'session' || required.action !== id))
+    )
+      throw new Error(`Invalid native tool permission for ${name}: ${id}`);
+    if (
+      applicationToolPermissions.has(id) ||
+      [...declarations].some(
+        ([key, other]) =>
+          other.permissions?.some((entry) => entry.id === id) ||
+          (key !== name && other.capabilities.some((entry) => entry.id === id))
+      )
+    )
+      throw new Error(`Conflicting native tool permission for ${name}: ${id}`);
+    applicationToolPermissions.set(id, permission.id);
+  };
+  for (const id of selected.operations) bind(id);
+  for (const [permission, ids] of Object.entries(selected.aliases))
+    for (const id of ids) bind(id, permission);
+  for (const id of selected.goalOperations) {
+    const capability = staticOperation(id);
+    const required = capability?.permissions[0];
+    if (
+      capability?.kind !== 'application' ||
+      capability.availability !== 'host' ||
+      required.resourceType !== name ||
+      !permissionIds[name]?.includes(required.action) ||
+      goalOperations.has(required.action)
+    )
+      throw new Error(`Invalid goal operation for ${name}: ${id}`);
+    goalOperations.set(required.action, capability.version);
+  }
+}
+if (permissionFiles.size)
+  throw Error('No shipped permission owner for: ' + [...permissionFiles].join(', '));
 const permissionTarget = resolve(
   root,
   'packages/plugins/src/composition/resource-permissions.generated.ts'
@@ -301,8 +477,14 @@ const permissionsSource = await format(
     'export const shippedResourcePermissions = ' +
     JSON.stringify(permissionIds) +
     ' as const;\n' +
+    'export const shippedApplicationDomains = {' +
+    [...applicationDomains].map(([name, source]) => JSON.stringify(name) + ':' + source).join(',') +
+    '} as const;\n' +
     'export const shippedSessionToolPermissions = ' +
     JSON.stringify(Object.fromEntries(sessionToolPermissions)) +
+    ' as const;\n' +
+    'export const shippedApplicationToolPermissions = ' +
+    JSON.stringify(Object.fromEntries(applicationToolPermissions)) +
     ' as const;\n',
   { ...(await resolveConfig(permissionTarget)), parser: 'typescript' }
 );
@@ -311,60 +493,85 @@ if (checkOnly) {
     throw new Error('Plugin permission declarations are stale; run npm run bundles:build');
 } else await writeFile(permissionTarget, permissionsSource);
 
-// Only first-party entries present in the distribution can link portable code.
-// Uploaded skill metadata and installed packages cannot add modules to this list.
-const contexts = [];
-const sourceIds = new Set();
-const entries = new Set();
-for (const [name, path] of Object.entries(pluginPackage.exports)) {
-  if (!name.startsWith('./skill-offers/')) continue;
-  const key = name.slice('./skill-offers/'.length);
-  if (!/^[a-z0-9-]+$/.test(key) || path !== './src/modules/' + key + '/keeco.yaml')
-    throw Error('Invalid skill distribution entry: ' + name);
-  const directory = resolve(modules, key);
-  const manifest = resolve(directory, 'keeco.yaml');
-  if (!existsSync(manifest)) continue;
-  const { root: plugin, resources } = parseManifest(await readFile(manifest, 'utf8'));
-  if (plugin !== 'Plugin/' + key) throw Error('Unexpected skill package: ' + plugin);
-  for (const resource of resources.values()) {
-    if (resource.kind !== 'Skill') continue;
-    const slug = resource.metadata.name;
-    const entry = resource.spec.path;
-    if (entry !== 'skills/' + slug + '/SKILL.md') throw Error('Unexpected skill path: ' + entry);
-    const skill = parseAgentSkill(await readFile(resolve(directory, entry)), slug);
-    const id = skill.metadata.metadata?.['context-source'];
-    if (!id) continue;
-    const version = skill.metadata.metadata['context-version'];
-    if (!version || sourceIds.has(id) || entries.has(skill.digest))
-      throw Error('Invalid or ambiguous skill context: ' + id);
-    sourceIds.add(id);
-    entries.add(skill.digest);
-    const implementation = 'skill-contexts/' + slug;
-    if (!existsSync(resolve(directory, implementation + '.ts')))
-      throw Error('Missing skill context: ' + id);
-    contexts.push(
-      '{id:' +
-        JSON.stringify(id) +
-        ',version:' +
-        JSON.stringify(version) +
-        ',digest:' +
-        JSON.stringify(skill.digest) +
-        ',load: async () => (await import(' +
-        JSON.stringify('../modules/' + key + '/' + implementation + '.js') +
-        ')).default}'
-    );
+async function writeRuntimePolicy(file, declaration, value) {
+  const path = resolve(root, 'packages/agent-runtime/src', file);
+  const source = await format(
+    '// Generated by build-plugin-bundles.mjs from shipped plugin declarations.\n' +
+      `export const ${declaration} = Object.freeze(${JSON.stringify(value)});\n`,
+    { ...(await resolveConfig(path)), parser: 'typescript' }
+  );
+  if (checkOnly) {
+    if ((await readFile(path, 'utf8').catch(() => '')) !== source)
+      throw new Error(`${file} is stale; run npm run bundles:build`);
+  } else await writeFile(path, source);
+}
+await writeRuntimePolicy(
+  'execution/goal-operations.generated.ts',
+  'goalOperationVersions: Readonly<Record<string,string>>',
+  Object.fromEntries(goalOperations)
+);
+
+const tokens = z.array(z.string().min(1)).min(1);
+const imageRule = z.strictObject({
+  order: z.int().default(0),
+  tools: z.array(toolId).min(1),
+  all: tokens.optional(),
+  any: tokens.optional(),
+  imagePath: z.literal(true).optional(),
+  attachment: z.literal(true).optional(),
+  hint: z.string().min(1).optional()
+});
+const guidance = [];
+const imageTools = new Set();
+for (const file of globSync('*/image-guidance.json', { cwd: modules }).sort()) {
+  const rules = z
+    .array(imageRule)
+    .parse(JSON.parse(await readFile(resolve(modules, file), 'utf8')));
+  for (const rule of rules) {
+    if (!(rule.all || rule.any) || !(rule.hint || rule.attachment))
+      throw Error('Incomplete image guidance: ' + file);
+    for (const tool of rule.tools) {
+      if (imageTools.has(tool)) throw Error('Duplicate image guidance: ' + tool);
+      imageTools.add(tool);
+    }
+    guidance.push(rule);
   }
 }
-const contextTarget = resolve(root, 'packages/plugins/src/composition/skill-contexts.generated.ts');
-const contextSource = await format(
-  '// Generated by build-plugin-bundles.mjs from distributed skill entries.\n' +
-    "import type { SkillContextRegistration } from './skill-context.js';\n" +
-    'export const shippedSkillContexts: readonly SkillContextRegistration[] = [' +
-    contexts.join(',') +
-    '];\n',
-  { ...(await resolveConfig(contextTarget)), parser: 'typescript' }
+await writeRuntimePolicy(
+  'image-guidance.generated.ts',
+  'imageGuidance: readonly {tools: readonly string[]; all?: readonly string[]; any?: readonly string[]; imagePath?: boolean; attachment?: boolean; hint?: string; order: number}[]',
+  guidance.sort((a, b) => a.order - b.order)
 );
-if (checkOnly) {
-  if ((await readFile(contextTarget, 'utf8').catch(() => '')) !== contextSource)
-    throw new Error('Skill context bindings are stale; run npm run bundles:build');
-} else await writeFile(contextTarget, contextSource);
+
+// Replay needs the tool roles without importing or executing a plugin in the runtime.
+const planEvidence = new Set();
+for (const file of providers.get('server/tool.catalog')?.files ?? []) {
+  const source = await readFile(resolve(root, file), 'utf8');
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.ES2023, true);
+  const visit = (node) => {
+    if (ts.isPropertyAssignment(node) && node.name.text === 'planEvidence') {
+      const entry = node.parent;
+      const list = entry.parent;
+      const id = entry.properties.find((field) => field.name?.text === 'id')?.initializer;
+      if (
+        !ts.isArrayLiteralExpression(list) ||
+        !ts.isPropertyAssignment(list.parent) ||
+        list.parent.name.text !== 'capabilities' ||
+        entry.properties.length !== 2 ||
+        node.initializer.kind !== ts.SyntaxKind.TrueKeyword ||
+        !id ||
+        !ts.isStringLiteral(id) ||
+        planEvidence.has(id.text)
+      )
+        throw new Error('Invalid or duplicate plan evidence declaration: ' + file);
+      planEvidence.add(toolId.parse(id.text));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+}
+await writeRuntimePolicy(
+  'domain/plan-evidence.generated.ts',
+  'planEvidenceTools: readonly string[]',
+  [...planEvidence].sort()
+);

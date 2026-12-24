@@ -111,77 +111,6 @@
 .workspace-home a {
   text-decoration: none;
 }
-.home-date-header {
-  color: var(--sess-muted);
-  font-size: 14px;
-  line-height: 28px;
-  padding-bottom: 20px;
-}
-.home-week {
-  padding: 4px 0 8px;
-}
-.home-week-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
-.home-week-range {
-  font-size: 12px;
-  color: var(--sess-muted);
-}
-.home-week-actions {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-}
-.home-week-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-  padding-top: var(--keeco-space-4);
-}
-.home-week-days > button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  cursor: pointer;
-  min-height: 64px;
-}
-.home-week-weekday {
-  font-size: 11px;
-  line-height: 1;
-  color: var(--sess-muted);
-}
-.home-week-number {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.home-week-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: transparent;
-}
-.home-week-dot.is-marked {
-  background: var(--sess-accent);
-}
-.home-week-days > .is-today :is(.home-week-weekday, .home-week-number) {
-  color: inherit;
-}
-.home-week-days > button[aria-pressed='true'] :is(.home-week-weekday, .home-week-number) {
-  color: inherit;
-}
-.home-planner {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
 .home-section-header {
   display: flex;
   align-items: center;
@@ -201,30 +130,6 @@
   align-items: center;
   gap: var(--keeco-space-2);
 }
-.home-calendar-header {
-  justify-content: space-between;
-  column-gap: var(--keeco-space-4);
-}
-.home-source-issues {
-  display: grid;
-  gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-3);
-  font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
-  overflow-wrap: anywhere;
-}
-.home-source-issues > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--keeco-space-2);
-}
-.home-source-issues > a {
-  display: flex;
-  align-items: center;
-  min-height: var(--keeco-space-8);
-  color: var(--keeco-color-primary-on-soft);
-}
 .home-running-preview {
   margin-top: var(--keeco-space-4);
 }
@@ -232,40 +137,11 @@
   max-height: none;
   overflow: visible;
 }
-.home-calendar-manage {
-  font-size: 12px;
-  color: var(--sess-muted);
-}
-.home-calendar-manage:hover {
-  color: var(--sess-accent);
-}
-.home-day-group {
-  margin-top: 12px;
-}
-.home-agenda-timeline {
-  margin: 2px 0 0;
-}
-.home-day-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--keeco-space-1);
-  margin: 0 0 var(--keeco-space-3);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-regular);
-}
-.home-planner-rows,
 .home-list {
   list-style: none;
   padding: 0;
   margin: 0;
 }
-.home-display-cards .home-planner-rows {
-  border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  padding: 0 12px;
-}
-.home-planner-rows > li + li,
 .home-list > li + li {
   border-top: 1px solid var(--sess-border);
 }
@@ -297,17 +173,6 @@
   max-width: none;
   justify-content: flex-start;
 }
-.home-planner-rows a {
-  color: inherit;
-}
-.home-planner-rows a:hover {
-  color: var(--sess-accent);
-}
-.home-planner-rows a.meeting-agenda-recover {
-  flex-shrink: 0;
-  white-space: nowrap;
-  color: var(--sess-accent);
-}
 .home-empty {
   display: flex;
   flex-direction: column;
@@ -320,11 +185,6 @@
 .home-empty p {
   margin: 0;
   font-size: var(--keeco-font-body);
-}
-.home-agenda-empty {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
 }
 .home-empty a {
   padding: 8px 12px;
@@ -375,9 +235,6 @@
 .home-attention-scroll {
   padding: 0 3px;
 }
-.home-personal-todos:has(.home-list) + .home-pending-list {
-  border-top: 1px solid var(--sess-border);
-}
 .home-pending-icon {
   display: grid;
   place-items: center;
@@ -417,24 +274,6 @@
 .home-pending-source svg {
   display: inline;
   vertical-align: middle;
-}
-.home-todo-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 20px 0;
-  min-height: 66px;
-}
-.home-todo-row > label {
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.home-todo-completed {
-  text-decoration: line-through;
-  color: var(--sess-muted);
 }
 .home-section-status {
   margin: 10px 0;
@@ -537,12 +376,6 @@
     flex: none;
     overflow: visible;
   }
-  .home-planner {
-    min-height: 0;
-  }
-  .home-date-header {
-    padding-bottom: 12px;
-  }
   .home-pending-content {
     flex-basis: calc(100% - 52px);
   }
@@ -608,13 +441,6 @@
     grid-row: 1;
   }
 }
-.home-week-strip {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: 4px;
-}
-
 /* The phone owns one scroll area above its persistent shared composer. */
 .workspace-home-compact .workspace-home-content {
   padding: 8px 0 16px;
@@ -649,9 +475,6 @@
   overflow-wrap: anywhere;
 }
 
-.home-add-todo {
-  margin: var(--keeco-space-2) 0;
-}
 .home-attention-preview {
   display: flex;
   align-items: center;

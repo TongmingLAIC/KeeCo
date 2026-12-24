@@ -115,7 +115,12 @@ export const knowledgeSubscriptionCatalogDetail: CatalogDetailProvider = ({
     ...(available &&
       enabledId && {
         ...(!management && search && { accounts: <KnowledgeAccess /> }),
-        body: <KnowledgePlanManager />,
+        body:
+          management || !search || search.get('knowledgeView') === 'sources' ? (
+            <KnowledgePlanManager />
+          ) : (
+            <KnowledgeSettings />
+          ),
         primaryAction: <OpenKnowledge />
       }),
     ...(available &&

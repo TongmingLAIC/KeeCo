@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseAgentSpec as backend,
   SpecificationParseError as BackendError
-} from '../packages/plugins/src/modules/agents/platform/src/graph-definition/parser.js';
+} from '../packages/agent-platform/src/graph-definition/parser.js';
 import {
   parseAgentSpec as frontend,
   normalizeAgentSpec,

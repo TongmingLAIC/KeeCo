@@ -1,0 +1,128 @@
+.keeco-message-markdown {
+  min-width: 0;
+  line-height: 1.625;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.keeco-message-markdown :where(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, hr, pre, figure) {
+  margin: 0;
+}
+
+.keeco-message-markdown > :not(:first-child) {
+  margin-block-start: var(--keeco-space-4);
+}
+
+.keeco-message-markdown blockquote > * + *,
+.keeco-message-markdown li > * + :where(p, pre, div, blockquote, figure) {
+  margin-block-start: var(--keeco-space-2);
+}
+
+.keeco-message-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: inherit;
+  font-size: inherit;
+  font-weight: var(--keeco-weight-strong);
+  line-height: 1.45;
+}
+
+.keeco-message-markdown :is(h1, h2) {
+  font-size: calc(1em + 2px);
+}
+
+.keeco-message-markdown strong,
+.keeco-message-markdown ol > li::marker {
+  font-weight: var(--keeco-weight-strong);
+}
+
+.keeco-message-markdown :is(ul, ol) {
+  padding-inline-start: 2em;
+}
+
+.keeco-message-markdown ul {
+  list-style-type: disc;
+}
+
+.keeco-message-markdown ol {
+  list-style-type: decimal;
+}
+
+.keeco-message-markdown ul ul {
+  list-style-type: circle;
+}
+
+.keeco-message-markdown .contains-task-list {
+  padding-inline-start: 0;
+}
+
+.keeco-message-markdown .task-list-item {
+  list-style-type: none;
+}
+
+.keeco-message-markdown blockquote {
+  padding-inline-start: var(--keeco-space-3);
+  border-inline-start: 2px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-message-markdown a {
+  color: var(--keeco-color-tag);
+  text-decoration: none;
+  text-underline-offset: 0.18em;
+}
+
+.keeco-message-markdown a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.keeco-message-markdown :not(pre) > code {
+  padding-inline: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.keeco-message-markdown :where(table),
+.keeco-message-table,
+.sess-surface-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--message-detail-size, calc(max(12px, 1em - 2px)));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.75;
+
+  :is(th, td) {
+    font-size: inherit;
+    padding: var(--keeco-space-2) 0.65em;
+    vertical-align: top;
+    text-align: start;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+
+  :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+
+  th {
+    min-width: 5.5em;
+    font-weight: var(--keeco-weight-strong);
+    text-wrap: balance;
+  }
+
+  thead th {
+    padding-block: var(--keeco-space-1);
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+
+  tbody tr + tr {
+    border-top: 1px solid color-mix(in srgb, var(--keeco-color-split) 55%, transparent);
+  }
+}

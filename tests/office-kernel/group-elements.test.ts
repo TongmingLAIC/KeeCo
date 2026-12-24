@@ -1,16 +1,12 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   openDocument,
   type OpenedDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import {
-  elementsByNs,
-  NS,
-  parseXml
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+} from '../../packages/office-kernel/src/document.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import { elementsByNs, NS, parseXml } from '../../packages/office-kernel/src/xml.js';
 import { testHost } from './host.js';
 
 function topShapes(opened: OpenedDocument) {

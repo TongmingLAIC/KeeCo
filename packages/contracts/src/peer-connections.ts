@@ -338,6 +338,7 @@ export interface PeerSessionDirectoryGroup {
   deviceId: string;
   pairingId: string;
   label: string;
+  platform?: 'desktop' | 'mobile' | 'web';
   canCreateSession?: boolean | undefined;
   createPairingId?: string | undefined;
   state: 'checking' | 'available' | 'unavailable' | 'blocked';

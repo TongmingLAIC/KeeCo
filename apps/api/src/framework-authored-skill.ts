@@ -1,7 +1,6 @@
+import { bundledSkillProvider } from './skill-providers.js';
 import { localizedAssetField } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
-import { OFFICE_SKILL_ACTOR, officeSkillDefinitions } from '@keeco/plugins/documents';
-import { MEETING_SKILL_ACTOR, meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import {
   exportCommunitySkill,
   SkillError,
@@ -9,8 +8,8 @@ import {
   type SkillArtifactAccess,
   type SkillManifest,
   type SkillService
-} from '@keeco/plugins/skills';
-import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+} from '@keeco/skills';
+import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { stringify } from 'yaml';
 import type { LocalActor } from './app-core.js';
 import { readHostBundle } from './builtin-bundles.js';
@@ -78,37 +77,34 @@ export async function authoredSkillSource(
   };
 }
 
-/** Office and meeting publish their instruction files through the native skill store. */
 export async function builtinSkillSource(
   services: {
     skills: SkillService;
     artifacts: SkillArtifactAccess;
-    ensure?(bundle: 'documents' | 'meeting'): Promise<void>;
+    ensure?(packageKey: string): Promise<void>;
   },
   owner: LocalActor,
   release: StandardRevision,
   key: string
 ) {
-  const bundle = release.packageKey === '@keeco/plugins/documents' ? 'documents' : 'meeting';
-  const expected = await readHostBundle(bundle);
-  const office = bundle === 'documents';
-  const definition = (office ? officeSkillDefinitions : meetingSkillDefinitions).find(
-    (skill) => skill.key === key
-  );
+  const source = bundledSkillProvider(release.packageKey)?.source;
+  if (!source) throw new IntegrationFailure('技能版本不可用。', 404);
+  const expected = await readHostBundle(source.bundle);
+  const definition = source.definitions.find((skill) => skill.key === key);
   if (
     !definition?.slug ||
     release.packageKey !== expected.supply.packageKey ||
     release.digest !== expected.supply.digest
   )
     throw new IntegrationFailure('技能版本不可用。', 404);
-  await services.ensure?.(bundle);
+  await services.ensure?.(release.packageKey);
   const skill = await services.skills.getSkill(owner.tenantId, { key }).catch((error) => {
     if (error instanceof SkillError && error.code === 'skill_not_found') return null;
     throw error;
   });
   if (
     !skill ||
-    skill.createdBy !== (office ? OFFICE_SKILL_ACTOR : MEETING_SKILL_ACTOR) ||
+    skill.createdBy !== source.actor ||
     skill.status !== 'active' ||
     !skill.latestRevisionId ||
     skill.latestRevisionStatus !== 'ready' ||

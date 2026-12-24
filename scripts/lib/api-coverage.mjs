@@ -35,7 +35,12 @@ import {
   relPath,
   walkFiles
 } from './ast-imports.mjs';
-import { collectApiRoutes } from './api-routes.mjs';
+import {
+  API_HOSTS,
+  collectApiRoutes,
+  loadApiSources,
+  reachableDeclarations
+} from './api-routes.mjs';
 
 export const LEDGER_VERSION = 1;
 export const LEDGER_STATUSES = [
@@ -923,16 +928,58 @@ export async function discoverNodeRoutes(root) {
     };
     visit(sf);
   }
-  // Shared route definitions mounted from apps/api are located where they are
-  // defined, after the literal registrations so those keep their locators.
-  const shared = await collectApiRoutes(root);
+  const sources = await loadApiSources(root);
+  const reached = reachableDeclarations(sources, Object.values(API_HOSTS));
+  for (const declaration of reached) {
+    if (!declaration.endsWith('/contributions/standard.lifecycle.ts#default')) continue;
+    const [file] = declaration.split('#');
+    const sf = sources.load(join(root, file));
+    function collect(node) {
+      if (
+        ts.isPropertyAssignment(node) &&
+        node.name.text === 'routes' &&
+        ts.isArrayLiteralExpression(node.initializer)
+      ) {
+        for (const entry of node.initializer.elements) {
+          if (!ts.isObjectLiteralExpression(entry)) continue;
+          const field = (name) =>
+            entry.properties.find(
+              (prop) => ts.isPropertyAssignment(prop) && prop.name.text === name
+            )?.initializer;
+          const path = field('path'),
+            method = field('method');
+          if (!path || !method || !ts.isStringLiteralLike(path) || !ts.isStringLiteralLike(method))
+            continue;
+          const normalized = normalizePath(path.text, []);
+          if (normalized)
+            routes.push({
+              file,
+              line: lineOf(sf, path),
+              method: method.text.toUpperCase(),
+              match: normalizeNodePath(normalized.match),
+              display: normalized.display,
+              websocket: false
+            });
+        }
+      }
+      ts.forEachChild(node, collect);
+    }
+    collect(sf);
+  }
+  // A source file can also contain unused registrations. Only credit a plugin
+  // route when its enclosing declaration is reachable from a live host.
+  const shared = await collectApiRoutes(root, { sources });
   for (const route of shared.routes) {
-    if (!route.definition || !route.file.startsWith(`${NODE_TREE}/`)) continue;
+    const registered =
+      route.file.startsWith('packages/plugins/src/modules/') &&
+      reached.has(route.file + '#' + route.topLevelDeclaration);
+    if (!registered && !(route.definition && route.file.startsWith(NODE_TREE + '/'))) continue;
+    const location = route.definition ?? route;
     const normalized = normalizePath(route.path, []);
     if (!normalized) continue;
     routes.push({
-      file: route.definition.file,
-      line: route.definition.line,
+      file: location.file,
+      line: location.line,
       method: route.method === '*' ? 'ALL' : route.method,
       match: normalizeNodePath(normalized.match),
       display: normalized.display,
@@ -972,7 +1019,10 @@ export async function discoverTestEvidence(root) {
 }
 
 /** Build a fresh ledger from discovery results (no manual annotations). */
-export function buildLedger({ frontend, node, evidenceIndex }) {
+export function buildLedger({ frontend, node, evidenceIndex, previous }) {
+  const previousEvidence = new Map(
+    (previous?.entries ?? []).map((entry) => [entry.key, entry.evidence])
+  );
   const entries = new Map();
 
   const addSite = (site) => {
@@ -1062,6 +1112,7 @@ export function buildLedger({ frontend, node, evidenceIndex }) {
     if (!best || rank(anchor) < rank(best)) anchorByMatch.set(anchor.match, anchor);
   }
   for (const entry of allEntries) {
+    entry.evidence = evidenceFor(entry, evidenceIndex, previousEvidence.get(entry.key));
     if (entry.protocol === 'http') {
       const routes =
         routeByMatch.get(entry.matchPath) ??
@@ -1084,7 +1135,7 @@ export function buildLedger({ frontend, node, evidenceIndex }) {
           addFlag(entry, 'ws-protocol');
           addFlag(entry, 'ws-from-node-route');
         }
-        if (!evidenceFor(entry, evidenceIndex).length) entry.gaps.push('no-test-locator-found');
+        if (!entry.evidence.length) entry.gaps.push('no-test-locator-found');
       } else if (routes.length) {
         entry.needsReview.push('node-method-mismatch');
         entry.gaps.push(
@@ -1096,10 +1147,9 @@ export function buildLedger({ frontend, node, evidenceIndex }) {
       if (anchor) {
         entry.node = { locator: `${anchor.file}:${anchor.line}`, route: anchor.display };
         entry.status = 'implemented-unverified';
-        if (!evidenceFor(entry, evidenceIndex).length) entry.gaps.push('no-test-locator-found');
+        if (!entry.evidence.length) entry.gaps.push('no-test-locator-found');
       }
     }
-    entry.evidence = evidenceFor(entry, evidenceIndex);
   }
 
   const frontendMatched = new Set(allEntries.map((entry) => `${entry.method} ${entry.matchPath}`));
@@ -1138,18 +1188,24 @@ function addFlag(entry, flag) {
   if (!entry.needsReview.includes(flag)) entry.needsReview.push(flag);
 }
 
-function evidenceFor(entry, evidenceIndex) {
-  const refs = [];
-  for (const [file, set] of evidenceIndex) {
-    for (const literal of set) {
-      if (paramAwareEqual(literal, entry.matchPath)) {
-        refs.push({ kind: 'test-locator', ref: file });
-        break;
-      }
-    }
-    if (refs.length >= 6) break;
+function evidenceFor(entry, evidenceIndex, previous = []) {
+  const refs = new Set();
+  function consider(file) {
+    if (
+      refs.size < 6 &&
+      [...(evidenceIndex.get(file) ?? [])].some((literal) =>
+        paramAwareEqual(literal, entry.matchPath)
+      )
+    )
+      refs.add(file);
   }
-  return refs;
+  // New test files must not evict still-valid evidence from the bounded list.
+  for (const item of previous) if (item.kind === 'test-locator') consider(item.ref);
+  for (const file of evidenceIndex.keys()) {
+    if (refs.size >= 6) break;
+    consider(file);
+  }
+  return [...refs].map((ref) => ({ kind: 'test-locator', ref }));
 }
 
 /** Summary counts; explicitly not an acceptance signal. */
@@ -1766,7 +1822,11 @@ export function mergeLedger({
     ledgerVersion: LEDGER_VERSION,
     updatedAt: new Date().toISOString(),
     source: {
-      frontendScan: [...FRONTEND_TREES, 'packages/plugins/src/modules/**/client'],
+      frontendScan: [
+        ...FRONTEND_TREES,
+        'packages/plugins/src/modules/**/client',
+        'packages/plugins/src/libraries/**/client'
+      ],
       nodeScan: NODE_TREE,
       testScan: TEST_TREE,
       legacyBackendSource: {

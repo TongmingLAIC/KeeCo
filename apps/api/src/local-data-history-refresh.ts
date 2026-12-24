@@ -3,8 +3,8 @@ import type {
   SessionHistoryRefresh,
   SessionMaintenanceSourceValidator
 } from '@keeco/execution-plane';
-import { ProjectFileRevisionChanged } from '@keeco/plugins/data/host/project-files';
-import type { ContextSection } from '@keeco/plugins/sessions';
+import { ProjectFileRevisionChanged } from '@keeco/plugins/composition/libraries/workspace/extraction';
+import type { ContextSection } from '@keeco/session';
 import { isDataSourceCandidate } from './local-data-model-sources.js';
 
 function mayReferenceProjectFile(section: ContextSection): boolean {

@@ -495,6 +495,115 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.getByText('失败 429')).toBeTruthy();
   });
 
+  it('opens the enterprise request summary with access to failures and detailed filters', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      userId: 'user-1',
+      userDisplayName: '张三',
+      callerType: 'tl_agent',
+      platformModel: 'model-demo',
+      status: 'failed',
+      statusCode: 429,
+      latencyMs: 500,
+      totalTokens: 1490,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    render(
+      <AntdApp>
+        <ManagementScopeContext.Provider value={{ tenantId: 'Tenant123456' }}>
+          <MemoryRouter initialEntries={['/tenant/traces?tid=Tenant123456']}>
+            <GatewayRequestTracesPage />
+          </MemoryRouter>
+        </ManagementScopeContext.Provider>
+      </AntdApp>
+    );
+    const list = getElement('.gateway-request-list');
+    expect(Array.from(list.querySelectorAll('thead th'), (cell) => cell.textContent)).toEqual([
+      '模型',
+      '用户',
+      '调用方',
+      'Token',
+      '状态'
+    ]);
+    expect(getElement('button[aria-label="查看失败详情 429"]').textContent).toBe('失败');
+    fireEvent.click(getRoleElement(list, 'button', '筛选与明细'));
+    expect(list.querySelector('thead')?.textContent).toContain('时间');
+    expect(screen.getByText('失败 429')).toBeTruthy();
+  });
+
+  it('names the failed terminal stage of a request chain in Chinese', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status: 'failed',
+      statusCode: 503,
+      latencyMs: 500,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    detailTrace.data = {
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      provider: 'sophnet',
+      status: 'failed',
+      statusCode: 503,
+      errorReason: 'provider_unavailable',
+      createdAt: '2026-07-17T12:00:00Z',
+      requestSnapshot: {},
+      responseSnapshot: {},
+      routeDecision: {},
+      spans: [],
+      stageEvents: [
+        { stage: 'request_received', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00Z' },
+        { stage: 'provider', status: 'error', latencyMs: 120, at: '2026-07-17T12:00:00.1Z' },
+        { stage: 'failed', status: 'error', latencyMs: 0, at: '2026-07-17T12:00:00.2Z' }
+      ]
+    };
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    fireEvent.click(getElement('button[aria-label="查看失败详情 503"]'));
+
+    const chain = getElement('.gateway-failure-steps');
+    expect(chain.textContent).toContain('请求失败');
+    expect(chain.textContent).not.toContain('failed');
+  });
+
+  it('does not present a truncated reply as a plain success', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status: 'truncated',
+      statusCode: 200,
+      latencyMs: 120,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    const status = getElement('.gateway-request-status');
+    expect(status.textContent).toContain('输出被截断');
+    expect(status.textContent).not.toContain('成功');
+  });
+
+  it.each([
+    ['refused', '请求被拒绝'],
+    ['cancelled', '已取消']
+  ])('labels the %s status in Chinese instead of its raw code', (status, label) => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status,
+      statusCode: 0,
+      latencyMs: 120,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    const cell = getElement('.gateway-request-status');
+    expect(cell.textContent).toContain(label);
+    expect(cell.textContent).not.toContain(status);
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
@@ -872,6 +981,36 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(routePanel?.textContent).toContain('provider_error');
     expect(document.querySelector('.protocol-route-flow__edge-path--verify-failed')).toBeTruthy();
     expect(document.querySelector('.protocol-route-flow__deny')).toBeTruthy();
+  });
+
+  it('names gateway stage events in the stage timeline instead of showing raw stage codes', () => {
+    const detail = {
+      requestId: '20260717120000stages123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'sophnet/gpt-5.5',
+      status: 'succeeded',
+      stage: 'completed',
+      statusCode: 200,
+      latencyMs: 80,
+      createdAt: '2026-07-17T12:00:00Z',
+      updatedAt: '2026-07-17T12:00:00Z',
+      spans: [],
+      stageEvents: [
+        { stage: 'request_received', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00Z' },
+        { stage: 'provider', status: 'ok', latencyMs: 72, at: '2026-07-17T12:00:00.008Z' },
+        { stage: 'completed', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00.08Z' }
+      ]
+    };
+    traces.push(detail);
+    detailTrace.data = detail;
+
+    renderTraceStudio('/tenant/traces/detail?tid=Tenant123456&request=20260717120000stages123456');
+
+    const timeline = screen.getByLabelText('请求阶段时间线');
+    expect(timeline.textContent).toContain('网关接收');
+    expect(timeline.textContent).toContain('供应商响应');
+    expect(timeline.textContent).toContain('请求结束');
+    expect(timeline.textContent).not.toMatch(/request_received|completed/);
   });
 
   it('uses an Ant Timeline when only legacy stage events are available', () => {

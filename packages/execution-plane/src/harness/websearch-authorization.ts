@@ -1,5 +1,5 @@
 import type { AuthorizationQuery } from '@keeco/identity';
-import type { WebSearchAuthorization } from '@keeco/plugins/websearch';
+import type { WebSearchAuthorization } from '@keeco/websearch';
 
 /**
  * The identity permission authority every websearch construction site shares.

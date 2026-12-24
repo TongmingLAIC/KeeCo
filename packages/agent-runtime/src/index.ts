@@ -9,7 +9,6 @@ export * from './domain/driver.js';
 export * from './domain/plan-progress.js';
 export * from './native-finalization.js';
 export * from './native-discovery.js';
-export * from './session-lookup.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
 export type { ModelInputTransition } from './model-input-recovery.js';

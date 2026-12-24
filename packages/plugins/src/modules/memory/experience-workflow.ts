@@ -38,14 +38,8 @@ function sourceId(keywords: string[] = []) {
   }
   return null;
 }
-export class ExperienceError extends Error {
-  constructor(
-    readonly code: string,
-    readonly status: number
-  ) {
-    super(code);
-  }
-}
+import { ExperienceError } from '../../libraries/memory-experience.js';
+export { ExperienceError };
 async function tableExists(call: LibraryCall) {
   const result = await call('db_list_tables', {});
   return z.array(z.string()).parse(result.tables).includes(table);

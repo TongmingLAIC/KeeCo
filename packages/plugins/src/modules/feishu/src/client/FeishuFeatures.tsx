@@ -56,7 +56,7 @@ export function FeishuFeatures({
       open={!!category}
       overlaySize="standard"
       footer={
-        mcp && onManageMcp ? (
+        mcp && onManageMcp && !toolsOnly ? (
           <Button
             type="primary"
             onClick={() => {
@@ -75,7 +75,9 @@ export function FeishuFeatures({
       {mcp && (
         <p>
           {copy(
-            '下方列出常用工具。连接个人飞书账号后，可在「管理 MCP 权限」中搜索更多工具、查看可用范围和补充授权。使用前会核对账号授权和可用工具。'
+            toolsOnly
+              ? '在「工具权限」中搜索操作、核对授权范围和补充授权。'
+              : '下方列出常用工具。连接个人飞书账号后，可在「管理 MCP 权限」中搜索更多工具、查看可用范围和补充授权。使用前会核对账号授权和可用工具。'
           )}
         </p>
       )}
@@ -86,7 +88,7 @@ export function FeishuFeatures({
     return tools ? (
       <>
         <Button type="link" inline aria-haspopup="dialog" onClick={() => setSelected(tools.title)}>
-          {copy(tools.title)}
+          {copy('常用工具说明')}
         </Button>
         {modal}
       </>

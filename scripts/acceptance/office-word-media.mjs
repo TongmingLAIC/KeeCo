@@ -6,9 +6,9 @@ import { Buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parseXml, walkElements } from '@keeco/office-kernel';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/dist/ooxml-package.js';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/dist/docx-format.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { parseXml, walkElements } = await pluginTool('office.kernel');
+const { OoxmlPackage, DocxFormatEngine } = await pluginTool('office.word');
 
 const evidence = resolve(
   process.env.KEECO_OFFICE_EVIDENCE || '.local/office-word-media-evidence-v10'

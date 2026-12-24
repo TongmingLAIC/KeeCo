@@ -4,8 +4,8 @@ import {
   InMemorySessionStore,
   InMemorySessionAdmission
 } from '@keeco/session';
-import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
-import { conversationEvent } from '../packages/plugins/src/modules/sessions/service/src/conversation-events.js';
+import { SessionService } from '../packages/session/src/service.js';
+import { conversationEvent } from '../packages/session/src/conversation-events.js';
 
 it.each([false, true])(
   'retains the delivery exception for the host without leaking it or changing recovery (sink throws: %s)',

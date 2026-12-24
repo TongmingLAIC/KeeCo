@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  MOBILE_ATTACHMENT_CHUNK_BYTES,
+  MOBILE_ATTACHMENT_MAX_BYTES,
+  mobileAttachmentPayloads
+} from './mobile-attachments.js';
+import { utf8ByteLength } from './utf8.js';
 import { pluginComponentBindingSchema } from './plugin-definition.js';
 
 const phone = z
@@ -470,6 +476,7 @@ export const mobileFailureCode = z.enum([
   'communication_signals_paused',
   'file_export_failed',
   'file_export_incomplete',
+  'file_original_unavailable',
   'file_unavailable_or_too_large',
   'media_unavailable_or_too_large',
   'folder_unavailable',
@@ -2129,6 +2136,50 @@ export const mobileDeviceTarget = z.strictObject({
   installationId: z.string().uuid()
 });
 export type MobileDeviceTarget = z.infer<typeof mobileDeviceTarget>;
+const previewChunk = mobileAttachmentPayloads['attachment.append'].shape;
+const fileDigest = z.string().regex(/^[0-9a-f]{64}$/);
+export const mobileDeviceFileRequest = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('read') }),
+  z.strictObject({ mode: z.literal('open') }),
+  z.strictObject({
+    mode: z.literal('replace'),
+    expectedDigest: fileDigest,
+    text: z
+      .string()
+      .max(MOBILE_ATTACHMENT_CHUNK_BYTES)
+      .refine(
+        (text) =>
+          !text.includes('\0') &&
+          !/[\ud800-\udfff]/u.test(text) &&
+          utf8ByteLength(text) <= MOBILE_ATTACHMENT_CHUNK_BYTES
+      )
+  })
+]);
+export type MobileDeviceFileRequest = z.infer<typeof mobileDeviceFileRequest>;
+export const mobileDeviceImagePreview = mobileAttachmentPayloads['attachment.begin'].extend({
+  mediaType: z.enum([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/heic',
+    'image/heif'
+  ]),
+  offset: previewChunk.offset,
+  nextOffset: previewChunk.offset,
+  data: previewChunk.data,
+  done: z.boolean()
+});
+export const mobileDeviceFileChunk = mobileDeviceImagePreview.extend({
+  mediaType: mobileAttachmentPayloads['attachment.begin'].shape.mediaType.regex(
+    /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/iu
+  ),
+  sizeBytes: z.number().int().min(0).max(MOBILE_ATTACHMENT_MAX_BYTES),
+  data: z.union([previewChunk.data, z.literal('')]),
+  digest: fileDigest,
+  writable: z.boolean(),
+  canOpen: z.boolean()
+});
 export const mobileDevicePayloads = {
   'device.describe': z.strictObject({}),
   'device.start': z
@@ -2137,9 +2188,18 @@ export const mobileDevicePayloads = {
         Object.keys(mobileDeviceActions) as [MobileDeviceAction, ...MobileDeviceAction[]]
       ),
       input: z.record(z.string(), z.unknown()),
+      importCopy: z.literal(true).optional(),
+      preview: z.literal(true).optional(),
+      file: mobileDeviceFileRequest.optional(),
       target: mobileDeviceTarget.optional()
     })
     .superRefine((value, ctx) => {
+      if (value.importCopy && value.action !== 'file.pick')
+        ctx.addIssue({ code: 'custom', message: 'Invalid file import', path: ['importCopy'] });
+      if (value.preview && value.action !== 'photo.fetch' && value.action !== 'folder.fetch')
+        ctx.addIssue({ code: 'custom', message: 'Invalid image preview', path: ['preview'] });
+      if (value.file && (value.action !== 'folder.fetch' || value.preview))
+        ctx.addIssue({ code: 'custom', message: 'Invalid device file request', path: ['file'] });
       if (
         (
           [
@@ -2173,12 +2233,15 @@ export const mobileDevicePayloads = {
       if (!mobileDeviceActions[value.action].safeParse(value.input).success)
         ctx.addIssue({ code: 'custom', message: 'Invalid device action' });
     }),
-  'device.poll': z.strictObject({ id: z.string().uuid() }),
+  'device.poll': z.strictObject({ id: z.string().uuid(), offset: previewChunk.offset.optional() }),
   'device.cancel': z.strictObject({ id: z.string().uuid() })
 };
 export type MobileDeviceOperation = keyof typeof mobileDevicePayloads;
 export type MobileDeviceResult = {
   status: 'pending' | 'cancelled' | 'completed' | 'opened' | 'failed';
+  preview?: z.infer<typeof mobileDeviceImagePreview>;
+  file?: z.infer<typeof mobileDeviceFileChunk>;
+  digest?: string;
   code?: string;
   attachmentId?: string;
   attachmentIds?: string[];
@@ -2366,3 +2429,20 @@ export const mobileDeviceLabels: Record<MobileDeviceAction, string> = {
   'phone.dial': '打开拨号',
   'browser.open': '打开网页'
 };
+
+type Reading<K extends keyof typeof mobileDeviceValues> = ReturnType<
+  (typeof mobileDeviceValues)[K]['parse']
+>;
+export interface MobileReceiptFacts {
+  hasReading?: boolean;
+  sourceCount?: number;
+  sourcesTruncated?: boolean;
+  feedback?: Reading<'settings.set'>;
+  playback?: Reading<'media.control'>;
+  captureEnforced?: Reading<'devicePolicy.capture'>['captureEnforced'];
+  actualScale?: number;
+  tagWrite?: Reading<'nfcTag.write'>;
+  wifiSave?: Reading<'wifiSetup.save'>['outcome'];
+  wifiTarget?: Reading<'wifiSetup.save'>['target'];
+  wifiJoin?: Reading<'wifiNetwork.join'>['result'];
+}

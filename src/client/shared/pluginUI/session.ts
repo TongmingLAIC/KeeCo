@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { SessionComposerContribution } from './composer';
 import type { SessionWorkspaceContribution } from './workspace';
-import type { ConversationDefinition } from '@keeco/session/conversation';
+import type { ConversationDefinition } from '@keeco/interaction-view/conversation';
 
 export interface SessionUIAction {
   key: string;
@@ -30,6 +30,7 @@ export interface SessionUIContribution {
   backgroundRunIds?: readonly string[];
   composer?: SessionComposerContribution;
   workspace?: readonly SessionWorkspaceContribution[];
+  panels?: { header?: ReactNode; footer?: ReactNode; changes?: ReactNode };
   overlay?: ReactNode;
 }
 
@@ -70,6 +71,9 @@ export function composeSessionUI(contributions: readonly SessionUIContribution[]
         : []
     ),
     workspace: current.flatMap((entry) => entry.workspace ?? []),
+    panels: current.flatMap((entry) =>
+      entry.panels ? [{ id: scopedKey(entry.key, 'panels'), ...entry.panels }] : []
+    ),
     overlays: current.flatMap((entry) =>
       entry.overlay ? [{ key: entry.key, node: entry.overlay }] : []
     )

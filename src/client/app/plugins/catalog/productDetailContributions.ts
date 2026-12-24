@@ -1,11 +1,16 @@
+import { discoverContributions } from '@keeco/shared/pluginUI/discovery';
 import type {
   ProductDisplayContribution,
   ProductDisplayProvider
 } from '@keeco/shared/pluginUI/catalogDetail';
-import { dataProductDetail } from '@keeco/plugins/data/client/productDetail';
-import { whiteboardProductDetail } from '@keeco/plugins/whiteboard/client/productDetail';
 
-const providers: ProductDisplayProvider[] = [dataProductDetail, whiteboardProductDetail];
+const providers = discoverContributions<ProductDisplayProvider>(
+  'catalog.productDisplay',
+  import.meta.glob(
+    '../../../../../packages/plugins/src/modules/**/client/contributions/catalog.productDisplay.ts',
+    { eager: true, import: 'default' }
+  )
+);
 export function catalogProductDisplay(
   product: Parameters<ProductDisplayProvider>[0]
 ): ProductDisplayContribution {

@@ -1,3 +1,4 @@
+import { companionEntries } from './profiles/contributions.js';
 import { FiberState, type Context, type Fiber } from '@keeco/cordis';
 import { releasePluginDirectoryMetadata, type CordisInventoryEntry } from '@keeco/contracts';
 import { shippedBundleIcon, type HostBundle } from './host-bundle.js';
@@ -23,19 +24,14 @@ const coordinate = (id: string, name: string) => JSON.stringify([id, name]);
 
 // These independently mounted host entries belong under an application in the catalog.
 // Keep their Loader identities and observed states for diagnostics and saved detail links.
-const companionRoots = new Map([
-  ...(['github', 'gitee'] as const).map(
-    (name) =>
-      [
-        coordinate('keeco-connector-' + name, '@keeco/plugins/connections/' + name),
-        hostBundles[name].entries[0]!
-      ] as const
-  ),
-  [
-    coordinate('keeco-feishu-calendar-containers', '@keeco/plugins/feishu/calendar-containers'),
-    hostBundles.feishu.entries[0]!
-  ] as const
-]);
+const companionRoots = new Map<string, { id: string; name: string }>();
+for (const { id, name, owner } of companionEntries) {
+  const root =
+    Object.hasOwn(hostBundles, owner) && hostBundles[owner as keyof typeof hostBundles].entries[0];
+  const key = coordinate(id, name);
+  if (!root || companionRoots.has(key)) throw new Error('Invalid companion entry: ' + id);
+  companionRoots.set(key, root);
+}
 
 // A desktop can list a mobile-only entry without installing the mobile bundle.
 const shippedEntries = new Map(

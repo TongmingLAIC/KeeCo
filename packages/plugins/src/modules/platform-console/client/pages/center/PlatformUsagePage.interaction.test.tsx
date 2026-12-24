@@ -19,11 +19,14 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
   usePlatformUsage: () => usage.current
 }));
 
-vi.mock('@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend', () => ({
-  EnterpriseUsageTrend: ({ data }: { data: Array<{ detail?: string }> }) => (
-    <div aria-label="trend chart">{data.map((point) => point.detail).join(' | ')}</div>
-  )
-}));
+vi.mock(
+  '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend',
+  () => ({
+    EnterpriseUsageTrend: ({ data }: { data: Array<{ detail?: string }> }) => (
+      <div aria-label="trend chart">{data.map((point) => point.detail).join(' | ')}</div>
+    )
+  })
+);
 
 vi.mock('html-to-image', () => ({
   toPng: vi.fn(async () => 'data:image/png;base64,AAAA')

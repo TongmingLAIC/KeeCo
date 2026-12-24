@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetCellPosition } from './officeSheetWindow';
 
@@ -368,6 +369,8 @@ export function sheetFormatPatch(
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const key of SHEET_FORMAT_FIELDS) {
+    // A command can only draw a full box, so a partly ruled cell passes on no border.
+    if (key === 'border' && source.borderEdges) continue;
     const value = source[key];
     if (value !== undefined && value !== '' && value !== 'transparent')
       Object.assign(patch, { [key]: value });
@@ -1138,6 +1141,74 @@ export function sheetFillPatternImage(
     default:
       return undefined;
   }
+}
+
+const BORDER_WIDTHS: Record<string, number> = {
+  thin: 1,
+  medium: 2,
+  thick: 3,
+  double: 3,
+  dashed: 1,
+  dotted: 1
+};
+const borderRule = (style: string, ink: string) =>
+  `${BORDER_WIDTHS[style]}px ${['double', 'dashed', 'dotted'].includes(style) ? style : 'solid'} ${ink}`;
+
+/** The rules a cell stores, each on its own side in its own colour. */
+export function sheetCellBorder(
+  format: XlsxCellFormat | undefined,
+  ink = 'currentColor'
+): CSSProperties {
+  if (!format?.border || !BORDER_WIDTHS[format.border]) return {};
+  if (!format.borderEdges) return { border: borderRule(format.border, ink) };
+  const { top, right, bottom, left } = format.borderEdges;
+  const edge = (value?: string) => {
+    if (!value) return undefined;
+    const [style, color = ink] = value.split(' ');
+    return borderRule(style!, color);
+  };
+  return {
+    ...(top && { borderTop: edge(top) }),
+    ...(right && { borderRight: edge(right) }),
+    ...(bottom && { borderBottom: edge(bottom) }),
+    ...(left && { borderLeft: edge(left) })
+  };
+}
+
+/** The same rules for the editable grid. Solid ones are inset shadows, which leave cell sizes
+ * unchanged and share the property with the ring around the active cell. */
+export function sheetGridBorder(
+  format: XlsxCellFormat,
+  active: boolean,
+  paint: (color: string) => string | undefined
+): CSSProperties {
+  if (!format.border || !BORDER_WIDTHS[format.border]) return {};
+  const edges =
+    format.borderEdges ??
+    ({
+      top: format.border,
+      right: format.border,
+      bottom: format.border,
+      left: format.border
+    } satisfies XlsxCellFormat['borderEdges']);
+  const style: CSSProperties = {};
+  const shadows = active ? ['var(--office-active-cell-ring)'] : [];
+  for (const [side, value] of Object.entries(edges)) {
+    const [rule, color] = value.split(' ');
+    const ink = (color && paint(color)) || 'currentColor';
+    const width = BORDER_WIDTHS[rule!]!;
+    if (rule === 'dashed' || rule === 'dotted')
+      Object.assign(style, {
+        [`border${side[0]!.toUpperCase()}${side.slice(1)}`]: borderRule(rule, ink)
+      });
+    else {
+      const x = side === 'left' ? width : side === 'right' ? -width : 0;
+      const y = side === 'top' ? width : side === 'bottom' ? -width : 0;
+      shadows.push(`inset ${x}px ${y}px 0 0 ${ink}`);
+    }
+  }
+  if (shadows.length) style.boxShadow = shadows.join(', ');
+  return style;
 }
 
 /**

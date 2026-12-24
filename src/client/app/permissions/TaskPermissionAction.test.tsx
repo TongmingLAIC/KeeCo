@@ -1,7 +1,7 @@
 import { ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render as renderBase, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { TaskPermissionAction } from './TaskPermissionAction';
+import { TaskPermissionAction } from '../../../../packages/plugins/src/modules/permission-control/client/TaskPermissionAction';
 const render = (ui: React.ReactNode) =>
   renderBase(ui, {
     wrapper: ({ children }) => (

@@ -30,9 +30,11 @@ it('reviews a changed owner source without tools and delivers into the home Sess
     const tool = (pattern: RegExp) =>
       body.tools?.find((entry: { function: { name: string } }) => pattern.test(entry.function.name))
         ?.function.name as string | undefined;
-    // Only this turn's tool results count; the Session history carries earlier runs'.
+    // Only this turn's tool results count; the Session history carries earlier runs', and the
+    // runtime context refreshed after them is not a turn.
     const turnStart = body.messages.findLastIndex(
-      (message: { role: string }) => message.role === 'user'
+      (message: { role: string; content: unknown }) =>
+        message.role === 'user' && !String(message.content).startsWith('Current runtime context.')
     );
     const results = body.messages
       .slice(turnStart + 1)

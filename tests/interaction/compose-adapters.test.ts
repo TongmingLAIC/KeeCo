@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
+import { defineNativeToolDefinitions } from '@keeco/execution-plane';
 import { publicWebLookup, searchToolCatalog } from '@keeco/plugins/sessions';
 import { websearchTools } from '@keeco/plugins/websearch';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
@@ -374,6 +375,29 @@ describe('ActiveBrowserResources', () => {
 });
 
 describe('browserNativeToolSpecs', () => {
+  it('only overlaps isolated lookups after model completion and retains their effect classification', () => {
+    const tools = defineNativeToolDefinitions({
+      specs: browserNativeToolSpecs(),
+      runFor: async () => runRecord({ principal: principalOf('user-9') }),
+      invoke: async () => ({})
+    });
+    const lookup = { url: 'https://example.org/', temporary: true };
+    const parallel = tools.filter((tool) => tool.isConcurrencySafe?.(lookup));
+    expect(parallel.map((tool) => tool.name)).toEqual(['browser.open']);
+    const open = parallel[0]!;
+    expect(open.sideEffect).toBe('external-unknown');
+    expect(open.streamingRead).toBeUndefined();
+    for (const args of [
+      { url: lookup.url },
+      { ...lookup, temporary: 'true' },
+      { ...lookup, attachRef: 'host' },
+      { ...lookup, providerId: 'remote' },
+      { ...lookup, url: 'http://localhost/' },
+      { ...lookup, url: 'https://user:password@example.org/' }
+    ])
+      expect(open.isConcurrencySafe?.(args)).toBe(false);
+  });
+
   it('discovers a public news source alongside tools that search local data', () => {
     const catalog = [
       ...['session.search', 'project.search', 'data.search'].map((id) => ({

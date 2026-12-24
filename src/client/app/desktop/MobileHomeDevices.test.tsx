@@ -3,16 +3,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MobileHomeDevices } from './MobileHomeDevices';
 import { LoadFailureScope } from '@keeco/components/basic/LoadFailure';
-import { RemoteSessionNavigation } from '../session/RemoteSessionNavigation';
-import type { RemoteSessionGroup } from '../session/useRemoteSessionGroups';
+import { ApiError } from '@keeco/shared/api/errors';
+import { sessionPeers, type RemoteSessionGroup } from '../plugins/sessionPeers';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 const state = vi.hoisted(() => ({
   compact: true,
+  native: false,
+  localOwner: true,
   query: vi.fn(),
   available: true,
   enabled: true,
   isLoading: false,
   isError: false,
+  error: null as ApiError | null,
   refetchDirectory: vi.fn(),
   refetch: vi.fn(),
   refreshDevice: vi.fn(),
@@ -21,11 +24,17 @@ const state = vi.hoisted(() => ({
     groups: [] as RemoteSessionGroup[]
   }
 }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { kind: state.localOwner ? 'local-owner' : 'account' } })
+}));
+vi.mock('../../shared/api/mobileNativeTransport', () => ({
+  hasMobileNativeCarrier: () => state.native
+}));
 vi.mock('../../shared/hooks/useMobileForm', () => ({
   useMobileForm: () => state.compact
 }));
-vi.mock('../session/useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: (...args: unknown[]) => {
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: (...args: unknown[]) => {
     state.query(...args);
     return state;
   }
@@ -35,13 +44,17 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   state.compact = true;
+  state.native = false;
+  state.localOwner = true;
+  state.available = true;
   state.data.groups = [];
   state.isError = false;
+  state.error = null;
   vi.clearAllMocks();
 });
 const show = (
   selected = '',
-  variant: 'home' | 'header' | 'sidebar' | 'footer' = 'home',
+  variant: 'home' | 'header' | 'sidebar' | 'footer' | 'rail' = 'home',
   localLabel?: string
 ) => {
   const select = vi.fn();
@@ -100,23 +113,98 @@ it('distinguishes reachable devices from the complete shared session count', () 
   expect(select).toHaveBeenCalledWith('a');
 });
 
-it('opens a non-modal picker from the wide sidebar and returns focus on Escape', () => {
+it('opens the rail picker on hover without taking focus and returns focus on Escape', async () => {
   state.compact = false;
-  const select = show('', 'sidebar');
-  const trigger = screen.getByRole('button', { name: '本机' });
+  const select = show('', 'rail');
+  const trigger = screen.getByRole('button', { name: /设备.*本机.*在线/ });
+  expect(trigger.querySelector('[data-presence="online"] .lucide-monitor')).toBeTruthy();
   expect(state.query).toHaveBeenLastCalledWith(0, '', true);
-  fireEvent.click(trigger);
+  fireEvent.mouseEnter(trigger);
+  const dialog = await screen.findByRole('dialog', { name: '设备' });
+  expect(dialog.contains(document.activeElement)).toBe(false);
   expect(state.query).toHaveBeenLastCalledWith(0, '', false);
-  const dialog = screen.getByRole('dialog', { name: '设备' });
   expect(dialog.getAttribute('aria-modal')).toBe('false');
   expect(within(dialog).getByRole('link', { name: '连接设备' }).getAttribute('href')).toBe(
     '/profile/devices?connect=1'
   );
-  fireEvent.keyDown(within(dialog).getByRole('button', { name: '本机' }), { key: 'Escape' });
+  fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: /本机/ }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(document.activeElement).toBe(trigger);
   expect(select).not.toHaveBeenCalled();
 });
+it('shows the browser and device management when the web host has no peer directory', () => {
+  state.compact = false;
+  state.localOwner = false;
+  state.available = false;
+  show('', 'rail');
+  const trigger = screen.getByRole('button', { name: /当前浏览器.*在线/ });
+  expect(trigger.querySelector('.lucide-globe')).toBeTruthy();
+  fireEvent.click(trigger);
+  expect(screen.getByRole('link', { name: '设备管理' }).getAttribute('href')).toBe(
+    '/profile/devices'
+  );
+  expect(screen.queryByText('连接设备')).toBeNull();
+});
+it('keeps local status and the plugin setup link without a redundant connection alert', () => {
+  state.compact = false;
+  state.native = true;
+  state.isError = true;
+  state.error = new ApiError(503, '连接服务不可用', { error: { code: 'plugin_unavailable' } });
+  show('', 'rail', '手机');
+  const trigger = screen.getByRole('button', { name: /手机.*在线/ });
+  expect(trigger.querySelector('.lucide-smartphone')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  vi.stubGlobal('navigator', { onLine: false });
+  fireEvent(window, new Event('offline'));
+  expect(trigger.getAttribute('aria-label')).toContain('离线');
+  expect(trigger.querySelector('[data-presence="offline"]')).toBeTruthy();
+  fireEvent.click(trigger);
+  expect(screen.getByRole('link', { name: '启用织星' }).getAttribute('href')).toContain(
+    'connections=devices'
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+});
+it('offers retry in the rail picker for a temporary directory outage', () => {
+  state.compact = false;
+  state.isError = true;
+  state.error = new ApiError(503, '连接服务不可用', {
+    error: { code: 'peer_service_unavailable' }
+  });
+  show('', 'rail');
+  fireEvent.click(screen.getByRole('button', { name: /设备.*本机/ }));
+  expect(screen.getByRole('alert').textContent).toContain('设备列表读取失败');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(state.refetchDirectory).toHaveBeenCalledOnce();
+});
+it.each([
+  ['available', false, 'online'],
+  ['available', true, 'unknown'],
+  ['unavailable', false, 'offline'],
+  ['blocked', false, 'unknown'],
+  ['checking', false, 'unknown']
+] as const)(
+  'shows the selected web host presence for %s (stale=%s)',
+  (status, refreshFailed, presence) => {
+    state.compact = false;
+    state.data.groups = [
+      {
+        deviceId: 'remote',
+        pairingId: '',
+        label: '企业站点',
+        platform: 'web',
+        state: status,
+        refreshFailed,
+        sessions: []
+      }
+    ];
+    show('remote', 'rail');
+    const trigger = screen.getByRole('button', { name: /企业站点/ });
+    expect(trigger.querySelector(`[data-presence="${presence}"] .lucide-globe`)).toBeTruthy();
+  }
+);
 it.each([true, false])(
   'switches from an unavailable device back to local (compact=%s)',
   (compact) => {
@@ -156,7 +244,7 @@ it('moves a remote directory failure into the open sidebar picker with one retry
     <MemoryRouter>
       <LoadFailureScope>
         <MobileHomeDevices selected="remote" variant="sidebar" />
-        <RemoteSessionNavigation deviceId="remote" refresh={0} showDirectoryError={false} />
+        <sessionPeers.Navigation deviceId="remote" refresh={0} showDirectoryError={false} />
       </LoadFailureScope>
     </MemoryRouter>
   );
@@ -247,19 +335,69 @@ it('opens the authoritative remote session and keeps the selected device in the 
       <MobileDeviceSessions deviceId="computer" />
     </MemoryRouter>
   );
-  const folder = screen.getByRole('button', { name: '项目演示' });
-  expect(folder.getAttribute('aria-expanded')).toBe('true');
-  fireEvent.click(folder);
-  expect(folder.getAttribute('aria-expanded')).toBe('false');
-  expect(within(folder).getByRole('img', { name: '进行中' })).toBeTruthy();
-  expect(screen.queryByRole('link', { name: /电脑上的会话/ })).toBeNull();
-  fireEvent.click(folder);
-  const active = screen.getByRole('link', { name: /电脑上的会话\s*只读/ });
-  expect(within(active).getByRole('img', { name: '进行中' })).toBeTruthy();
+  const home = within(screen.getByRole('region', { name: '最近会话' }));
+  expect(screen.queryByRole('button', { name: '多选' })).toBeNull();
+  expect(screen.getByRole('link', { name: '项目' }).getAttribute('href')).toBe(
+    '/?homeDevice=computer&homeView=projects'
+  );
+  for (const name of ['文件', '知识', '能力中心']) {
+    const shortcut = screen.getByRole('link', { name });
+    expect(shortcut.getAttribute('aria-disabled')).toBe('true');
+    expect(shortcut.hasAttribute('href')).toBe(false);
+  }
+  for (const name of ['新会话', '新建项目']) {
+    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+  }
+  const active = home.getByRole('link', { name: /电脑上的会话/ });
+  expect(within(active).getByText('进行中')).toBeTruthy();
+  expect(within(active).getByText('只读')).toBeTruthy();
+  expect(within(active).getByText('项目演示')).toBeTruthy();
   expect(active.getAttribute('href')).toBe(
     '/session/session?device=computer&pairing=pair&grant=grant'
   );
   expect(screen.getByRole('link', { name: '空闲会话' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '搜索 KeeCo' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索会话' }), {
+    target: { value: '空闲' }
+  });
+  expect(screen.queryByText('电脑上的会话')).toBeNull();
+  expect(screen.getByRole('link', { name: '空闲会话' }).getAttribute('href')).toBe(
+    '/session/idle?device=computer&pairing=pair&grant=write-grant'
+  );
+});
+
+it('filters waiting sessions on the selected computer and preserves their individual grants', () => {
+  state.data.groups = [
+    {
+      deviceId: 'mac',
+      pairingId: 'default',
+      label: '电脑',
+      state: 'available',
+      sessions: [
+        {
+          id: 'task',
+          title: '等审批',
+          grantId: 'once',
+          pairingId: 'shared',
+          actions: ['read'],
+          liveRun: { status: 'waiting' }
+        },
+        { id: 'other', title: '已完成', grantId: 'other', actions: ['read'] }
+      ]
+    }
+  ];
+  render(
+    <MemoryRouter initialEntries={['/?homeDevice=mac']}>
+      <MobileDeviceSessions deviceId="mac" />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /等你确认/ }));
+  expect(screen.queryByText('已完成')).toBeNull();
+  expect(screen.getByRole('link', { name: /等审批/ }).getAttribute('href')).toBe(
+    '/session/task?device=mac&pairing=shared&grant=once'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(screen.getByText('已完成')).toBeTruthy();
 });
 it('does not fall back to local conversations when a selected device disappears', () => {
   render(
@@ -459,7 +597,7 @@ it('keeps peer task runs dated and linked to their own sessions, with project as
     }
   ];
   render(
-    <MemoryRouter initialEntries={['/?homeDevice=work']}>
+    <MemoryRouter initialEntries={['/?homeDevice=work&homeView=grouped']}>
       <MobileDeviceSessions deviceId="work" />
     </MemoryRouter>
   );

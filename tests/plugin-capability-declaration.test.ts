@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { Context, type Plugin } from '@keeco/cordis';
+import { ConnectorRegistry, type ConnectionsHost } from '@keeco/connections';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
   assetLocalization,
@@ -10,6 +11,7 @@ import {
   pluginDeclarationDisplay,
   UnsupportedManifestPluginDeclaration,
   releasePluginDeclaration,
+  type DeclaredProvider,
   type PluginDeclaration
 } from '@keeco/contracts';
 import { HarnessBootstrap } from '@keeco/execution-plane';
@@ -35,7 +37,7 @@ import {
   InMemoryPluginPlatformStore,
   StandardPluginService
 } from '@keeco/plugin-platform';
-import { HostBundleOwner, openComposition, selectBundleOwner } from '@keeco/plugins/composition';
+import { HostBundleOwner, openComposition } from '@keeco/plugins/composition';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 import { linkeeMemInstallRevision, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 
@@ -85,12 +87,13 @@ function supply(
   plugin: unknown,
   implementation = entry,
   version = '1.0.0',
-  files: { path: string; content: Uint8Array }[] = []
+  files: { path: string; content: Uint8Array }[] = [],
+  packageName = key
 ) {
   return toBundlePackageSupply([
     ...Object.entries({
       'package.json': JSON.stringify({
-        name: key,
+        name: packageName,
         version,
         type: 'module',
         exports: './index.js',
@@ -100,7 +103,7 @@ function supply(
       }),
       'cordis.patch.yml': JSON.stringify([
         { keeco: plugin },
-        { insert: [{ id: 'kit', name: key }] }
+        { insert: [{ id: 'kit', name: packageName }] }
       ]),
       'index.js': implementation
     }).map(([path, content]) => ({ path, content: Buffer.from(content) })),
@@ -637,13 +640,26 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
       const implementation =
         condition === 'unknown-binding'
           ? boundEntry.replace('text.count', 'host.other')
-          : condition === 'bind' || condition === 'portable-protected'
+          : condition === 'portable-protected'
             ? boundEntry
-            : entry;
+                .replace("['tools']", "['tools', 'pluginCapabilities']")
+                .replace(
+                  '({text}) => text.length',
+                  "async ({text}) => (await child.pluginCapabilities.resolve('application', 'optional.preview')) ? 0 : text.length"
+                )
+            : condition === 'bind'
+              ? boundEntry
+              : entry;
       const pack = supply(
         {
           ...declaration,
-          ...(condition === 'portable-protected' ? { specVersion: '1.1' } : {}),
+          ...(condition === 'portable-protected'
+            ? {
+                requires: [
+                  { kind: 'application', id: 'optional.preview', version: '^1.0.0', optional: true }
+                ]
+              }
+            : {}),
           capabilities
         },
         implementation
@@ -686,7 +702,8 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
               connections: () => undefined,
               principalOf: async () => null,
               isShipped: () => source === 'shipped'
-            })
+            }),
+            { context, platform: () => service }
           )
         ],
         service: () => service,
@@ -698,7 +715,8 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
         }
       });
       const builtin: HostBundleOwner = new HostBundleOwner({
-        bundles: [{ supply: pack, entries, platforms: [] }],
+        bundles: source === 'shipped' ? [{ supply: pack, entries, platforms: [] }] : [],
+        runtime: external,
         composition,
         platform: 'web',
         service: () => service
@@ -709,7 +727,7 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
           artifacts,
           authority: { authorize: async () => true },
           owners: {
-            'bundle-host': source === 'shipped' ? selectBundleOwner(builtin, external) : external
+            'bundle-host': builtin
           }
         }
       );
@@ -1079,6 +1097,7 @@ it('imports every shipped public capability with the same owning insert as the s
   const hostOnlyEntries = new Map([
     ['permission-control', 'keeco-permission-control'],
     ['monitor', 'keeco-monitor-panel'],
+    ['templates', 'keeco-templates'],
     ['system-one', 'keeco-system-one']
   ]);
   const { glob, readFile, readdir } = await import('node:fs/promises');
@@ -1324,4 +1343,156 @@ it('retains an unchanged grant on upgrade and requires consent for new or widene
   expect(
     (await service.capabilityAccess(scope, second.id, operation.id, widened.digest)).allowed
   ).toBe(false);
+});
+
+it('renews a connection reference only for fresh calls after the same installation restarts', async () => {
+  const provider = {
+    id: 'documents',
+    title: 'Documents',
+    appTypes: ['personal'],
+    clientTypes: ['public'],
+    authMethods: ['oauth-pkce'],
+    scopes: {},
+    endpoints: { origins: ['https://example.test'] }
+  } satisfies DeclaredProvider;
+  const permissions = [
+    {
+      resourceType: 'document',
+      action: 'read',
+      connection: provider.id,
+      target: { input: '/text' },
+      request: { origin: provider.endpoints.origins[0], method: 'GET', path: '/{target.id}' }
+    }
+  ];
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    authority: { authorize: async () => true },
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    owners: {
+      'bundle-host': {
+        acquire: async ({ acquisitionKey }) => ({ acquisitionKey, resourceId: newEntityId() }),
+        release: async () => {}
+      }
+    }
+  });
+  const install = async (pack: ReturnType<typeof supply>) => {
+    const revision = await service.importPackage(scope, pack, newEntityId());
+    await service.setCodeApproval(scope, revision.packageId, revision.digest, true);
+    const row = await service.install(scope, {
+      packageId: revision.packageId,
+      idempotencyKey: newEntityId()
+    });
+    return service.enable(scope, row.id, row.controlVersion);
+  };
+  const pack = supply({
+    ...declaration,
+    connections: [provider],
+    capabilities: [
+      { ...operation, kind: 'connector', connector: 'documents', operation: 'read', permissions }
+    ]
+  });
+  const source = await install(pack);
+  const reader = supply(
+    {
+      ...declaration,
+      connections: [{ id: provider.id, providerRef: key + '#documents@1.0.0' }],
+      capabilities: [{ ...operation, permissions }]
+    },
+    entry,
+    '1.0.0',
+    [],
+    '@test/reader'
+  );
+  const consumer = await install(reader);
+  const connectionId = newEntityId();
+  await service.capabilityAccess(scope, consumer.id, operation.id, reader.digest, {
+    capability: operation.id,
+    digest: reader.digest,
+    allowed: true,
+    choices: [{ connectionId, resourceId: 'file' }]
+  });
+  const registry = new ConnectorRegistry();
+  const register = () => registry.provider({ ...provider, hooks: {}, redirectPolicy: 'manual' });
+  let withdraw = register();
+  const connections = {
+    auth: {},
+    registry,
+    connector: registry.connector.bind(registry),
+    invocation: {
+      prepare: async () => ({ kind: 'ready', selection: { kind: 'local', connectionId } }),
+      invoke: async () => ({ output: 'ok' })
+    }
+  } as unknown as ConnectionsHost;
+  const resource = await service.authorizeComponent(
+    scope,
+    consumer.id,
+    'host',
+    consumer.controlVersion,
+    reader.digest
+  );
+  const owner = { tenantId: scope.tenantId, userId: scope.subjectId };
+  const access = declaredBundleAccess(resource, {
+    connections: () => connections,
+    isShipped: () => true,
+    platform: () => service,
+    principalOf: async (runId) => ({
+      kind: 'agent-run',
+      runId,
+      delegationId: newEntityId(),
+      scope: owner,
+      initiator: {
+        kind: 'service',
+        serviceAccountId: newEntityId(),
+        scope: owner,
+        proof: { kind: 'service', credentialId: newEntityId() }
+      }
+    })
+  })!;
+  const ctx = new Context();
+  const call = () => {
+    const signal = new AbortController().signal;
+    const args = { text: 'file' };
+    const invocation = {
+      runId: newEntityId(),
+      callId: newEntityId(),
+      attemptId: newEntityId(),
+      generation: 1,
+      principal: { ...scope, workspaceId: 'default', source: 'http-session' }
+    } as InvocationContext;
+    return access.authorize({ name: operation.id, arguments: args, signal } as ToolExecution, {
+      invocation,
+      signal,
+      installationId: consumer.id,
+      publicationId: reader.digest,
+      operation: { name: operation.id, argumentsJson: JSON.stringify(args) }
+    });
+  };
+  try {
+    await access.activate(ctx);
+    const previous = await call();
+    await expect(previous(0)).resolves.toBe('ok');
+    const stopped = await service.disable(scope, source.id, source.controlVersion);
+    withdraw();
+    await expect(call()).rejects.toThrow();
+    const active = await service.enable(scope, stopped.id, stopped.controlVersion);
+    withdraw = registry.provider({
+      ...provider,
+      endpoints: { origins: ['https://other.test'] },
+      hooks: {},
+      redirectPolicy: 'manual'
+    });
+    await expect(call()).rejects.toThrow('plugin_provider_changed');
+    withdraw();
+    withdraw = register();
+    await expect((await call())(0)).resolves.toBe('ok');
+    await expect(previous(0)).rejects.toThrow();
+    withdraw();
+    withdraw = register();
+    await expect(call()).rejects.toThrow('plugin_provider_changed');
+    await service.revoke(scope, active.id, active.controlVersion, 'replace');
+    await install(pack);
+    await expect(call()).rejects.toThrow('plugin_provider_changed');
+  } finally {
+    withdraw();
+    await ctx.fiber.dispose();
+  }
 });

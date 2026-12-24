@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { IconButton } from '../../basic';
+import { ContentState, IconButton } from '../../basic';
+import { useMobilePageChrome } from '../../mobile/MobileShell';
 import { ChevronLeft, Undo2 } from 'lucide-react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
@@ -60,6 +61,10 @@ export function useMarketDetailBack(onBack: (() => void) | undefined, label?: st
   return { label: title, onBack: goBack };
 }
 
+function DetailBackButton({ label, onBack }: { label: string; onBack: () => void }) {
+  return <IconButton label={label} icon={<ChevronLeft size={20} aria-hidden />} onClick={onBack} />;
+}
+
 export function MarketDetailBack({
   onBack,
   label,
@@ -70,15 +75,31 @@ export function MarketDetailBack({
   /** `heading` sits beside the detail title, like the template document back control. */
   placement?: 'toolbar' | 'heading';
 }) {
-  const { label: title, onBack: goBack } = useMarketDetailBack(onBack, label);
-  if (placement === 'heading')
-    return (
-      <IconButton label={title} icon={<ChevronLeft size={20} aria-hidden />} onClick={goBack} />
-    );
+  const back = useMarketDetailBack(onBack, label);
+  if (placement === 'heading') return <DetailBackButton {...back} />;
   return (
     <WindowToolbar className="market-detail-navigation" aria-label={interfaceCopy('详情导航')}>
-      <IconButton label={title} icon={<Undo2 size={17} aria-hidden />} onClick={goBack} />
+      <IconButton label={back.label} icon={<Undo2 size={17} aria-hidden />} onClick={back.onBack} />
     </WindowToolbar>
+  );
+}
+
+export function MarketDetailLoading({
+  onBack,
+  label,
+  title
+}: {
+  onBack: () => void;
+  label: string;
+  title: string;
+}) {
+  const back = useMarketDetailBack(onBack, label);
+  const { hoisted, chrome } = useMobilePageChrome({ back });
+  return (
+    <div className="market-detail-loading">
+      {hoisted ? chrome : <DetailBackButton {...back} />}
+      <ContentState layout="fill" busy title={title} />
+    </div>
   );
 }
 

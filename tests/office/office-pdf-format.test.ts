@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { FORMATS } from '../../packages/plugins/src/modules/office/service/src/formats.js';
-import { PdfFormatEngine } from '../../packages/plugins/src/modules/office/service/src/pdf-format.js';
-import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
+import { FORMATS } from '../../packages/office/src/formats.js';
+import { PdfFormatEngine } from '../../packages/office/src/pdf-format.js';
+import { ComputeHost } from '../../packages/office/src/worker-host.js';
 import { documentDigest, InMemoryDocumentStore } from '../../packages/document/src/index.js';
-import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { OfficeService } from '../../packages/office/src/service.js';
 import {
   PDFDocument,
   PDFName,
@@ -22,7 +22,7 @@ import {
   reviewScopeValid,
   scopesAuthorize,
   type ReviewScope
-} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+} from '../../packages/office/src/review-scope.js';
 
 function pdfFixture(pageCount = 1, lastPageExtra = ''): Uint8Array {
   const fontId = pageCount * 2 + 3;

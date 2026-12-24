@@ -1,8 +1,12 @@
 import { isMeetingContextSection } from '@keeco/plugins/meeting';
 import { hostPluginAuthority, hostPluginBinding, setHostPluginEnabled } from './host-plugin.js';
 import { localMeetingAudio } from '../../apps/api/src/local-meeting-audio.js';
-import { localWhiteboardMaterial } from '../../apps/api/src/local-whiteboard-material.js';
-import { localWhiteboardAuthority } from '../../apps/api/src/local-whiteboard-authority.js';
+import { localWhiteboardMaterial } from '../../packages/plugins/src/modules/whiteboard/host/material.js';
+import {
+  localMaterialPublication,
+  localMaterialAccess
+} from '../../apps/api/src/local-material-access.js';
+import { localWhiteboardAuthority } from '../../packages/plugins/src/modules/whiteboard/host/authority.js';
 import { localMeetingAuthority } from '../../apps/api/src/local-meeting-authority.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
@@ -674,14 +678,18 @@ export async function filesNativeModelFixture(
         domain: 'whiteboard'
       })
     );
-    const boardAuthority = localWhiteboardMaterial({
-      db,
-      meta: artifactMeta,
-      artifacts: new ArtifactService(
+    const currentOwner = () => host.owners.current();
+    const { guard: boardGuard } = localWhiteboardMaterial({
+      ...localMaterialPublication(
+        'whiteboard',
+        db,
+        new ArtifactService(
+          artifactMeta,
+          new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir)
+        ),
         artifactMeta,
-        new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir)
+        currentOwner
       ),
-      owner: () => host.owners.current(),
       service: () => host.runtime.context.whiteboard,
       application: localWhiteboardAuthority({
         plugin: () => hostPluginAuthority(host, 'whiteboard'),
@@ -692,6 +700,12 @@ export async function filesNativeModelFixture(
           await db.query('SELECT 1');
         }
       })
+    });
+    const boardAuthority = localMaterialAccess({
+      db,
+      meta: artifactMeta,
+      owner: currentOwner,
+      guards: new Map([['whiteboard', boardGuard]])
     });
     const validate = createLocalFileModelInputValidator({
       metadataMany: localFileMetadataBatch({

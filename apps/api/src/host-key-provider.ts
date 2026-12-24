@@ -1,4 +1,6 @@
+import { desktopOriginalChunkBytes, type DesktopOriginalFile } from '@keeco/contracts/desktop-host';
 import {
+  desktopOriginalFileSchema,
   systemCalendarRequest,
   systemCalendarReply,
   type SystemCalendarRequest,
@@ -563,6 +565,82 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     this.monotonicNow = options.now ?? (() => performance.now());
     this.wallNow = options.wallNow ?? (() => Date.now());
     this.readNetworkFingerprint = options.networkFingerprint ?? currentNetworkFingerprint;
+  }
+
+  async resolveOriginalFile(token: string) {
+    if (!/^fsel_[a-f0-9]{32}$/.test(token)) return null;
+    const response = await this.transport.request('file.resolve', { token }, this.timeoutMs);
+    const resolved = desktopOriginalFileSchema.safeParse(response);
+    return resolved.success && !(resolved.data.pending && resolved.data.scopedGrant)
+      ? resolved.data
+      : null;
+  }
+
+  async confirmOriginalFile(token: string) {
+    if (!/^fsel_[a-f0-9]{32}$/.test(token)) return null;
+    const transport = this.options.projectTransport?.() ?? this.transport;
+    try {
+      const response = await transport.request('file.confirmOriginal', { token }, 180_000);
+      const confirmed = desktopOriginalFileSchema.safeParse(response);
+      return confirmed.success && !confirmed.data.pending ? confirmed.data : null;
+    } finally {
+      if (transport !== this.transport) await transport.close();
+    }
+  }
+
+  async refreshOriginalFile(file: DesktopOriginalFile) {
+    if (
+      file.pending ||
+      !file.scopedGrant ||
+      Buffer.byteLength(JSON.stringify(file)) > MAX_CONTROL_LINE_BYTES - 256
+    )
+      return null;
+    const response = await this.transport.request('file.refreshOriginal', { file }, this.timeoutMs);
+    const refreshed = desktopOriginalFileSchema.safeParse(response);
+    if (!refreshed.success) return null;
+    const current = refreshed.data;
+    return !current.pending &&
+      current.scopedGrant &&
+      current.path === file.path &&
+      current.name === file.name &&
+      current.parent &&
+      (!file.parent ||
+        (current.parent.dev === file.parent.dev && current.parent.ino === file.parent.ino))
+      ? current
+      : null;
+  }
+
+  async readOriginalChunk(file: DesktopOriginalFile, offset: number): Promise<Uint8Array> {
+    const size = Number(file.original.size);
+    if (
+      file.pending ||
+      !file.scopedGrant ||
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(size) ||
+      offset < 0 ||
+      offset >= size ||
+      Buffer.byteLength(JSON.stringify(file)) > MAX_CONTROL_LINE_BYTES - 256
+    )
+      throw new HostKeyError('host_control_protocol_error', 'Invalid original file request.');
+    const response = await this.transport.request(
+      'file.readOriginalChunk',
+      { file, offset },
+      this.timeoutMs
+    );
+    const length = Math.min(desktopOriginalChunkBytes, size - offset);
+    if (
+      response &&
+      typeof response === 'object' &&
+      'offset' in response &&
+      response.offset === offset &&
+      'data' in response &&
+      typeof response.data === 'string' &&
+      response.data.length === Math.ceil(length / 3) * 4
+    ) {
+      const bytes = Buffer.from(response.data, 'base64');
+      if (bytes.length === length && bytes.toString('base64') === response.data) return bytes;
+    }
+    throw new HostKeyError('host_control_protocol_error', 'Invalid original file data.');
   }
 
   async openManagedDocument(parts: string[], reveal: boolean): Promise<'opened' | 'revealed'> {

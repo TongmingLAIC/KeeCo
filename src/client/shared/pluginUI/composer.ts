@@ -54,3 +54,31 @@ export interface AgentInputComposerModelSource extends SessionModelParameters {
   baseUrl?: string;
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
 }
+
+export interface AgentInputComposerCommand {
+  id: string;
+  command?: string;
+  searchText?: string;
+  name: string;
+  description: string;
+  disabled?: boolean;
+  pending?: boolean;
+  pendingName?: string;
+  selected?: boolean;
+  icon?: LucideIcon;
+  packageIcon?: string;
+  /** Local UI action: execute without admitting a human message. */
+  onExecute?: () => void;
+  /** Session commands are admitted only at the start of a human message. */
+  placement?: 'leading';
+}
+
+export interface AgentInputComposerPluginOption {
+  id: string;
+  name: string;
+  description: string;
+  searchText?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  onSelect(): void;
+}

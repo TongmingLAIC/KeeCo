@@ -1,5 +1,5 @@
 import type { CallCorrelationRecord, RunLedgerPort } from '@keeco/harness';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
   readNativeFinalization,
@@ -9,7 +9,7 @@ import {
   type SessionModelDelta
 } from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
-import { creatorModelReceipt } from '@keeco/plugins/authoring';
+import { creatorModelReceipt } from '@keeco/plugins/composition/libraries/authoring/creator-receipt';
 
 /**
  * A model dispatch owns its reply. Run settlement never replaces it with

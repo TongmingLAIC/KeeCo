@@ -236,6 +236,7 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
       : {}),
     ...(spec.publicActions ? { publicActions } : {}),
     ...(spec.operationGroups ? { capabilityGroups } : {}),
+    ...(spec.requires ? { requires: spec.requires } : {}),
     ...(spec.platforms ? { platforms: spec.platforms } : {}),
     capabilities
   };

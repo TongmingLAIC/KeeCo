@@ -6,7 +6,7 @@ import {
   WorkflowDebugService,
   WorkflowAuthorizationModeController,
   type AgentPlatformStore
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { type WorkflowRouteOptions } from './workflows.js';
 import type { ProductDomains } from './shared-domains.js';
 

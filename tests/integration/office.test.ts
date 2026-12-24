@@ -8,13 +8,13 @@ import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqlDocumentStore, type DocumentStore, type DocumentActor } from '@keeco/document';
-import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { OfficeService } from '../../packages/office/src/service.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
-} from '../../packages/plugins/src/modules/office/service/src/service.js';
-import type { ReviewScope } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
-import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
+} from '../../packages/office/src/service.js';
+import type { ReviewScope } from '../../packages/office/src/review-scope.js';
+import { ComputeHost } from '../../packages/office/src/worker-host.js';
 import { dropTestSchema, migrateTestSchema } from '../helpers/bounded-test-database.js';
 
 /**

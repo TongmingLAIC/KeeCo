@@ -1,4 +1,4 @@
-import { remoteCallSchema } from '@keeco/plugins/browser';
+import { remoteCallSchema } from '@keeco/browser-use';
 import type { OwnedAttachmentPort } from '@keeco/interaction-runtime';
 /**
  * Remote node args/results broker (WP10 remote-provider slice) — the HTTP

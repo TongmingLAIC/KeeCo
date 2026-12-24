@@ -1,19 +1,16 @@
+import type { ToolCapability } from '@keeco/agent-runtime';
 import { assetLocalization } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import type { SessionPluginSelection, PluginDocumentationFile } from '@keeco/contracts';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
 import type { PluginInstallationRecord, PluginPlatformStore } from '@keeco/plugin-platform';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
-import {
-  TEXT_CONTENT_DIGEST,
-  TEXT_PACKAGE_DIGEST,
-  TEXT_PACKAGE_NAME,
-  TEXT_PACKAGE_VERSION
-} from './first-party-text-package.js';
+import { pureOperationFor } from './native-pure-operations.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { moduleCatalog } from '@keeco/plugins/composition/catalog-metadata';
 
 export interface CordisPluginDocument {
+  at?: boolean;
   /** Owning protocol adapter for this product projection. */
   catalogKind?: 'mcp';
   /** Internal package identity already represented by this native product. Not public metadata. */
@@ -68,6 +65,10 @@ export interface CordisPluginDocument {
   sessionExecution?:
     | {
         selection: SessionPluginSelection;
+        operationDisplays?: ReadonlyMap<
+          string,
+          Pick<NonNullable<ToolCapability['display']>, 'operation' | 'summary' | 'i18n'>
+        >;
         version?: string;
         defaultForSession?: boolean;
         browserStartUrl?: string;
@@ -196,19 +197,12 @@ export async function cordisPluginCatalog(options: {
         declarations.length === 1 && declaredByRoot
           ? pkg.packageKey
           : `${pkg.packageKey}.${entry.id}`;
-      const firstPartyText =
-        pkg.sourceNamespace === 'keeco' &&
-        pkg.packageKey === 'text-tools' &&
-        pkg.digest === TEXT_PACKAGE_DIGEST &&
-        pkg.contentDigest === TEXT_CONTENT_DIGEST &&
-        pkg.version === TEXT_PACKAGE_VERSION &&
-        entry.name === TEXT_PACKAGE_NAME;
+      const match = pureOperationFor(pkg);
+      const adapter = match?.packageName === entry.name ? match : undefined;
       const product = assetLocalization(pkg.manifest['product'] ?? pkg.manifest);
-      // The first-party text tools package carries no manifest; its name lives in the platform's.
-      const textTools =
-        entry.name === TEXT_PACKAGE_NAME ? moduleCatalog.get('text-tools') : undefined;
+      const metadata = adapter ? moduleCatalog.get(adapter.packageKey) : undefined;
       const native: CordisPluginDocument = {
-        ...(firstPartyText ? { documentationFiles: bundledPluginDocumentation('text-tools') } : {}),
+        ...(adapter ? { documentationFiles: bundledPluginDocumentation(adapter.packageKey) } : {}),
         native: {
           installationId: installation.id,
           packageId: pkg.id,
@@ -220,7 +214,7 @@ export async function cordisPluginCatalog(options: {
           singleRoot: declaredByRoot && declarations.length === 1,
           trusted: pkg.trust === 'trusted',
           textConfiguration:
-            firstPartyText && entry.id === 'keeco-text-tools' && declarations.length === 1,
+            !!adapter?.configuration && entry.id === adapter.entryId && declarations.length === 1,
           entryId: entry.id
         },
         schemaVersion: 'keeco.plugin.display/v4',
@@ -228,15 +222,15 @@ export async function cordisPluginCatalog(options: {
           ...product,
           sourceNamespace: pkg.sourceNamespace,
           packageKey,
-          name: product.name ?? textTools?.name ?? entry.name,
-          summary: product.summary ?? textTools?.summary ?? '',
-          documentation: firstPartyText
-            ? bundledPluginDocumentation('text-tools')[0]!.content
+          name: product.name ?? metadata?.name ?? entry.name,
+          summary: product.summary ?? metadata?.summary ?? '',
+          documentation: adapter
+            ? bundledPluginDocumentation(adapter.packageKey)[0]!.content
             : typeof pkg.manifest['documentation'] === 'string'
               ? pkg.manifest['documentation'].slice(0, 128 * 1024)
               : '发布者尚未提供用途、配置、依赖和权限说明。',
-          publisher: firstPartyText ? 'KeeCo' : pkg.sourceNamespace,
-          publisherOrigin: firstPartyText ? 'first-party' : 'third-party',
+          publisher: adapter ? 'KeeCo' : pkg.sourceNamespace,
+          publisherOrigin: adapter ? 'first-party' : 'third-party',
           distributionSource: enterpriseProvided ? 'enterprise' : 'community',
           delivery: 'builtin-static',
           sceneTags: ['Cordis', '原生插件'],

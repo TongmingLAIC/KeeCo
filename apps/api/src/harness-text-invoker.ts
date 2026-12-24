@@ -5,13 +5,7 @@ import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { Pool } from 'pg';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
-import {
-  TEXT_CONTENT_DIGEST,
-  TEXT_PACKAGE_DIGEST,
-  TEXT_PACKAGE_VERSION,
-  TEXT_TOOL_NAME
-} from './first-party-text-package.js';
-
+import { pureOperationFor, pureOperations } from './native-pure-operations.js';
 /** Exact compiled pure operation only. Mutating plugins keep their governed
  * Run/Call/provider path; no new effects ledger or arbitrary HTTP dispatch. */
 export function createHarnessTextToolInvoker(options: {
@@ -22,6 +16,7 @@ export function createHarnessTextToolInvoker(options: {
 }): PluginToolInvoker {
   return {
     async invokePluginTool(invocation) {
+      const adapter = pureOperations.find((entry) => entry.operation === invocation.toolName);
       const installation = await options.lifecycle.store.findInstallation(
         invocation.tenantId,
         invocation.installationId
@@ -30,30 +25,18 @@ export function createHarnessTextToolInvoker(options: {
         !installation ||
         installation.revokedAt ||
         installation.scopeKind !== 'tenant' ||
-        invocation.toolName !== TEXT_TOOL_NAME
+        !adapter
       )
         throw new PluginToolFailure(404, 'plugin_tool_not_found');
       if (!(await options.authorize(invocation.tenantId, invocation.actorUserId)))
         throw new PluginToolFailure(403, 'plugin_unauthorized');
-      if (
-        Object.keys(invocation.input).length !== 1 ||
-        typeof invocation.input['text'] !== 'string' ||
-        invocation.input['text'].length > 100000
-      )
-        throw new PluginToolFailure(422, 'plugin_tool_execution_failed');
+      const args = adapter.arguments(invocation.input);
+      if (!args) throw new PluginToolFailure(422, 'plugin_tool_execution_failed');
       const pkg = await options.lifecycle.store.findPackage(
         invocation.tenantId,
         installation.packageId
       );
-      if (
-        !pkg ||
-        pkg.sourceNamespace !== 'keeco' ||
-        pkg.packageKey !== 'text-tools' ||
-        pkg.version !== TEXT_PACKAGE_VERSION ||
-        pkg.digest !== TEXT_PACKAGE_DIGEST ||
-        pkg.contentDigest !== TEXT_CONTENT_DIGEST ||
-        pkg.trust !== 'trusted'
-      )
+      if (!pkg || pureOperationFor(pkg) !== adapter || pkg.trust !== 'trusted')
         throw new PluginToolFailure(404, 'plugin_tool_not_found');
       if (installation.desiredState !== 'enabled')
         throw new PluginToolFailure(409, 'plugin_runtime_not_active');
@@ -88,7 +71,8 @@ export function createHarnessTextToolInvoker(options: {
       try {
         // The acquired immutable generation and its live scoped registry own execution.
         const tools = generation.internalContext().get('tools') as ToolRuntime;
-        if (!tools.get(TEXT_TOOL_NAME)) throw new PluginToolFailure(404, 'plugin_tool_not_found');
+        if (!tools.get(adapter.operation))
+          throw new PluginToolFailure(404, 'plugin_tool_not_found');
         const result = await executeAdmittedNativeTool(
           tools,
           {
@@ -98,8 +82,8 @@ export function createHarnessTextToolInvoker(options: {
           },
           {
             callId: ToolCallId(`human-read:${randomUUID()}`),
-            name: TEXT_TOOL_NAME,
-            arguments: invocation.input,
+            name: adapter.operation,
+            arguments: args,
             signal: lease.cancellation.signal
           }
         );

@@ -5,25 +5,25 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { openSqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
+import { openSqliteDelegationInboxStore } from '../packages/session/src/delegation-inbox-store.js';
 import {
   openSqliteDelegationOutboxStore,
   type SqlDelegationOutboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+} from '../packages/session/src/delegation-outbox-store.js';
 import {
   DELEGATION_READ_LIMIT_CAP,
   type CreateDelegationInput
-} from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
-import type { SessionTenantScope } from '../packages/plugins/src/modules/sessions/service/src/ports.js';
+} from '../packages/session/src/delegation.js';
+import type { SessionTenantScope } from '../packages/session/src/ports.js';
 import {
   listDelegationReadViews,
   type DelegationReadView
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-read-view.js';
+} from '../packages/session/src/delegation-read-view.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 import { localSessionDelegations } from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 import type { SqlSessionDelegationStore } from '@keeco/session';

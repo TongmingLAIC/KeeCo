@@ -38,6 +38,7 @@ import {
   officeSheetTabs,
   sheetCellTextAlign,
   sheetColumnName,
+  sheetCellBorder,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -948,20 +949,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
       verticalAlign:
         format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : 'bottom',
       // An explicit cell border overrides the generic grid line.
-      border:
-        format.border === 'thin'
-          ? '1px solid currentColor'
-          : format.border === 'medium'
-            ? '2px solid currentColor'
-            : format.border === 'thick'
-              ? '3px solid currentColor'
-              : format.border === 'double'
-                ? '3px double currentColor'
-                : format.border === 'dashed'
-                  ? '1px dashed currentColor'
-                  : format.border === 'dotted'
-                    ? '1px dotted currentColor'
-                    : undefined
+      ...sheetCellBorder(format)
     };
   };
   // sheetView@showRowColHeaders=false drops the row/column headers from the

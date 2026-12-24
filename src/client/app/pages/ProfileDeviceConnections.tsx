@@ -1,80 +1,18 @@
-import { LocalPeerConnections } from '@keeco/plugins/connections/client/LocalPeerConnections';
-import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Building2, ChevronRight, MonitorSmartphone } from 'lucide-react';
-import { useAuth } from '@keeco/shared/auth';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import type { ComponentType } from 'react';
+import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
+import { catalogAccountConnectionHref } from '../plugins/catalog/managementContributions';
 import './ProfileConnectionsSection.css';
-import { isLocalOwner } from '@keeco/shared/auth/subject';
 
-function ConnectionShortcut({
-  section,
-  label,
-  icon
-}: {
-  section: 'devices' | 'enterprise';
-  label: string;
-  icon: ReactNode;
-}) {
-  return (
-    <Link className="native-link-shortcut" to={starmapConnectionHref(section)}>
-      <span className="native-link-icon" aria-hidden>
-        {icon}
-      </span>
-      <strong>{label}</strong>
-      <ChevronRight size={17} aria-hidden />
-    </Link>
-  );
-}
+const sections = contributionEntries<ComponentType<{ href: typeof catalogAccountConnectionHref }>>(
+  'profile.devices',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/profile.devices.ts',
+    { eager: true, import: 'default' }
+  )
+);
 
-/** Account settings open the owning plugin, without a second pairing flow. */
 export default function ProfileDeviceConnections() {
-  const { user } = useAuth();
-  const [params, setParams] = useSearchParams();
-  const location = useLocation();
-  const [connectOnOpen] = useState(() => params.get('connect') === '1');
-  const [detailOnOpen] = useState(() => params.get('peer'));
-  useEffect(() => {
-    if (!params.has('connect') && !params.has('peer')) return;
-    const next = new URLSearchParams(params);
-    next.delete('connect');
-    next.delete('peer');
-    if (next.get('view') === 'topology') next.delete('view');
-    setParams(next, { replace: true, state: location.state });
-  }, [params, setParams, location.state]);
-  return (
-    <section
-      className="connection-sources profile-device-connections"
-      aria-label={copy('设备连接')}
-    >
-      {isLocalOwner(user) ? (
-        <LocalPeerConnections
-          connectOnOpen={connectOnOpen}
-          detailOnOpen={detailOnOpen}
-          showCurrentDevice
-          unavailableAction={
-            <ConnectionShortcut
-              section="devices"
-              label={copy('启用织星')}
-              icon={<MonitorSmartphone size={20} />}
-            />
-          }
-        />
-      ) : (
-        <ConnectionShortcut
-          section="devices"
-          label={copy('管理设备连接')}
-          icon={<MonitorSmartphone size={20} />}
-        />
-      )}
-      {isLocalOwner(user) && (
-        <ConnectionShortcut
-          section="enterprise"
-          label={copy('管理企业连接')}
-          icon={<Building2 size={20} />}
-        />
-      )}
-    </section>
-  );
+  return sections.map(({ owner, value: Section }) => (
+    <Section key={owner} href={catalogAccountConnectionHref} />
+  ));
 }

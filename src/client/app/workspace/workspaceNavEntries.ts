@@ -1,22 +1,18 @@
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
+import type { WorkspaceRail } from '@keeco/shared/pluginUI/routes';
+import { workspaceApplications } from '../plugins/workspaceApplications';
+import { uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { materialArea } from './materialSections';
 
-/**
- * Shared workspace navigation config (phone bottom navigation design,
- * 2026-10-23): the desktop rail and the phone bottom bar consume the SAME
- * entries — grouping and display aliases live here, routes and permissions
- * stay with the application catalog and the pages themselves.
- */
-export interface WorkspaceNavEntry {
+export interface WorkspaceNavEntry extends WorkspaceRail {
   key: string;
   label: string;
   title: string;
   href: string;
-  icon: NavigationIconName;
   matches: (path: string, search: string) => boolean;
 }
 
@@ -26,6 +22,8 @@ const homeMatches = (path: string, search: string) =>
 
 export const workspaceHomeEntry: WorkspaceNavEntry = {
   key: 'home',
+  order: 0,
+  mobileIcon: 'home',
   get label() {
     return interfaceCopy('主页');
   },
@@ -37,29 +35,11 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
   matches: homeMatches
 };
 
-export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
+const coreEntries: WorkspaceNavEntry[] = [
   workspaceHomeEntry,
   {
-    key: 'kee',
-    label: applicationCatalog.kee.name,
-    title: applicationCatalog.kee.name,
-    href: applicationCatalog.kee.href,
-    icon: 'agents',
-    matches: (path) => path === applicationCatalog.kee.href
-  },
-  {
-    key: 'projects',
-    get label() {
-      return interfaceCopy('项目');
-    },
-    get title() {
-      return interfaceCopy('项目');
-    },
-    href: '/projects',
-    icon: 'projects',
-    matches: (path: string) => path === '/projects'
-  },
-  {
+    order: 30,
+    mobileIcon: 'folder',
     key: 'files',
     get label() {
       return applicationCatalog.files.name;
@@ -73,6 +53,8 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   },
   {
     key: 'knowledge',
+    order: 40,
+    mobileIcon: 'knowledge',
     get label() {
       return applicationCatalog.knowledge.name;
     },
@@ -85,6 +67,8 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   },
   {
     key: 'capabilities',
+    order: 50,
+    mobileIcon: 'agent',
     get label() {
       return interfaceCopy('能力');
     },
@@ -95,20 +79,37 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     icon: 'capabilities',
     matches: (path: string) =>
       /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
-  },
-  {
-    key: 'automation',
-    get label() {
-      return interfaceCopy('自动化');
-    },
-    get title() {
-      return interfaceCopy('自动化任务');
-    },
-    href: '/automations',
-    icon: 'automation',
-    matches: (path: string) => path.startsWith('/automations')
   }
 ];
+
+const links = workspaceApplications.flatMap<WorkspaceNavEntry>(({ id, identity, rail, matches }) =>
+  rail
+    ? [
+        {
+          ...rail,
+          key: id,
+          href: identity.href,
+          matches,
+          get label() {
+            return rail.label ? interfaceCopy(rail.label) : identity.name;
+          },
+          get title() {
+            return identity.name;
+          }
+        }
+      ]
+    : []
+);
+export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
+  ...uniqueEntries(
+    'route.application.rail',
+    [...coreEntries, ...links].map((entry) => [entry.key, entry] as const)
+  ).values()
+].sort((a, b) => a.order - b.order);
+
+export function availableWorkspaceNavEntries() {
+  return workspaceNavEntries.filter(({ requires }) => !requires || hostCapability(requires));
+}
 
 export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [];
 

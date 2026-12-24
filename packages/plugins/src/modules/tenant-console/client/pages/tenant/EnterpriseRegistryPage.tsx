@@ -23,7 +23,7 @@ import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { rebaseAdminHref, tenantRoute } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
 

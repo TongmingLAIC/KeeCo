@@ -11,7 +11,6 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { WorkflowAuthoringService, openSqliteAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   baseNode,
   definition,
@@ -22,6 +21,9 @@ import {
 } from '../../tests/helpers/graph-driver-fixtures.ts';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { checkWorkflowPluginUi } from './workflow-plugin-ui-check.mjs';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { WorkflowAuthoringService, openSqliteAgentPlatformStore } =
+  await pluginTool('workflow.authoring');
 const evidence = resolve(process.argv[2] ?? '.local/workflow-catalog');
 await mkdir(evidence, { recursive: true });
 // Keep shutdown supervision outside the host event loop: a synchronous disposer
@@ -199,7 +201,7 @@ try {
     import { App } from 'antd';
     import '/components/basic/reset.css';
     import '/admin/styles.css';
-    import '@keeco/plugins/console-ui/client/styles.css';
+    import '@keeco/plugins/libraries/console/client/styles.css';
     import { setupI18n } from '/shared/i18n.ts';
     import Page from '/@fs/${resolve('packages/plugins/src/modules/tenant-console/client/pages/tenant/agents/AgentObservabilityPage.tsx')}';
     await setupI18n('zh-CN');

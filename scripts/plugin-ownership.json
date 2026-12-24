@@ -27,9 +27,7 @@
     "apps/api/src/local-data-source-consumption.ts": "packages/plugins/src/modules/data/host/source-consumption.ts",
     "apps/api/src/local-data-source-evidence.ts": "packages/plugins/src/modules/data/host/source-evidence.ts",
     "apps/api/src/local-linkeemem.ts": "packages/plugins/src/modules/memory/host/local-client.ts",
-    "apps/api/src/office-scenario-skills.ts": "packages/plugins/src/modules/office/scenario-skills.ts",
     "apps/api/src/plugin-upload.ts": "packages/plugins/src/composition/plugin-upload.ts",
-    "apps/api/src/skill-library-content.ts": "packages/plugins/src/modules/skills/library-content.ts",
     "apps/api/src/whiteboard-render.ts": "packages/plugins/src/modules/whiteboard/host/render.ts",
     "packages/execution-plane/src/office-history-tools.ts": "packages/plugins/src/modules/office/host/history-tools.ts",
     "packages/execution-plane/src/office-preference-history.ts": "packages/plugins/src/modules/office/host/preference-history.ts"

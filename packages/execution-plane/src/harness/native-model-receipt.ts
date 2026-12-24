@@ -1,5 +1,6 @@
 import type { DispatchReceipt } from '@keeco/harness';
-import type { FinishReason, StreamChunk, TokenUsage } from '@keeco/harness/runtime/types';
+import { MAX_OUTPUT_RECOVERIES } from '@keeco/contracts/language-protocol';
+import type { FinishReason, Message, StreamChunk, TokenUsage } from '@keeco/harness/runtime/types';
 
 type ReceiptUsage = NonNullable<DispatchReceipt['usage']>;
 
@@ -26,9 +27,40 @@ export function runtimeUsageToReceipt(usage: TokenUsage): ReceiptUsage {
   };
 }
 
+/** Request boundaries of the cut-off replies that lead up to `messageId`, newest first. */
+export function outputContinuationSeqs(
+  messages: readonly { id?: string; source?: Message['source'] }[],
+  messageId: string
+): number[] {
+  const seqs: number[] = [];
+  let anchor: string | undefined = messageId;
+  while (anchor && seqs.length < MAX_OUTPUT_RECOVERIES) {
+    const at: number = messages.findLastIndex(
+      (message) =>
+        message.source?.kind === 'runtime-notice' &&
+        message.source.outputRecovery?.afterMessageId === anchor
+    );
+    const source = messages[at]?.source;
+    const seq =
+      source?.kind === 'runtime-notice' ? source.outputRecovery?.fromBoundarySeq : undefined;
+    if (seq === undefined) break;
+    seqs.push(seq);
+    // The cut-off reply is itself a continuation only when nothing but host notices precedes it.
+    let before = messages.findLastIndex((message, i) => i < at && message.id === anchor) - 1;
+    while (before >= 0 && messages[before]!.source?.kind === 'runtime-context') before--;
+    const previous: Message['source'] | undefined = messages[before]?.source;
+    anchor =
+      previous?.kind === 'runtime-notice' ? previous.outputRecovery?.afterMessageId : undefined;
+  }
+  return seqs;
+}
+
 /** Assembled final result of one model stream — the replayable payload. */
 export interface StreamResult {
+  /** The cut-off reply this text continues. */
   continuedFromCallId?: string;
+  /** Every reply this text continues, newest first, when there is more than one. */
+  continuedFromCallIds?: string[];
   visibleFileReads?: readonly { callId: string; digest: string }[];
   retryRoute?: { provider: string; model: string };
   contextStatistics?: import('@keeco/contracts').ModelContextStatistics;

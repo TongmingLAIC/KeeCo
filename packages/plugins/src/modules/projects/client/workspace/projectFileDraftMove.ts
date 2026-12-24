@@ -1,5 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { editorDraftKey } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { editorDraftKey } from '@keeco/shared/pluginUI/editorDraftStorage';
 
 /** Copy recovery drafts before moving their owner; keep originals until the server succeeds. */
 export function prepareProjectDraftMove(

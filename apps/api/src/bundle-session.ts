@@ -17,7 +17,8 @@ import {
 import type {
   StandardActor,
   StandardPluginService,
-  StandardPluginStore
+  StandardPluginStore,
+  StandardRevision
 } from '@keeco/plugin-platform';
 import {
   governedNativeExecutorResolver,
@@ -44,7 +45,7 @@ export class BundleSession {
         digest: string
       ): Promise<string | undefined>;
       ready(installationId: string): boolean;
-      hostBundle?(digest: string): boolean;
+      hostBundle?(revision: StandardRevision): boolean;
     }
   ) {
     this.target = createPluginTarget([], 'bundle-plugins', [
@@ -132,7 +133,7 @@ export class BundleSession {
         : (await this.options.service.inspect(actor, selection.installationId)).revision;
       if (!revision) return false;
       return (
-        !this.options.hostBundle?.(revision.digest) &&
+        !this.options.hostBundle?.(revision) &&
         revision.components.some((row) => row.kind === 'bundle-host')
       );
     } catch (error) {
@@ -154,10 +155,7 @@ export class BundleSession {
     const rows = await this.installations(principal, metadataOnly, read);
     const result: CordisPluginDocument[] = [];
     for (const row of rows.filter((entry) => entry.installation.observedState !== 'tombstoned')) {
-      if (
-        this.options.hostBundle?.(row.revision.digest) ||
-        hasUnsupportedBundleDeclaration(row.revision)
-      )
+      if (this.options.hostBundle?.(row.revision) || hasUnsupportedBundleDeclaration(row.revision))
         continue;
       const owned = await this.resolveOwned(principal, row.installation.id, metadataOnly, row);
       const capability = owned && nativeCapability(this.options, row.installation.id);
@@ -180,6 +178,7 @@ export class BundleSession {
         .display as unknown as CordisPluginDocument;
       result.push({
         ...display,
+        at: row.revision.manifestIndex?.at === true,
         actions: [],
         managedPackageId: row.revision.packageId,
         sessionInstallation: {

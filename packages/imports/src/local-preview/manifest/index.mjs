@@ -1,5 +1,11 @@
 import { Validator } from '@cfworker/json-schema';
-import { declaredProviderSchema, isPluginReferenceUrl, parseResourceIcon } from '@keeco/contracts';
+import {
+  declaredProviderSchema,
+  isPluginReferenceUrl,
+  parseResourceIcon,
+  pluginCapabilityRequirementsSchema,
+  pluginClientRequirementsSchema
+} from '@keeco/contracts';
 import {
   assertModelOperationSchema,
   isModelAdapterModule,
@@ -75,7 +81,30 @@ function checkOrders(spec, location) {
   }
 }
 
+export function assertPluginRequirementRanges(declaration, client, location = 'Bundle') {
+  for (const [name, requirements] of [
+    ['requires', declaration?.requires],
+    ['client.requires', client?.requires]
+  ]) {
+    for (const [index, row] of (requirements ?? []).entries()) {
+      if (!semver.validRange(row.version))
+        fail(location + '.' + name + '[' + index + '].version', 'invalid SemVer range');
+    }
+  }
+}
+
 function checkOperations(spec, location) {
+  if (spec.requires || spec.client) {
+    for (const [name, value, schema] of [
+      ['requires', spec.requires, pluginCapabilityRequirementsSchema],
+      ['client.requires', spec.client?.requires, pluginClientRequirementsSchema]
+    ]) {
+      if (value === undefined) continue;
+      const result = schema.safeParse(value);
+      if (!result.success) fail(location + '.' + name, result.error.issues[0].message);
+    }
+    assertPluginRequirementRanges(spec, spec.client, location);
+  }
   const operations = spec.operations ?? {};
   const actions = spec.publicActions ?? {};
   const identities = spec.identities ?? {};
@@ -496,6 +525,8 @@ export function parseManifest(source) {
     for (const item of path) connected.add(item);
     if (key !== root && spec.dependencies !== undefined)
       fail(key + '.spec.dependencies', 'declare dependencies on the root resource');
+    if (key !== root && (spec.requires || spec.client))
+      fail(key + '.spec', 'declare runtime requirements on the root resource');
     for (const [group, refs] of Object.entries(spec.uses ?? {})) {
       for (const [alias, ref] of Object.entries(refs)) {
         const location = key + '.spec.uses.' + group + '.' + alias;

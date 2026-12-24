@@ -20,9 +20,12 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
   useTenants: () => ({ data: [], error: null })
 }));
 
-vi.mock('@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend', () => ({
-  EnterpriseUsageTrend: () => <div aria-label="trend chart" />
-}));
+vi.mock(
+  '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend',
+  () => ({
+    EnterpriseUsageTrend: () => <div aria-label="trend chart" />
+  })
+);
 
 const breakdown = {
   requestCount: 14,

@@ -3,7 +3,7 @@ import { describeToolForModel } from '@keeco/agent-runtime';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
 import { defineNativeToolDefinitions } from '../packages/execution-plane/dist/harness/native-tool-bridge.js';
-import { projectFileNativeTools } from '@keeco/plugins/project-files';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
 import { searchToolCatalog } from '@keeco/plugins/sessions';
 import { automationCreatorTools } from '@keeco/automation/creator';
 import { localizedAssetField } from '@keeco/contracts';

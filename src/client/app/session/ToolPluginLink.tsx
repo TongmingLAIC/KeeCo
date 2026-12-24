@@ -63,7 +63,7 @@ export function ToolPluginLink({
       identity={identity}
       tag={tag}
       subjectId={authSubjectId(auth.user) ?? ''}
-      tenantId={auth.user?.tenantId ?? ''}
+      tenantId={auth.user?.tenantId}
     />
   );
 }
@@ -77,11 +77,12 @@ function CatalogLink({
   identity: string;
   tag: ReactNode;
   subjectId: string;
-  tenantId: string;
+  tenantId: string | undefined;
 }) {
   const location = useLocation();
   const catalog = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, tenantId, subjectId],
+    queryKey: [...queryKeys.sessionPluginCatalog.current, subjectId, tenantId],
+    enabled: !!subjectId,
     queryFn: ({ signal }) =>
       apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins', { signal }),
     staleTime: 60_000

@@ -2,8 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { ArtifactService } from '@keeco/artifacts';
 import { PackageStore } from '@keeco/harness';
-import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { skillOptimizerContribution } from '@keeco/skill-optimizer';
+import type {
+  OptimizationDomainHost,
+  OptimizerModule
+} from '@keeco/plugins/composition/libraries/authoring/domains';
+import entries from '@keeco/plugins/composition/bindings/authoring.optimizer';
+import { authoringProviders } from './authoring-providers.js';
 import { firstPartyClosure, PublishedCodeRecovery } from '@keeco/plugins';
 import {
   OptimizationError,
@@ -12,10 +16,21 @@ import {
   type OptimizationPin
 } from '@keeco/optimization-runtime';
 
-const exportsByPlugin: Readonly<Record<string, string>> = {
-  '@keeco/agent-optimizer': 'agentOptimizerContribution',
-  '@keeco/skill-optimizer': 'skillOptimizerContribution'
-};
+const providers = authoringProviders<OptimizationStrategy, OptimizerModule>(
+  entries,
+  (entry, contribution) => contribution.kind === entry.kind
+);
+
+export const optimizerPluginRegistrations = providers.registrations;
+
+export function optimizerTargets(host: OptimizationDomainHost) {
+  const targets = new Map(providers.entries.map((entry) => [entry.kind, entry.target(host)]));
+  return (kind: import('@keeco/optimization-runtime').OptimizationKind) => {
+    const target = targets.get(kind);
+    if (!target) throw new OptimizationError('optimizer_disabled');
+    return target;
+  };
+}
 
 function closureDigest(pin: OptimizationPin): string {
   return optimizationDigest({
@@ -42,11 +57,7 @@ export async function retainBuiltinOptimizationCode(
   const code = new OptimizationCodeArchive(options);
   return options.artifacts.withPublicationLock(
     `optimization-code:${options.tenantId}`,
-    async (artifacts) => {
-      const skill = await code.retain(skillOptimizerContribution(), artifacts);
-      const agent = await code.retain(agentOptimizerContribution(), artifacts);
-      return { code, skill, agent };
-    }
+    async (artifacts) => ({ code, contributions: await code.retainAll(artifacts) })
   );
 }
 
@@ -61,11 +72,15 @@ export class OptimizationCodeArchive {
   >();
   constructor(private readonly options: OptimizationCodeOptions) {}
 
+  retainAll(artifactsPort = this.options.artifacts) {
+    return providers.retain((source) => this.retain(source, artifactsPort));
+  }
+
   async retain(
     contribution: OptimizationStrategy,
     artifactsPort = this.options.artifacts
   ): Promise<OptimizationStrategy> {
-    if (!exportsByPlugin[contribution.pin.plugin])
+    if (!providers.find(contribution.pin.plugin))
       throw new OptimizationError('optimization_code_plugin_untrusted');
     const codes = await firstPartyClosure(
       this.options.root ?? fileURLToPath(new URL('../../../', import.meta.url)),
@@ -127,7 +142,7 @@ export class OptimizationCodeArchive {
     pin: OptimizationPin,
     artifactsPort = this.options.artifacts
   ): Promise<{ contribution: OptimizationStrategy; module: Record<string, unknown> }> {
-    const factoryName = exportsByPlugin[pin.plugin];
+    const factoryName = providers.find(pin.plugin)?.factory;
     if (!factoryName || pin.code?.schema !== 'keeco.optimization-code/v1')
       throw new OptimizationError('optimization_code_binding_required');
     if (

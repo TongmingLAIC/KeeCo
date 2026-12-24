@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  catalogScope,
-  classifyRunTools,
-  summarizeHarnessReport
-} from './harness-efficiency-summary.mjs';
+import { classifyRunTools, summarizeHarnessReport } from './harness-efficiency-summary.mjs';
 import { compareHarnessReports, summarizeResourceReads } from './harness-efficiency-compare.mjs';
 import { scoreHarnessTask } from './harness-efficiency-score.mjs';
 import { reconcileAttempts } from './harness-efficiency-usage.mjs';
@@ -253,13 +249,7 @@ function comparisonReport() {
       sample: 1,
       elapsedMs: [10, 20, 120][i],
       turns: [{ status: 'succeeded' }],
-      tools:
-        i < 2
-          ? []
-          : ['plugin', 'agent'].map((kind) => ({
-              name: 'catalog.search',
-              catalogScope: catalogScope({ kind })
-            }))
+      tools: i < 2 ? [] : [{ name: 'plugins.search' }, { name: 'agent.search' }]
     }))
   };
 }

@@ -88,9 +88,14 @@ describe('composerAttachments', () => {
     expect(files.map((file) => file.name)).toEqual(['pasted-1.png']);
   });
 
-  it('keeps an explicit blob name only when the file already has one', () => {
-    const named = new File(['x'], 'screenshot.webp', { type: 'image/webp' });
-    expect(namedPastedFile(named, 0).name).toBe('screenshot.webp');
+  it('keeps distinct OS selections even when the file names and sizes match', () => {
+    const first = new File(['x'], 'blob');
+    const second = new File(['y'], 'blob');
+    const files = filesFromDataTransfer(clipboardData([first, first, second]));
+    expect(files).toHaveLength(2);
+    expect(files[0]).toBe(first);
+    expect(files[1]).toBe(second);
+    expect(namedPastedFile(first, 0)).toBe(first);
   });
 
   it('classifies images, office files and code by name or media type', () => {

@@ -1,4 +1,6 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
+import { workspaceEditor } from '../session-tool-roles.js';
 import { supportsFolderWriteRecovery } from '../application-permission-port.js';
 import { toolResultContext } from '@keeco/harness/runtime/tools';
 import {
@@ -6,6 +8,7 @@ import {
   nativeRecoveryCallsSettled,
   nativeResponseRoute
 } from './native-recovery-evidence.js';
+import { finishConditionOf } from './conditional-finish.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
   cancelledStreamedReadReceipt,
@@ -44,6 +47,12 @@ type PendingTool =
       readonly call: CallCorrelationRecord;
       readonly data: ToolCallEvent['data'];
     }
+  | {
+      /** A finish whose write is already recorded. Only its condition is still to be judged. */
+      readonly kind: 'finish';
+      readonly data: ToolCallEvent['data'];
+      readonly event?: ToolCallEvent;
+    }
   | UnstartedTool;
 type ToolCallEvent = Extract<SessionEvent, { type: 'tool/call' }>;
 export interface NativeToolRecoveryPlan {
@@ -63,9 +72,12 @@ export function isNativeAvailabilityRefusal(call: CallCorrelationRecord | undefi
     receipt?.outcome === 'failed' &&
     receipt.toolResultVersion === 'native-tool-result-v1' &&
     result?.isError === true &&
-    ['UNKNOWN_TOOL', 'TOOL_NOT_LOADED', 'TASK_MODE_RESTRICTED'].includes(
-      result.error?.info?.code ?? ''
-    )
+    [
+      'UNKNOWN_TOOL',
+      'TOOL_NOT_LOADED',
+      'TASK_MODE_RESTRICTED',
+      'RECOVERY_SCOPE_RESTRICTED'
+    ].includes(result.error?.info?.code ?? '')
   );
 }
 
@@ -156,8 +168,7 @@ export function nativeToolRecoveryPlan(
       const pg =
         resources?.pgAtomic &&
         call.intent?.resourceCommit === 'pg-atomic-v1' &&
-        (currentCapabilityId(capability ?? '') === 'workspace.files.write' ||
-          capability === 'memory.write');
+        canCommitResource(capability);
       const disk =
         resources?.diskCalls?.has(call.callId) &&
         !call.intent?.resourceCommit &&
@@ -298,18 +309,23 @@ export function nativeToolRecoveryPlan(
           )
         )
           return;
-        pending.push({
-          kind: 'unstarted',
-          data: {
-            turn: assistant.data.turn,
-            step: assistant.data.step,
-            callId: block.id,
-            name: block.name,
-            arguments: block.arguments
-          },
-          ...(event ? { event } : {}),
-          proof
-        });
+        const data = {
+          turn: assistant.data.turn,
+          step: assistant.data.step,
+          callId: block.id,
+          name: block.name,
+          arguments: block.arguments
+        };
+        if (
+          !hasUnstarted &&
+          block === blocks.at(-1) &&
+          pending.every((entry) => entry.kind === 'receipt') &&
+          finishesOnCondition(block)
+        ) {
+          pending.push({ kind: 'finish', data, ...(event ? { event } : {}) });
+          continue;
+        }
+        pending.push({ kind: 'unstarted', data, ...(event ? { event } : {}), proof });
       }
       hasUnstarted = true;
       continue;
@@ -336,7 +352,7 @@ export function nativeToolRecoveryPlan(
       call.runtimeCallId === block.id &&
       call.attemptId === `tool:${ownership.runId}:${block.id}` &&
       call.providerOrTool === block.name &&
-      digest(call.intent.arguments) === digest(args) &&
+      digest(call.intent.requestedArguments ?? call.intent.arguments) === digest(args) &&
       digest(receipt) === digest(cancelledStreamedReadReceipt()) &&
       Array.isArray(model.modelInput.request.tools) &&
       model.modelInput.request.tools.some((tool) => tool?.name === block.name) &&
@@ -384,7 +400,7 @@ export function nativeToolRecoveryPlan(
             (entry) =>
               entry.type === 'tool/call' && entry.data.callId === block.id && entry !== event
           ))) ||
-      digest(call.intent.arguments) !== digest(args)
+      digest(call.intent.requestedArguments ?? call.intent.arguments) !== digest(args)
     )
       return;
     if (retry) {
@@ -480,6 +496,14 @@ export function nativeToolRecoveryPlan(
   };
 }
 
+function finishesOnCondition(block: { name: string; arguments: string }) {
+  try {
+    return !!finishConditionOf(block.name, JSON.parse(block.arguments));
+  } catch {
+    return false;
+  }
+}
+
 // The folder owner can upgrade an interrupted edit's apparent refusal to an
 // unknown effect. Only consume the exact refusal it settled as a known failure.
 async function settledEditRefusal(
@@ -493,7 +517,8 @@ async function settledEditRefusal(
     call.intent?.notDispatched ||
     call.intent?.resourceCommit ||
     call.intent?.executionPin?.capability !== call.providerOrTool ||
-    currentCapabilityId(call.providerOrTool) !== 'workspace.files.edit'
+    !workspaceEditor ||
+    currentCapabilityId(call.providerOrTool) !== workspaceEditor
   )
     return false;
   const settled = call.receipt
@@ -519,7 +544,8 @@ export async function consumeNativeToolReceipts(
   plan: NativeToolRecoveryPlan,
   ledger: RunLedgerPort,
   executeCall: (
-    call: CallCorrelationRecord,
+    /** The recorded call, or the id of a finish that has yet to run. */
+    call: CallCorrelationRecord | string,
     execute: () => Promise<ToolExecutionResult>
   ) => Promise<ToolExecutionResult>
 ): Promise<void> {
@@ -561,8 +587,11 @@ export async function consumeNativeToolReceipts(
     const event =
       pending.kind === 'cancelled-read'
         ? agent.session.append('tool/call', pending.data)
-        : pending.event;
-    const result = await executeCall(pending.call, () =>
+        : pending.kind === 'finish'
+          ? (pending.event ?? agent.session.append('tool/call', pending.data))
+          : pending.event;
+    const call = pending.kind === 'finish' ? `tool:${event.data.callId}` : pending.call;
+    const result = await executeCall(call, () =>
       tools.execute({
         agent,
         signal,
@@ -575,6 +604,7 @@ export async function consumeNativeToolReceipts(
     // Refusals require a matching, revalidated receipt.
     if (
       result.isError &&
+      pending.kind !== 'finish' &&
       (pending.kind !== 'resource-retry' && pending.kind !== 'child-wait'
         ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
         : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
@@ -603,6 +633,7 @@ export async function consumeNativeToolReceipts(
           concludesTurn: result.concludesTurn === true
         },
         ...(result.error?.info ? { error: result.error.info } : {}),
+        ...(result.observation ? { observation: result.observation } : {}),
         ...(result.meta !== undefined ? { meta: result.meta } : {})
       },
       { surfaceOp: 'append', sourceEventSeqs: [event.seq] }
@@ -616,7 +647,7 @@ export async function consumeNativeToolReceipts(
     const position =
       plan.concluded ??
       (last && last.kind !== 'unstarted'
-        ? last.kind === 'cancelled-read'
+        ? last.kind === 'cancelled-read' || last.kind === 'finish'
           ? last.data
           : last.event.data
         : undefined);

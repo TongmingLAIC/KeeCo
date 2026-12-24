@@ -2,7 +2,7 @@
 name: excel-table
 description: 用公式和数字格式做数据表，只写入可填写区域，并用计算引擎核对结果。
 metadata:
-  version: 1.0.9
+  version: 1.0.10
 ---
 
 # Excel 数据表
@@ -15,6 +15,8 @@ metadata:
 
 用户没有指定版式或模板时，`create` 只传 `format:"xlsx"` 和简短的 `title`，省略 `theme`、`variant`、`template`，让用户已设的偏好生效。不要自行选用 plain。明确指定主题时传对应短名 briefing、launch、defense、civic、studio 或 plain。指定目录模板时传 `template:{templateId}`。
 
+内置表格模板有「月度经营分析表」「项目进度计划表」「工作任务台账」「费用报销单」。任务与其中一份相符时用 `listtemplates`（`format: xlsx`）选用，只填输入单元格，合计、比率、工期和进度条由公式得出。日期按日期值写入，不写成文本。
+
 1. 先 `inspect`。普通新表的 A1 已有标题，保留它，从 A2 写表头，A3 起每行一条明细。纯数据清单可以直接从 A1 写表头。模板按原有结构填写。
 2. 把期间、对象、可比较的指标和单位写清楚。让读者能并排看基准、实际和差额。只在数据支持时加合计、占比或图表。比率按汇总后的分子分母重算，不能相加。
 3. 用 `setRangeValues` 一次写入矩形明细和公式。默认新表会排表头、列宽、数字和合计。不要重复套主题、逐格上色或给每张表强加图表。文本编号保留前导零。比率保留除法原值，别乘 100。确需指定精度时，用 `{type:"setRangeStyle",sheetId:"s1",range:"B5:C5",style:{numberFormat:"0.0%"}}`。公式和小数精度见 `references/formulas.md`。
@@ -23,4 +25,4 @@ metadata:
 
 - 只写允许的区域，保留用户原有格式。名为「输入」的区域存在时，仅往其中填值。工作表 ID 取自 `inspect`。单格数字用 `{type:"setTableCell",sheetId:"s1",cell:"B3",number:120}`，文本改用 `value:"收入"`。已有公式用 `setCellFormula` 改。
 - `inspect` 核对公式范围、合计和异常值。确认 `calculation` 状态，未重算的公式不能当成已验证结果。复盘时明确哪项变化影响原定行动。
-- `render` 只传 documentId 和可选 target。用返回的结构核对列宽、换行、表头、合计和打印设置。结构预览无法证明实际分页效果。修正后再 `export`。示例见 `references/example-plan.json`。
+- `render` 只传 documentId 和可选 target。用返回的结构核对列宽、换行、表头、合计和打印设置。结构预览无法证明实际分页效果。直接交付已保存的工作簿，用户明确要求导出时再 `export`。示例见 `references/example-plan.json`。

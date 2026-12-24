@@ -1,5 +1,5 @@
 import { type MobileDeviceResult } from '@keeco/contracts/mobile-device';
-import type { DevicePlugin } from '../../../system-shared/device/index.js';
+import type { DevicePlugin } from '../../../../libraries/devices/define.js';
 function actualScale({ data }: Readonly<MobileDeviceResult>) {
   if (data && 'controlled' in data) return { actualScale: data.scale };
 }

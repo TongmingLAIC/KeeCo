@@ -1,7 +1,10 @@
 import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { WorkflowAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
-import { createAuthoringActorGate, type AuthoringIdentityPort } from '../authoring/gate.js';
+import {
+  createAuthoringActorGate,
+  type AuthoringIdentityPort
+} from '../../libraries/authoring/gate.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { workflowAuthoringTools } from './tools.js';
 

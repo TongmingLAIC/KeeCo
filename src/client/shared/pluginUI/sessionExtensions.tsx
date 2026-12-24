@@ -141,6 +141,11 @@ class ContributionLease {
         ...entry,
         render: () => this.node(<ContributionView render={entry.render} />)
       })),
+      panels: value.panels && {
+        header: value.panels.header == null ? undefined : this.node(value.panels.header),
+        footer: value.panels.footer == null ? undefined : this.node(value.panels.footer),
+        changes: value.panels.changes == null ? undefined : this.node(value.panels.changes)
+      },
       overlay: value.overlay == null ? value.overlay : this.node(value.overlay),
       composer: composer && {
         ...composer,

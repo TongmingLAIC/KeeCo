@@ -1,4 +1,7 @@
-import { readPlatformCatalogBundles } from './host-bundle.js';
+export { profileEntries } from './profiles/contributions.js';
+export { openNotificationDelivery } from './notification-delivery.js';
+export { coreSessionToolIds } from './local-host.js';
+export { matchesNativeBinding } from './native-binding.js';
 
 export { authMethodRegistration } from './connection-auth.js';
 export { resolvePluginStdioContributions } from './stdio-contributions.js';
@@ -16,6 +19,8 @@ export {
 } from './projection.js';
 export { createCoreToolContributions, mountBuiltinToolOwners } from './agent-tools.js';
 export { composeProfile } from './compose.js';
+export { workspaceManagement } from './workspace-management-host.js';
+export { workManagementToolsFor, type ManagementPort } from './workspace-management.js';
 export { mountBusinessCapabilities } from './business-capabilities.js';
 export { assertUnpublishedComposition, executionCompositionScope } from './admission.js';
 export {
@@ -67,20 +72,11 @@ export {
 export { disposePublishedComposition } from './owner-release.js';
 export {
   accountIdentityRegistration,
-  directoryRegistration,
-  knowledgeRegistration,
-  skillsRegistration,
   agentContextRegistration,
-  automationRegistration,
-  conversionRegistration,
   governedGatewayKeysRegistration,
-  memoryPluginId,
-  memoryRegistration,
   monitorRegistration,
-  officeRegistration,
   tagsRegistration,
-  teamSpacesRegistration,
-  webSearchRegistration
+  teamSpacesRegistration
 } from './rows.js';
 export {
   apiProfile,
@@ -161,45 +157,6 @@ export { pluginResourceRegistration, type PluginResourceServices } from './plugi
 export { deviceOwnerRegistration } from './device-owner.js';
 
 export {
-  AgentPublicationSource,
-  type AgentPublicationAuthority
-} from '../modules/agents/publication.js';
-export {
-  AgentInstallationHost,
-  type NativeAgentHost,
-  type InstalledAgentConsumption
-} from '../modules/agents/installation-host.js';
-
-export {
-  SkillPublicationSource,
-  type SkillPublicationAuthority
-} from '../modules/skills/publication.js';
-export {
-  SkillInstallationHost,
-  type NativeSkillHost
-} from '../modules/skills/installation-host.js';
-
-export {
-  ModelPublicationSource,
-  type ModelPublicationAuthority
-} from '../modules/model-routing/publication.js';
-export * from '../modules/skills/external-publication.js';
-
-export {
-  FEISHU_APP_REVISION,
-  feishuAppDescription,
-  feishuInstalledDescriptions
-} from '../modules/feishu/calendar-releases.js';
-
-export {
-  FeishuCalendarInstallationHost,
-  retainsFeishuConfiguration,
-  type FeishuAppNativeHost
-} from '../modules/feishu/calendar-installation-host.js';
-export { createSystemCalendarSource } from '../modules/system/macos/calendar/calendar-source.js';
-
-export const platformCatalogBundles = readPlatformCatalogBundles();
-export {
   readHostBundle,
   hostOperatingSystem,
   runtimeHostFamily,
@@ -211,6 +168,7 @@ export {
   type HostBundle
 } from './host-bundle.js';
 export { hostRosters } from './host-rosters.generated.js';
+export { sharedWebUI } from './web-ui.generated.js';
 
 export {
   HostBundleOwner,
@@ -218,6 +176,5 @@ export {
   hostBundleInstallKey,
   initializeHostBundle,
   hostBundleRestoreFilter,
-  isHostBundleInstallation,
-  selectBundleOwner
+  isHostBundleInstallation
 } from './host-bundle-owner.js';

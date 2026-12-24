@@ -1,5 +1,6 @@
 import {
   assetLocalization,
+  isStandardSkillKey,
   localizedAssetField,
   releasePluginDeclaration,
   type KeeCoCreationKind
@@ -17,13 +18,13 @@ import {
   parseAgentSpec,
   parseWorkflowSpec,
   NATIVE_ARTIFACT_DEPENDENCY
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import {
   canonicalSkillManifest,
   sha256Digest,
   type SkillManifest,
   type SkillService
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import type { openLocalAgents } from './local-agents.js';
 import type { CreationPublisher } from './keeco-creation.js';
 import { nativeCreationFiles } from './keeco-creation-candidate.js';
@@ -61,6 +62,7 @@ export function keecoCreationPublisher(options: {
       const skill = await skills.getSkill(tenantId, { id: target.resourceId });
       if (
         skill.createdBy !== userId ||
+        isStandardSkillKey(skill.key) ||
         skill.status !== 'active' ||
         skill.latestRevisionId !== target.revisionId
       )
@@ -119,6 +121,7 @@ export function keecoCreationPublisher(options: {
           .filter(
             (skill) =>
               skill.createdBy === userId &&
+              !isStandardSkillKey(skill.key) &&
               skill.status === 'active' &&
               skill.latestRevisionId &&
               skill.latestRevisionStatus === 'ready' &&
@@ -343,7 +346,12 @@ export function keecoCreationPublisher(options: {
           return { resourceId: skill.id, revisionId: skill.latestRevisionId! };
         }
         const skill = await skills.getSkill(tenantId, { id: baseline.resourceId });
-        if (skill.createdBy !== userId || skill.status !== 'active') throw changed();
+        if (
+          skill.createdBy !== userId ||
+          isStandardSkillKey(skill.key) ||
+          skill.status !== 'active'
+        )
+          throw changed();
         const baselineRevision = await skills.getRevision(tenantId, baseline.revisionId);
         const previousManifest = baselineRevision.manifest as SkillManifest | null;
         if (

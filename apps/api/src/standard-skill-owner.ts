@@ -24,7 +24,7 @@ import {
   type SkillManifest,
   type SkillAssetEntry,
   type SkillService
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 
 const digest = (value: Uint8Array | string): string =>
   `sha256:${createHash('sha256').update(value).digest('hex')}`;

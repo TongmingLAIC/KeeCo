@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { TextFormatEngine } from '../../packages/plugins/src/modules/office/service/src/text-format.js';
+import { TextFormatEngine } from '../../packages/office/src/text-format.js';
 
 const markdown = new TextFormatEngine('markdown');
 

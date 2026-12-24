@@ -1,3 +1,5 @@
+import { collaborationBridge } from '../collaboration-bridge.js';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { agentAuthoringPrincipal, agentStorePublisher } from '../agent-store-publication.js';
 import { officeUseSessionReader } from '../office-use-writes.js';
@@ -14,7 +16,7 @@ import { registerChannelRoutes } from '../channels.js';
 import { feishuKnowledgeInteractions } from '../feishu-knowledge.js';
 import { registerDocumentHostRoutes } from '../document-host.js';
 import { PluginToolFailure } from '../plugin-tools.js';
-import { WorkflowAuthorizationModeController } from '@keeco/plugins/agents';
+import { WorkflowAuthorizationModeController } from '@keeco/agent-platform';
 import { registerAgentCandidateEvidenceRoutes } from '../agent-candidate-evidence.js';
 import {
   coordinateReviewedAgentRelease,
@@ -24,11 +26,13 @@ import { registerAgentConstructionRoutes } from '../agent-construction.js';
 import { readAgentPublicationStatuses } from '../agent-release-grants.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
 import { registerMatterHistoryRoutes } from '../matter-history.js';
+import { templateProvider } from '../template-library-invoker.js';
+import { withTemplateLibrary } from '../template-library-invoker.js';
 import { createOfficePluginToolInvoker } from '../office-invoker.js';
 import { postgresEngine } from '@keeco/storage';
 import { registerSessionMemoryRoutes } from '../session-memory.js';
 import { pgWorkflowHost } from '../workflow-host-pg.js';
-import { pgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/session';
 import type { InteractionRoutesScope } from './interaction-routes.js';
 
 /** @internal */
@@ -140,32 +144,54 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   if (documentHost) {
     registerDocumentHostRoutes(app, documentHost);
   }
-  // Plugin tool invocation (P14 batch 3 / Office HTTP): the first-party
-  // Office installation is dispatched when the Document+artifact planes
-  // exist; other installations stay 404; without Office the port is null
-  // and the route answers the legacy bounded 503 plugin_tool_unavailable.
   const officeInvoker = d.officeRuntime
     ? createOfficePluginToolInvoker(d.officeRuntime.service)
     : null;
-  // Office is the primary dispatch: its 404 ("not this installation's
-  // package") falls through to the first-party text tool so both owners
-  // share one route. Every other failure (auth, validation, execution)
-  // stays with its raising invoker — the fall-through is never a mask.
-  d.product.pluginTools({
-    invoker:
-      officeInvoker && textToolInvoker
-        ? {
-            invokePluginTool: async (invocation) => {
-              try {
-                return await officeInvoker.invokePluginTool(invocation);
-              } catch (error) {
-                if (error instanceof PluginToolFailure && error.status === 404)
-                  return await textToolInvoker.invokePluginTool(invocation);
-                throw error;
-              }
+  const fallback =
+    officeInvoker && textToolInvoker
+      ? {
+          invokePluginTool: async (
+            invocation: Parameters<typeof officeInvoker.invokePluginTool>[0]
+          ) => {
+            try {
+              return await officeInvoker.invokePluginTool(invocation);
+            } catch (error) {
+              if (error instanceof PluginToolFailure && error.status === 404)
+                return textToolInvoker.invokePluginTool(invocation);
+              throw error;
             }
           }
-        : (textToolInvoker ?? officeInvoker)
+        }
+      : (textToolInvoker ?? officeInvoker);
+  d.product.pluginTools({
+    invoker: officeInvoker
+      ? withTemplateLibrary(
+          runtime.context,
+          officeInvoker,
+          async (request) => {
+            const actor = await d.pluginActor(request);
+            if (!actor || !standardPlugins) return null;
+            const current = async () => {
+              const rows = await standardPlugins.installationContext(actor, 'bundle-host');
+              return rows.find(
+                (row) =>
+                  row.revision.packageKey === templateProvider?.templatesPackage &&
+                  d.activeSharedBundle(row)
+              )?.installation;
+            };
+            const installed = await current();
+            if (!installed) return null;
+            return {
+              async assertCurrent() {
+                const live = await current();
+                if (live?.id !== installed.id || live.controlVersion !== installed.controlVersion)
+                  throw new PluginToolFailure(403, 'permission_denied');
+              }
+            };
+          },
+          fallback ?? officeInvoker
+        )
+      : fallback
   });
   d.product.officeTemplates({
     office: () => (d.officeHost && !d.officeHost.released ? d.officeHost : undefined)
@@ -191,8 +217,8 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     ...(fileReadPolicy && d.applicationPolicy
       ? {
           admission: (request, actor, capability, args, action) =>
-            capability === 'files.read' || args.requiresRead === true
-              ? fileReadPolicy(request, actor, 'files.read', action)
+            capability === resourceOperation('readFile') || args.requiresRead === true
+              ? fileReadPolicy(request, actor, resourceOperation('readFile'), action)
               : action(),
           documentAccess: (request, actor, _id, work) =>
             d.applicationPolicy!.withResourceAccess(
@@ -214,8 +240,8 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // Notifications (P15 batch 1): owner-scoped list + mark-read; the legacy
   // module has no public create route (Create is an internal module port).
   if (notifications && pool && businessPermissions) {
-    d.product.notifications({
-      service: notifications,
+    notifications.routes(app, {
+      resolveActor: d.host.actor,
       withReadPolicy: notificationPolicy,
       hasPushAccountSession: (request) =>
         Boolean(
@@ -270,7 +296,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     resolveRegistry: currentChannelRegistry,
     inbound: channelInbound,
     resolveInbound: currentChannelInbound,
-    ...(pool && d.channelCipher
+    ...(pool && d.channelCipher && collaborationBridge()
       ? {
           interaction: feishuKnowledgeInteractions({
             pool,

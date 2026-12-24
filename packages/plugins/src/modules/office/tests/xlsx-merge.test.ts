@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { XlsxFormatEngine } from '../service/src/xlsx-format';
+import { XlsxFormatEngine } from '../../../../../office/src/xlsx-format';
 
 function workbook() {
   const engine = new XlsxFormatEngine();

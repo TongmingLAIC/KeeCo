@@ -1,6 +1,7 @@
-import type { MonitorPerformance, MonitorRunMetrics } from '@keeco/contracts';
+import type { MonitorEffort, MonitorPerformance, MonitorRunMetrics } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { TaskEffort } from './MonitorEffort';
 import { Diagnostics, Trends } from './MonitorInsights';
 import { combineReports, compareRuns, periodCounts } from './monitorMetrics';
 
@@ -49,6 +50,72 @@ it('withdraws previously loaded usage when a later page denies access', () => {
   expect(result.summary).toMatchObject({ tokens: null, costs: [] });
   expect(result.runs.every((r) => r.tokens === null && !r.costs.length)).toBe(true);
   expect(run.tokens).toBe(100);
+});
+
+it('compares tasks by first result and hides effort usage with the other usage', () => {
+  const effort: MonitorEffort = {
+    requests: 9,
+    assistRequests: 1,
+    resends: 0,
+    unmetered: 1,
+    costs: [{ currency: 'USD', costDecimal: '0.000000000045' }],
+    unpricedRequests: 2,
+    inputTokens: 1000,
+    outputTokens: 50,
+    cachedTokens: 250,
+    toolBytes: { first: 1024, peak: 2048 },
+    result: { kind: 'change', name: 'office.transact' },
+    requestsToResult: 4,
+    verified: true,
+    closingRequests: 2,
+    confirmations: 0,
+    answers: 1,
+    followUps: 0,
+    redone: false
+  };
+  const reply = {
+    ...effort,
+    result: { kind: 'reply' },
+    requestsToResult: 9,
+    verified: null,
+    closingRequests: null
+  } as const;
+  const runs: MonitorRunMetrics[] = [
+    { ...run, effort },
+    { ...run, runId: 'b', effort: { ...effort, requestsToResult: 6, verified: false } },
+    { ...run, runId: 'c', effort: reply },
+    { ...run, runId: 'd' }
+  ];
+  const groups = compareRuns(runs, 'result', false);
+  expect(
+    Object.fromEntries(groups.map((g) => [g.label, [g.count, g.toResult, g.closing]]))
+  ).toEqual({ 'office.transact': [2, 4, 2], reply: [1, 9, null], undefined: [1, null, null] });
+  const view = render(<Trends report={{ ...report, runs }} onTrace={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '成果' }));
+  expect(screen.getByText('1 / 2')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '仅回复' })).toBeTruthy();
+  view.rerender(<TaskEffort effort={effort} usage />);
+  expect(screen.getByText('第 4 次请求')).toBeTruthy();
+  expect(screen.getByText('改动均已核验')).toBeTruthy();
+  expect(screen.getByText('1 次请求用量未知')).toBeTruthy();
+  expect(screen.getByText('缓存读取 25%')).toBeTruthy();
+  expect(screen.getByText('USD 0.000000000045')).toBeTruthy();
+  expect(screen.getByText('2 次请求未计价')).toBeTruthy();
+  view.rerender(<TaskEffort effort={effort} usage={false} />);
+  expect(screen.queryByText('USD 0.000000000045')).toBeNull();
+  expect(screen.queryByText('输入 Token')).toBeNull();
+  const restricted = combineReports([
+    { ...report, runs },
+    { ...report, usageVisible: false }
+  ])!.runs[0]!.effort;
+  expect(restricted).toMatchObject({
+    requests: 9,
+    inputTokens: null,
+    cachedTokens: null,
+    unmetered: null
+  });
+  expect(restricted).not.toHaveProperty('costs');
+  expect(restricted).not.toHaveProperty('unpricedRequests');
 });
 
 it('groups exact costs by currency, keeps running tasks out of percentiles and never charges tools for model usage', () => {

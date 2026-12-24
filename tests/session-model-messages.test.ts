@@ -230,7 +230,7 @@ describe('one reply per actual model dispatch', () => {
             { type: 'reasoning', text: 'private' },
             { type: 'reasoning', publicSummary: true, text: summary },
             { type: 'tool-call', id: 'load', name: 'tools.load', arguments: '{}' },
-            { type: 'tool-call', id: 'find', name: 'catalog.search', arguments: '{}' }
+            { type: 'tool-call', id: 'find', name: 'plugins.search', arguments: '{}' }
           ]
         };
         await database.query(

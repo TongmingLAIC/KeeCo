@@ -24,6 +24,7 @@ import type {
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
 import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
+import { latestPlanBrief, type BriefLatestSessions } from './brief-latest.js';
 import { briefHistoryQuery, listBriefHistory, type BriefHistorySessions } from './brief-history.js';
 
 type Settings = { configuration: Record<string, string> };
@@ -50,6 +51,14 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
 const columns = 'id,name,sources,focus,days,orientation,version';
 const sourceColumns = 'id,name,listing';
 
+function readSource(row: Record<string, SqliteValue>) {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    listing: String(row.listing)
+  };
+}
+
 export const knowledgeLinkeeDeliveryTable = defineTable({
   name: 'knowledge_linkee_delivery',
   columns: {
@@ -62,14 +71,6 @@ export const knowledgeLinkeeDeliveryTable = defineTable({
   },
   unique: [['tenant_id', 'owner_id', 'origin']]
 });
-
-function readSource(row: Record<string, SqliteValue>) {
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    listing: String(row.listing)
-  };
-}
 
 export async function initializeLinkeeDelivery(db: Pick<SqliteDatabase, 'migrate'>) {
   await db.migrate('knowledge-linkee-delivery', 1, [
@@ -283,22 +284,6 @@ export class KnowledgeSubscriptionPlans {
     return this.plugin.withCommit(principal, binding, () =>
       task(() => this.plugin.assert(principal, binding))
     );
-  }
-
-  async briefHistory(
-    actor: LocalActor,
-    sessions: BriefHistorySessions,
-    workspaceId: string,
-    query: unknown,
-    signal: AbortSignal
-  ) {
-    const parsed = briefHistoryQuery.safeParse(query);
-    if (!parsed.success) throw new KnowledgeSubscriptionError('简报日期或翻页参数无效。', 400);
-    return this.admitted(actor, async (check) => {
-      const history = await listBriefHistory(sessions, workspaceId, actor, parsed.data, signal);
-      await check();
-      return history;
-    });
   }
 
   private admittedSourceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
@@ -700,7 +685,7 @@ export class KnowledgeSubscriptionPlans {
     });
   }
 
-  async sessionConfig(actor: LocalActor, config: unknown) {
+  async sessionConfig(actor: LocalActor, config: unknown): Promise<{ plan?: SubscriptionPlan }> {
     const choice = subscriptionPlanChoice.safeParse(config);
     if (!choice.success) throw Error('请选择有效的订阅方案。');
     if (!choice.data.planId) return {};
@@ -716,6 +701,46 @@ export class KnowledgeSubscriptionPlans {
       const plan = readPlan(row);
       await this.checkSources(actor.ownerId, plan.sources);
       return { plan };
+    });
+  }
+
+  /**
+   * The newest brief this plan has delivered in any of the owner's sessions,
+   * whether a scheduled run or a conversation made it. The plan must be the
+   * owner's own before any session is read.
+   */
+  async planBrief(
+    actor: LocalActor,
+    sessions: BriefLatestSessions,
+    workspaceId: string,
+    planId: string,
+    signal: AbortSignal
+  ) {
+    return this.admitted(actor, async (check) => {
+      const owned = await this.db.query(
+        'SELECT 1 FROM knowledge_subscription_plans WHERE owner_id=? AND id=?',
+        [actor.ownerId, planId]
+      );
+      if (!owned.rows.length) throw new KnowledgeSubscriptionError('订阅方案已不可用。', 404);
+      const brief = await latestPlanBrief(sessions, workspaceId, actor, planId, signal);
+      await check();
+      return brief;
+    });
+  }
+
+  async briefHistory(
+    actor: LocalActor,
+    sessions: BriefHistorySessions,
+    workspaceId: string,
+    query: unknown,
+    signal: AbortSignal
+  ) {
+    const parsed = briefHistoryQuery.safeParse(query);
+    if (!parsed.success) throw new KnowledgeSubscriptionError('简报日期或翻页参数无效。', 400);
+    return this.admitted(actor, async (check) => {
+      const history = await listBriefHistory(sessions, workspaceId, actor, parsed.data, signal);
+      await check();
+      return history;
     });
   }
 

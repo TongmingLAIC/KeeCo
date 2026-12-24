@@ -3,19 +3,11 @@ import { resolveManagementRoute } from './resolve';
 import { firstAccessiblePage, isPageAccessible } from './visibility';
 import type { DesktopMenuApplication, MenuAccessContext } from '@keeco/shared/menu/types';
 
-/**
- * 桌面菜单偏好（设计方案 §9）：固定、组内排序与最近入口按账户保存在
- * 版本化 localStorage 中；损坏数据回退默认。只持久化导航与布局信息，
- * 不保存业务数据。
- */
-
 const MENU_PREFERENCES_KEY = 'keeco.desktop.menuPreferences.v1';
 const MENU_PREFERENCES_VERSION = 1;
 
 export interface MenuPreferences {
   version: number;
-  /** 固定到常用区的应用 ID，按固定顺序。 */
-  pinned: string[];
   /** 组内应用展示顺序覆盖（groupId → 应用 ID 列表）。 */
   order: Record<string, string[]>;
   /** 最近入口：applicationId → 最近访问的完整 location（pathname+search）。 */
@@ -23,7 +15,7 @@ export interface MenuPreferences {
 }
 
 export function defaultMenuPreferences(): MenuPreferences {
-  return { version: MENU_PREFERENCES_VERSION, pinned: [], order: {}, lastPages: {} };
+  return { version: MENU_PREFERENCES_VERSION, order: {}, lastPages: {} };
 }
 
 function readStore(): Record<string, MenuPreferences> {
@@ -50,7 +42,6 @@ export function readMenuPreferences(accountKey: string): MenuPreferences {
   if (
     !stored ||
     stored.version !== MENU_PREFERENCES_VERSION ||
-    !Array.isArray(stored.pinned) ||
     typeof stored.lastPages !== 'object' ||
     stored.lastPages === null
   ) {
@@ -58,7 +49,6 @@ export function readMenuPreferences(accountKey: string): MenuPreferences {
   }
   return {
     version: MENU_PREFERENCES_VERSION,
-    pinned: stored.pinned.filter((id) => typeof id === 'string'),
     order: typeof stored.order === 'object' && stored.order !== null ? stored.order : {},
     lastPages: stored.lastPages
   };
@@ -89,15 +79,6 @@ export function rememberLastPage(
     ...preferences,
     lastPages: { ...preferences.lastPages, [applicationId]: location }
   }));
-}
-
-export function togglePinnedApplication(accountKey: string, applicationId: string): string[] {
-  return updateMenuPreferences(accountKey, (preferences) => {
-    const pinned = preferences.pinned.includes(applicationId)
-      ? preferences.pinned.filter((id) => id !== applicationId)
-      : [...preferences.pinned, applicationId];
-    return { ...preferences, pinned };
-  }).pinned;
 }
 
 function appendTenantScope(location: string, tenantId?: string): string {

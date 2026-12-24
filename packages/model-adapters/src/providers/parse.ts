@@ -213,11 +213,16 @@ const LENGTH_REASONS = new Set([
   'max_tokens',
   'max_output_tokens',
   'max_tokens_reached',
+  'model_context_window_exceeded',
+  'model_length',
+  'max_new_tokens',
   'incomplete'
 ]);
 
 const REFUSED_REASONS = new Set([
   'content_filter',
+  'sensitive',
+  'error_toxic',
   'refusal',
   'safety',
   'recitation',
@@ -227,7 +232,17 @@ const REFUSED_REASONS = new Set([
   'image_safety'
 ]);
 
-const STOP_REASONS = new Set(['', 'stop', 'end_turn', 'completed', 'finish_reason_unspecified']);
+const STOP_REASONS = new Set([
+  '',
+  'stop',
+  'end_turn',
+  'completed',
+  'complete',
+  'stop_sequence',
+  'eos',
+  'eos_token',
+  'finish_reason_unspecified'
+]);
 
 const TOOL_REASONS = new Set(['tool_calls', 'function_call', 'tool_use']);
 
@@ -236,12 +251,12 @@ export function classifyFinishReason(
   hasTools: boolean
 ): ProviderFinishReason {
   const value = (raw ?? '').trim().toLowerCase();
-  if (TOOL_REASONS.has(value) || (hasTools && STOP_REASONS.has(value))) return 'tool_calls';
+  if (TOOL_REASONS.has(value)) return 'tool_calls';
+  if (STOP_REASONS.has(value)) return hasTools ? 'tool_calls' : 'stop';
   if (LENGTH_REASONS.has(value) || value === 'max_tokens') return 'length';
   if (REFUSED_REASONS.has(value)) return 'refused';
   if (value === 'cancelled' || value === 'canceled') return 'cancelled';
-  if (hasTools) return 'tool_calls';
-  return 'stop';
+  return 'interrupted';
 }
 
 export function classifyGeminiFinish(
@@ -255,11 +270,25 @@ export function classifyGeminiFinish(
     value === 'RECITATION' ||
     value === 'BLOCKLIST' ||
     value === 'PROHIBITED_CONTENT' ||
-    value === 'SPII'
+    value === 'SPII' ||
+    value === 'IMAGE_SAFETY' ||
+    value === 'IMAGE_PROHIBITED_CONTENT' ||
+    value === 'IMAGE_RECITATION'
   )
     return 'refused';
+  if (value && value !== 'STOP') return 'interrupted';
   if (hasTools) return 'tool_calls';
   return 'stop';
+}
+
+/** A cut or corrupted object frame, unlike keep-alive text, may have carried part of the answer. */
+export function damagedFrame(data: string): boolean {
+  return data.trimStart().startsWith('{');
+}
+
+export function streamErrorReported(payload: Record<string, unknown>): boolean {
+  const { error } = payload;
+  return typeof error === 'string' ? error !== '' : asRecord(error) !== undefined;
 }
 
 /**
@@ -270,7 +299,8 @@ export function classifyGeminiFinish(
 export function settleTurn(
   turn: ProviderTurn,
   usage?: ProviderUsage,
-  streamFinished = true
+  streamFinished = true,
+  finishRaw?: string
 ): ProviderTurn {
   const next: ProviderTurn = {
     content: turn.content,
@@ -301,11 +331,13 @@ export function settleTurn(
     );
   if (next.finishReason === 'cancelled')
     throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
-  if (!streamFinished)
+  if (!streamFinished || next.finishReason === 'interrupted')
     throw providerError(
       'provider_stream_interrupted',
       200,
-      'model provider stream ended before the completion finished',
+      next.finishReason === 'interrupted' && finishRaw && /^[\w.-]{1,64}$/.test(finishRaw)
+        ? `model provider ended the completion abnormally (${finishRaw})`
+        : 'model provider stream ended before the completion finished',
       next.usage
     );
   if (

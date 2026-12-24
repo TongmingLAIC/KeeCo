@@ -8,6 +8,9 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../dsh-conversation-core"
+    },
+    {
       "path": "../ids"
     },
     {

@@ -8,7 +8,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 import { InMemoryNotificationStore, NotificationService } from '@keeco/plugins/notifications';
-import { registerNotificationRoutes } from '../apps/api/src/notifications.js';
+import { registerNotificationRoutes } from '../packages/plugins/src/modules/notifications/host/routes.js';
 
 /**
  * P15 batch 1 wiring: the notification REST surface behind the session guard

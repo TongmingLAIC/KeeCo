@@ -5,7 +5,7 @@ import { createMemoryRouter, Link, MemoryRouter, RouterProvider } from 'react-ro
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { ManagementTabContext } from '@keeco/shared/auth/managementDrafts';
-import { ManagementDraftBoundary } from '@keeco/plugins/console-ui/client/shells/ManagementDraftBoundary';
+import { ManagementDraftBoundary } from '@keeco/plugins/libraries/console/client/shells/ManagementDraftBoundary';
 import { MemberAccountId } from './MemberAccountId';
 import UserManagementPage from './UserManagementPage';
 import { apiGet, apiRequest } from '@keeco/shared/api/client';

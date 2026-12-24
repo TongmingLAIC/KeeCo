@@ -1,10 +1,21 @@
-import { connectionIndexViewSchema, type ConnectionIndexView } from '@keeco/contracts';
+import {
+  AUTH_METHOD_IDS,
+  connectionIndexViewSchema,
+  type AuthMethodId,
+  type ConnectionIndexView
+} from '@keeco/contracts';
 
 import type { ConnectionListRow, ProviderCatalogEntry } from './connectionAttempt';
 
 export const browserAuthMethods = ['oauth-pkce', 'device-code'] as const;
 export function isBrowserAuthMethod(method: string): method is (typeof browserAuthMethods)[number] {
   return method === 'oauth-pkce' || method === 'device-code';
+}
+
+export function reauthorizationMethod(previous: string, methods?: readonly AuthMethodId[]) {
+  if (previous === 'secret-input' && methods && !methods.includes(previous))
+    return methods.find(isBrowserAuthMethod);
+  return AUTH_METHOD_IDS.find((id) => id === previous);
 }
 
 const indexedRowSchema = connectionIndexViewSchema.strip();

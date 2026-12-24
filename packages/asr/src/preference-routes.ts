@@ -2,11 +2,16 @@ import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import type { AsrPreferenceView, AsrService } from './service-core.js';
 import { AsrError } from './types.js';
 
+export type AsrRouteService = Pick<
+  AsrService,
+  'getPreferenceView' | 'updatePreference' | 'getSettingsView' | 'updateSettings' | 'openStream'
+>;
+
 export interface AsrPreferenceRouteContext {
   /** The caller the host authenticated; the preference is the caller's own. */
   readonly tenantId: string;
   readonly userId: string;
-  readonly service: AsrService;
+  readonly service: Pick<AsrRouteService, 'getPreferenceView' | 'updatePreference'>;
   /** The speech services this host can run, when it cannot run every one the service stores. */
   readonly host?: {
     readonly availableProviders: readonly string[];

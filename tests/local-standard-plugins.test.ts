@@ -405,10 +405,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   );
   await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
   const permissions = await call('GET', '/api/v1/account/permission-activity');
+  const prefix = `mcp.${imported.revision.packageKey}.`;
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
-    c.id.startsWith(`mcp.${imported.revision.packageKey}.mcp:remote.`)
+    c.id.startsWith(prefix)
   );
-  expect(capabilities).toHaveLength(selected.operations.length);
+  expect(capabilities.map((entry: { id: string }) => entry.id).sort()).toEqual(
+    selected.operations.map((operation: string) => prefix + operation.replace('#', '.')).sort()
+  );
   const scriptedIds = capabilities
     .map((capability: { id: string }) => capability.id)
     .filter((id: string) => /[.](echo|confirm)$/.test(id));
@@ -455,6 +458,31 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     expect.objectContaining({ tool: 'echo', state: 'succeeded', runId: expect.any(String) })
   );
   expect(JSON.stringify(activity.outbound)).not.toContain('isolated echo result');
+  nextOperation = 'confirm';
+  executionApprovals.reset();
+  const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+  const confirming = await call(
+    'POST',
+    '/api/v1/session-inputs',
+    {
+      submissionToken: confirmDraft.submissionToken,
+      kind: 'advance',
+      text: '用插件 confirm 确认',
+      plugins: [selected]
+    },
+    202
+  );
+  await expect
+    .poll(
+      async () => {
+        const session = await call('GET', `/api/v1/sessions/${confirming.sessionId}`);
+        if (session.session.mainRunId)
+          await executionApprovals.answer(call, session.session.mainRunId);
+        return peer.calls.some((item) => item.name === 'confirm');
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(true);
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   cleanup.push(() => browser.close());
@@ -481,35 +509,15 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await page.getByRole('listitem').filter({ hasText: '待办' }).count()).toBe(0);
   // Plugin-owned services keep their sharing controls inside the owning plugin.
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
-  type ObservedMemoryServer = {
-    state: string;
-    activity?: { failure?: { code: string } };
-  };
-  const waitForMemoryServer = async () => {
-    let observed: ObservedMemoryServer | null = null;
-    await expect
-      .poll(
-        async () => {
-          const current = await call('GET', '/api/v1/standard-plugins/builtins/memory/server');
-          observed = current;
-          return current.state === 'running' || current.activity?.failure ? current : null;
-        },
-        { timeout: 180_000, interval: 250 }
-      )
-      .not.toBeNull();
-    return observed!;
-  };
   await page.getByRole('button', { name: '启动服务端' }).click();
-  let memoryServer = await waitForMemoryServer();
-  if (memoryServer.state !== 'running') {
-    const failure = memoryServer.activity?.failure;
-    expect(failure, JSON.stringify(memoryServer)).toMatchObject({
-      code: expect.stringMatching(/^(environment_failed|process_failed|start_timeout)$/)
-    });
-    await page.getByRole('button', { name: '启动服务端' }).click();
-    memoryServer = await waitForMemoryServer();
-  }
-  expect(memoryServer.state, JSON.stringify(memoryServer)).toBe('running');
+  await expect
+    .poll(
+      async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
+      {
+        timeout: 90_000
+      }
+    )
+    .toBe('running');
   await page.getByRole('button', { name: /^管理共享/ }).click();
   await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
   await page.getByRole('button', { name: '仅授权' }).click();
@@ -519,33 +527,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await page.goto(origin + '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/todos'));
   await page.getByRole('link', { name: '管理共享', exact: true }).click();
   await page.getByRole('button', { name: '仅授权' }).waitFor();
-  // Start the MCP elicitation run only after LinkeeMem cold startup completes
-  // so slower CI runners do not exhaust the MCP tool/input timeout beforehand.
-  nextOperation = 'confirm';
-  executionApprovals.reset();
-  const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-  const confirming = await call(
-    'POST',
-    '/api/v1/session-inputs',
-    {
-      submissionToken: confirmDraft.submissionToken,
-      kind: 'advance',
-      text: '用插件 confirm 确认',
-      plugins: [selected]
-    },
-    202
-  );
-  await expect
-    .poll(
-      async () => {
-        const session = await call('GET', `/api/v1/sessions/${confirming.sessionId}`);
-        if (session.session.mainRunId)
-          await executionApprovals.answer(call, session.session.mainRunId);
-        return peer.calls.some((item) => item.name === 'confirm');
-      },
-      { timeout: 20_000 }
-    )
-    .toBe(true);
   await page.goto(`${origin}/session/${confirming.sessionId}`);
   await page.getByText('插件需要补充信息', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'answer', exact: true }).click();
@@ -707,7 +688,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     { plugins: [{ ...selected, versionPolicy: 'pinned' }] },
     422
   );
-}, 240_000);
+}, 120_000);
 
 it('uses the SQLite host allowlist and sealed environment for a real stdio MCP child and disposes the catalog probe before revocation', async () => {
   const { readFile } = await import('node:fs/promises');

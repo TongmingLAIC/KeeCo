@@ -1,5 +1,6 @@
 import { createPluginTarget } from '@keeco/agent-runtime';
 import { sessionCatalogRead } from '@keeco/contracts';
+import { toBundlePackageSupply } from '@keeco/imports';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { expect, it, vi } from 'vitest';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
@@ -162,7 +163,7 @@ it('preserves enterprise admission on a mounted product and does not offer perso
     const enterprise = await readSessionStandardProducts(h.service, user, {
       ...options,
       hostBundles,
-      nativeBundles: hostBundles
+      web: true
     });
     expect(enterprise.some((item) => item.packageKey === office.supply.packageKey)).toBe(false);
     const products = await readSessionStandardProducts(h.service, user, {
@@ -205,6 +206,81 @@ it('preserves enterprise admission on a mounted product and does not offer perso
     });
     expect(disabled[0]?.context.admissionReason).toBeUndefined();
     expect(denied.context.admissionReason).toBe('enterprise_grant_required');
+    const replacement = await h.service.importPackage(
+      actor,
+      toBundlePackageSupply([
+        ...office.supply.files,
+        { path: 'other-build.txt', content: Buffer.from('independent') }
+      ]),
+      'independent',
+      imported.digest,
+      undefined,
+      { channel: 'local' }
+    );
+    await h.service.upgrade(actor, row.id, row.controlVersion, replacement.packageId);
+    const after = withSessionProductCatalog(
+      [denied],
+      await readSessionStandardProducts(h.service, user, { ...options, hostBundles })
+    );
+    expect(
+      after.filter(
+        (doc) =>
+          doc.product.packageKey === 'office' || doc.product.packageKey === office.supply.packageKey
+      )
+    ).toMatchObject([
+      {
+        product: { packageKey: office.supply.packageKey, publisherOrigin: 'third-party' },
+        sessionInstallation: { id: row.id, desiredState: 'disabled' }
+      }
+    ]);
+  } finally {
+    await h.owner.close();
+  }
+});
+
+it('offers installation, not use, for a loaded module the account never installed', async () => {
+  const h = harness();
+  try {
+    const office = await readHostBundle('documents');
+    const [mounted] = bundledPluginCatalog([
+      { id: 'keeco-office', name: office.supply.packageKey, active: true }
+    ]);
+    const loaded = {
+      ...mounted!,
+      context: { ...mounted!.context, admission: 'session_available' as const },
+      sessionExecution: {
+        selection: {
+          cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+          operations: ['office.create']
+        }
+      }
+    };
+    const merge = async (web: boolean) =>
+      withSessionProductCatalog(
+        [loaded],
+        await readSessionStandardProducts(h.service, user, {
+          ...options,
+          hostBundles: [office],
+          web
+        })
+      ).find((doc) => doc.product.packageKey === 'office');
+    const uninstalled = await merge(false);
+    expect(uninstalled).toMatchObject({
+      context: { installation: 'not-installed', admission: 'session_unavailable' }
+    });
+    expect(uninstalled?.sessionExecution).toBeUndefined();
+    expect(await merge(true)).toBe(loaded);
+
+    // An older revision left in the catalog says nothing about this account either.
+    await h.service.importPackage(
+      actor,
+      toBundlePackageSupply([
+        ...office.supply.files,
+        { path: 'earlier-build.txt', content: Buffer.from('earlier') }
+      ]),
+      'earlier'
+    );
+    expect(await merge(false)).toMatchObject({ context: { installation: 'not-installed' } });
   } finally {
     await h.owner.close();
   }

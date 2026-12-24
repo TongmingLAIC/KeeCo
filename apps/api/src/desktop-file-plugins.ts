@@ -1,11 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import {
-  desktopFileProfile,
-  isDesktopFileTool,
-  toolActions,
-  type DesktopToolDisplay,
-  type DesktopFileToolId
-} from '@keeco/plugins/system-shared/desktop-files';
+import type { DesktopToolDisplay } from '@keeco/plugins/composition/bindings/desktop.files';
+import { desktopFiles, desktopPathSearch } from './desktop-file-support.js';
 import type {
   DeliverDesktopManagedFile,
   DesktopWorkspaceFile,
@@ -17,7 +12,7 @@ import type {
 } from '@keeco/contracts';
 import { executionValueDigest } from '@keeco/agent-runtime';
 import { FileError } from '@keeco/files';
-import { ProjectError } from '@keeco/plugins/sessions';
+import { ProjectError } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import {
   StandardPluginError,
@@ -93,7 +88,8 @@ export async function mountDesktopFilePlugins(input: {
   store(): Pick<SqlStandardPluginStore, 'transactStandard' | 'readStandardResources'> | undefined;
 }) {
   const channel = input.channel;
-  if (!channel) return;
+  if (!channel || !desktopFiles) return;
+  const { action: toolAction, profile } = desktopFiles;
   const workspaceDelivery = !!channel.managedFileActions && !!channel.deliverManagedFile;
   // Older desktop channels open managed documents only. They cannot deliver workspace originals.
   const legacyOpen =
@@ -117,15 +113,15 @@ export async function mountDesktopFilePlugins(input: {
   const offerProbes = new Map<string, () => Promise<boolean>>();
   const active = new Set<FilePlugin>();
   type Provider = { plugin: FilePlugin; display: DesktopToolDisplay };
-  const toolProviders = new Map<DesktopFileToolId, Provider>();
+  const toolProviders = new Map<string, Provider>();
   let pathProvider: Provider | undefined;
   for (const domain of Object.keys(factories) as (keyof typeof factories)[]) {
     const bundle = await readHostBundle(domain, { deferFileDecoding: true });
     if (!supportsHostPlatform(bundle, platform)) continue;
     const { packageKey: key, originalVersion: version, digest } = bundle.supply;
     const plugin = { key, version, digest, admission: input.authority(key) };
-    const { owned, tools, search } = desktopFileProfile(shippedDeclaration(domain));
-    const canSearch = !!search && !!channel.chooseProjectDirectory;
+    const { owned, tools, search } = profile(shippedDeclaration(domain));
+    const canSearch = !!desktopPathSearch && !!search && !!channel.chooseProjectDirectory;
     if (!canSearch && (!hasDelivery || !owned.length)) continue;
     const available = async () =>
       canSearch || (await actions()).some((action) => owned.includes(action));
@@ -194,8 +190,8 @@ export async function mountDesktopFilePlugins(input: {
     !!provider && (active.has(provider) || !input.installationId(provider.key));
   const offered = new Set(await actions().catch(() => []));
   function supportedTool(id: string) {
-    if (!isDesktopFileTool(id)) return;
-    const action = toolActions[id];
+    const action = toolAction(id);
+    if (!action) return;
     if (
       action === 'inspect'
         ? !!channel?.chooseProjectDirectory
@@ -406,11 +402,12 @@ export async function mountDesktopFilePlugins(input: {
     },
     async workspace(
       identity: Owner,
-      operation: DesktopFileToolId,
+      operation: string,
       trace: WorkspaceTrace,
       access: WorkspaceAccess
     ) {
-      const action = toolActions[operation];
+      const action = toolAction(operation);
+      if (!action) throw new PluginUnavailableError();
       const result = await execute(
         identity,
         supportedTool(operation)?.plugin,

@@ -9,9 +9,9 @@ import {
 } from '../apps/mobile/host/trusted-chat-entries.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { createPersonalLocalSessionLoop } from '../packages/execution-plane/src/personal-local-session-execution.js';
-import { LocalSessionAdmission } from '../packages/plugins/src/modules/sessions/service/src/admission-local.js';
-import { SqlAdmissionRunPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-admission-run-port.js';
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { LocalSessionAdmission } from '../packages/session/src/admission-local.js';
+import { SqlAdmissionRunPort } from '../packages/session/src/delegation-admission-run-port.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
 function mobileLoop() {

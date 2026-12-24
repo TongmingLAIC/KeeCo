@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
 import { ArrowDownToLine, LockKeyhole, Pause, PenLine } from 'lucide-react';
 import { useSlotSignal } from '@keeco/client-ui';
 import type { ReadOfficeSnapshot } from '@keeco/client-ui/office';
@@ -13,15 +21,17 @@ import {
   useSessionContribution,
   type SessionExtensionOwner
 } from '@keeco/shared/pluginUI/sessionExtensions';
-import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
+import { WorkspaceFileReady, type PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { invokeOffice } from './api/office';
 import { useOfficePreview } from './OfficePreview';
 import { OfficeSnapshotContent } from './OfficeSnapshotContent';
+import { usePublishOfficeWriters } from './OfficeWritingFeedback';
 import { officeWriteActivity } from './writeActivity';
 import './OfficeSnapshotPreview.css';
 import './OfficeUse.css';
 
 interface OfficeWrite {
+  format?: string;
   documentId: string;
   runId: string;
   name: string;
@@ -31,6 +41,7 @@ interface OfficeWrite {
 }
 
 const pluginKey = 'keeco.office';
+
 const viewOf = (write: OfficeWrite) => `write:${write.runId}:${write.documentId}`;
 
 const WRITING_INTERVAL_MS = 200;
@@ -48,6 +59,7 @@ function createWriteFeed() {
           const unchanged =
             previous?.version === write.version &&
             previous.status === write.status &&
+            previous.format === write.format &&
             previous.name === write.name;
           return [view, unchanged ? previous : write];
         })
@@ -66,8 +78,11 @@ function createWriteFeed() {
 }
 
 function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | undefined) {
+  const publish = usePublishOfficeWriters();
   const [views, setViews] = useState<string[]>([]);
   const [feed] = useState(createWriteFeed);
+  const published = useRef(new Map<string, number>());
+  useEffect(() => () => publish?.([]), [publish]);
   useEffect(() => {
     if (!sessionId || lifetime?.aborted) return;
     let stopped = false;
@@ -76,6 +91,7 @@ function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | 
     let fingerprint = '';
     let knownViews = '';
     let failures = 0;
+    let interval = WRITING_INTERVAL_MS;
     const poll = async () => {
       if (stopped || document.hidden || current) return;
       const pending = new AbortController();
@@ -90,8 +106,25 @@ function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | 
         failures = 0;
         const received = JSON.stringify(next);
         if (received !== fingerprint) {
+          interval = WRITING_INTERVAL_MS;
           fingerprint = received;
           feed.replace(next);
+          const live = next.filter((write) => write.status === 'writing');
+          publish?.(live);
+          for (const write of next) {
+            const key = viewOf(write);
+            const previous = published.current.get(key);
+            if (
+              (write.status !== 'writing' && previous === undefined) ||
+              previous === write.version
+            )
+              continue;
+            published.current.set(key, write.version);
+            const { documentId, version } = write;
+            window.dispatchEvent(
+              new CustomEvent('office-document-updated', { detail: { documentId, version } })
+            );
+          }
           const ids = next.map(viewOf);
           const keys = JSON.stringify(ids);
           if (keys !== knownViews) {
@@ -99,7 +132,10 @@ function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | 
             setViews(ids);
           }
         }
-        if (feed.writing()) delay = WRITING_INTERVAL_MS;
+        if (feed.writing()) {
+          delay = interval;
+          interval = Math.min(interval * 2, 1_600);
+        }
       } catch (error) {
         if (
           !pending.signal.aborted &&
@@ -107,6 +143,7 @@ function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | 
           [401, 403, 404].includes(error.status)
         ) {
           feed.replace([]);
+          publish?.([]);
           setViews([]);
           stopped = true;
         } else if (!pending.signal.aborted) {
@@ -147,7 +184,7 @@ function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | 
       stop();
       lifetime?.removeEventListener('abort', stop);
     };
-  }, [sessionId, activity, lifetime, feed]);
+  }, [sessionId, activity, lifetime, feed, publish]);
   return { views, feed };
 }
 
@@ -218,6 +255,37 @@ function OfficeWritePane({
   feed: ReturnType<typeof createWriteFeed>;
 }) {
   const write = useSyncExternalStore(feed.subscribe, () => feed.read(view));
+  const onFileReady = useContext(WorkspaceFileReady);
+  const lifetime = useSlotSignal();
+  const canCollaborate = usePublishOfficeWriters();
+  const openDocument =
+    write?.status === 'finished' || Boolean(canCollaborate && write && write.status === 'writing');
+  const attempted = useRef<OfficeWrite | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const open = useCallback(async () => {
+    if (!onFileReady || !write || !openDocument || lifetime?.aborted) return;
+    attempted.current = write;
+    const { documentId, name, version } = write;
+    if (write.status === 'finished')
+      window.dispatchEvent(
+        new CustomEvent('office-document-updated', { detail: { documentId, version } })
+      );
+    setFailed(false);
+    const opened = await onFileReady({ documentId, name }).catch(() => false);
+    if (!opened && !lifetime?.aborted && attempted.current === write) setFailed(true);
+  }, [onFileReady, write, lifetime, openDocument]);
+  useEffect(() => {
+    if (openDocument && attempted.current !== write) void open();
+  }, [write, open, openDocument]);
+  if (openDocument && onFileReady)
+    return failed ? (
+      <StatusNotice as="div" tone="error" role="alert">
+        {interfaceCopy('文件暂时无法读取')}{' '}
+        <Button type="text" onClick={() => void open()}>
+          {interfaceCopy('重试')}
+        </Button>
+      </StatusNotice>
+    ) : null;
   return write ? <OfficeWriteView write={write} /> : null;
 }
 

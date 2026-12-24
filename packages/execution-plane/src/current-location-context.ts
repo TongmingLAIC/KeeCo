@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
-import { pgSessionStore, pgProjects, readingPositionOf } from '@keeco/plugins/sessions';
+import { pgSessionStore, pgProjects, readingPositionOf } from '@keeco/session';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 
 /** Fresh, minimal location facts for each model request. Names are data, never

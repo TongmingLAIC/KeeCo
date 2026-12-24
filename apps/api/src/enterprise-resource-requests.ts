@@ -15,7 +15,7 @@ import {
   readResourceIdentity,
   SqlRoleDirectoryStore
 } from '@keeco/identity';
-import { roleAllows, type SessionMemberRole } from '@keeco/plugins/sessions';
+import { roleAllows, type SessionMemberRole } from '@keeco/session';
 import { pgCoordinatedTransaction, pgTransaction, postgresTransactionEngine } from '@keeco/storage';
 import { managementRequestContext, sameOrigin } from './management-credentials.js';
 import type { SessionCatalogActor } from './session-catalog.js';

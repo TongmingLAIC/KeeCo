@@ -6,7 +6,7 @@ KeeCo 的运行涉及三种生命周期。插件注册和监听由宿主持有�
 
 Web API 负责解析登录主体和请求范围。独立 Worker 通过 PostgreSQL 读取已保存的运行及其绑定。桌面宿主使用本机所有者和 SQLite，通过受信入口访问本机资源。各宿主分别持有其连接、权限检查和关闭过程。[API 宿主](../../apps/api/src/runtime.ts) · [本机入口](../../apps/api/src/local-host-auth.ts) · [Worker 模块](../../apps/cli/src/trusted-worker-modules.ts)
 
-Cordis 用 Fiber 跟踪插件的注册和释放。一个会话命令安装拥有自己的处理器注册表，一个图节点可以拥有独立的服务表、注册表和事件总线。跨作用域使用服务时，宿主声明可调用的操作。提供方撤回后，先前取得的端口也拒绝后续调用。装配器跟踪候选执行版本及仍待释放的作用域，清理失败可以重试。[作用域端口](../../packages/cordis/src/scope.ts) · [命令安装](../../packages/plugins/src/modules/session-commands/index.ts) · [图节点作用域](../../packages/execution-plane/src/harness/session-plugins.ts) · [隔离与释放测试](../../tests/cordis-scope-boundaries.test.ts)
+Cordis 用 Fiber 跟踪插件的注册和释放。一个会话命令安装拥有自己的处理器注册表，一个图节点可以拥有独立的服务表、注册表和事件总线。跨作用域使用服务时，宿主声明可调用的操作。提供方撤回后，先前取得的端口也拒绝后续调用。装配器跟踪候选执行版本及仍待释放的作用域，清理失败可以重试。[作用域端口](../../packages/cordis/src/scope.ts) · [命令安装](../../packages/plugins/src/composition/session-commands/index.ts) · [图节点作用域](../../packages/execution-plane/src/harness/session-plugins.ts) · [隔离与释放测试](../../tests/cordis-scope-boundaries.test.ts)
 
 ## 准入、恢复与授权
 

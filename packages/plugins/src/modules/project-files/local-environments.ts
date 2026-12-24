@@ -13,41 +13,19 @@ import {
   type ProjectEnvironmentRecord,
   type ProjectEnvironmentReview
 } from '@keeco/contracts';
-import { ProjectError, type ProjectActor } from '../sessions/index.js';
-import type { LocalCodeFiles, CodeSnapshot } from './local-files.js';
+import { ProjectError, type ProjectActor } from '@keeco/session';
+import type { LocalCodeFiles, CodeSnapshot } from '../../libraries/workspace/local-files.js';
 
-interface DependencyInputs {
-  root: string;
-  packageJson: Uint8Array;
-  lockfile: Uint8Array;
-}
-interface DependencyArchive {
-  integrity: string;
-  bytes: Uint8Array;
-}
-interface DependencyPlan {
-  root: string;
-  packageDigest: string;
-  lockDigest: string;
-  digest: string;
-  packages: readonly { integrity: string; url: string }[];
-}
-export interface ProjectDependencySnapshot extends Omit<DependencyPlan, 'packages'> {
-  archives: readonly DependencyArchive[];
-}
-export interface ProjectDependencyRuntimePort {
-  inspect(input: DependencyInputs): DependencyPlan;
-  bind(
-    input: DependencyInputs & { archives: readonly DependencyArchive[] }
-  ): ProjectDependencySnapshot;
-  download(input: {
-    tenantId: string;
-    plan: DependencyPlan;
-    signal: AbortSignal;
-    validate(): Promise<void>;
-  }): Promise<readonly DependencyArchive[]>;
-  close(): Promise<void>;
-}
+import type {
+  DependencyArchive,
+  DependencyInputs,
+  ProjectDependencyRuntimePort,
+  ProjectDependencySnapshot
+} from '../../libraries/workspace/sandbox.js';
+export type {
+  ProjectDependencyRuntimePort,
+  ProjectDependencySnapshot
+} from '../../libraries/workspace/sandbox.js';
 interface StoredEnvironment {
   record: ProjectEnvironmentRecord;
   packages: { integrity: string; size: number }[];

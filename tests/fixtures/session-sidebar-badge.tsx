@@ -7,11 +7,11 @@ import {
   SidebarRow
 } from '../../src/client/components/advanced/SidebarNavigation';
 import { PickerTrigger } from '../../src/client/components/basic/PickerPopover';
-import { NativeAgentBadge } from '../../src/client/app/permissions/NativeAgentBadge';
+import { NativeAgentBadge } from '../../src/client/components/advanced/NativeAgentBadge';
 import { SessionHistoryLabel } from '../../src/client/app/session/SessionHistoryLabel';
 import '../../src/client/components/basic/foundations.css';
 import '../../src/client/app/session/session.css';
-import '../../src/client/app/session/projects.css';
+import '@keeco/plugins/projects/client/session/projects.css';
 import '../../src/client/app/workspace/MobileNavigation.css';
 import '../../src/client/app/workspace/UnifiedWorkspace.css';
 

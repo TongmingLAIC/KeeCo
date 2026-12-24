@@ -5,7 +5,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { RunningAgents } from '../apps/api/src/running-agents.js';
-import { PersonalTodos } from '../apps/api/src/personal-todos.js';
+import { PersonalTodos } from '@keeco/plugins/todos';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'runs the real PostgreSQL migration and account task contract in a disposable schema',

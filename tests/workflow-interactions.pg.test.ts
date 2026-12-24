@@ -83,7 +83,7 @@ async function fixture(
             input: { operation: 'write' }
           })
         : graph.prepare(request, run),
-    decode: (request, call, run) => graph.decode(request, call, run),
+    decode: (request, call) => graph.decode(request, call),
     poll: (request, run, call, context) => graph.poll(request, run, call, context)
   };
   const store = new PgRunStore(pool);

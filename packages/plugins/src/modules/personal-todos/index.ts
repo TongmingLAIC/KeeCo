@@ -1,15 +1,10 @@
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { Plugin } from '@keeco/cordis';
-import { PersonalTodos } from './service.js';
+import type { PersonalTasks as PersonalTodos } from '../../libraries/tasks.js';
 export * from './service.js';
 export * from './routes.js';
 export * from './tools.js';
 export type { ApplicationInvocation } from '../application-invocation.js';
-declare module '@keeco/cordis' {
-  interface Context {
-    personalTodos: PersonalTodos;
-  }
-}
 export function createPersonalTodosPlugin(
   service: PersonalTodos,
   evaluator?: ResourceEvaluator,

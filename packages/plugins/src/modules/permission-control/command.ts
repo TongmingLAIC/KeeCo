@@ -1,5 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
-import type {} from '../session-commands/registry.js';
+import type {} from '../../composition/session-commands/registry.js';
 import { permissionCommandDefinition } from './command-definition.js';
 
 export { permissionCommandDefinition };

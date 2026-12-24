@@ -9,11 +9,10 @@ vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => false
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', accountId: 'owner', tenantId: 'tenant' } })
 }));
-vi.mock('@keeco/shared/systemAppearance/homeRecentUsage', () => ({
-  useRecordHomeWorkspace: () => {}
-}));
-vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
-  listProjects: async () => ({ available: true, projects: [] })
+vi.mock('@keeco/shared/pluginUI/workspaceServices', () => ({
+  optionalWorkspaceService: () => ({
+    listProjects: async () => ({ available: true, projects: [] })
+  })
 }));
 const catalog: MeetingCatalog = {
   items: [

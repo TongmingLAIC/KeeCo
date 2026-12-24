@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../session"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../plugin-metadata"
+    }
+  ]
+}

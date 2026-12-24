@@ -2,7 +2,7 @@ import type {
   AgentSpec,
   ArtifactConfigurationBinding,
   Expression
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import type { ConversationalModelPin } from './conversationalTemplate';
 
 const DIGEST_REF =

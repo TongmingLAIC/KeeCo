@@ -8,7 +8,7 @@ import {
   type WorkflowInstallationService,
   type WorkflowLifecycleService,
   type WorkflowRecord
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { CatalogRow, SessionCatalogActor } from '../session-catalog.js';
 import { workflowPublication } from '../workflow-catalog.js';
 import { definitionDetail, labels, type CatalogRead } from './details.js';

@@ -213,6 +213,14 @@ it('records the activity a tool declared for itself on its native call and its a
             meta: { sessionOutcome: { label: '需核对', tone: 'warning' } }
           }
         }
+      },
+      {
+        ...settled('tool:unverified', 'plugin.sample', 'src'),
+        receipt: {
+          outcome: 'succeeded',
+          toolResultVersion: 'native-tool-result-v1',
+          result: { isError: false, value: {}, verification: { outcome: 'unknown' } }
+        }
       }
     ],
     nativeApprovals: [
@@ -248,7 +256,7 @@ it('records the activity a tool declared for itself on its native call and its a
   const payloads = (await store.listItems(scope, sessionId))
     .filter((item) => item.itemId.startsWith('native-call:'))
     .map((item) => item.payload as Record<string, unknown>);
-  expect(payloads).toHaveLength(5);
+  expect(payloads).toHaveLength(6);
   for (const payload of payloads.filter((payload) => payload['tool'] === 'files.write'))
     expect(payload['toolActivity']).toBe('fileWrite');
   // A tool that declared none leaves nothing behind for the host to guess.
@@ -261,6 +269,9 @@ it('records the activity a tool declared for itself on its native call and its a
   expect(payloads.find(({ callId }) => callId === 'tool:refresh')).toMatchObject({
     toolActivity: 'resourceRead',
     toolOutcome: { label: '需核对', tone: 'warning' }
+  });
+  expect(payloads.find(({ callId }) => callId === 'tool:unverified')).toMatchObject({
+    toolOutcome: { label: '已执行，无法核验', tone: 'warning' }
   });
 });
 
@@ -599,7 +610,7 @@ it.each([64, 9000])(
           },
           [
             {
-              id: 'catalog.search',
+              id: 'plugins.search',
               version: '1.0.0',
               sideEffect: 'none',
               async run() {
@@ -611,7 +622,7 @@ it.each([64, 9000])(
       ]
     });
     const submitted = await service.submit(
-      { idempotencyKey: 'session-stream', prompt: '搜索资料', tools: ['catalog.search'] },
+      { idempotencyKey: 'session-stream', prompt: '搜索资料', tools: ['plugins.search'] },
       {
         principal: null,
         sessionContext: {

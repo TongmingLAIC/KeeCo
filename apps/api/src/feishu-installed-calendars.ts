@@ -6,7 +6,7 @@ import {
 } from '@keeco/plugin-platform/resources';
 import type { Principal } from '@keeco/contracts';
 import { type ConnectionInvocationService } from '@keeco/connections';
-import type { FeishuCalendarInstallationHost } from '@keeco/plugins/composition';
+import type { InstalledCalendar as FeishuCalendarInstallationHost } from '@keeco/plugins/composition/libraries/calendar/installation';
 import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import { appStoreFeishuAuthorizationSchema, operationScopes } from '@keeco/contracts';
 

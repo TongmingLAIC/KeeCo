@@ -128,7 +128,7 @@
 | `--keeco-width-reading`      | 880px                                                        | 文章、长正文                                             |
 | `--keeco-text-measure`       | 60em                                                         | 限制会话长段落和设置说明的行长                           |
 | `--keeco-main-gutter`        | 宽窗新增空间的一半分给内容，两侧各分四分之一。窄面板单独收紧 | 桌面首页、会话输入框、设置页和插件目录随窗口宽度调整留白 |
-| `--keeco-conversation-width` | 桌面占满可用宽度                                             | 会话标题、消息和输入文字沿输入框内缘对齐                 |
+| `--keeco-conversation-width` | 桌面占满可用宽度                                             | 会话消息和输入文字沿输入框内缘对齐                       |
 | `--keeco-width-form`         | 720px                                                        | 独立表单页                                               |
 | `--keeco-width-page`         | 1280px                                                       | 列表、目录（现 `--tlaic-content-width`）                 |
 | `--keeco-width-side`         | 320px                                                        | 详情页右侧属性栏、工作区侧栏                             |

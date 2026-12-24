@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { DocxFormatEngine } from '../../packages/plugins/dist/modules/office/service/src/docx-format.js';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { DocxFormatEngine } = await pluginTool('office.word');
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-data-browser-'));
 const origin = 'http://127.0.0.1:4348';

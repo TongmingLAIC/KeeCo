@@ -1,4 +1,5 @@
 import { pluginDeliveryDocumentSchema } from '@keeco/contracts';
+import { z } from 'zod';
 import { apiGet } from '@keeco/shared/api/client';
 
 export interface Delivery {
@@ -101,5 +102,38 @@ export async function planPublication(
     artifactId: latest.media.artifactId,
     time: latest.time,
     document: parsed.data
+  };
+}
+
+const latestPath = '/api/v1/knowledge-subscription/plans';
+const latestSchema = z.object({
+  sessionId: z.string().min(1),
+  itemId: z.string().min(1),
+  installationId: z.string().min(1),
+  artifactId: z.string().min(1),
+  publishedAt: z.string().min(1),
+  document: pluginDeliveryDocumentSchema
+});
+
+/**
+ * The newest brief a plan has delivered in any of the owner's sessions,
+ * whether a scheduled run or a conversation made it. `null` when the plan has
+ * never delivered one. Unlike `planPublication` this needs no session up front.
+ */
+export async function latestPlanPublication(planId: string, signal?: AbortSignal) {
+  const response = await apiGet<unknown>(latestPath + '/' + encodeURIComponent(planId) + '/brief', {
+    signal,
+    cache: 'no-store',
+    inheritTenantScope: false
+  });
+  if (response === null) return null;
+  const parsed = latestSchema.safeParse(response);
+  if (!parsed.success) return null;
+  return {
+    sessionId: parsed.data.sessionId,
+    installationId: parsed.data.installationId,
+    artifactId: parsed.data.artifactId,
+    time: parsed.data.publishedAt,
+    document: parsed.data.document
   };
 }

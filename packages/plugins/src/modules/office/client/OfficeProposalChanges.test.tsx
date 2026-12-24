@@ -399,8 +399,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { locked: true, readingOrder: 0 } }]
       }
     ]
@@ -409,8 +409,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -533,8 +533,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { wrapText: true, vertAlign: 'superscript' } }]
       }
     ]
@@ -543,8 +543,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -805,8 +805,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'thin' } }]
       }
     ],
@@ -816,8 +816,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'double' } }]
       }
     ],
@@ -1013,14 +1013,14 @@ it('shows workbook named ranges, calculation mode and cell styles in Chinese', (
 
 it('shows spreadsheet print-setup changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '表', rowCount: 1, cells: [] }]
+    sheets: [{ sheetId: 's1', name: '表', rowCount: 0, cells: [] }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 0,
         cells: [],
         pageOrientation: 'landscape',
         paperSize: 'A3',
@@ -1063,14 +1063,14 @@ it('shows spreadsheet print-setup changes in Chinese', () => {
 
 it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [], tabColor: '#FF0000' }]
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 0, cells: [], tabColor: '#FF0000' }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 0,
         cells: [],
         tabColor: '#00FF00',
         hidden: true,
@@ -1091,8 +1091,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://a.example' }]
       }
     ]
@@ -1101,8 +1101,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://b.example' }]
       }
     ]
@@ -2236,6 +2236,23 @@ it('shows a sheet-structure constraint and rename lock change', () => {
   expect(text).toContain('［含外部链接或结构化对象］');
   expect(text).toContain('工作表重命名：否');
   expect(text).not.toContain('［external_or_structured_references］');
+});
+
+it('localizes a PDF read-only code instead of leaking the raw code', () => {
+  // The PDF engine reports readOnlyCode encrypted/signed/unsupported/resource_budget;
+  // the change diff must name them like the PDF editor does, not print the code.
+  const before: OfficeInspectResult = { editable: true };
+  const after: OfficeInspectResult = {
+    editable: false,
+    readOnlyCode: 'signed',
+    readOnlyReason: '已签名 PDF 仅支持阅读，避免编辑破坏签名。'
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('已签名');
+  expect(text).not.toContain('只读原因码：signed');
 });
 
 it('shows the page-setup details beyond size and margins', () => {

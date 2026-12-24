@@ -205,9 +205,14 @@
     "en": "Assign just the appendix page number check to the local proofreading agent. Give it only the final draft we just used."
   },
   {
-    "expected": "catalog.search",
-    "zh": "我这里有没有能把语音转成文字的插件或技能？找一找，标明哪些已经配好了。",
-    "en": "See if there are any plugins or skills here for transcribing speech. Indicate which ones are already configured."
+    "expected": "plugins.search",
+    "zh": "我这里有没有能把语音转成文字的插件？找一找，标明哪些已经配好了。",
+    "en": "See if there are any plugins here for transcribing speech. Indicate which ones are already configured."
+  },
+  {
+    "expected": "skill.search",
+    "zh": "有没有能把访谈录音转成文字的技能？帮我看看哪些已经装好了。",
+    "en": "Find skills for transcribing recorded interviews and tell me which ones are installed."
   },
   {
     "expected": "session.resource.link",

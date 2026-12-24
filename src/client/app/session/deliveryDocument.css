@@ -1,14 +1,8 @@
-/* A delivered document reads as a publication, not a chat bubble. The host owns the
-   reading surface; `paper` and `cards` are layouts over the same content, and each part
-   appears only when the document has it.
-   The transcript flattens the type scale to its reading size (.sess-column), so everything
-   here follows the reader's size; only the document's own title takes the page title size,
-   which the root alias keeps out of that flattening. */
 .sess-message-bubble.sess-pub {
   display: grid;
-  gap: var(--keeco-space-6);
+  gap: var(--keeco-space-4);
   min-width: 0;
-  color: var(--keeco-color-text-body);
+  color: var(--message-ink, var(--keeco-color-text-body));
   white-space: normal;
 }
 .sess-pub-masthead {
@@ -18,10 +12,7 @@
   align-items: center;
   gap: var(--keeco-space-2) var(--keeco-space-4);
   padding-block-end: var(--keeco-space-3);
-  border-block-end: 1px solid var(--keeco-color-split);
-}
-.sess-pub[data-layout='paper'] .sess-pub-masthead {
-  border-block-end: 3px double var(--keeco-color-text-heading);
+  border-block-end: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .sess-pub-masthead-text {
   display: flex;
@@ -31,13 +22,12 @@
   min-width: 0;
 }
 .sess-pub-brand {
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  font-weight: var(--keeco-weight-medium);
 }
 .sess-pub-meta {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-caption);
   font-variant-numeric: tabular-nums;
 }
@@ -52,21 +42,21 @@
 }
 .sess-pub-title {
   margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-page-title-size);
+  color: inherit;
+  font-size: calc(var(--keeco-font-content) + 2px);
   font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-title);
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .sess-pub-deck {
   margin: 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-content);
   line-height: var(--keeco-leading-content);
 }
 .sess-pub-items {
   display: grid;
-  gap: var(--keeco-space-4);
+  gap: var(--keeco-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -76,9 +66,12 @@
   gap: var(--keeco-space-3);
   min-width: 0;
 }
+.sess-pub[data-layout='paper'] .sess-pub-items {
+  gap: 0;
+}
 .sess-pub[data-layout='paper'] .sess-pub-item {
-  padding-block: var(--keeco-space-5);
-  border-block-end: 1px solid var(--keeco-color-split);
+  padding-block: var(--keeco-space-4);
+  border-block-end: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .sess-pub[data-layout='paper'] .sess-pub-item:first-child {
   padding-block-start: 0;
@@ -88,9 +81,9 @@
   border-block-end: 0;
 }
 .sess-pub[data-layout='cards'] .sess-pub-item {
-  padding: var(--keeco-space-5);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
 }
 .sess-pub-item-head {
@@ -100,20 +93,14 @@
 }
 .sess-pub-number {
   flex: none;
-  color: var(--keeco-color-text-tertiary);
-  font-size: var(--keeco-font-content);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-label);
   font-variant-numeric: tabular-nums;
 }
-.sess-pub[data-layout='cards'] .sess-pub-number {
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-page-title-size);
-  line-height: var(--keeco-leading-title);
-}
 .sess-pub-number small {
-  color: var(--keeco-color-text-tertiary);
-  font-size: var(--keeco-font-caption);
+  font-size: inherit;
   font-weight: var(--keeco-weight-regular);
 }
 .sess-pub-item-titles {
@@ -123,16 +110,13 @@
   min-width: 0;
 }
 .sess-pub-tag {
-  padding-inline: var(--keeco-space-2);
-  border-radius: var(--keeco-radius-pill);
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-label);
 }
 .sess-pub-headline {
   margin: 0;
-  color: var(--keeco-color-text-heading);
+  color: inherit;
   font-size: var(--keeco-font-content);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-section);
@@ -140,7 +124,7 @@
 }
 .sess-pub-item-deck {
   margin: 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-content);
   line-height: var(--keeco-leading-content);
 }
@@ -183,12 +167,12 @@
   gap: var(--keeco-space-1) var(--keeco-space-3);
   margin-block-start: var(--keeco-space-2);
   padding-block-start: var(--keeco-space-3);
-  border-block-start: 1px solid var(--keeco-color-split);
+  border-block-start: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .sess-pub-citations-label {
   padding-block: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-label);
 }
 .sess-pub-citation-list {
@@ -222,14 +206,8 @@
   outline-offset: -2px;
 }
 .sess-pub-citation-key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 4ch;
-  padding-inline: var(--keeco-space-1);
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-success-soft);
-  color: var(--keeco-color-success-on-soft);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-label);
 }
@@ -239,12 +217,13 @@
   min-width: 0;
 }
 .sess-pub-citation-meta {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-caption);
 }
 .sess-pub-citation-title {
-  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-tag);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: var(--keeco-leading-label);
   overflow-wrap: anywhere;
 }
@@ -258,7 +237,7 @@
   justify-content: flex-end;
   gap: var(--keeco-space-1);
   padding-block-start: var(--keeco-space-3);
-  border-block-start: 1px solid var(--keeco-color-split);
+  border-block-start: 1px solid var(--message-line, var(--keeco-color-split));
 }
 /* Attachments the document does not place follow it with the delivery's own spacing. */
 .sess-pub-extras {
@@ -269,15 +248,4 @@
 /* The last card already draws that line. */
 .sess-pub[data-layout='cards'] .sess-pub-footer {
   border-block-start: 0;
-}
-@media (max-width: 767px) {
-  .sess-message-bubble.sess-pub {
-    gap: var(--keeco-space-5);
-  }
-  .sess-pub[data-layout='paper'] .sess-pub-item {
-    padding-block: var(--keeco-space-4);
-  }
-  .sess-pub[data-layout='cards'] .sess-pub-item {
-    padding: var(--keeco-space-4);
-  }
 }

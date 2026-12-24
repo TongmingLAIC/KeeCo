@@ -1,26 +1,7 @@
 @import './styles/MessageSurface.css';
-/* Shared reading scale for collaboration and embedded agent conversations.
-   Editor panels keep their own compact controls. */
-:is(.collaboration-experience-active, .agent-chat-page)[class] {
-  --message-body-size: var(--keeco-font-content, 15px);
-}
 
 :is(.collaboration-experience-active, .agent-chat-page)[class]
-  :is(
-    .agent-chat-bubble,
-    .agent-message-content,
-    .collaboration-call-evidence,
-    .collaboration-event-wait,
-    .collaboration-wait-trace,
-    .collaboration-execution-feedback,
-    .agent-input-request-card,
-    .ask-human-help-card,
-    .ask-human-help-collected,
-    .agent-approval-card,
-    .work-component,
-    .message-file-group,
-    .message-file-card
-  ) {
+  :is(.agent-chat-bubble, .agent-message-content, .agent-input-request-card, .agent-approval-card) {
   font-size: var(--message-body-size);
 }
 
@@ -31,23 +12,12 @@
   box-sizing: border-box;
 }
 
-:is(.collaboration-experience-active, .agent-chat-page)[class] .work-component {
-  color: var(--app-text);
-  background: var(--app-surface);
-  border-color: var(--app-border);
-  --ant-color-text-secondary: var(--app-text-secondary, var(--app-muted));
-  --ant-color-border-secondary: var(--app-border);
-  --ant-color-border: var(--app-border);
-  --ant-color-primary: var(--app-primary);
-  --ant-color-primary-bg: var(--app-primary-soft, var(--app-surface));
-}
-
 .collaboration-experience-active[class] .collaboration-execution-feedback.is-running {
   padding: 8px 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--coll-muted);
+  color: var(--message-muted);
 }
 
 /* Generation is an inline process here, not the editor's generation card. */
@@ -58,11 +28,11 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--app-text);
-  font-size: var(--message-body-size, 16px);
-  --color-text-secondary: var(--app-text-secondary, var(--app-muted));
-  --color-border: var(--app-border);
-  --generation-accent: var(--app-primary);
+  color: var(--message-ink);
+  font-size: var(--message-detail-size);
+  --color-text-secondary: var(--message-muted);
+  --color-border: var(--message-line);
+  --generation-accent: var(--message-muted);
 }
 .agent-invocation-trace .office-generation > header {
   padding: 8px 0;
@@ -103,19 +73,50 @@
 
 .agent-chat-page[class] .agent-work-process {
   width: 100%;
-  font-size: var(--message-body-size);
 }
-.agent-chat-page[class] .agent-work-process :is(strong, small, p, span) {
-  font-size: inherit;
+
+.agent-work-step-list {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: var(--keeco-space-2);
+  list-style: none;
 }
+
+.agent-work-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.agent-work-summary-copy,
+.agent-work-step-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-work-step-separator {
+  margin-inline: var(--keeco-space-1);
+}
+
+.agent-work-step-failed .agent-work-step-meta,
+.agent-work-summary-status-failed {
+  color: var(--keeco-color-error);
+}
+
 .collaboration-experience-active[class] .collaboration-wait-trace details {
   padding: 8px 0;
   border: 0;
   border-radius: 0;
 }
 .collaboration-experience-active[class] .agent-approval-card {
-  background: var(--app-surface);
-  border-color: var(--app-border);
+  background: var(--keeco-color-bg-container);
+  border-color: var(--message-line);
 }
 
 /* Keep disclosure arrows quiet until their own row is hovered or focused.

@@ -128,6 +128,7 @@ type PluginDetailLayoutProps = {
   more?: ReactNode;
   metadataLead?: ReactNode;
   factsHeading?: string;
+  factsAction?: ReactNode;
   factsRef?: Ref<HTMLElement>;
   facts?: { label: string; value: ReactNode }[];
   references?: PluginReference[] | undefined;
@@ -170,6 +171,7 @@ function PluginDetailDocument({
   references,
   metadataLead,
   factsHeading,
+  factsAction,
   factsRef,
   sections = [],
   management,
@@ -314,15 +316,22 @@ function PluginDetailDocument({
             <PluginDetailSectionView key={section.key} section={section} />
           ))}
         </MobileChromeScope>
-        {(metadataLead || about || facts.length > 0 || !!links?.length) && (
+        {(metadataLead || factsAction || about || facts.length > 0 || !!links?.length) && (
           <footer
             className="plugin-detail-metadata"
             ref={factsRef}
             tabIndex={factsRef ? -1 : undefined}
           >
             {metadataLead}
-            {(factsHeading || about || !!links?.length) && (
-              <h2>{factsHeading ?? interfaceCopy('关于')}</h2>
+            {factsAction ? (
+              <div className="plugin-facts-heading">
+                <h2>{factsHeading ?? interfaceCopy('关于')}</h2>
+                {factsAction}
+              </div>
+            ) : (
+              (factsHeading || about || !!links?.length) && (
+                <h2>{factsHeading ?? interfaceCopy('关于')}</h2>
+              )
             )}
             {about && <p className="plugin-detail-about-description">{about}</p>}
             {(facts.length > 0 || !!links?.length) && (

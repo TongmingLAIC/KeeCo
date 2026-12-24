@@ -28,8 +28,12 @@ import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useAccountConnection } from '@keeco/shared/hooks/useAccountConnection';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useHostStatus } from '@keeco/shared/host/useHostStatus';
-import { peerCommand } from '../../connections/client/peerConnectionFlow';
-import { usePeerRecovery } from '../../connections/client/usePeerRecovery';
+import {
+  peerCommand as contributedCommand,
+  usePeerRecovery,
+  ConnectionManagement,
+  useConnectionManagement
+} from '@keeco/shared/pluginUI/workspaceConnections';
 import { ConnectionTopologyGraph } from './ConnectionTopologyGraph';
 import {
   ConnectionTopologyDetails,
@@ -52,10 +56,6 @@ import { RemoveStarmapGroup, StarmapGroupEditor } from './StarmapGroupEditor';
 import { useStarmapAgentGroups } from './useStarmapAgentGroups';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
-import {
-  ConnectionManagement,
-  useConnectionManagement
-} from '@keeco/plugins/connections/client/catalogDetail';
 import { useStarmapBack } from './marketRoute';
 import './ConnectionTopology.css';
 import { StarmapNetwork, networkViews, observationTime, type NetworkView } from './StarmapNetwork';
@@ -67,7 +67,7 @@ export function MobileConnectionManagement({ local }: { local: boolean }) {
   const management = useConnectionManagement();
   return (
     <ConnectionActionPlacement.Provider value="standalone">
-      <ConnectionManagement local={local} {...management} />
+      {management && <ConnectionManagement local={local} {...management} />}
     </ConnectionActionPlacement.Provider>
   );
 }
@@ -189,9 +189,12 @@ export default function ConnectionTopologyPage({
     refetchInterval: (query) =>
       query.state.status === 'error' || query.state.data?.available === false ? 15000 : 5000
   });
+  const peerCommand = contributedCommand;
   usePeerRecovery(queryClient, local && !peer.isError ? peer.data : undefined, peer.refetch);
   const check = useMutation({
-    mutationFn: (pairingId: string) => peerCommand('check-connection', { pairingId }),
+    mutationFn: peerCommand
+      ? (pairingId: string) => peerCommand('check-connection', { pairingId })
+      : undefined,
     networkMode: 'always',
     onSettled: async () => {
       await peer.refetch();
@@ -467,7 +470,7 @@ export default function ConnectionTopologyPage({
     selected && edge ? (
       <ConnectionTopologyDetails
         edge={edge}
-        onManage={standalone ? () => management.manage('devices') : undefined}
+        onManage={standalone ? () => management?.manage('devices') : undefined}
         check={check.mutate}
         checking={check.isPending}
         checkFailed={
@@ -890,7 +893,7 @@ export default function ConnectionTopologyPage({
                 : (summary ?? copy('连接状态暂未更新，正在自动重试。'))}
             </p>
           </div>
-          <ConnectionManagement local={local} {...management} />
+          {management && <ConnectionManagement local={local} {...management} />}
         </div>
         {supplySources.length > 0 && (
           <EnterpriseSupply sources={supplySources} recipient={current.name} language={language} />
@@ -915,7 +918,6 @@ export default function ConnectionTopologyPage({
                 <Button
                   key={key}
                   type="text"
-                  presentation="navigation-tab"
                   aria-current={key === network ? 'page' : undefined}
                   onClick={() => navigateNetwork(key)}
                 >

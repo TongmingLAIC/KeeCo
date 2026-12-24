@@ -1,5 +1,5 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { PluginServiceAccounts } from '../../connections/client/PluginServiceAccounts';
+import { PluginServiceAccounts } from '@keeco/shared/pluginUI/connectionAccounts';
 import { githubAccountPresentation } from './accounts';
 export const githubCatalogDetail: CatalogDetailProvider = ({ pkg, enabledId, manageAccounts }) => {
   if (
@@ -7,6 +7,7 @@ export const githubCatalogDetail: CatalogDetailProvider = ({ pkg, enabledId, man
     pkg.packageKey !== '@keeco/plugins/github'
   )
     return;
+  if (!PluginServiceAccounts) return;
   return {
     accountLayout: true,
     settingsStyle: true,

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AuthMethodId } from '@keeco/contracts';
 import { Alert, Button, PrimaryActionButton, Skeleton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { ProviderAppSelectionDialog } from './ProviderAppSelectionDialog';
+import { ProviderAppSelectionDialog, type OAuthRegistration } from './ProviderAppSelectionDialog';
 import {
   listConnectionProviders,
   listProviderApps,
@@ -16,6 +16,7 @@ export function ProviderAppRecovery({
   requestedScopes,
   allowedAuthMethods,
   allowRegistration,
+  registration,
   isCurrent,
   onClose,
   onConnect
@@ -23,6 +24,7 @@ export function ProviderAppRecovery({
   providerId: string;
   requestedScopes: readonly string[];
   allowRegistration: boolean;
+  registration?: OAuthRegistration;
   allowedAuthMethods?: readonly AuthMethodId[];
   isCurrent(): boolean;
   onClose(): void;
@@ -69,6 +71,7 @@ export function ProviderAppRecovery({
       <ProviderAppSelectionDialog
         {...(allowedAuthMethods && { allowedAuthMethods })}
         allowRegistration={allowRegistration}
+        registration={registration}
         contentOnly
         open
         onClose={onClose}

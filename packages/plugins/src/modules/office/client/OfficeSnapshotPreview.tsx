@@ -4,6 +4,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useCallback, useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
+import { loadOfficeRenderPreview } from './api/office';
 import { useOfficePreview } from './OfficePreview';
 import { useSlotSignal, type ResourceViewerOwner } from '@keeco/client-ui';
 import type { ReadOfficeSnapshot } from '@keeco/client-ui/office';
@@ -18,18 +19,31 @@ export function OfficeSnapshotPreview({
   resourceId,
   versionRef,
   description,
-  readOfficeSnapshot,
+  readSnapshot,
   fallback
 }: ResourceViewerOwner) {
   const lifetime = useSlotSignal();
   const read = useCallback<ReadOfficeSnapshot>(
-    (operation, target, signal) => {
+    async (operation, target, signal) => {
       const combined =
         lifetime && signal ? AbortSignal.any([lifetime, signal]) : (lifetime ?? signal);
       combined?.throwIfAborted();
-      return readOfficeSnapshot(operation, target, combined);
+      const view = (await readSnapshot(operation, target, combined)) as OfficeDocument;
+      if (
+        view.documentId !== description.documentId ||
+        view.version !== description.documentVersion ||
+        `sha256:${view.digest}` !== description.digest
+      )
+        throw new Error('snapshot_revision_mismatch');
+      return operation === 'render' ? loadOfficeRenderPreview(view, combined) : view;
     },
-    [readOfficeSnapshot, lifetime]
+    [
+      readSnapshot,
+      lifetime,
+      description.documentId,
+      description.documentVersion,
+      description.digest
+    ]
   );
   const pdf =
     description.mediaType === 'application/pdf' || /\.pdf$/i.test(description.name ?? '')

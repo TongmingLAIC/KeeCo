@@ -1,0 +1,1 @@
+export { VoiceInputSettings } from '../VoiceInputSettings';

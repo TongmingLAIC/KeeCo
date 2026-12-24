@@ -12,31 +12,34 @@ const speech = vi.hoisted(() => ({
   }>
 }));
 
-vi.mock('../../speech/client/streamingSpeechCapture', () => ({
-  streamingSpeechCaptureSupported: () => true,
-  StreamingSpeechCapture: class StreamingSpeechCaptureMock {
-    startedAtPerformance: number | null = null;
-    constructor(
-      readonly handlers: {
-        onFinal(text: string): void;
-        onPartial(text: string): void;
-        onError(message: string): void;
-        onEnded?(): void;
+vi.mock('@keeco/shared/pluginUI/meetingSpeech', () => ({
+  meetingSpeech: {
+    speechServices: { createStream: vi.fn() },
+    streamingSpeechCaptureSupported: () => true,
+    StreamingSpeechCapture: class StreamingSpeechCaptureMock {
+      startedAtPerformance: number | null = null;
+      constructor(
+        readonly handlers: {
+          onFinal(text: string): void;
+          onPartial(text: string): void;
+          onError(message: string): void;
+          onEnded?(): void;
+        }
+      ) {
+        speech.instances.push(this);
       }
-    ) {
-      speech.instances.push(this);
-    }
 
-    start = vi.fn(async () => {
-      await speech.wait;
-      this.startedAtPerformance = performance.now();
-    });
-    stop = vi.fn(async () => {
-      this.handlers.onFinal('收尾结论');
-      this.handlers.onEnded?.();
-      return { audioBlob: null, audioLimitExceeded: false };
-    });
-    cancel = vi.fn();
+      start = vi.fn(async () => {
+        await speech.wait;
+        this.startedAtPerformance = performance.now();
+      });
+      stop = vi.fn(async () => {
+        this.handlers.onFinal('收尾结论');
+        this.handlers.onEnded?.();
+        return { audioBlob: null, audioLimitExceeded: false };
+      });
+      cancel = vi.fn();
+    }
   }
 }));
 

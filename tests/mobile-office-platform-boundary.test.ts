@@ -1,10 +1,7 @@
 import { expect, it } from 'vitest';
 import { officeThemePackage, OFFICE_THEME_IDS } from '@keeco/office-kernel';
-import {
-  officePlatform,
-  installOfficePlatform
-} from '../packages/plugins/src/modules/office/service/src/platform.js';
-import { builtinTemplateManifest } from '../packages/plugins/src/modules/office/service/src/service.js';
+import { officePlatform, installOfficePlatform } from '../packages/office/src/platform.js';
+import { builtinTemplateManifest } from '../packages/office/src/service.js';
 
 it('uses the installed platform budget when reading a shipped template', () => {
   const original = officePlatform();

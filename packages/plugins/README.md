@@ -2,6 +2,21 @@
 
 系统插件的代码、工具和装配统一归属本工作区。Cordis 位于平级的 `packages/cordis`，负责插件生命周期；模型调用继续经过统一 ToolRuntime 和 `ctx.approval`。
 
+## 插件之间的依赖
+
+| 提供方目录              | 使用方式                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `client/capabilities`   | 从 `@keeco/capabilities/<能力名>` 导入所需符号                                |
+| `capabilities`          | 服务端从 `src/composition/bindings/<能力名>.js` 按相对路径导入                |
+| `portable/capabilities` | 同一份公开接口供两端使用，必须通过浏览器边界检查                              |
+| `contributions`         | 服务端同一扩展点可有多个提供方，默认导出 `{ order, value }`，按顺序和路径装配 |
+
+文件名为 `<能力名>.ts`。不兼容的第二版另用 `.v2` 后缀发布，消费者按名称精确选择。开发和构建时自动生成绑定，也可运行 `node scripts/plugin-capabilities.mjs` 刷新。客户端的可选服务和页面扩展见[客户端接入说明](../../src/client/README.md#保留在应用层的装配)。
+
+宿主通过 `@keeco/plugins/composition/bindings/<能力名>` 使用服务端契约。单一实现放在 `capabilities`，可选或多实现的扩展放在 `contributions`。新工具在所属插件的 `tool.catalog.ts` 声明归属和展示信息，按需提供 `agent.tools`、`session.policy`、`tool.results` 等实现。新增宿主装配项使用 `host.profile`。应用资源所有者在发布包旁的 `tool-permissions.json` 中选择清单权限和历史别名，运行 `npm run bundles:build` 刷新索引。
+
+运行 `node scripts/check-boundaries.mjs --json` 查看 `frameworkDependencies` 中的直接引用，以及 `pluginDependencies` 中的使用位置、依赖方式和提供方。代码依赖不授予资源权限。需要另一安装实例参与执行时，在包的 `dependencies` 中声明，平台负责版本锁定、作用域和激活检查。
+
 ## 独立发布控制台
 
 平台管理（`platform-console`）和租户控制台（`tenant-console`）独立发版。每个插件在 `src/modules/<插件名>/release.json` 中声明版本和宿主接口。所有用户都能查看市场条目。Web 服务读取受信发布目录后，管理员才能安装或升级。本地端可从市场前往已连接的 Web 站点。

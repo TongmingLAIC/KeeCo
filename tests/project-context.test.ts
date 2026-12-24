@@ -68,6 +68,9 @@ describe('project context contributor', () => {
       ...pair('zero', 'workspace.files.edit', { ...file, replacements: 0 }),
       ...pair('partial', 'workspace.files.edit', { ...file, replacements: 1, truncated: true }),
       ...pair('cmd', 'project.process.run', command),
+      ...pair('review', 'project.process.review', command),
+      ...pair('partial-command', 'project.process.run', { ...command, truncated: true }),
+      ...pair('invalid-command', 'project.process.run', { ...command, result: { exitCode: '0' } }),
       ...pair('bad', 'workspace.files.write', file, true),
       ...pair('read', 'workspace.files.read', file),
       ...pair('short', 'workspace.files.write', { truncated: true })

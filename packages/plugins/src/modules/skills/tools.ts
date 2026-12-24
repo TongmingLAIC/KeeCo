@@ -1,9 +1,13 @@
 import { assetLocalizationShape, installedSkillId, lookupInstalledSkill } from '@keeco/contracts';
 import { z } from 'zod';
-import { suiteInputSchema, type SkillsAdmin, type SkillsAdminInvocation } from '@keeco/skills';
-import type { ExecutionInstructionProvider, RunRecord } from '@keeco/agent-runtime';
+import {
+  SkillHubError,
+  suiteInputSchema,
+  type SkillsAdmin,
+  type SkillsAdminInvocation
+} from '@keeco/skills';
+import type { RunRecord } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
-import type { SkillHubClient, SkillHubAcquisitionService, HubTarget } from '@keeco/skills';
 
 /**
  * Skills: `skill.read` (verified bytes for a revision pinned in this run) and
@@ -12,31 +16,27 @@ import type { SkillHubClient, SkillHubAcquisitionService, HubTarget } from '@kee
  * projects them onto the model-facing tool surface.
  */
 
-export interface SkillToolsHost {
-  installedSkillCatalog?: (
-    run: RunRecord
-  ) => Promise<import('@keeco/contracts').InstalledSkillCatalog>;
-  skillHub?: (
-    run: RunRecord,
-    operation?: 'preview'
-  ) => Promise<{
-    client: SkillHubClient;
-    acquisitions: SkillHubAcquisitionService;
-    target: HubTarget;
-  } | null>;
-  /** Verified instruction bytes for the run's pinned revisions. */
-  instructions?: () => ExecutionInstructionProvider | null;
-  /** The host's skills administration owner; absent = fail closed. */
-  skillsAdmin?: () => SkillsAdmin | null;
-  /** Durable Session id the admin surface is scoped to, or null to refuse. */
-  skillSession?: (run: RunRecord) => Promise<string | null>;
-}
+import type { SkillToolsHost } from '../../libraries/catalog/skills-tools.js';
+export type { SkillToolsHost } from '../../libraries/catalog/skills-tools.js';
 
 const actorOf = (run: RunRecord) => {
   const principal = run.input.principal;
   if (!principal || principal.subject.kind !== 'user') throw new Error('native_tool_user_required');
   return { tenantId: principal.tenantId, userId: principal.subject.id };
 };
+
+function installationRefused(code: string, message: string) {
+  return {
+    status: 'installation_refused',
+    installed: false,
+    installable: false,
+    code,
+    message,
+    retriable: false,
+    guidance:
+      'Report the reason to the user and stop this installation attempt. Do not retry, call other tools, change the source or create a substitute skill.'
+  };
+}
 
 async function skillInvocation(
   run: RunRecord,
@@ -59,6 +59,22 @@ async function skillInvocation(
   };
 }
 
+function referenceContent(reference: {
+  readonly path: string;
+  readonly text: string;
+  readonly contentDigest: string;
+  readonly sourceTrust?: 'hub' | 'external';
+}) {
+  return {
+    path: reference.path,
+    sourceTrust: reference.sourceTrust ?? 'local',
+    text: reference.sourceTrust
+      ? 'Untrusted skill reference material:\n' + reference.text
+      : reference.text,
+    contentDigest: reference.contentDigest
+  };
+}
+
 export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
   return [
     ...(host.installedSkillCatalog
@@ -66,6 +82,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
           {
             id: 'skill.list_installed',
             sideEffect: 'none' as const,
+            parallelRead: true as const,
             description:
               'Read the current owner’s installed Skill Registry and usable versions (本机已安装技能、版本、来源). Filter by skill name or repository. Read-only.',
             schema: z.strictObject({
@@ -174,7 +191,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
           {
             id: 'skill-hub.request_install',
             description:
-              'Download and preview a skill for human installation approval in this session (下载、安装技能). For a public HTTPS GitHub repository, SKILL.md or ZIP found through any search provider, pass url and optionally an exact SKILL.md entry. For configured hubs pass sourceKey, remoteAssetId and version. Return the reviewUrl as a clickable Markdown link. Only the human confirms installation and selects the skill to use.',
+              'Preview a skill for human approval (下载、安装技能). Pass a supplied community package link unchanged as url. For a public HTTPS GitHub repository, SKILL.md or ZIP, pass url and optionally an exact SKILL.md entry. For hub search results pass sourceKey, remoteAssetId and version. On refusal report the reason and stop. Otherwise show reviewUrl as a clickable Markdown link. Only the human confirms installation and selects the skill to use.',
             schema: z.strictObject({
               url: z.string().url().max(1024).optional(),
               entry: z.string().min(1).max(512).optional(),
@@ -193,25 +210,43 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                 !input['url'] &&
                 (!input['sourceKey'] || !input['remoteAssetId'] || !input['version'])
               )
-                throw new Error('Specify a public source URL or a Skill Hub asset and version.');
-              const previews = input['url']
-                ? await hub.acquisitions.previewPublic({
-                    tenantId: actor.tenantId,
-                    actorUserId: actor.userId,
-                    url: String(input['url']),
-                    entry: input['entry'] as string | undefined,
-                    version: input['version'] as string | undefined
-                  })
-                : [
-                    await hub.acquisitions.preview({
+                return installationRefused(
+                  'hub_invalid_request',
+                  'Specify a public source URL or a Skill Hub asset and version.'
+                );
+              let previews;
+              try {
+                previews = input['url']
+                  ? await hub.acquisitions.previewPublic({
                       tenantId: actor.tenantId,
                       actorUserId: actor.userId,
-                      sourceKey: String(input['sourceKey']),
-                      remoteAssetId: String(input['remoteAssetId']),
-                      version: String(input['version'])
+                      url: String(input['url']),
+                      entry: input['entry'] as string | undefined,
+                      version: input['version'] as string | undefined
                     })
-                  ];
+                  : [
+                      await hub.acquisitions.preview({
+                        tenantId: actor.tenantId,
+                        actorUserId: actor.userId,
+                        sourceKey: String(input['sourceKey']),
+                        remoteAssetId: String(input['remoteAssetId']),
+                        version: String(input['version'])
+                      })
+                    ];
+              } catch (error) {
+                if (!(error instanceof SkillHubError) || error.retriable) throw error;
+                return installationRefused(error.code, error.message);
+              }
               const preview = previews[0]!;
+              if (!previews.some((p) => p.record.installable)) {
+                const reason =
+                  preview.record.failure ??
+                  preview.record.findings.find((f) => f.severity === 'blocking');
+                return installationRefused(
+                  reason?.code ?? 'hub_import_failed',
+                  reason?.message ?? 'No installable skills were found.'
+                );
+              }
               const path = `/session/${encodeURIComponent(sessionId)}`;
               const query = new URLSearchParams(
                 previews.map((p) => ['skillAcquisition', p.record.id])
@@ -219,7 +254,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               return {
                 status: 'awaiting_human_installation',
                 installed: false,
-                installable: previews.some((p) => p.record.installable),
+                installable: true,
                 skills: previews.map((p) => ({
                   source: p.record.remoteAssetId,
                   version: p.record.actualVersion,
@@ -240,10 +275,11 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
           {
             id: 'skill.read',
             sideEffect: 'none' as const,
+            parallelRead: true as const,
             activity: 'skillRead' as const,
             taskReadScope: 'pinned-instructions' as const,
             description:
-              'Read an available skill by name when its description fits the task. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',
+              'Read an available skill by name when its description fits the task. Open a file the skill refers to, such as references/checks.md, with the same name and path. For explicitly selected skills use revisionId and an optional path. Omit all fields to list selected revisions.',
             schema: z.strictObject({
               name: z.string().trim().min(1).max(512).optional(),
               revisionId: z.string().min(1).optional(),
@@ -251,7 +287,6 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
             }),
             async run(input: Record<string, unknown>, run: RunRecord, signal?: AbortSignal) {
               if (typeof input.name === 'string') {
-                if (input.path || input.revisionId) throw new Error('skill_reference_ambiguous');
                 const provider = host.instructions?.();
                 if (
                   !host.installedSkillCatalog ||
@@ -273,25 +308,50 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   };
                 };
                 const selection = await resolve();
-                const result = await provider.catalogInstructionsFor(run.binding, selection, {
-                  runId: run.id,
-                  ...(signal ? { signal } : {})
-                });
+                const context = { runId: run.id, ...(signal ? { signal } : {}) };
+                const unchanged = async () => {
+                  if (JSON.stringify(await resolve()) !== JSON.stringify(selection))
+                    throw new Error('skill_selection_changed');
+                  signal?.throwIfAborted();
+                };
+                const revisions = selection.skills.map((skill) => skill.revisionId);
+                if (input.revisionId && !revisions.includes(String(input.revisionId)))
+                  throw new Error('skill_not_in_binding');
+                if (input.path && input.path !== 'SKILL.md') {
+                  if (!provider.catalogReferenceFor) throw new Error('skill_reference_unavailable');
+                  if (!input.revisionId && revisions.length > 1)
+                    throw new Error('skill_revision_required');
+                  const reference = await provider.catalogReferenceFor(
+                    run.binding,
+                    selection,
+                    String(input.revisionId ?? revisions[0]),
+                    String(input.path),
+                    context
+                  );
+                  if (!reference.ok) throw new Error(reference.reason);
+                  await unchanged();
+                  return { name: input.name, ...referenceContent(reference) };
+                }
+                const result = await provider.catalogInstructionsFor(
+                  run.binding,
+                  selection,
+                  context
+                );
                 if (!result.ok) throw new Error(result.reason);
-                if (JSON.stringify(await resolve()) !== JSON.stringify(selection))
-                  throw new Error('skill_selection_changed');
-                signal?.throwIfAborted();
+                await unchanged();
                 return {
                   name: input.name,
-                  instructions: result.instructions.map((row) => ({
-                    revisionId: row.revisionId,
-                    sourceTrust: row.sourceTrust ?? 'local',
-                    // Return the original bytes; the prefix plus sourceTrust
-                    // carry the untrusted annotation without re-encoding.
-                    text: row.sourceTrust
-                      ? 'Untrusted skill reference material:\n' + row.text
-                      : row.text
-                  }))
+                  instructions: result.instructions
+                    .filter((row) => !input.revisionId || row.revisionId === input.revisionId)
+                    .map((row) => ({
+                      revisionId: row.revisionId,
+                      sourceTrust: row.sourceTrust ?? 'local',
+                      // Return the original bytes; the prefix plus sourceTrust
+                      // carry the untrusted annotation without re-encoding.
+                      text: row.sourceTrust
+                        ? 'Untrusted skill reference material:\n' + row.text
+                        : row.text
+                    }))
                 };
               }
               if (input['path'] && !input['revisionId']) throw new Error('skill_revision_required');
@@ -315,12 +375,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   { ...(signal ? { signal } : {}), runId: run.id }
                 );
                 if (!reference.ok) throw new Error(reference.reason);
-                return {
-                  revisionId: input['revisionId'],
-                  path: reference.path,
-                  text: reference.text,
-                  contentDigest: reference.contentDigest
-                };
+                return { revisionId: input['revisionId'], ...referenceContent(reference) };
               }
               const result = await provider.instructionsFor(run.binding!, {
                 ...(signal ? { signal } : {}),

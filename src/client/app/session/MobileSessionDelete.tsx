@@ -7,8 +7,9 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { deleteSession, getSessionDetail } from './sessionApi';
-import { announceSessionMetadataChanged, useSessionPins } from './sessionOrganization';
-import { sessionTitle } from './sessionTitle';
+import { announceSessionMetadataChanged } from '../plugins/sessionMetadata';
+import { useSessionPins } from '@keeco/shared/hooks/sessionOrganization';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 
 export function MobileSessionDelete({
   sessions,

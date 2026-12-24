@@ -141,9 +141,12 @@ class KeecoNativeBridgeTest {
         for ((operation, payload) in listOf(
             "plugin.packages.list" to null,
             "plugin.packages.list" to mapOf("inventory" to "cordis"),
+            "plugin.packages.list" to mapOf("inventory" to "runtime-capabilities"),
             "plugin.installations.list" to null,
             "plugin.installations.inspect" to mapOf("id" to id),
             "plugin.installations.control" to command,
+            "plugin.installations.control" to (command + mapOf("action" to "upgrade", "targetPackageId" to id)),
+            "plugin.installations.control" to (command + mapOf("action" to "enable", "approvedDigest" to reinstall.getValue("digest"))),
             "plugin.installations.control" to reinstall,
             "plugin.packages.code-approval" to mapOf("id" to id, "digest" to "sha256:${"a".repeat(64)}", "approved" to false)
         )) assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, payload))))
@@ -153,6 +156,10 @@ class KeecoNativeBridgeTest {
             command + mapOf("expectedControlVersion" to 0),
             command + mapOf("expectedControlVersion" to 1.5),
             command + mapOf("action" to "execute"),
+            command + mapOf("action" to "upgrade"),
+            command + mapOf("action" to "upgrade", "targetPackageId" to "foreign"),
+            command + mapOf("action" to "enable", "approvedDigest" to "invalid"),
+            command + mapOf("targetPackageId" to id),
             command + mapOf("id" to "foreign"),
             command + mapOf("reason" to null)
         )) assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "plugin.installations.control", payload))))

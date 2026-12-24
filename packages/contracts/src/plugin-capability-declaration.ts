@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pluginCapabilityRequirementsSchema } from './plugin-requirements.js';
 import type { LocaleTagLists } from './asset-localization.js';
 import { sha256Hex } from './sha256.js';
 import { dataClassSchema } from './authorization.js';
@@ -173,6 +174,7 @@ const memberNames = z
 const current = z.strictObject({
   ...common,
   specVersion: z.literal('1.1'),
+  requires: pluginCapabilityRequirementsSchema.optional(),
   platforms: z
     .array(z.enum(['ios', 'android', 'windows', 'macos', 'linux', 'web']))
     .min(1)

@@ -119,7 +119,10 @@ export const documentHandoffStagingTable = defineTable({
 });
 
 export interface DocumentWorkingFiles {
-  synchronize(actor: DocumentActor, head: DocumentRevision): Promise<Uint8Array | undefined>;
+  synchronize(
+    actor: DocumentActor,
+    head: { id: string; digest: string; load: () => Promise<Uint8Array> }
+  ): Promise<Uint8Array | undefined>;
 }
 
 type Row = Record<string, EngineValue>;
@@ -242,7 +245,8 @@ class WriteTransaction implements DocumentTransaction {
   }
 
   async revision(version: number) {
-    const staged = this.revisions.get(version === 0 ? this.head.version : version);
+    if (version === 0 && this.head.version) return this.current();
+    const staged = this.revisions.get(version);
     return staged ? cloneRevision(staged) : this.reader.revision(this.actor, this.id, version);
   }
 
@@ -334,6 +338,7 @@ class ObserveTransaction implements DocumentTransaction {
     return cloneRevision(this.head);
   }
   revision(version: number) {
+    if (version === 0 && this.head.version) return Promise.resolve(this.current());
     return this.reader.revision(this.actor, this.id, version);
   }
   commit(): Promise<void> {
@@ -475,12 +480,12 @@ export class SqlDocumentStore implements DocumentStore {
   ): Promise<unknown> {
     if (!validActor(actor) || !validId(documentId)) throw invalidRequest();
     if (key === '')
-      return this.within(actor, documentId, false, true, async () => {
+      return this.within(actor, documentId, false, true, async (current) => {
         const tx = new ObserveTransaction(
           this.reader,
           actor,
           documentId,
-          (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
+          current ?? (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
         );
         signal?.throwIfAborted();
         const reply = await fn(tx);
@@ -488,37 +493,28 @@ export class SqlDocumentStore implements DocumentStore {
         jsonReply(reply);
         return reply;
       });
-    let changed = false;
-    return this.within(
-      actor,
-      documentId,
-      true,
-      true,
-      async () => {
-        const prior = await this.receiptRow(actor, documentId, key);
-        if (prior) {
-          if (prior.digest !== digest)
-            throw new DocumentError(
-              'document_idempotency_conflict',
-              'document: idempotency key reused with different input'
-            );
-          return prior.response;
-        }
-        const tx = new WriteTransaction(
-          this.reader,
-          actor,
-          documentId,
-          (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
-        );
-        signal?.throwIfAborted();
-        const reply = jsonReply(await fn(tx));
-        signal?.throwIfAborted();
-        await this.apply(actor, documentId, tx, { key, digest, response: reply }, signal);
-        changed = true;
-        return structuredClone(reply);
-      },
-      () => changed
-    );
+    return this.within(actor, documentId, true, true, async (current) => {
+      const prior = await this.receiptRow(actor, documentId, key);
+      if (prior) {
+        if (prior.digest !== digest)
+          throw new DocumentError(
+            'document_idempotency_conflict',
+            'document: idempotency key reused with different input'
+          );
+        return prior.response;
+      }
+      const tx = new WriteTransaction(
+        this.reader,
+        actor,
+        documentId,
+        current ?? (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
+      );
+      signal?.throwIfAborted();
+      const reply = jsonReply(await fn(tx));
+      signal?.throwIfAborted();
+      await this.apply(actor, documentId, tx, { key, digest, response: reply }, signal);
+      return structuredClone(reply);
+    });
   }
 
   async readDocument(
@@ -527,8 +523,12 @@ export class SqlDocumentStore implements DocumentStore {
     version: number
   ): Promise<DocumentRevision> {
     if (!validActor(actor) || !validId(documentId) || version < 0) throw invalidRequest();
-    return this.within(actor, documentId, false, version === 0, () =>
-      this.readRevision(actor, documentId, version)
+    return this.within(
+      actor,
+      documentId,
+      false,
+      version === 0,
+      async (current) => current ?? this.readRevision(actor, documentId, version)
     );
   }
 
@@ -651,18 +651,8 @@ export class SqlDocumentStore implements DocumentStore {
   ): Promise<DocumentCommitResult> {
     if (!validActor(actor)) throw invalidRequest();
     validateCommitRequest(documentId, request);
-    let changed = false;
-    return this.within(
-      actor,
-      documentId,
-      true,
-      true,
-      async () => {
-        const result = await this.commitLocked(actor, documentId, request);
-        changed = !result.replayed;
-        return result;
-      },
-      () => changed
+    return this.within(actor, documentId, true, true, (current) =>
+      this.commitLocked(actor, documentId, request, current)
     );
   }
 
@@ -723,44 +713,52 @@ export class SqlDocumentStore implements DocumentStore {
     id: string,
     write: boolean,
     current: boolean,
-    work: () => Promise<T>,
-    changed: () => boolean = () => false
+    work: (current?: DocumentRevision) => Promise<T>
   ): Promise<T> {
     const files = current ? this.workingFiles : undefined;
     const body = async () => {
       await this.access(actor, id, write);
-      if (files) await this.adoptWorkingFile(files, actor, id);
-      const value = await work();
-      if (files && write && changed()) {
-        const head = await this.latest(actor, id);
-        if (head) await files.synchronize(actor, head);
-      }
-      return value;
+      const original = files ? await this.adoptWorkingFile(files, actor, id) : undefined;
+      return work(original);
     };
     return write || files ? this.engine.coordinate(documentLock(actor, id), body) : body();
   }
 
-  /** Commits bytes changed in the working copy as the next revision, then rewrites the copy. */
   private async adoptWorkingFile(files: DocumentWorkingFiles, actor: DocumentActor, id: string) {
-    const head = await this.latest(actor, id);
-    if (!head) return;
-    const bytes = await files.synchronize(actor, head);
-    if (bytes === undefined) return;
+    const row = await this.revisionRow(actor, id, 0);
+    if (!row) return;
+    const head = this.revisionInfo(id, row);
+    let stored: Uint8Array | undefined;
+    const load = async () => {
+      stored ??= await this.bytes(actor, id, row);
+      if (!validDocumentRevision({ ...head, content: stored })) throw invalidRequest();
+      return stored;
+    };
+    const content =
+      (await files.synchronize(actor, { id, digest: head.digest, load })) ?? (await load());
+    const digest = documentDigest(content);
+    if (digest === head.digest) {
+      const original = { ...head, content };
+      if (!validDocumentRevision(original)) throw invalidRequest();
+      return original;
+    }
     await this.access(actor, id, true);
-    const digest = documentDigest(bytes);
-    await this.commitLocked(actor, id, {
-      expectedVersion: head.version,
-      revision: { ...head, content: bytes, digest, version: head.version + 1 },
-      proposals: [],
-      receipt: { key: `local-file:${head.version}:${digest}`, digest, response: {} }
-    });
-    await files.synchronize(actor, (await this.latest(actor, id))!);
+    const revision = { ...head, content, digest, version: head.version + 1 };
+    if (!validDocumentRevision(revision)) throw invalidRequest();
+    await this.apply(
+      actor,
+      id,
+      { revisions: new Map([[revision.version, revision]]), staged: new Map() },
+      { key: `local-file:${head.version}:${digest}`, digest, response: {} }
+    );
+    return revision;
   }
 
   private async commitLocked(
     actor: DocumentActor,
     documentId: string,
-    request: DocumentCommitRequest
+    request: DocumentCommitRequest,
+    current?: DocumentRevision
   ): Promise<DocumentCommitResult> {
     const prior = await this.receiptRow(actor, documentId, request.receipt.key);
     if (prior) {
@@ -775,7 +773,7 @@ export class SqlDocumentStore implements DocumentStore {
       this.reader,
       actor,
       documentId,
-      (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
+      current ?? (await this.latest(actor, documentId)) ?? zeroRevision(documentId)
     );
     if (tx.current().version !== request.expectedVersion) throw conflict();
     if (request.revision !== null) await tx.commit(request.revision);
@@ -817,13 +815,14 @@ export class SqlDocumentStore implements DocumentStore {
   private async apply(
     actor: DocumentActor,
     documentId: string,
-    tx: WriteTransaction,
+    tx: Pick<WriteTransaction, 'revisions' | 'staged'>,
     receipt: DocumentReceipt,
     signal?: AbortSignal
   ): Promise<void> {
     const at = await this.engine.now();
     const statements: EngineStatement[] = [];
-    for (const revision of [...tx.revisions.values()].sort((a, b) => a.version - b.version))
+    const revisions = [...tx.revisions.values()].sort((a, b) => a.version - b.version);
+    for (const revision of revisions)
       statements.push(await this.revisionInsert(actor, revision, at, true));
     for (const { proposal, inserted } of tx.staged.values()) {
       if (inserted) {
@@ -871,6 +870,13 @@ export class SqlDocumentStore implements DocumentStore {
         throw conflict();
       throw error;
     }
+    const head = revisions.at(-1);
+    if (head && this.workingFiles)
+      await this.workingFiles.synchronize(actor, {
+        id: documentId,
+        digest: head.digest,
+        load: async () => head.content
+      });
   }
 
   private async revisionInsert(
@@ -960,26 +966,36 @@ export class SqlDocumentStore implements DocumentStore {
     return inline;
   }
 
-  private async readRevision(
-    actor: DocumentActor,
-    documentId: string,
-    version: number
-  ): Promise<DocumentRevision> {
+  private async revisionRow(actor: DocumentActor, documentId: string, version: number) {
     const { rows } = await this.engine.query(
       version === 0
         ? `${REVISION} WHERE ${SCOPE} ORDER BY version DESC LIMIT 1`
         : `${REVISION} WHERE ${SCOPE} AND version=?`,
       [actor.tenantId, actor.userId, documentId, ...(version === 0 ? [] : [version])]
     );
-    const row = rows[0];
-    if (!row) throw notFound();
-    const document: DocumentRevision = {
+    return rows[0];
+  }
+
+  private revisionInfo(documentId: string, row: Row) {
+    return {
       id: documentId,
       version: Number(row['version']),
-      content: await this.bytes(actor, documentId, row),
       digest: String(row['content_digest']),
       format: String(row['format']) as DocumentFormat,
       sourceName: String(row['source_name'])
+    };
+  }
+
+  private async readRevision(
+    actor: DocumentActor,
+    documentId: string,
+    version: number
+  ): Promise<DocumentRevision> {
+    const row = await this.revisionRow(actor, documentId, version);
+    if (!row) throw notFound();
+    const document = {
+      ...this.revisionInfo(documentId, row),
+      content: await this.bytes(actor, documentId, row)
     };
     if (!validDocumentRevision(document)) throw invalidRequest();
     return document;

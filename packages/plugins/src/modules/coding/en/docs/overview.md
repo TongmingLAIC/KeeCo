@@ -9,4 +9,4 @@ Describe what should change and what must keep working. For existing code, selec
 
 For example, “Add a minimum size option in bytes to the file listing CLI. Include files at the limit. Keep the extension filter working on its own and in combination with the new option.”
 
-Preview matches in the work methods library. For task-specific matching, enable **Work methods** and select **Combine work methods** in the conversation. You can request a method by name or skip methods for the current turn. Coding skills also work independently. Choosing a skill or method grants no additional access to files, commands or publishing.
+Choosing a skill grants no additional access to files, commands or publishing.

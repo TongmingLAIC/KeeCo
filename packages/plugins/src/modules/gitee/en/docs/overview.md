@@ -2,7 +2,7 @@
 
 ## Connect an account
 
-After you connect your Gitee account, the agent can read the repositories you have access to. Writes need additional grants, given per operation.
+Start the connection in KeeCo, then review and approve the permissions on Gitee. Return to KeeCo, select at least one repository for KeeCo to access and save your selection.
 
 ## Browse
 

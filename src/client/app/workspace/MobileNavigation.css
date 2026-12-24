@@ -518,7 +518,11 @@
   min-width: 44px;
   min-height: 44px;
   gap: var(--keeco-space-2);
+  padding: 0;
+  color: inherit;
   text-decoration: none;
+  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-font-content);
 }
 
 .mobile-switcher-footer > a:first-child {
@@ -532,6 +536,8 @@
 
 .mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
   gap: 6px;
+  background: transparent;
+  font-size: var(--keeco-font-body);
 }
 
 .mobile-switcher-footer .mobile-switcher-device {
@@ -541,7 +547,7 @@
   max-width: 100%;
 }
 
-.mobile-switcher-footer .mobile-switcher-device > span {
+.mobile-switcher-footer .mobile-switcher-device > span:not(.session-device-icon) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

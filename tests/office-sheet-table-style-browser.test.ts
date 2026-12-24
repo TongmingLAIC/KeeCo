@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { XlsxFormatEngine } from '../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../packages/office/src/xlsx-format.js';
 
 // Full product grid with real engine metadata; no application host or database.
 test('paints changed table styles in the sheet grid and preserves direct formatting', async () => {

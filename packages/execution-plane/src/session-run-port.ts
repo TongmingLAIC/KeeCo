@@ -1,8 +1,10 @@
+import { attachmentToolNames, referenceToolNames } from '@keeco/plugins/composition/session-policy';
 import { externalAgentRunCapability } from '@keeco/contracts';
 import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
+import { isBriefWebLookup } from './harness/lookup.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
 import { canProposeTaskHandoff } from './session-task-handoff.js';
 import {
@@ -16,6 +18,7 @@ import {
   isBindingIntact,
   effectiveApprovalMode,
   buildExecutionBinding,
+  matchesGoalOperationTool,
   isOnDemandSessionTool,
   executionValueDigest,
   readRunScope,
@@ -32,6 +35,7 @@ import {
   SessionContextService,
   answerContinuationOf,
   goalAdmissionFence,
+  selectedGoalOperation,
   isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
@@ -42,7 +46,7 @@ import {
   type SessionExecutionPort,
   type SessionProjectionStore,
   type SessionAdmissionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
@@ -51,7 +55,7 @@ import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
   runtimeModeSelectionId
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform/portable';
 
 /**
  * A queued turn with an explicit empty plugin selection (`plugins: []`) is its
@@ -347,6 +351,13 @@ export function createAgentRunSessionExecutionPort(options: {
       | { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] }
     )[]
   >;
+  /** The skills that ship with the plugins a user selected for a message. */
+  pluginSkills?: (
+    principal: ExecutionPrincipal,
+    plugins: readonly SessionPluginSelection[]
+  ) => Promise<
+    { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] }[]
+  >;
   namedSkill?: (
     principal: ExecutionPrincipal,
     reference: string
@@ -421,15 +432,15 @@ export function createAgentRunSessionExecutionPort(options: {
       actor: import('@keeco/document').DocumentActor,
       validate: () => Promise<void>
     ) => Promise<void>;
-    resources?: import('@keeco/plugins/sessions').SessionResources;
+    resources?: import('@keeco/session').SessionResources;
     understandAttachment?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>;
+    ) => Promise<import('@keeco/document/portable').AttachmentUnderstanding>;
     extractAttachmentText?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
+    ) => Promise<import('@keeco/document/portable').AttachmentTextExtraction>;
   };
 }): SessionExecutionPort {
   const { runs, workspaceId, nativeTools } = options;
@@ -529,16 +540,29 @@ export function createAgentRunSessionExecutionPort(options: {
       const pluginsOmitted = input.plugins === undefined;
       const serviceScope = options.serviceToolScope?.(input, nativeTools);
       if (serviceScope?.kind === 'refused') return { ok: false, reason: serviceScope.reason };
+      if (
+        input.budget &&
+        (serviceScope?.budget ||
+          input.actor.type !== 'human' ||
+          input.parentRunId ||
+          input.targetRunId ||
+          input.continuationRunId ||
+          input.retryRunId ||
+          input.externalAgent ||
+          input.agentDebug ||
+          (input.kind !== 'advance' && input.kind !== 'queue'))
+      )
+        return { ok: false, reason: 'model_budget_unsupported' };
       const executionGoal = await authorizedExecutionGoal(
         options.session?.store,
         input,
         workspaceId
       );
       const goalSelection = !!executionGoal;
-      const decision = executionGoal?.authorization?.calendarDecision;
+      const decision = executionGoal && selectedGoalOperation(executionGoal);
       if (
         decision &&
-        (!nativeTools.includes('agenda.events.update') ||
+        (!nativeTools.includes(decision.capability) ||
           input.agentId ||
           input.runtimeMode ||
           input.skills?.length ||
@@ -1132,7 +1156,7 @@ export function createAgentRunSessionExecutionPort(options: {
           if (recorded?.inputSeq === sequence)
             inheritedOptions = (
               recorded.authorityCeiling as {
-                executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
+                executionOptions?: import('@keeco/session').SessionExecutionOptions;
               } | null
             )?.executionOptions;
         }
@@ -1240,12 +1264,7 @@ export function createAgentRunSessionExecutionPort(options: {
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
       const namedSkill = /^\s*\/([\p{L}\p{N}_.-]+)(?=\s|$)/u.exec(input.prompt)?.[1];
-      if (
-        (options.defaultSessionPlugins || options.namedSkill || options.catalogDelegates) &&
-        !plugins.length &&
-        !skills?.length &&
-        !input.connectors?.length &&
-        !input.agents?.length &&
+      const sessionRequest =
         !commandBinding &&
         principal.subject.kind === 'user' &&
         !externalAgent &&
@@ -1255,7 +1274,24 @@ export function createAgentRunSessionExecutionPort(options: {
         (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !documentReferences.length &&
-        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities);
+      const pinned = (rows: readonly import('@keeco/agent-runtime').SessionCatalogDelegate[]) =>
+        rows.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          digest: catalogDelegateDigest(item)
+        }));
+      if (sessionRequest && plugins.length && !principal.delegatedBy)
+        candidates = pinned(
+          (await options.pluginSkills?.(principal, plugins).catch(() => [])) ?? []
+        );
+      if (
+        sessionRequest &&
+        (options.defaultSessionPlugins || options.namedSkill || options.catalogDelegates) &&
+        !plugins.length &&
+        !skills?.length &&
+        !input.connectors?.length &&
+        !input.agents?.length
       ) {
         if (namedSkill && options.namedSkill) {
           try {
@@ -1268,17 +1304,41 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         if (!skills?.length && !principal.delegatedBy && options.catalogDelegates) {
-          candidates = (await options.catalogDelegates(principal)).map((item) => ({
-            id: item.id,
-            kind: item.kind,
-            digest: catalogDelegateDigest(item)
-          }));
+          candidates = pinned(await options.catalogDelegates(principal));
         }
         if (!skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
           automaticPlugins = await options
             .defaultSessionPlugins?.(principal, nativeTools)
             .catch(() => []);
       }
+      const freshSession =
+        ordinaryNative &&
+        input.kind === 'advance' &&
+        !agent &&
+        !goalSelection &&
+        !inherited &&
+        taskMode !== 'plan' &&
+        !input.runtimeMode &&
+        !input.connectors?.length &&
+        !plugins.length &&
+        !skills?.length;
+      const preferLowEffort =
+        freshSession &&
+        !input.resourceReferences?.length &&
+        !input.attachmentVersionIds?.length &&
+        !input.knowledgeBaseIds?.length &&
+        isBriefWebLookup(input.prompt);
+      const budget =
+        serviceScope?.budget ??
+        entry?.entryBudget ??
+        (selectedByUser &&
+        !externalAgent &&
+        !inherited &&
+        !input.parentRunId &&
+        !agentDebug &&
+        !serviceScope
+          ? { maxModelCalls: 128, ...input.budget }
+          : input.budget);
       const result = await runs.prepareSessionExecution(
         {
           ...(decision
@@ -1286,17 +1346,13 @@ export function createAgentRunSessionExecutionPort(options: {
             : externalAgent
               ? { approvalMode: executionOptions.approvalMode }
               : runOptions),
-          ...(serviceScope?.budget
-            ? { budget: serviceScope.budget }
-            : entry?.entryBudget
-              ? { budget: entry.entryBudget }
-              : {}),
+          ...(budget ? { budget } : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
           ...(catalogSelection?.kind === 'skill'
             ? { tools: [] }
             : decision
-              ? { tools: ['agenda.events.update'] }
+              ? { tools: [decision.capability] }
               : externalAgent
                 ? {
                     tools: [externalAgentRunCapability(externalAgent)]
@@ -1317,6 +1373,7 @@ export function createAgentRunSessionExecutionPort(options: {
         {
           principal,
           plugins,
+          ...(preferLowEffort ? { preferLowEffort: true } : {}),
           onDemandPluginContext:
             options.onDemandPluginContext === true &&
             ordinaryNative &&
@@ -1335,6 +1392,7 @@ export function createAgentRunSessionExecutionPort(options: {
             !queuedWithoutPlugins,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(skills?.length ? { skills } : {}),
+          ...(catalogSelection?.kind === 'skill' ? { catalogConsultation: true } : {}),
           ...(agent ? { agent } : {}),
           ...(agentDebug ? { agentDebug } : {}),
           ...(queuedBinding
@@ -1346,6 +1404,21 @@ export function createAgentRunSessionExecutionPort(options: {
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       const binding = result.binding;
+      const directExecution =
+        freshSession &&
+        taskMode !== 'ask' &&
+        !executionOptions.thinkingEffort &&
+        !executionOptions.speedPreference &&
+        !executionOptions.modelParameters &&
+        (binding.sessionGuidanceVersion === 1 || binding.sessionGuidanceVersion === 2);
+      if (
+        input.budget &&
+        (binding.budget.maxModelCalls !== budget?.maxModelCalls ||
+          binding.budget.maxModelTokens !== input.budget.maxModelTokens ||
+          binding.budget.modelSpend?.currency !== input.budget.modelSpend?.currency ||
+          binding.budget.modelSpend?.maxMicros !== input.budget.modelSpend?.maxMicros)
+      )
+        return { ok: false, reason: 'model_budget_not_bound' };
       if (
         catalogSelection &&
         (binding.graph ||
@@ -1358,12 +1431,11 @@ export function createAgentRunSessionExecutionPort(options: {
         decision &&
         (binding.agent ||
           binding.graph ||
-          binding.applicationInstructions?.length ||
           binding.skills.length ||
           binding.applicationInstructions?.length ||
           binding.pluginComposition?.length ||
           binding.tools.length !== 1 ||
-          binding.tools[0]?.capability !== 'agenda.events.update')
+          !matchesGoalOperationTool(decision.capability, binding.tools[0]))
       )
         return { ok: false, reason: 'goal_operation_binding_unavailable' };
       if (binding.graph && taskMode && taskMode !== 'execute')
@@ -1414,7 +1486,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 goalOperation: {
                   goalId: executionGoal.id,
                   decisionRevision: decision.revision,
-                  capability: 'agenda.events.update',
+                  capability: decision.capability,
                   arguments: decision.arguments,
                   argumentsDigest: executionValueDigest(decision.arguments)
                 }
@@ -1436,11 +1508,14 @@ export function createAgentRunSessionExecutionPort(options: {
                       ? []
                       : childTools.filter((tool) => tool.sessionRole !== 'humanInput')
                 })
-              : candidates
+              : candidates || directExecution
                 ? buildExecutionBinding({
                     ...binding,
-                    workspaceSkillDiscovery: true,
-                    catalogCandidates: candidates
+                    ...(directExecution ? { sessionGuidanceVersion: 4 as const } : {}),
+                    ...(candidates && !plugins.length
+                      ? { workspaceSkillDiscovery: true as const }
+                      : {}),
+                    ...(candidates ? { catalogCandidates: candidates } : {})
                   })
                 : binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
@@ -2074,6 +2149,8 @@ export function createAgentRunSessionExecutionPort(options: {
             | { resourceReferences?: { resourceId: string; versionRef: string; digest: string }[] }
             | undefined
         )?.resourceReferences;
+        // A selected file arrives with the operations that read and change it.
+        const referenceTools: string[] = [];
         if (resourceReferences?.length && input.runRole !== 'child') {
           if (!options.session.resources || principal.subject.kind !== 'user')
             return { outcome: 'refused', reason: 'resource_reference_unavailable' };
@@ -2096,6 +2173,11 @@ export function createAgentRunSessionExecutionPort(options: {
                 : {})
             });
           }
+          referenceTools.push(
+            ...referenceToolNames({
+              hasDocument: resolvedReferences.some((reference) => !!reference.documentId)
+            })
+          );
           // The model reads bytes through the governed resource tool. A pinned
           // reference is context, not invented extraction or a mutable latest alias.
           sections.push({
@@ -2271,6 +2353,8 @@ export function createAgentRunSessionExecutionPort(options: {
               return { outcome: 'refused', reason: 'attachment_authorization_changed' };
             }
             if (prepared.partial || goalFence) needsReader = true;
+            if (input.runRole !== 'child' && accepted?.attachmentVersionIds.includes(attachmentId))
+              referenceTools.push(...attachmentToolNames(attachment.mediaType));
             if (options.session.resources && attachmentInput.id === accepted?.id) {
               const linked = await options.session.resources.link(
                 scope,
@@ -2310,28 +2394,27 @@ export function createAgentRunSessionExecutionPort(options: {
           (
             input.actor.authorityCeiling as
               | {
-                  executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
+                  executionOptions?: import('@keeco/session').SessionExecutionOptions;
                 }
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
-        const initial = executionOptions.initialTools ?? [];
-        if (needsReader && attachmentOptions.reader)
-          executionOptions.initialTools = [
-            ...new Set([attachmentOptions.reader, ...initial])
-          ].slice(0, 16);
+        const visible = new Set([
+          ...referenceTools,
+          ...(needsReader && attachmentOptions.reader ? [attachmentOptions.reader] : []),
+          ...(executionOptions.initialTools ?? [])
+        ]);
         if (
           input.runRole !== 'child' &&
           (!executionOptions.taskMode || executionOptions.taskMode === 'execute') &&
           new Set(accepted?.attachmentVersionIds ?? []).size > 1
         ) {
-          const visible = executionOptions.initialTools ?? initial;
-          const memberTools = ['session.delegate', 'session.delegations'].filter(
-            (name) =>
-              !visible.includes(name) && saved?.tools.some((tool) => tool.capability === name)
-          );
-          executionOptions.initialTools = [...visible, ...memberTools].slice(0, 16);
+          visible.add('session.delegate');
+          visible.add('session.delegations');
         }
+        const visibleToolNames = [...visible]
+          .filter((name) => saved?.tools.some((tool) => tool.capability === name))
+          .slice(0, 16);
         snapshot = {
           ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
           ...(refresh?.changed ? { sourceRevisionChanged: true } : {}),
@@ -2359,6 +2442,7 @@ export function createAgentRunSessionExecutionPort(options: {
             ? { handoffEligible: true }
             : {}),
           executionOptions,
+          ...(visibleToolNames.length ? { visibleToolNames } : {}),
           digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
           sections
         };
@@ -2389,11 +2473,25 @@ export function createAgentRunSessionExecutionPort(options: {
             ...(input.runRole === 'child' ||
             (input.actor.type === 'service' && input.actor.id === 'execution-entry')
               ? { budget: saved.budget }
-              : {}),
+              : saved.budget.maxModelCalls !== undefined ||
+                  saved.budget.maxModelTokens !== undefined ||
+                  saved.budget.modelSpend
+                ? {
+                    budget: {
+                      ...(saved.budget.maxModelCalls === undefined
+                        ? {}
+                        : { maxModelCalls: saved.budget.maxModelCalls }),
+                      ...(saved.budget.maxModelTokens === undefined
+                        ? {}
+                        : { maxModelTokens: saved.budget.maxModelTokens }),
+                      ...(saved.budget.modelSpend ? { modelSpend: saved.budget.modelSpend } : {})
+                    }
+                  }
+                : {}),
             ...((
               input.actor.authorityCeiling as
                 | {
-                    executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
+                    executionOptions?: import('@keeco/session').SessionExecutionOptions;
                   }
                 | undefined
             )?.executionOptions ?? { approvalMode: 'on_demand' as const })

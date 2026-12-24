@@ -1,5 +1,5 @@
 import { mobileDeviceValues, type MobileDeviceResult } from '@keeco/contracts/mobile-device';
-import type { DevicePlugin } from '../../../system-shared/device/index.js';
+import type { DevicePlugin } from '../../../../libraries/devices/define.js';
 function captureFacts({ data }: Readonly<MobileDeviceResult>) {
   if (data && 'captureEnforced' in data) return { captureEnforced: data.captureEnforced };
 }

@@ -14,7 +14,8 @@ import {
   type SessionInputRecord,
   type SessionProjectionStore,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
+import { isOfficeCommittedTool } from '@keeco/plugins/composition/libraries/documents/host/history-tools';
 import type { MemoryCallService } from './memory-call-records.js';
 
 type Reply = { tenantId: string; userId: string; sessionId: string; itemId: string };
@@ -101,7 +102,7 @@ function selectedDocuments(input: SessionInputRecord, run: RunRecord) {
     return;
   if (ceiling.documentReferences === undefined) return [];
   const parsed = sessionDocumentReferencesSchema.safeParse(ceiling.documentReferences);
-  if (parsed.success && run.binding.tools.some((tool) => tool.capability === 'office.use'))
+  if (parsed.success && run.binding.tools.some((tool) => isOfficeCommittedTool(tool.capability)))
     return parsed.data;
 }
 
@@ -183,36 +184,13 @@ export function memoryQueryFor({
       return prompt;
     const documents = selectedDocuments(current, run);
     if (!documents) return prompt;
-    const office = documents.map(({ selection, intent, comparisonRole, annotations }) => ({
-      format: selection.format,
-      intent: intent ?? 'suggest',
-      ...(comparisonRole ? { comparisonRole } : {}),
-      ...(annotations.some((note) => note.status === 'open') ? { annotated: true } : {})
-    }));
-    // Only a direct, admitted selection may activate a skill-specific reference.
-    const admitted = (
-      current.authorityCeiling as { executionBinding: NonNullable<RunRecord['binding']> }
-    ).executionBinding;
-    const entries =
-      !run.binding?.agent && equal(admitted.skills ?? [], run.binding?.skills ?? [])
-        ? (admitted.skills ?? []).flatMap(({ revisionSourceDigest, entryContentDigest }) =>
-            entryContentDigest && entryContentDigest === revisionSourceDigest
-              ? [entryContentDigest]
-              : []
-          )
-        : [];
-    const signals = {
-      ...(entries.length ? { skillEntries: entries } : {}),
-      ...(office.length ? { office } : {})
-    };
-    const fresh = office.length || entries.length ? { prompt, previous: [], ...signals } : prompt;
     const previous = inputs.find((row) => row.inputSeq === seq - 1);
     if (
       !previous ||
       limit !== 2 ||
       !['runtime_received', 'applied', 'processed'].includes(previous.status)
     )
-      return fresh;
+      return prompt;
     // The current request can append additional input sections for Office and attachments.
     const historicalInput = (s: (typeof context.sections)[number]) =>
       s.role === 'input' && s.inputId !== current.id;
@@ -230,9 +208,9 @@ export function memoryQueryFor({
       (current.attachmentVersionIds.length &&
         !equal(current.attachmentVersionIds, previous.attachmentVersionIds))
     )
-      return fresh;
+      return prompt;
     const prefix = `message:${priorId}:`;
-    if (!reply.sourceItemId.startsWith(prefix)) return fresh;
+    if (!reply.sourceItemId.startsWith(prefix)) return prompt;
     const callId = reply.sourceItemId.slice(prefix.length);
     const prior = await runs.getRun(priorId);
     if (
@@ -253,17 +231,16 @@ export function memoryQueryFor({
           equal(principal.accountAuthentication, prior.input.principal?.accountAuthentication)) ||
       !(await runs.revalidateSessionRun?.(priorId, sessionId))?.ok
     )
-      return fresh;
+      return prompt;
     const priorDocuments = selectedDocuments(previous, prior);
     if (!priorDocuments || !equal(documentRoles(documents), documentRoles(priorDocuments)))
-      return fresh;
+      return prompt;
     signal?.throwIfAborted();
-    const verified = await reader
-      .readForRecall(actor, sessionId, `native-call:${priorId}:${callId}`, entries)
+    const receipt = await reader
+      .readForRecall(actor, sessionId, `native-call:${priorId}:${callId}`)
       .catch(() => null);
     signal?.throwIfAborted();
-    if (!verified || verified.record.callId !== callId) return fresh;
-    const { record: receipt, continuity } = verified;
+    if (!receipt || receipt.callId !== callId) return prompt;
     const sources = receipt.materials.flatMap(({ source, private: personal, reason }) =>
       personal &&
       reason === 'selected' &&
@@ -292,13 +269,11 @@ export function memoryQueryFor({
       }
     }
     signal?.throwIfAborted();
-    if (!sources.length && !feedback && !continuity) return fresh;
+    if (!sources.length && !feedback) return prompt;
     return {
       prompt,
       previous: sources,
-      ...continuity,
       ...(sources.length ? { lastReply: reply.text.slice(0, 512) } : {}),
-      ...signals,
       ...(feedback ? { feedback } : {})
     };
   };

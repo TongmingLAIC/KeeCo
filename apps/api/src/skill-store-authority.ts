@@ -1,10 +1,10 @@
 import type { Pool } from 'pg';
-import type { SkillPublicationAuthority } from '@keeco/plugins/composition';
+import type { WebSkillAuthority } from '@keeco/plugins/composition/bindings/web.skill-publication';
 /** Original scope identifies the resource owner; current membership only grants operations. */
 export function pgSkillStoreAuthority(
   pool: Pool,
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>
-): SkillPublicationAuthority {
+): WebSkillAuthority {
   return {
     async authorize(principal, skill) {
       if (principal.kind !== 'account' || principal.scope.tenantId !== skill.tenantId) return false;

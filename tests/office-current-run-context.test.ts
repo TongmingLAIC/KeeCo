@@ -32,6 +32,7 @@ import {
 import { SessionId } from '@keeco/harness/runtime/session';
 import {
   GovernedLlmAdapter,
+  automaticCodingContextStrategy,
   NativeAgentTools,
   nativeCurrentRunContext,
   officeCurrentRunStrategy,
@@ -107,9 +108,13 @@ async function fixture(native = false, strategy = 'office-current-run-v1') {
     agentContextConfigSchema.parse({ strategy })
   );
   const remove = composer.addStrategy(
-    strategy === 'office-combined-v1'
-      ? officeCombinedStrategy(runs, f.reader, { authorize })
-      : officeCurrentRunStrategy(runs, { authorize })
+    strategy === 'auto'
+      ? automaticCodingContextStrategy(runs, [
+          officeCombinedStrategy(runs, f.reader, { authorize }, 'office-combined-v2')
+        ])
+      : strategy === 'office-combined-v1'
+        ? officeCombinedStrategy(runs, f.reader, { authorize })
+        : officeCurrentRunStrategy(runs, { authorize })
   );
   const nativeTools = new NativeAgentTools({ store: runs as never });
   const tool = nativeTools.toolSpecs().find((tool) => tool.id === 'agent.result')!;
@@ -366,6 +371,145 @@ describe('current Run Office working window', () => {
       f.composer.release();
     }
   });
+
+  it('recovers old Word write arguments without losing explanations, neighboring calls or corrections', async () => {
+    const f = await fixture(true, 'auto');
+    try {
+      const [first, second] = [f.transcript[1]!, f.transcript[3]!];
+      first.content = '先补齐第二章。';
+      first.reasoning = 'private';
+      second.content = '再补第三章。';
+      const before = { id: 'before', name: 'office.inspect', arguments: '{"arguments":{}}' };
+      const after = { ...before, id: 'after' };
+      second.toolCalls = [before, ...second.toolCalls!, after];
+      const left = { role: 'tool' as const, toolCallId: 'before', content: 'other receipt' };
+      const right = { ...left, toolCallId: 'after', content: 'another receipt' };
+      const feedback = { role: 'user' as const, content: '保留原有表格。' };
+      f.transcript.splice(4, 1, left, f.transcript[4]!, right, feedback);
+      const original = structuredClone(f.transcript);
+      const output = await f.composer.assemble(f.request);
+      expect(f.transcript).toEqual(original);
+      expect(output.transcript).toEqual([
+        original[0],
+        { role: 'assistant', content: first.content, reasoning: first.reasoning },
+        expect.objectContaining({ role: 'assistant' }),
+        { role: 'assistant', content: second.content, toolCalls: [before] },
+        left,
+        expect.objectContaining({ role: 'assistant' }),
+        { role: 'assistant', content: '', toolCalls: [after] },
+        right,
+        feedback,
+        ...original.slice(-4)
+      ]);
+      expect(JSON.stringify(output.transcript.slice(0, -4))).not.toContain('PAYLOAD');
+      const fact = JSON.parse(JSON.parse(output.transcript[5]!.content.split('\n')[1]!).content);
+      expect(fact.invocationSummary.readRecordedArguments).toMatchObject({
+        tool: 'agent.result',
+        part: 'arguments',
+        callId: 'canonical-1',
+        expectedDigest: historyContentDigest(f.entries.get('call-1')!.arguments!.content)
+      });
+      const adoption = output.historyAdoption!;
+      assertHistoryAdoption(
+        referenceRequestFacts(f.request),
+        adoption,
+        output.transcript,
+        f.request.tools
+      );
+      await f.composer.validateHistory(referenceRequestFacts(f.request), adoption);
+      f.authorize.mockRejectedValue(new Error('source_denied'));
+      await expect(
+        f.composer.validateHistory(referenceRequestFacts(f.request), adoption)
+      ).rejects.toThrow('source_denied');
+    } finally {
+      f.composer.release();
+    }
+  });
+
+  it.each(['docx', 'xlsx', 'pptx'] as const)(
+    'keeps grouped %s write receipts in order even when only their arguments are large',
+    async (format) => {
+      const f = await fixture(true, 'auto');
+      try {
+        const first = f.transcript[1]!;
+        first.toolCalls!.push(...f.transcript[3]!.toolCalls!);
+        f.transcript.splice(3, 1);
+        for (const result of f.transcript.slice(2, 4)) {
+          const evidence = f.entries.get(result.toolCallId!)!;
+          const compact = {
+            ...JSON.parse(evidence.result.content),
+            format,
+            sourceName: '稿件.' + format,
+            metadata: {}
+          };
+          result.content = JSON.stringify(compact);
+          const call = first.toolCalls!.find((item) => item.id === result.toolCallId)!;
+          const input = JSON.parse(call.arguments);
+          const text = input.arguments.commands[0].text;
+          if (format === 'xlsx')
+            input.arguments.commands = [
+              { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: text }
+            ];
+          if (format === 'pptx') {
+            input.operation = 'generatepage';
+            input.arguments = {
+              documentId: compact.documentId,
+              pageIndex: compact.version,
+              plan: { title: '稿件', body: [text] }
+            };
+          }
+          call.arguments = JSON.stringify(input);
+          const revised = {
+            ...evidence,
+            arguments: { ...evidence.arguments!, content: call.arguments },
+            result: { ...evidence.result, content: result.content }
+          };
+          f.entries.set(result.toolCallId!, revised);
+          f.entries.set(evidence.callId, revised);
+        }
+        const output = await f.composer.assemble(f.request);
+        const old = output.transcript.slice(1, -4);
+        expect(old.map((entry) => JSON.parse(entry.content.split('\n')[1]!).reference)).toEqual([
+          'canonical-0',
+          'canonical-1'
+        ]);
+        expect(JSON.stringify(old)).not.toContain('PAYLOAD');
+        await f.composer.validateHistory(referenceRequestFacts(f.request), output.historyAdoption!);
+      } finally {
+        f.composer.release();
+      }
+    }
+  );
+
+  it.each(['reordered', 'media', 'failure', 'no-readback'] as const)(
+    'keeps the original grouped Word arguments for %s',
+    async (mode) => {
+      const f = await fixture(true, 'auto');
+      try {
+        const entry = f.transcript[1]!;
+        entry.content = '保持说明。';
+        entry.toolCalls!.push({ id: 'other', name: 'office.inspect', arguments: '{}' });
+        if (mode === 'media')
+          entry.contentParts = [
+            {
+              type: 'image',
+              source: { kind: 'attachment', attachmentId: 'media', mediaType: 'image/png' }
+            }
+          ];
+        if (mode === 'failure') f.transcript[2]!.isError = true;
+        if (mode === 'no-readback') f.request.tools = [];
+        f.transcript.splice(mode === 'reordered' ? 2 : 3, 0, {
+          role: 'tool',
+          toolCallId: 'other',
+          content: 'receipt'
+        });
+        const output = await f.composer.assemble(f.request);
+        expect(output.transcript[1]).toEqual(entry);
+      } finally {
+        f.composer.release();
+      }
+    }
+  );
 
   it.each([
     'full',

@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/clipboard.js';
+export { default } from '../../../../libraries/devices/clipboard/actions.js';

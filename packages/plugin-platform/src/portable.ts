@@ -24,3 +24,5 @@ export { StandardPluginService } from './standard-service.js';
 export { openSqliteStandardPluginStore } from './standard-sqlite.js';
 export { SqlStandardPluginStore } from './standard-store.js';
 export * from './standard-types.js';
+
+export { hasRequiredCapabilities } from './runtime-capabilities.js';

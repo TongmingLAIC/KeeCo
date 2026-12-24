@@ -1,3 +1,4 @@
+import { catalogSearchTools } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { execFileSync } from 'node:child_process';
 import { verifySelfCoding } from './self-coding-verification.js';
@@ -680,7 +681,7 @@ try {
     );
     report.receipts = rows.rows.map((row) => String(row.provider_or_tool));
     assert(
-      !report.receipts.includes('catalog.search') &&
+      !catalogSearchTools.some((name) => report.receipts.includes(name)) &&
         !report.receipts.includes('catalog.consult') &&
         !report.receipts.includes('tools.load')
     );
@@ -714,7 +715,7 @@ try {
     const names = calls.rows.map((row) => String(row.provider_or_tool));
     report.receipts = names;
     assert.equal(names.filter((name) => name === 'catalog.consult').length, 2);
-    assert(names.includes('catalog.search') && names.includes('catalog.result'));
+    assert(names.includes('skill.search') && names.includes('catalog.result'));
     assert.deepEqual(report.confirmations, ['catalog.consult']);
     const children = await db.query(
       "SELECT id FROM agent_runs WHERE parent_run_id=? AND run_role='child'",

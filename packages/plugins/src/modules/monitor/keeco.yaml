@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/web-installation: shared
   name: monitor
   version: 0.1.0
   icon: icon.svg

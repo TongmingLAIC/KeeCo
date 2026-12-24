@@ -1,4 +1,4 @@
-import { type DevicePlugin } from '../../../system-shared/device/index.js';
+import { type DevicePlugin } from '../../../../libraries/devices/define.js';
 import { notes, noteDraft } from './discovery.js';
 export default {
   discovery: { kind: 'draft', action: 'note.create', topic: notes, matches: noteDraft },

@@ -237,8 +237,8 @@ const english: Readonly<Record<string, string>> = {
   前置全部窗口: 'Bring All to Front',
   帮助: 'Help',
   '是否信任此文件夹？': 'Do you trust this folder?',
-  '仅浏览时，可以查看文件名并在系统文件管理器中定位文件。信任后，点击文档会用默认应用打开原文件。选择适用于此文件夹及其子文件夹。':
-    'Browse Only lets you list and locate files in your file manager. Trust this folder to open documents in their default apps. This choice covers this folder and its subfolders.',
+  '仅浏览时，可以预览和定位文件。信任后，还可用默认应用打开原文件，并在确认后新建文件夹。选择适用于此文件夹及其子文件夹。':
+    'Browse Only lets you preview and locate files. Trust this folder to open originals in their default apps and create folders after confirmation. This choice covers this folder and its subfolders.',
   仅浏览: 'Browse Only',
   信任此文件夹: 'Trust This Folder',
   打开本机文件夹: 'Open Local Folder',
@@ -253,6 +253,11 @@ const english: Readonly<Record<string, string>> = {
   退出: 'Quit',
   '发现新版本 {{v0}}': 'Version {{v0}} is available',
   '新版本 {{v0}} 已下载': 'Version {{v0}} has been downloaded',
+  '安装更新需要重启 KeeCo。请先保存当前工作。':
+    'KeeCo needs to restart to install the update. Save your work first.',
+  '安装包已保存到下载文件夹，请打开安装包完成更新。':
+    'Open the installer saved in Downloads to finish updating.',
+  查看安装包: 'Show Installer',
   当前已是最新版本: 'You are up to date',
   '请通过 TestFlight 或 App Store 更新此应用。':
     'Update this app through TestFlight or the App Store.',
@@ -280,6 +285,11 @@ const english: Readonly<Record<string, string>> = {
   '新的数据目录将在 KeeCo 重启后生效；当前会话的数据不会被移动或删除。':
     'The new data folder takes effect after KeeCo restarts. Current conversation data will not be moved or deleted.',
   '选择要交给 KeeCo 的文件': 'Choose Files for KeeCo',
+  '允许 KeeCo 只读引用这份原文件？': 'Allow KeeCo to read this original file?',
+  '当前本机账号将保留对这个路径的只读权限。会话会读取这里的最新文件，包括保存后替换的内容。KeeCo 不会复制原件，也不会获得同一文件夹中其他文件的权限。':
+    'The current local account will keep read-only access to this path. Conversations will read the latest file here, including replacements made when saving. KeeCo will not copy the original or gain access to other files in the folder.',
+  请再次选择同一份文件以授权读取: 'Select the same file again to grant read access',
+  允许读取: 'Allow Read Access',
   '正在启动 KeeCo': 'Opening KeeCo',
   'KeeCo 启动失败': 'KeeCo Startup Failed'
 };

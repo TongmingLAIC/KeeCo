@@ -1,6 +1,33 @@
-import type { Session } from './session.js';
+import { nativeToolReceiptLocator, NO_RESULT_EVIDENCE } from '@keeco/contracts';
+import type { Session, SessionEvent } from './session.js';
+import type { ToolCallBlock } from './types.js';
 import { LlmDispatchBlockedError } from './models.js';
 import { sealModelDispatchInput } from '../model-input.js';
+
+function resetsFailureWindow(event: SessionEvent) {
+  return (
+    (event.type === 'user/message' && event.data.source.kind === 'user') ||
+    (event.type === 'tool/result' && event.data.error?.code === 'TOOL_INPUT_CHANGED') ||
+    event.type === 'turn/start'
+  );
+}
+
+// Dispatch parses JSON. Key order and insignificant whitespace cannot buy another attempt.
+const signatures = new WeakMap<ToolCallBlock, string>();
+function callSignature(call: ToolCallBlock): string {
+  const cached = signatures.get(call);
+  if (cached) return cached;
+  try {
+    const digest = sealModelDispatchInput({
+      name: call.name,
+      arguments: JSON.parse(call.arguments)
+    }).requestDigest;
+    if (Object.isFrozen(call)) signatures.set(call, digest);
+    return digest;
+  } catch {
+    return JSON.stringify([call.name, call.arguments]);
+  }
+}
 
 /** Exact repeated failures are evidence of a loop, not proof that a different action cannot work.
  * Only complete all-failed steps with known original calls count. A user instruction,
@@ -10,7 +37,7 @@ export function repeatedToolFailureSteps(
   turn: number,
   beforeSeq = Infinity
 ): number {
-  const calls = new Map<string, { name: string; arguments: string }>();
+  const calls = new Map<string, ToolCallBlock>();
   const steps = new Map<
     number,
     {
@@ -25,14 +52,15 @@ export function repeatedToolFailureSteps(
     .workingEvents()
     .filter((e) => e.seq < beforeSeq)
     .slice(-512)) {
-    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+    if (resetsFailureWindow(event)) {
       calls.clear();
       steps.clear();
+      continue;
     }
     if (event.type === 'assistant/message' && event.data.turn === turn) {
       for (const block of event.data.message.content) {
         if (block.type !== 'tool-call') continue;
-        calls.set(block.id, { name: block.name, arguments: block.arguments });
+        calls.set(block.id, block);
         const step = steps.get(event.data.step) ?? { calls: new Set<string>(), results: new Map() };
         step.calls.add(block.id);
         steps.set(event.data.step, step);
@@ -92,7 +120,7 @@ export function repeatedToolFailureSteps(
                   boundary: step.results.get(id)!.denialBoundary ?? calls.get(id)!.name,
                   authorization: step.results.get(id)!.authorizationCode
                 }
-              : { call: calls.get(id), result: step.results.get(id) }
+              : { call: callSignature(calls.get(id)!), result: step.results.get(id) }
           ).requestDigest
       )
       .sort();
@@ -115,9 +143,10 @@ function unresolvedToolFailureSteps(session: Session, turn: number, beforeSeq = 
     .workingEvents()
     .filter((e) => e.seq < beforeSeq)
     .slice(-512)) {
-    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+    if (resetsFailureWindow(event)) {
       calls.clear();
       steps.clear();
+      continue;
     }
     if (event.type === 'assistant/message' && event.data.turn === turn) {
       for (const block of event.data.message.content) {
@@ -168,6 +197,158 @@ function authorizationFailure(error: { name?: string; code: string } | undefined
   );
 }
 
+interface ToolLoop {
+  repeated: number;
+  repeatedRequests: boolean;
+  unchangedReads: number;
+  emptySteps: number;
+  /** Trailing steps in which every call failed, whatever the arguments, or a finish was voided again. */
+  failed: number;
+}
+
+/** A finish voided for a second time while the write sent with it established nothing. */
+export const REPEATED_VOID_FINISH = 'finish_condition_repeated';
+
+/** Without a host observation, leave room for a tool that waits for change. */
+const WAITING_STEP_MS = 5_000;
+const REMIND = { repeatedFailure: 2, failed: 4, identical: 5, unchangedReads: 2 };
+const STOP = { repeatedFailure: 6, failed: 12, identical: 20, emptySteps: 6 };
+// Bound the lookback by read batches so parallel calls cannot crowd out a full streak.
+const READ_WINDOW = 64;
+
+// A changed result can represent real progress. Only a complete repeating
+// sequence of calls AND results counts towards stopping the run.
+function repeatingSteps(length: number, same: (a: number, b: number) => boolean) {
+  let longest = 0;
+  for (let period = 1; period <= 4 && period * 2 <= length; period++) {
+    let count = period;
+    while (count < length && same(count, count - period)) count++;
+    if (count >= period * (period === 1 ? 2 : 3)) longest = Math.max(longest, count);
+  }
+  return longest;
+}
+
+/** Trailing complete tool steps since the last user instruction that show no progress. */
+function toolLoop(events: readonly SessionEvent[]): ToolLoop {
+  const steps: { calls: ToolCallBlock[]; response: () => string }[] = [];
+  const reads: string[][] = [];
+  let failed = 0;
+  const results = new Map<string, SessionEvent<'tool/result'>>();
+  let countingFailed = true;
+  let quick = true;
+  let observing = true;
+  for (let i = events.length - 1; i >= 0 && (countingFailed || quick || observing); i--) {
+    const event = events[i]!;
+    if (resetsFailureWindow(event)) break;
+    if (event.type === 'tool/result') {
+      results.set(event.data.message.toolCallId, event);
+      continue;
+    }
+    if (event.type !== 'assistant/message') continue;
+    const calls = event.data.message.content.filter((block) => block.type === 'tool-call');
+    const settled = calls
+      .map((call) => results.get(call.id))
+      .filter((result) => result !== undefined);
+    results.clear();
+    if (!calls.length || settled.length !== calls.length) break;
+    if (
+      countingFailed &&
+      (settled.every(({ data }) => data.message.isError) ||
+        settled.some(({ data }) => data.error?.code === REPEATED_VOID_FINISH))
+    )
+      failed++;
+    else countingFailed = false;
+    if (failed >= STOP.failed) break;
+    // An observation identifies the full read even when its visible excerpt
+    // stays the same. Failures add no evidence and cannot erase earlier reads.
+    const successful = settled.flatMap(({ data }) =>
+      data.message.isError ? [] : [data.observation]
+    );
+    if (successful.some(Boolean)) quick = false;
+    if (observing && successful.length) {
+      if (successful.every((value): value is string => !!value)) {
+        reads.push(successful);
+        observing = reads.length < READ_WINDOW;
+      } else observing = false;
+    }
+    if (!quick) continue;
+    quick = settled.every(({ time }) => time - event.time < WAITING_STEP_MS);
+    if (!quick) continue;
+    let response: string | undefined;
+    steps.push({
+      calls,
+      response: () =>
+        (response ??= JSON.stringify(
+          settled.map(({ data: { message } }) => {
+            const { content, toolCallId } = message;
+            const tail = content.at(-1);
+            const hasLocator =
+              content.length > 1 &&
+              tail?.type === 'text' &&
+              tail.text === nativeToolReceiptLocator(toolCallId);
+            return [!!message.isError, hasLocator ? content.slice(0, -1) : content];
+          })
+        ))
+    });
+    if (steps.length >= STOP.identical) break;
+  }
+  const same = (a: number, b: number) => {
+    const left = steps[a]!.calls;
+    const right = steps[b]!.calls;
+    return (
+      left.length === right.length &&
+      left.every((call, index) => {
+        const other = right[index]!;
+        return (
+          call.name === other.name &&
+          (call.arguments === other.arguments || callSignature(call) === callSignature(other))
+        );
+      })
+    );
+  };
+  const seen = new Set<string>();
+  let unchangedReads = 0;
+  let emptySteps = 0;
+  for (const batch of reads.reverse()) {
+    const before = seen.size;
+    for (const observation of batch) if (observation !== NO_RESULT_EVIDENCE) seen.add(observation);
+    if (seen.size > before) {
+      unchangedReads = 1;
+      emptySteps = 0;
+    } else {
+      if (batch.some((item) => item !== NO_RESULT_EVIDENCE)) unchangedReads++;
+      if (batch.includes(NO_RESULT_EVIDENCE)) emptySteps++;
+    }
+  }
+  return {
+    failed,
+    emptySteps,
+    unchangedReads,
+    repeated: repeatingSteps(
+      steps.length,
+      (a, b) => same(a, b) && steps[a]!.response() === steps[b]!.response()
+    ),
+    repeatedRequests: repeatingSteps(steps.length, same) >= REMIND.identical
+  };
+}
+
+/** Tells the model that it is looping before the host has to stop the run. */
+export function toolLoopReminder(events: readonly SessionEvent[]): string | null {
+  const loop = toolLoop(events);
+  const failing = loop.failed >= REMIND.repeatedFailure && loop.repeated >= REMIND.repeatedFailure;
+  if (failing || loop.failed >= REMIND.failed)
+    return 'Every recent tool step has failed. Do not send the same call again. Read the error, correct the arguments, choose another tool, or tell the user what is blocking the task. The host stops the run if nothing succeeds.';
+  if (loop.emptySteps >= 3)
+    return 'Several steps have added no resource evidence. Use a loaded operation on the authorized target now. If it is unavailable, report the specific blocker. Do not expand access or keep rephrasing searches.';
+  if (loop.unchangedReads >= REMIND.unchangedReads)
+    return 'These reads returned evidence you already have. Use it to continue or finish. If something is missing, identify the gap and read only that part. The host stops the run if the repetition continues.';
+  if (loop.repeated >= REMIND.identical)
+    return 'Recent tool calls repeat the same sequence and results. Use the evidence you have, take a different action, or finish. The host stops the run if the repetition continues.';
+  if (loop.repeatedRequests)
+    return 'Recent calls repeat the same requests. Check whether the changing results advance the task. If waiting, use a bounded wait. Otherwise change approach or finish.';
+  return null;
+}
+
 export function enforceToolFailureLimit(
   session: Session,
   position: { turn: number; step: number },
@@ -175,26 +356,35 @@ export function enforceToolFailureLimit(
 ): void {
   signal.throwIfAborted();
   const { turn, step } = position;
-  const results = session
-    .workingEvents()
-    .filter(
-      (event) =>
-        event.type === 'tool/result' && event.data.turn === turn && event.data.step === step
-    );
+  const events = session.workingEvents();
+  const results = events.filter(
+    (event) => event.type === 'tool/result' && event.data.turn === turn && event.data.step === step
+  );
   if (
-    results.some(
-      (event) => event.type === 'tool/result' && event.data.continuation?.concludesTurn
-    ) ||
-    !results.some((event) => event.type === 'tool/result' && event.data.message.isError)
+    !results.length ||
+    results.some((event) => event.type === 'tool/result' && event.data.continuation?.concludesTurn)
   )
     return;
-  const repeated = repeatedToolFailureSteps(session, turn);
-  if (
-    results.every((event) => event.type === 'tool/result' && authorizationFailure(event.data.error))
-  ) {
-    if (repeated >= 3 || unresolvedToolFailureSteps(session, turn) >= 6)
-      throw new LlmDispatchBlockedError('repeated_authorization_denial');
-    return;
+  if (results.some((event) => event.type === 'tool/result' && event.data.message.isError)) {
+    const repeated = repeatedToolFailureSteps(session, turn);
+    if (
+      results.every(
+        (event) => event.type === 'tool/result' && authorizationFailure(event.data.error)
+      )
+    ) {
+      if (repeated >= 3 || unresolvedToolFailureSteps(session, turn) >= 6)
+        throw new LlmDispatchBlockedError('repeated_authorization_denial');
+      return;
+    }
+    if (repeated >= STOP.repeatedFailure)
+      throw new LlmDispatchBlockedError('tool_recovery_exhausted');
   }
-  if (repeated >= 3) throw new LlmDispatchBlockedError('tool_recovery_exhausted');
+  const loop = toolLoop(events);
+  if (loop.failed >= STOP.failed) throw new LlmDispatchBlockedError('tool_recovery_exhausted');
+  if (
+    loop.repeated >= STOP.identical ||
+    loop.unchangedReads >= STOP.identical ||
+    loop.emptySteps >= STOP.emptySteps
+  )
+    throw new LlmDispatchBlockedError('tool_loop_exhausted');
 }

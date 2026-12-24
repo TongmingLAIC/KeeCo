@@ -45,6 +45,15 @@ export interface ModelReferenceMetadata extends AssetLocalization {
   modelTypes?: string[];
   capabilities?: string[];
 }
+export function modelCategoryLabel(value: string, language = i18n.language): string {
+  const chinese = language.toLowerCase().startsWith('zh');
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const known =
+    modelCategories[trimmed.toLowerCase().replace(/[ -]/g, '_')] ??
+    Object.values(modelCategories).find((pair) => pair.includes(trimmed));
+  return known ? known[chinese ? 0 : 1] : trimmed;
+}
 export function modelCatalogTags(
   model: ModelCatalogMetadata,
   reference?: ModelReferenceMetadata,
@@ -63,12 +72,8 @@ export function modelCatalogTags(
   return [
     ...new Set(
       values.flatMap((raw) => {
-        const value = raw.trim();
-        if (!value) return [];
-        const known =
-          modelCategories[value.toLowerCase().replace(/[ -]/g, '_')] ??
-          Object.values(modelCategories).find((pair) => pair.includes(value));
-        return [known ? known[chinese ? 0 : 1] : value];
+        const label = modelCategoryLabel(raw, language);
+        return label ? [label] : [];
       })
     )
   ];

@@ -183,13 +183,13 @@ import {
 import {
   agentPlatformTables,
   openSqliteAgentPlatformTables
-} from '../packages/plugins/src/modules/agents/platform/src/sql-store.js';
-import { skillHubContributionsTable } from '../packages/plugins/src/modules/skills/service/src/hub-contribution.js';
+} from '../packages/agent-platform/src/sql-store.js';
+import { skillHubContributionsTable } from '../packages/skills/src/hub-contribution.js';
 import {
   skillHubAcquisitionsTable,
   skillUseFactsTable
-} from '../packages/plugins/src/modules/skills/service/src/hub-store-sql.js';
-import { skillPublicationRevisionsTable } from '../packages/plugins/src/modules/skills/service/src/publication.js';
+} from '../packages/skills/src/hub-store-sql.js';
+import { skillPublicationRevisionsTable } from '../packages/skills/src/publication.js';
 import { whiteboardsTable } from '../packages/plugins/src/modules/whiteboard/store.js';
 import {
   mcpInputDecisionsTable,
@@ -226,19 +226,19 @@ import {
   accountConnectionsTable,
   openSqliteAccountConnections
 } from '../packages/identity/src/account-connections.js';
-import { syncHandoffLocalOwnersTable } from '../packages/plugins/src/modules/sessions/service/src/sync/handoff-store.js';
+import { syncHandoffLocalOwnersTable } from '../packages/session/src/sync/handoff-store.js';
 import {
   sessionDraftsTable,
   sessionEventsTable,
   sessionInputsTable,
   sessionItemsTable,
   sessionsTable
-} from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
+} from '../packages/session/src/session-store.js';
 import {
   sessionDelegationsTable,
   sessionQuestionsTable
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-store.js';
-import { sessionDeliveryManifestsTable } from '../packages/plugins/src/modules/sessions/service/src/resources-store.js';
+} from '../packages/session/src/delegation-store.js';
+import { sessionDeliveryManifestsTable } from '../packages/session/src/resources-store.js';
 import {
   accountClaimPlansTable,
   accountClaimReceiptsTable,
@@ -324,7 +324,7 @@ import {
   akoReportsTable,
   akoSuitesTable,
   skillUpgradeRequestsTable
-} from '../packages/plugins/src/modules/skills/service/src/optimization/store.js';
+} from '../packages/skills/src/optimization/store.js';
 import { openLocalOwnerItems } from '../apps/api/src/local-owner-items.js';
 import { ownerItemTables } from '../packages/execution-plane/src/owner-items.js';
 import {
@@ -354,13 +354,13 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   openSqliteProjects,
   migrateIsoTimestamps
-} from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
+} from '../packages/session/src/projects-sqlite.js';
 import { projectMaterialsTable, projectMaterialCommandsTable } from '@keeco/session';
 import {
   projectCommandsTable,
   projectSessionsTable,
   projectsTable
-} from '../packages/plugins/src/modules/sessions/service/src/projects-store.js';
+} from '../packages/session/src/projects-store.js';
 import {
   sessionAliasesTable,
   sessionControlsTable,
@@ -370,7 +370,7 @@ import {
   sessionMembershipsTable,
   sessionProjectionOffsetsTable,
   sessionSubmissionsTable
-} from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
+} from '../packages/session/src/session-store.js';
 import {
   modelVideoJobsTable,
   openSqliteVideoJobStore

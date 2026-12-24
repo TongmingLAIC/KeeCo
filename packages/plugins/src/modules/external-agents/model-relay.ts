@@ -1,17 +1,11 @@
+import type { ExternalModelAccess } from '../../libraries/external-protocol.js';
+export type { ExternalModelAccess } from '../../libraries/external-protocol.js';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
 
 /** Resolved by the trusted model authority, never supplied by a peer or browser. */
-export interface ExternalModelAccess {
-  identifier: string;
-  protocol: 'anthropic.messages' | 'openai.chat';
-  contextLength: number;
-  maxOutputTokens: number;
-  call(request: NativeModelRequest): Promise<NativeModelResult>;
-}
 export const EXTERNAL_MODEL_ALIAS = 'keeco-model';
 
 /** One run, one model, short-lived bearer. Provider credentials never leave the gateway. */

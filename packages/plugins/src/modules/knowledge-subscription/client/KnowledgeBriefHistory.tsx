@@ -24,15 +24,15 @@ function shiftDay(day: string, offset: number) {
   return new Date(Date.parse(day) + offset * dayMs).toISOString().slice(0, 10);
 }
 
-function BriefWeek({ day, title }: { day: string; title: string }) {
+function BriefWeek({ day, title, planId }: { day: string; title: string; planId?: string }) {
   const { user } = useAuth();
   const query = useInfiniteQuery({
-    queryKey: [historyPath, authSubjectId(user), user?.tenantId, day],
+    queryKey: [historyPath, authSubjectId(user), user?.tenantId, day, planId],
     initialPageParam: '',
     queryFn: async ({ pageParam, signal }) =>
       briefHistoryPageSchema.parse(
         await apiGet<unknown>(historyPath, {
-          query: { day, before: pageParam || undefined },
+          query: { day, before: pageParam || undefined, ...(planId ? { planId } : {}) },
           signal
         })
       ),
@@ -103,7 +103,7 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
   );
 }
 
-export function KnowledgeBriefHistory() {
+export function KnowledgeBriefHistory({ planId }: { planId?: string }) {
   const inputId = useId();
   const today = dateFormat.format(new Date());
   const [day, setDay] = useState(today);
@@ -154,8 +154,8 @@ export function KnowledgeBriefHistory() {
         </div>
       </div>
       <div className="knowledge-history-weeks">
-        <BriefWeek day={end} title={copy('所选七天')} />
-        {compare && <BriefWeek day={shiftDay(end, -7)} title={copy('此前七天')} />}
+        <BriefWeek day={end} title={copy('所选七天')} planId={planId} />
+        {compare && <BriefWeek day={shiftDay(end, -7)} title={copy('此前七天')} planId={planId} />}
       </div>
     </section>
   );

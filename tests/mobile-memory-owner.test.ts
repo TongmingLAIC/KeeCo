@@ -22,7 +22,9 @@ import {
   mobileLocalOwnerMetadata
 } from '../apps/mobile/host/local-identity.js';
 import { openTrustedSessionStores } from '../apps/mobile/host/trusted-session-entries.js';
-import { openTrustedMemory } from '../apps/mobile/host/trusted-memory-entries.js';
+import { openTrustedMemory } from '../packages/plugins/src/modules/memory/mobile-entries.js';
+import { runtimeHost } from '../apps/mobile/host/trusted-runtime.js';
+import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -75,11 +77,12 @@ it('uses the shared SQLite document owner, current identity and private-session 
       driver,
       stores,
       resolveCurrent,
+      createAsyncContext: createPortableRuntimeAsyncContext,
       permissions: () => permissions,
       calls: () => undefined,
       selection: () => context.contextPolicy
     };
-    memory = await openTrustedMemory(options);
+    memory = await openTrustedMemory(runtimeHost(options));
     expect(composition.snapshot().find((row) => row.runtime?.key === 'keeco.memory')?.active).toBe(
       true
     );
@@ -126,7 +129,7 @@ it('uses the shared SQLite document owner, current identity and private-session 
     expect(await call('memory.document.get', scope)).toMatchObject({ ok: false, status: 503 });
     composition = openComposition(context, mobileProfile);
     options.composition = composition;
-    memory = await openTrustedMemory(options);
+    memory = await openTrustedMemory(runtimeHost(options));
     expect(await call('memory.document.save', write)).toMatchObject({
       revision: 1,
       replayed: true

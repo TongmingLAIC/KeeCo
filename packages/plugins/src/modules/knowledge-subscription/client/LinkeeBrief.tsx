@@ -22,7 +22,6 @@ export function BriefSearch() {
   return (
     <Button
       type="text"
-      presentation="brief-search"
       className="brief-search"
       aria-label={copy('搜索工作空间')}
       onClick={() => window.dispatchEvent(new Event('keeco:open-search'))}

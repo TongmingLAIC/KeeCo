@@ -201,7 +201,7 @@ function ProjectSessions({
       'mobile-switch-project',
       identity,
       projectIds,
-      layout.recentHistory?.home?.catalog.revision
+      layout.recentHistory?.home?.catalog?.revision
     ],
     initialPageParam: undefined as ProjectSessionQuery['before'],
     queryFn: ({ pageParam }) => readProjectSessionPage({ projectIds, before: pageParam }),

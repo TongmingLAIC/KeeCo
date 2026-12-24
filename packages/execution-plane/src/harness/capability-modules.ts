@@ -1,3 +1,7 @@
+import searchProviderEntries, {
+  type SearchProvider
+} from '@keeco/plugins/composition/bindings/search.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { createDocumentContentStore } from '@keeco/document';
 /**
  * Owner-mountable worker capability rows (handoff B01 consume-refactor).
@@ -20,10 +24,10 @@ import { createDocumentPlugin, SqlDocumentStore, type DocumentService } from '@k
 import {
   SqlProviderStore,
   SqlWebSearchAudit,
-  createWebSearchPlugin,
   createWebSearchUsageAdapter,
   type WebSearchService
-} from '@keeco/plugins/websearch';
+} from '@keeco/websearch';
+import { createWebSearchPlugin } from '@keeco/websearch';
 import { SqlUsageOutbox, WebUsageLedger } from '@keeco/usage';
 import { SecretsBox } from '@keeco/secrets';
 import {
@@ -36,8 +40,8 @@ import {
 import { SqlModelCatalogStore } from '@keeco/model-gateway';
 import { createBudgetPlugin, type BudgetHost } from '../budget-plugin.js';
 import { createNativeAgentToolsPlugin } from '../native-agent-tools.js';
-import type { AgentMemorySource } from '@keeco/plugins/memory';
-import type { MemoryCommands } from '@keeco/plugins/memory';
+import type { AgentMemorySource } from '@keeco/plugins/composition/libraries/memory-source';
+import type { MemoryCommands } from '@keeco/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
 import { HistoricalRunContexts } from '../historical-run-contexts.js';
@@ -45,6 +49,7 @@ import {
   websearchTenantAuthorization,
   type TenantPermissionAuthority
 } from './websearch-authorization.js';
+const searchProvider = optionalProvider<SearchProvider>(searchProviderEntries, 'search.provider');
 
 type BudgetOptions = Parameters<typeof createBudgetPlugin>[0];
 type WebSearchOptions = Parameters<typeof createWebSearchPlugin>[0];
@@ -282,14 +287,16 @@ export function buildWorkerCapabilityRegistrations(
       audit: new SqlIdentityAuditWriter()
     });
   const websearchEngine = postgresIsolatedEngine(pool);
-  const websearchPlugin = sources.createWebSearchPlugin({
-    store: new SqlProviderStore(websearchEngine),
-    provider: config.websearch.defaultProvider,
-    audit: new SqlWebSearchAudit(websearchEngine),
-    usage: usagePort.port,
-    rate: ratePort.port,
-    authorization: websearchTenantAuthorization(webAuthorization)
-  });
+  const websearchPlugin =
+    searchProvider &&
+    sources.createWebSearchPlugin({
+      store: new SqlProviderStore(websearchEngine),
+      provider: config.websearch.defaultProvider,
+      audit: new SqlWebSearchAudit(websearchEngine),
+      usage: usagePort.port,
+      rate: ratePort.port,
+      authorization: websearchTenantAuthorization(webAuthorization)
+    });
 
   const memoryHolder: { current: AgentMemorySource | null } = { current: null };
   const memoryCommandsHolder: { current: MemoryCommands | null } = { current: null };
@@ -321,7 +328,7 @@ export function buildWorkerCapabilityRegistrations(
     { name: '@keeco/execution-plane/budget', plugin: budgetPlugin as Plugin },
     { name: '@keeco/document', plugin: documentPlugin as Plugin },
     { name: '@keeco/agent-context', plugin: sources.agentContextPlugin as Plugin },
-    { name: '@keeco/websearch', plugin: websearchPlugin as Plugin },
+    ...(websearchPlugin ? [{ name: '@keeco/websearch', plugin: websearchPlugin as Plugin }] : []),
     { name: '@keeco/execution-plane/native-tools', plugin: nativeToolsPlugin as Plugin }
   ];
 

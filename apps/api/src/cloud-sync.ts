@@ -32,7 +32,7 @@ import {
   type SyncDomainPort,
   type SyncResourceKind,
   type SyncSelection
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
 
 /**

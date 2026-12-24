@@ -115,6 +115,13 @@ secrets: null
 # and the same URL must be registered on the platform application. Values are
 # never logged or bundled into clients.
 # repositoryOAuthFile: /absolute/runtime/repository-oauth.json
+# Desktop mail sign-in. Use KeeCo's public desktop OAuth client IDs.
+# Enable Gmail API for Google. Register the local callback for Microsoft.
+# mailConnections:
+#   google:
+#     clientId: <desktop-client-id>.apps.googleusercontent.com
+#   outlook:
+#     clientId: <Entra-application-id>
 # Artifact plane (P13): the shared content-addressed byte store behind
 # attachments, office renders/exports and future knowledge/plugin/skill
 # assets. Metadata lives in PostgreSQL (requires database above); bytes go to

@@ -1,14 +1,15 @@
 import { ProjectFilePreconditionError, unconfirmedEffect } from '@keeco/session/portable';
-import { initializeCodingRoots } from '../projects/session-folders.js';
-import type { ProjectApplicationPermission } from '../projects/application-policy.js';
+import { initializeCodingRoots } from '@keeco/local-schema';
+import type { ProjectApplicationPermission } from '@keeco/session/portable';
 import {
   initializeLocalWriteEvidence,
   writeLocalFileOnce,
   type LocalWriteDispatch
 } from './local-write-evidence.js';
 import { LocalCodeTree } from './local-tree.js';
+import { isLocalText, localPreviewFormat } from './local-file-format.js';
 import { locateDefinition } from './definition.js';
-import type { FileDefinitionQuery, FileEditArguments } from '../workspace-files/index.js';
+import type { FileDefinitionQuery, FileEditArguments } from '../../libraries/workspace/files.js';
 import { constants } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
@@ -38,8 +39,8 @@ import {
   type FileEdit,
   type FileRemove,
   type ProjectTreeTransfer
-} from '../sessions/index.js';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
+} from '@keeco/session';
+import type { LocalProjectFolders } from '../../libraries/workspace/folders.js';
 
 function localEdit(text: string, { oldString, newString, replaceAll = false }: FileEditArguments) {
   if (!oldString || oldString === newString)
@@ -64,6 +65,9 @@ function localEdit(text: string, { oldString, newString, replaceAll = false }: F
 }
 
 const MAX_FILE = 1024 * 1024;
+const MAX_PREVIEW = 30 * 1024 * 1024;
+const tooLarge = (limit: number) =>
+  new ProjectError('project_file_too_large', `文件超过 ${limit / 1048576} MiB 读取上限。`);
 const MAX_FILES = 2000;
 const definitionSource = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 const DIRECTORY_PAGE_SIZE = 256;
@@ -100,17 +104,10 @@ const treeFailure = (reason: unknown): unknown => {
     return new ProjectError('project_denied', '系统拒绝了文件操作，请检查文件权限或占用状态。');
   return reason;
 };
-const textOf = (bytes: Buffer) => {
-  try {
-    return bytes.includes(0)
-      ? null
-      : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-};
-export { allowedCodePath } from '../sessions/index.js';
-import { allowedCodePath } from '../sessions/index.js';
+const textOf = (bytes: Buffer, path?: string) =>
+  isLocalText(bytes, path) ? bytes.toString('utf8') : null;
+export { allowedCodePath } from '@keeco/session';
+import { allowedCodePath } from '@keeco/session';
 type Access = Pick<Awaited<ReturnType<LocalProjectFolders['access']>>, 'path' | 'validate'>;
 type SourceSelection = {
   paths: ReadonlySet<string>;
@@ -126,14 +123,8 @@ function sourceSelection(paths: readonly string[], recursive: boolean): SourceSe
   return { paths: new Set(paths), parents, recursive };
 }
 
-export type CodeSnapshot = {
-  version: 'code-tree-v2';
-  folderRevision?: number;
-  digest: string;
-  directories: string[];
-  files: { path: string; digest: string; version: number; mode: number; bytes: Buffer }[];
-  excluded: string[];
-};
+import type { CodeSnapshot } from '../../libraries/workspace/local-files.js';
+export type { CodeSnapshot } from '../../libraries/workspace/local-files.js';
 
 /** The local filesystem is the content owner; SQLite only records monotonic revisions. */
 export class LocalCodeFiles implements ProjectFileStore {
@@ -256,11 +247,7 @@ export class LocalCodeFiles implements ProjectFileStore {
       const absolute = await this.path(access, path);
       const stat = await lstat(absolute);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw denied();
-      if (stat.size > limit)
-        throw new ProjectError(
-          'project_file_too_large',
-          `文件超过 ${limit / 1048576} MiB 读取上限。`
-        );
+      if (stat.size > limit) throw tooLarge(limit);
       const file = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const opened = await file.stat();
@@ -274,11 +261,7 @@ export class LocalCodeFiles implements ProjectFileStore {
           length += read.bytesRead;
         }
         const bytes = Buffer.from(buffer.subarray(0, length));
-        if (bytes.length > limit)
-          throw new ProjectError(
-            'project_file_too_large',
-            `文件超过 ${limit / 1048576} MiB 读取上限。`
-          );
+        if (bytes.length > limit) throw tooLarge(limit);
         await this.path(access, path);
         const after = await lstat(absolute);
         if (
@@ -481,12 +464,17 @@ export class LocalCodeFiles implements ProjectFileStore {
       fileId: string;
       projectId: string;
       folderRevision: number;
+      mediaType?: string;
       instructions: { path: string; text: string }[];
     }
   > {
     return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
-      const found = await this.bytes(access, path);
+      const format = localPreviewFormat(path);
+      const found = await this.bytes(access, path, format ? MAX_PREVIEW : MAX_FILE);
       if (!found) throw new ProjectError('project_file_not_found', '本地文件不存在。');
+      const preview =
+        format?.matches(found.bytes.toString('latin1', 0, 12)) && !isLocalText(found.bytes, path);
+      if (!preview && found.bytes.length > MAX_FILE) throw tooLarge(MAX_FILE);
       const file = await this.observe(id, path, found.bytes);
       if (expectedVersion !== undefined && expectedVersion !== file.version) throw conflict();
       const instructions: { path: string; text: string }[] = [];
@@ -518,14 +506,15 @@ export class LocalCodeFiles implements ProjectFileStore {
         fileId: String(identity.id),
         folderRevision: access.revision
       };
-      const text = textOf(found.bytes);
+      const text = preview ? null : textOf(found.bytes, path);
       if (text === null)
         return {
           file,
           ...source,
           formatClass: 'binary',
           contentLength: found.bytes.length,
-          note: '非 UTF-8 文本，仅展示文件信息。',
+          ...(preview && format?.mediaType ? { mediaType: format.mediaType } : {}),
+          note: '二进制文件，仅展示文件信息。',
           instructions
         };
       return {
@@ -582,6 +571,14 @@ export class LocalCodeFiles implements ProjectFileStore {
       if (failure instanceof ProjectError) throw failure;
       throw new ProjectError('project_unavailable', '无法核对原文件，请检查文件是否可以访问。');
     });
+  }
+  async readSessionImage(actor: ProjectActor, id: string, path: string) {
+    const format = localPreviewFormat(path);
+    if (!format?.mediaType) return null;
+    const { bytes } = await this.readBytes(actor, id, path);
+    if (!format.matches(bytes.toString('latin1', 0, 12)) || isLocalText(bytes, path))
+      throw conflict();
+    return bytes;
   }
   /** Same path/identity/revision owner, without reading parent instruction files. */
   async readBytes(actor: ProjectActor, id: string, path: string, expectedVersion?: number) {
@@ -767,7 +764,12 @@ export class LocalCodeFiles implements ProjectFileStore {
       }
     });
   }
-  private async collectSource(actor: ProjectActor, id: string, selection?: SourceSelection) {
+  private async collectSource(
+    actor: ProjectActor,
+    id: string,
+    selection?: SourceSelection,
+    covers?: (path: string) => boolean
+  ) {
     return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
       const files: CodeSnapshot['files'] = [],
         directories: string[] = [],
@@ -793,6 +795,7 @@ export class LocalCodeFiles implements ProjectFileStore {
           if (excluded.length < 100) excluded.push(path);
         } else if (kind === 'directory') directories.push(path);
         else if (kind === 'file') {
+          if (covers && !covers(path)) continue;
           let found;
           try {
             found = await this.bytes(scan, path, projectSourceLimits.fileBytes);
@@ -838,6 +841,11 @@ export class LocalCodeFiles implements ProjectFileStore {
   /** Manifest probes allow absent alternatives and never recurse into a matched directory. */
   async sourceInputs(actor: ProjectActor, id: string, paths: readonly string[]) {
     return (await this.collectSource(actor, id, sourceSelection(paths, false))).files;
+  }
+  /** Content digest by path of the files `covers` selects. The others are not read. */
+  async sourceDigests(actor: ProjectActor, id: string, covers: (path: string) => boolean) {
+    const { files } = await this.collectSource(actor, id, undefined, covers);
+    return Object.fromEntries(files.map(({ path, digest }) => [path, digest]));
   }
   async snapshot(
     actor: ProjectActor,
@@ -907,7 +915,7 @@ export class LocalCodeFiles implements ProjectFileStore {
         truncated = true;
         break;
       }
-      const text = textOf(found.bytes);
+      const text = textOf(found.bytes, entry.path);
       if (text === null) continue;
       scannedFiles++;
       for (const [index, line] of text.split('\n').entries()) {
@@ -941,7 +949,7 @@ export class LocalCodeFiles implements ProjectFileStore {
         const previous = await this.observe(id, path, found?.bytes ?? null);
         if ((found && (version === 0 || version !== previous.version)) || (!found && version !== 0))
           throw new ProjectFilePreconditionError();
-        const text = found ? textOf(found.bytes) : null;
+        const text = found ? textOf(found.bytes, path) : null;
         if (found && text === null)
           throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
         const next = update(text);

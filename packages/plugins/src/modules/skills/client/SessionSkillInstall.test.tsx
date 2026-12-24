@@ -1,14 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import type { SkillHubDetail, SkillHubSearchItem } from '@keeco/shared/api/types/skillHub';
 import { skillHubApi } from './api/skillHub';
-import { SessionSkillInstall } from './SessionSkillInstall';
+import { SessionSkillInstall, type SkillInstallStart } from './SessionSkillInstall';
 
 vi.mock('./api/skillHub', () => ({
   skillHubApi: {
     detail: vi.fn(),
     listSources: vi.fn(),
+    previewPublic: vi.fn(),
     search: vi.fn(),
     searchRepositories: vi.fn()
   }
@@ -33,14 +35,10 @@ const detail: SkillHubDetail = {
   installed: null
 };
 
-function mount() {
+function mount(start: SkillInstallStart = { sourceKey: 'community', remoteAssetId: 'asset-one' }) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SessionSkillInstall
-        start={{ sourceKey: 'community', remoteAssetId: 'asset-one' }}
-        scope="session-one"
-        onClose={vi.fn()}
-      />
+      <SessionSkillInstall start={start} scope="session-one" onClose={vi.fn()} />
     </QueryClientProvider>
   );
 }
@@ -48,6 +46,26 @@ function mount() {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('explains package incompatibility without offering installation on macOS', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockRejectedValue(
+    new ApiError(422, 'Incompatible platform', {
+      error: {
+        code: 'hub_incompatible_platform',
+        platform: {
+          target: { operatingSystem: 'darwin', clientType: 'desktop' },
+          compatibility: { operatingSystems: ['linux', 'win32'], clientTypes: [] }
+        }
+      }
+    })
+  );
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText(/不支持 macOS，仅支持 Linux \/ Windows/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /确认安装/ })).toBeNull();
 });
 
 it('shows when the upstream skill was last updated', async () => {

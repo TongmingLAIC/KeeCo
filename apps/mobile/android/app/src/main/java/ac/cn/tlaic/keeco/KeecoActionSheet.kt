@@ -103,6 +103,7 @@ internal class KeecoActionSheet(
             action.startsWith("ble.") || action.startsWith("bluetooth.") || action.startsWith("wifiSetup.") ||
             action == "media.control" || action == "usb.pick" || action == "nfcTag.write" || action.startsWith("health.") ||
             action == "shortcut.pin" || action == "tile.add" || action == "widget.pin" || action == "files.export" ||
+            action == "folder.fetch" || action == "file.pick" ||
             action.startsWith("event.") || action == "settings.set" || action == "notification.schedule" ||
             action.startsWith("contact.") || action.startsWith("photo."))
             filterTouchesWhenObscured = true

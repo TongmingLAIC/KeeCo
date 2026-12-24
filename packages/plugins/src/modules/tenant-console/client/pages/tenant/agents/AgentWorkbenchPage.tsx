@@ -5,7 +5,7 @@ import {
   AgentWorkflowAuthoring,
   resolveAgentWorkbenchKind,
   type AgentWorkflowAuthoringNavigation
-} from '@keeco/plugins/authoring/client/agentWorkflow';
+} from '@keeco/shared/pluginUI/agentWorkbench';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import {
   agentImportStudioPath,
@@ -21,7 +21,7 @@ import './AgentWorkbenchPage.css';
 export {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
-} from '@keeco/plugins/authoring/client/agentWorkflow';
+} from '@keeco/shared/pluginUI/agentWorkbench';
 
 export function adminAuthoringNavigation(tenantId: string): AgentWorkflowAuthoringNavigation {
   return {

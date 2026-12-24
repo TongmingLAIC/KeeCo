@@ -23,19 +23,21 @@ function harness() {
   const prepare = vi.fn(async () => undefined);
   const recover = vi.fn(async () => undefined);
   const changed = vi.fn();
+  const confirm = vi.fn(async () => true).mockResolvedValueOnce(false);
   const controller = new DesktopUpdateController(
     '0.1.0-beta.2',
     port as unknown as UpdatePort,
     changed,
+    confirm,
     prepare,
     recover
   );
-  return { port, prepare, recover, controller, changed };
+  return { port, prepare, recover, controller, changed, confirm };
 }
 
 describe('desktop update lifecycle', () => {
   it('checks without downloading, downloads only on request, drains before explicitly installing', async () => {
-    const { port, prepare, controller, changed } = harness();
+    const { port, prepare, controller, changed, confirm } = harness();
     await controller.install();
     expect(port.quitAndInstall).not.toHaveBeenCalled();
     await controller.check();
@@ -46,15 +48,44 @@ describe('desktop update lifecycle', () => {
       changed.mock.calls.some(([state]) => state.phase === 'downloading' && state.percent === 42)
     ).toBe(true);
     expect(controller.snapshot().phase).toBe('downloaded');
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        phase: 'downloaded',
+        version: '0.1.0-beta.3',
+        percent: 100
+      })
+    );
+    expect(prepare).not.toHaveBeenCalled();
+    expect(port.quitAndInstall).not.toHaveBeenCalled();
     await controller.check();
     expect(port.checkForUpdates).toHaveBeenCalledTimes(1);
     await controller.install();
+    expect(confirm).toHaveBeenCalledTimes(2);
     expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
       port.quitAndInstall.mock.invocationCallOrder[0]!
     );
     expect(port.quitAndInstall).toHaveBeenCalledWith(false, true);
     await controller.install();
     expect(port.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it('only restarts once after the download confirmation and ignores a late answer on quit', async () => {
+    for (const stop of [false, true]) {
+      const { port, controller, prepare, confirm } = harness();
+      const answer = Promise.withResolvers<boolean>();
+      confirm.mockReset().mockReturnValue(answer.promise);
+      await controller.check();
+      const download = controller.download();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+      await controller.install();
+      await controller.download();
+      expect(prepare).not.toHaveBeenCalled();
+      if (stop) controller.stop();
+      answer.resolve(true);
+      await download;
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(port.quitAndInstall).toHaveBeenCalledTimes(stop ? 0 : 1);
+    }
   });
 
   it('deduplicates downloads and permits retry without losing the selected version', async () => {
@@ -120,6 +151,7 @@ describe('desktop update lifecycle', () => {
       const disabled = new DesktopUpdateController(
         'dev',
         null,
+        vi.fn(),
         vi.fn(),
         vi.fn(),
         vi.fn(),

@@ -17,7 +17,7 @@ import {
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { wordFontFamily } from './OfficeWordText';
-import { EditorDraftScope } from './editorDraftStorage';
+import { EditorDraftScope } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
 vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
@@ -4305,7 +4305,8 @@ it('sets fixed Word line spacing in points through the paragraph line-spacing me
 });
 
 it('restores Word content without automatically committing the recovered draft', async () => {
-  const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
+  const { EditorDraftScope, editorDraftKey } =
+    await import('@keeco/shared/pluginUI/editorDraftStorage');
   const key = editorDraftKey('word-recovery-test', 'office:word');
   localStorage.setItem(
     key,

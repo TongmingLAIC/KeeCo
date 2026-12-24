@@ -38,8 +38,8 @@ import type {
   RunSettlementCallback
 } from '../packages/execution-plane/dist/harness/run-orchestrator.js';
 import { createPersonalLocalSubmissionResolver } from '../packages/execution-plane/dist/personal-local-session-execution.js';
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/session/src/session-store.js';
 import { migrateSessionLogs } from '../packages/plugin-platform/src/runtime-session-schema.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 

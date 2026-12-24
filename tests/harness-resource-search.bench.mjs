@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
+import { catalogScope } from '../scripts/acceptance/harness-efficiency-summary.mjs';
 import { runEfficiency } from '../scripts/acceptance/harness-efficiency-runner.mjs';
-import { modelId, reply, usageAt } from './fixtures/harness-efficiency-fixture.mjs';
+import {
+  modelId,
+  reply,
+  resourceSearches,
+  roundResults,
+  toolRound,
+  usageAt
+} from './fixtures/harness-efficiency-fixture.mjs';
 
 // A deterministic client for the actual Session, grant, catalog and receipt paths.
 // Neither the fixture's token counts nor its answers measure model performance.
@@ -14,7 +22,7 @@ const scenarios = [
   ['purpose', '查找支持录音转文字的资源。', { query: '录音转文字' }],
   ['skills', '查找本机可用的技能。', { kind: 'skill', limit: 5 }],
   ['missing', '查询本机是否存在 zephyr_ghost_product。', { query: 'zephyr_ghost_product' }],
-  ['lookup', '读取本机自动化任务清单。', { query: '自动化' }],
+  ['lookup', '读取本机自动化任务清单。', { kind: 'plugin', query: '自动化' }],
   [
     'inventory',
     '列出本机 MCP 连接和智能体。',
@@ -35,31 +43,8 @@ const upstream = {
   maxOutputTokens: 4096,
   async close() {},
   async request(body, _signal, identity) {
-    const respond = (n, content, call) =>
-      reply(
-        body.stream,
-        n,
-        {
-          role: 'assistant',
-          content,
-          ...(call
-            ? {
-                tool_calls: [
-                  {
-                    ...(body.stream ? { index: 0 } : {}),
-                    id: 'read_' + n,
-                    type: 'function',
-                    function: {
-                      name: call[0].replaceAll('.', '_'),
-                      arguments: JSON.stringify(call[1])
-                    }
-                  }
-                ]
-              }
-            : {})
-        },
-        usageAt(n, false)
-      );
+    const respond = (n, content) =>
+      reply(body.stream, n, { role: 'assistant', content }, usageAt(n, false));
     if (identity.purpose !== 'model') return respond(0, 'Catalog');
     let state = runs.get(identity.runId);
     if (!state) {
@@ -67,24 +52,21 @@ const upstream = {
       const row = scenarios.find(([, prompt]) => input.includes(prompt));
       assert(row);
       const [id, , ...queries] = row;
-      state = { id, queries, step: 0, results: [] };
+      state = { id, rounds: queries.map(resourceSearches), calls: [], step: 0, results: [] };
       runs.set(identity.runId, state);
     }
     const n = ++state.step;
-    const previous = body.messages.findLast((m) => m.role === 'tool');
-    if (previous) state.results.push(previous.content);
-
-    if (n <= state.queries.length) return respond(n, '', ['catalog.search', state.queries[n - 1]]);
+    if (state.calls.length) state.results.push(...roundResults(body, state.calls));
+    const send = (requests) => toolRound(body, n, state.calls, requests);
+    if (n <= state.rounds.length) return send(state.rounds[n - 1]);
     if (state.id === 'lookup' && n === 2)
-      return respond(n, '', ['tools.load', { names: ['automation.list'] }]);
-    if (state.id === 'lookup' && n === 3) return respond(n, '', ['automation.list', {}]);
-    const found = state.results
-      .slice(0, state.queries.length)
-      .flatMap((text) => JSON.parse(text).items);
+      return send([['tools.load', { names: ['automation.list'] }]]);
+    if (state.id === 'lookup' && n === 3) return send([['automation.list', {}]]);
+    const found = state.results.flatMap((page) => page.items ?? []);
     return respond(
       n,
       state.id === 'lookup'
-        ? JSON.stringify(JSON.parse(previous.content.split('Receipt callId:')[0]).tasks)
+        ? JSON.stringify(state.results.at(-1).tasks)
         : state.id === 'control'
           ? 'OK'
           : JSON.stringify(found.map((row) => row.id))
@@ -115,14 +97,20 @@ await runEfficiency({
     const state = runs.get(turns[0].runId);
     assert.equal(state.id, id);
     assert(tools.every((t) => t.ok && t.dispatched));
-    assert.equal(tools.length, state.queries.length + (id === 'lookup' ? 2 : 0));
+    const searches = state.rounds.flat();
+    assert.equal(tools.length, searches.length + (id === 'lookup' ? 2 : 0));
     assert.equal(state.results.length, tools.length);
     if (id === 'lookup') {
       assert.equal(tools.at(-1).name, 'automation.list');
-      assert(JSON.parse(state.results[1]).loadedTools.includes('automation.list'));
+      assert(state.results[1].loadedTools.includes('automation.list'));
     }
-    for (const [i, query] of state.queries.entries()) {
-      const result = JSON.parse(state.results[i]);
+    for (const [i, [name]] of searches.entries()) {
+      const result = state.results[i];
+      const call = state.calls[i];
+      const receipt = tools.find((tool) => tool.callId === 'tool:' + call.id);
+      assert.equal(receipt.name, name);
+      assert.equal(receipt.searchRound, call.step);
+      assert.deepEqual(receipt.catalogItems, result.items);
       assert.equal(result.unavailableSources.length, 0);
       if (id === 'skills') {
         assert(result.items.every((row) => row.status === 'not-installed' && !row.use));
@@ -131,11 +119,7 @@ await runEfficiency({
           result.items.map((row) => row.id)
         );
       }
-      assert(
-        result.items.every((item) =>
-          query.kind ? item.kind === query.kind : !query.kinds || query.kinds.includes(item.kind)
-        )
-      );
+      assert(result.items.every((item) => item.kind === catalogScope(name)));
     }
     return { checked: state.results.length };
   }

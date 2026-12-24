@@ -1,7 +1,6 @@
 import { coreFilePermissions } from './core-file-permissions.js';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { WebPluginAdmission, WebPluginUse } from './web-plugin-admission.js';
-import { TodoError } from '@keeco/plugins/todos';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
@@ -100,7 +99,11 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
     const notices = required.filter((capability) => capability.startsWith('notifications.'));
     if (!todos.length || todos.length + notices.length !== required.length)
       throw new Error('invalid_todo_policy');
-    if (!proof) throw new TodoError(403, '待办调用缺少受信主体。');
+    if (!proof)
+      throw Object.assign(new Error('todos_invocation_required'), {
+        statusCode: 403,
+        todoPublicMessage: '待办调用缺少受信主体。'
+      });
     const checks = [await policyFor(proof, 'todos', todos)];
     if (notices.length) checks.push(await policyFor(proof, 'notifications', notices));
     return pgTransaction(pool, async (client) => {

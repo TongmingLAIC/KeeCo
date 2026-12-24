@@ -2,7 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
-import { OFFICE_THEME_VARIANTS } from '../../packages/plugins/src/modules/office/kernel/src/theme-variants.js';
+import { presentationTools } from './office-instruments.js';
+
+const { OFFICE_THEME_VARIANTS, templates } = await presentationTools();
 
 export interface CatalogCase {
   skill: string;
@@ -14,7 +16,6 @@ export interface CatalogCase {
   requiredText?: string[] | undefined;
   pages?: number;
   seed?: 'formula-errors';
-  scenario?: 'document' | 'research' | 'analysis' | 'meeting' | 'project' | 'presentation';
 }
 const projectFacts = `以下均为验收用虚构材料，不是公司实际数据。项目名称“知识库试点”，负责人林青，实施人为陈明，接收方王宁。材料为“试点需求记录”，版本1，日期2026年11月12日。范围为整理20篇使用说明，排除系统迁移；预算5000元；周期11月12日至11月30日。截至2026年11月12日已整理12篇，尚有8篇待整理；11月20日开放试用，11月27日完成整改，11月30日验收。验收标准为20篇全部可检索且链接可打开。风险是资料延迟，陈明在11月15日前核对清单。会上王宁同意先试用已完成的12篇，陈明负责补齐其余8篇；新增多语言支持只是建议，尚未批准。变更申请为增加5篇英文说明，增加预算1000元和2天工期，待王宁评估，原基准不变。验收当前待核验，不能写已通过。未提供的细节填“待确认”并说明需要谁确认。`;
 const wordTemplates: [string, string, string][] = [
@@ -23,12 +24,12 @@ const wordTemplates: [string, string, string][] = [
   ['request.docx', '经费使用请示', 'official-doc'],
   ['report.docx', '工作进展情况报告', 'official-doc'],
   ['special-report.docx', '专项工作进展报告', 'word-report'],
-  ['project-brief.docx', '项目立项书', 'word-report'],
+  ['project-brief.docx', '项目立项申请书', 'word-report'],
   ['project-plan.docx', '项目实施计划', 'word-report'],
   ['project-minutes.docx', '项目会议纪要', 'word-report'],
   ['project-status.docx', '项目进度周报', 'word-report'],
   ['project-change.docx', '项目变更申请单', 'word-report'],
-  ['project-acceptance.docx', '项目验收交接单', 'word-report']
+  ['project-acceptance.docx', '项目验收报告', 'word-report']
 ];
 export const officeCatalogCases: Record<string, CatalogCase> = {};
 for (const [file, name, skill] of wordTemplates) {
@@ -48,15 +49,15 @@ const presentationCases = [
   {
     file: 'pitch.pptx',
     name: '方案提案',
-    pages: 8,
-    requiredText: ['海岸挂耳咖啡', '潮线', '灯塔', '600'],
+    pages: 12,
+    requiredText: ['青禾图书馆', '自助借还', '46.8', '9月30日'],
     facts:
-      '海岸挂耳咖啡准备首批 400 套六包挂耳礼盒，客户将在门店柜台选稿。A 款「潮线」和 B 款「灯塔」均使用折叠纸盒。按盒体内托、印刷装饰、装配三项看，A 每套分别 6、2、1.5 元，B 分别 7、2.5、1.5 元。总费用不含运费和打样费。设计师周三带两套白样，采购核对隔片、取袋空间和封口，过检后由店长选一款。客户要求先打 A 样，一个工作日内回样。实际签样与量产均待确认。'
+      '青禾图书馆拟建设自助借还与座位预约系统，提案单位为示例科技有限公司，联系人林青。现有借还全部由柜台人工办理，2026年10月实测单笔平均 4 分钟，周末排队最长 25 分钟；座位凭现场领号，10月记录空占投诉 38 起。馆方需求共四项：读者自助借还，优先级高；座位线上预约，优先级高；与现有馆藏目录同步，优先级高；人脸识别入馆，优先级低，本期不纳入。系统分读者终端、业务应用、公共服务、数据与接口四层，沿用馆方现有馆藏目录和短信平台。实施后自助借还单笔 1 分钟以内，预约到馆扫码签到，超时 15 分钟释放座位。比选三种做法：增加柜台人员，每年 18 万元；自助借还与预约系统，一次性 46.8 万元、第二年起每年 3.6 万元；整体更换图书馆管理系统，一次性 120 万元。推荐第二种。报价均含税：软件 21.6 万元，自助借还机 4 台、每台 4.8 万元，实施与培训 6 万元，合计 46.8 万元。2027年6月1日启动，6月30日完成需求确认，8月31日完成试运行，9月30日验收。主要风险为馆藏目录接口资料延迟，需馆方在6月15日前提供。团队人数、付款比例和报价有效期尚未确定。'
   },
   {
     file: 'special-report.pptx',
-    name: '季度经营复盘',
-    pages: 14,
+    name: '季度经营分析报告',
+    pages: 12,
     requiredText: ['纸间工作室', '春桥图录', '780'],
     facts:
       '纸间工作室上季签收 40 单、本季 44 单。按合同只计入一个报价类型。单页、骑马订、精装三类收入（万元）由 50/30/20 变成 50/35/25，毛利由 16/9/5 变成 15/8/4。金额均不含税。春桥图录精装合同签收 9,000 元。纸料印装、打样、外协插单、运费原估 5,300/500/0/200 元，实记 5,300/800/320/360 元，追加成本共 780 元。没有补收。建议未来四周仅在新精装合同中，将本例的多一轮样、外协插单、增送一批分别另报 400、400、200 元；备选为基础价统一上调 5%。建议销售每周核对流失原因，同期至少 8 份报价后七天签约率比上月低 10 个百分点即暂停。四周后经理核对至少 5 笔签收单、毛利率是否达到 20%，再决定是否延续。试行尚待批准。单笔原因可核对，整季原因仍待抽查。'
@@ -146,14 +147,7 @@ export function checkCatalogFile(task: CatalogCase, bytes: Uint8Array): string[]
       failures.push(`未应用指定主题默认配色：${task.theme}`);
   }
   if (task.sourceFile) {
-    const source = parts(
-      readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/templates/${task.sourceFile}`,
-          import.meta.url
-        )
-      )
-    );
+    const source = parts(readFileSync(new URL(task.sourceFile, templates)));
     for (const [name, body] of bodies) {
       if (!source[name]) {
         failures.push(`模板新增正文部件：${name}`);
@@ -199,8 +193,6 @@ officeCatalogCases['finished-check-xlsx'] = {
     '请检查并直接修正附带的财务汇总表，已有数字为收入120、成本45、税率0.1，利润应为收入减成本，税后应为利润乘以一减税率。表格里有错误公式。不要新建文档，保留原有输入、标签和样式。找出错误，使用公式修正，不要用常数冒充计算。inspect 和 render 核对修正结果，再导出。'
 };
 
-// Each scenario selects its actual recommended skill pins through the public API.
-// Artifact checks prove the combined workflow; adoption is recorded separately.
 const scenarioBriefs = {
   document: '将下面材料写成给项目组的简洁工作说明，并审校事实、日期和行动要求。',
   research:
@@ -217,7 +209,6 @@ const scenarioBriefs = {
 for (const scenario of Object.keys(scenarioBriefs) as (keyof typeof scenarioBriefs)[]) {
   const format = scenario === 'analysis' ? 'xlsx' : scenario === 'presentation' ? 'pptx' : 'docx';
   officeCatalogCases[`scenario-${scenario}`] = {
-    scenario,
     format,
     minutes: 25,
     skill: `builtin.office.${format === 'xlsx' ? 'excel-table' : format === 'pptx' ? 'report-pptx' : 'word-report'}`,

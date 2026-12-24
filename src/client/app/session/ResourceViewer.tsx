@@ -1,6 +1,5 @@
 import { useCallback, type ReactNode } from 'react';
-import type { ResourceDescription } from '@keeco/client-ui';
-import type { ReadOfficeSnapshot } from '@keeco/client-ui/office';
+import type { ResourceDescription, ResourceViewerOwner } from '@keeco/client-ui';
 import { ApplicationSlot } from '../plugins/runtime';
 import { useSessionApi } from './SessionAccess';
 import { artifactKind } from '@keeco/shared/domain/artifactPayload';
@@ -21,42 +20,29 @@ export function ResourceViewer({
   mode?: 'preview' | 'source';
   fallback?: ReactNode;
 }) {
-  const { readSessionOfficeSnapshot } = useSessionApi();
-  const readOfficeSnapshot = useCallback<ReadOfficeSnapshot>(
+  const { readSessionResourceSnapshot } = useSessionApi();
+  const kind = artifactKind(description.name, description.mediaType);
+  const readSnapshot = useCallback<ResourceViewerOwner['readSnapshot']>(
     async (operation, target, signal) => {
-      signal?.throwIfAborted();
-      const view = await readSessionOfficeSnapshot(
+      const view = await readSessionResourceSnapshot(
         sessionId,
         resourceId,
         versionRef,
+        kind,
         operation,
         target,
         signal
       );
       signal?.throwIfAborted();
-      if (
-        view.documentId !== description.documentId ||
-        view.version !== description.documentVersion ||
-        `sha256:${view.digest}` !== description.digest
-      )
-        throw new Error('snapshot_revision_mismatch');
       return view;
     },
-    [
-      sessionId,
-      resourceId,
-      versionRef,
-      description.documentId,
-      description.documentVersion,
-      description.digest,
-      readSessionOfficeSnapshot
-    ]
+    [sessionId, resourceId, versionRef, kind, readSessionResourceSnapshot]
   );
   return (
     <ApplicationSlot
       name="resource.viewer"
       key={JSON.stringify([sessionId, resourceId, versionRef, description.digest])}
-      entryKey={artifactKind(description.name, description.mediaType)}
+      entryKey={kind}
       owner={{
         sessionId,
         resourceId,
@@ -65,7 +51,7 @@ export function ResourceViewer({
         mode,
         readOnly: true,
         fallback,
-        readOfficeSnapshot
+        readSnapshot
       }}
       fallback={fallback}
     />

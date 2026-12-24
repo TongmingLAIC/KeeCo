@@ -4,7 +4,7 @@ import { externalAgentDirectoryProviderSchema, type NativeAgentSource } from '@k
 import type {
   ExternalProjectGrants,
   NativeAgentCatalogLinks
-} from '@keeco/plugins/external-agents';
+} from '@keeco/plugins/composition/libraries/external-protocol';
 
 /** Mounted only by the local desktop composition; never accepts a caller path. */
 export function registerExternalProjectRoutes(

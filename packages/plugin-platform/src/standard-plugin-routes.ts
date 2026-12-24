@@ -14,6 +14,7 @@ export interface StandardPluginRouteContext {
     StandardPluginService,
     | 'assertAction'
     | 'inspect'
+    | 'runtimeCapabilities'
     | 'enable'
     | 'disable'
     | 'revoke'
@@ -100,6 +101,13 @@ export const pluginCordisInventoryRoute = {
     if (!ctx.cordis) throw new StandardPluginRefusal(503, 'cordis_catalog_unavailable');
     return { items: await ctx.cordis() };
   }
+} satisfies Route;
+
+export const pluginRuntimeCapabilitiesRoute = {
+  method: 'GET',
+  path: '/api/v1/standard-plugins/runtime-capabilities',
+  operation: 'plugin.packages.list' as const,
+  handler: (ctx) => ctx.service.runtimeCapabilities(ctx.actor)
 } satisfies Route;
 
 export const listPluginInstallationsRoute = {
@@ -193,6 +201,7 @@ export const pluginCodeApprovalRoute = {
 export const standardPluginControlRoutes = [
   listPluginPackagesRoute,
   pluginCordisInventoryRoute,
+  pluginRuntimeCapabilitiesRoute,
   listPluginInstallationsRoute,
   inspectPluginInstallationRoute,
   controlPluginInstallationRoute,

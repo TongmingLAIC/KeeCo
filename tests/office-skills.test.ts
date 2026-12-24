@@ -9,7 +9,7 @@ import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
 import { searchToolCatalog } from '../packages/plugins/src/modules/sessions/discovery.js';
 import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/modules/office/template-catalog.js';
-import { validateOutline } from '../packages/plugins/src/modules/office/service/src/generation.js';
+import { validateOutline } from '../packages/office/src/generation.js';
 import {
   OFFICE_SKILL_ACTOR,
   docxStructureFailures,
@@ -23,7 +23,7 @@ import {
   DOCX_AUTHORING_GUIDANCE,
   OFFICE_TOOLS,
   PPTX_INSERT_SLIDE_GUIDANCE
-} from '../packages/plugins/src/modules/office/service/src/tools.js';
+} from '../packages/office/src/tools.js';
 
 const officePluginOptions = {
   store: new InMemoryDocumentStore(),
@@ -128,7 +128,7 @@ it('publishes Office skills with reference files and plugin keys', async () => {
     const pages = await service.readInstruction(tenantId, fromTemplate.latestRevisionId!, {
       path: 'references/pages.md'
     });
-    for (const name of ['周例会汇报', '方案提案', '季度经营复盘']) {
+    for (const name of ['周例会汇报', '方案提案', '季度经营分析报告']) {
       expect(pages.text).toContain(name);
     }
     const notice = skills.find((skill) => skill.key === 'builtin.office.official-doc')!;
@@ -203,43 +203,34 @@ it('supplies format-specific authoring guidance when a model creates an Office f
       return { key, version, instruction };
     };
     expect(created.authoringGuide).toEqual(expectedGuide('builtin.office.report-pptx'));
-    for (const [format, guide] of [
-      ['docx', 'word-report'],
-      ['xlsx', 'excel-table']
-    ] as const) {
-      const draft = await invoke('create', { title: '试点进度', format });
-      expect(draft).toMatchObject({ authoringGuide: expectedGuide('builtin.office.' + guide) });
-      expect(draft).not.toHaveProperty('draftReview');
-    }
-    const text = '另附的搬迁通知与本次试点无关。';
-    const brief = await invoke('create', {
+    expect(await invoke('create', { title: '试点进度', format: 'xlsx' })).toMatchObject({
+      authoringGuide: expectedGuide('builtin.office.excel-table')
+    });
+    const text = '研究发现，该指标与样本大小无关。';
+    const brief = (await invoke('create', {
       title: '试点进度',
       format: 'docx',
       plan: { kind: 'docx', title: '试点进度', blocks: [{ type: 'paragraph', text }] }
+    })) as { documentId: string; version: number; digest: string };
+    expect(brief).not.toHaveProperty('authoringGuide');
+    expect(brief).not.toHaveProperty('draftReview');
+    expect(brief).toMatchObject({ metadata: { blockCount: 2 } });
+    const appended = await invoke('transact', {
+      documentId: brief.documentId,
+      baseVersion: brief.version,
+      baseDigest: brief.digest,
+      commands: [{ type: 'insertParagraph', text: '原因与数据来源无关。' }]
     });
-    expect(brief).toMatchObject({
-      draftReview: { blockIds: [expect.any(String)] },
+    expect(appended).not.toHaveProperty('draftReview');
+    expect(await invoke('inspect', { documentId: brief.documentId })).toMatchObject({
       metadata: { blocks: expect.arrayContaining([expect.objectContaining({ text })]) }
     });
-    expect(JSON.stringify(brief).slice(0, 256)).toContain('draftReview');
-    const clean = (await invoke('create', {
-      title: '试点进度',
-      format: 'docx',
-      plan: {
-        kind: 'docx',
-        title: '试点进度',
-        blocks: [{ type: 'paragraph', text: '已核对账目。' }]
-      }
-    })) as { documentId: string; version: number; digest: string };
-    expect(clean).toMatchObject({ draftReview: { check: expect.any(String) } });
-    expect(clean).not.toHaveProperty('draftReview.blockIds');
-    const appended = await invoke('transact', {
-      documentId: clean.documentId,
-      baseVersion: clean.version,
-      baseDigest: clean.digest,
-      commands: [{ type: 'insertParagraph', text }]
-    });
-    expect(appended).toMatchObject({ draftReview: { check: expect.any(String) } });
+    const article = (await templates.list(actor, { format: 'docx', kind: 'template' })).find(
+      (item) => item.key === 'builtin.office.template.article.docx'
+    )!;
+    expect(
+      await invoke('create', { title: '经验分享', template: { templateId: article.templateId } })
+    ).toMatchObject({ authoringGuide: expectedGuide('builtin.office.word-report') });
     const { documentId } = created;
     const started = (await invoke('startgeneration', {
       documentId,
@@ -268,10 +259,7 @@ it('supplies format-specific authoring guidance when a model creates an Office f
       format: 'pptx',
       kind: 'template',
       bytes: readFileSync(
-        new URL(
-          '../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
-          import.meta.url
-        )
+        new URL('../packages/office-kernel/templates/weekly.pptx', import.meta.url)
       ),
       manifestStatus: 'confirmed'
     });

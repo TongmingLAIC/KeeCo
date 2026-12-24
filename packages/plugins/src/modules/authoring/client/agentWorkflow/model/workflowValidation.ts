@@ -7,7 +7,7 @@ import type {
   WorkflowGraphSpec,
   WorkflowNodeSpec,
   WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import {
   isUnsetResponseExpression,
   isUnsetTransformExpression,
@@ -1260,7 +1260,13 @@ function controlPortDisplayName(port: string) {
     body: '循环体',
     done: '完成',
     continue: '继续',
-    default: '默认'
+    default: '默认',
+    // Condition/Router/IntentDetector default ports (agentDraftFactory) and the
+    // canvas port labels in workflowPorts control these; name them here too.
+    if: '满足条件',
+    else: '否则',
+    other: '其他',
+    control: '进入'
   };
   return labels[port] ?? port;
 }

@@ -3,14 +3,11 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { composeDeck } from '../../packages/plugins/src/modules/office/kernel/src/compose.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { diagnoseLayout } from '../../packages/plugins/src/modules/office/kernel/src/layout.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { composeDeck } from '../../packages/office-kernel/src/compose.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+import { diagnoseLayout } from '../../packages/office-kernel/src/layout.js';
 import { testHost } from './host.js';
 
 test('F2-02 intra-run replace keeps the rest of the same run', () => {

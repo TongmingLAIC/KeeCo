@@ -1,5 +1,5 @@
-import type { LocalProjectFolders } from '@keeco/plugins/projects';
-import type { SessionScope } from '@keeco/plugins/shell';
+import type { LocalProjectFolders } from '@keeco/plugins/composition/libraries/workspace/folders';
+import type { SessionScope } from '@keeco/plugins/composition/libraries/workspace/shell';
 import type { SessionWorkspaces } from '@keeco/execution-plane';
 
 type Actor = { tenantId: string; userId: string };
@@ -24,7 +24,7 @@ export function localSessionScopes(input: {
   workspaces: SessionWorkspaces;
   target(actor: Actor, sessionId: string): Promise<{ projectId: string; lifecycle: string }>;
   codingRoot(actor: Actor, sessionId: string): Promise<string | null>;
-  sourceDigest(actor: Actor, id: string): Promise<string>;
+  sourceFiles(actor: Actor, id: string): Promise<Readonly<Record<string, string>>>;
 }) {
   const { localFolders, workspaces, target, codingRoot } = input;
   return async (actor: Actor, sessionId: string): Promise<SessionScope> => {
@@ -70,7 +70,7 @@ export function localSessionScopes(input: {
       revision: access.revision,
       root: access.path,
       directories: commandDirectories(directories, projectFolders),
-      sourceDigest: () => input.sourceDigest(actor, bound.projectId),
+      sourceFiles: () => input.sourceFiles(actor, bound.projectId),
       validate: async () => {
         const current = await target(actor, sessionId);
         if (current.projectId !== bound.projectId || current.lifecycle !== 'active')

@@ -1,5 +1,5 @@
+import { snapshot } from './projectSnapshot';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { listProjectMaterials } from '@keeco/plugins/projects/client/projectApi';
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
@@ -13,19 +13,17 @@ export async function readProjectReference(
   signal?: AbortSignal
 ): Promise<OfficeDocument> {
   signal?.throwIfAborted();
+  if (!snapshot) throw new Error(interfaceCopy('当前入口不可用。'));
   const { materials } = await listProjectMaterials(projectId, signal);
   signal?.throwIfAborted();
   const material = materials.find((item) => item.id === materialId && item.lifecycle === 'active');
   if (!material) throw new Error(interfaceCopy('此项目参考已移除或不可访问。'));
   if (material.source === 'missing') throw new Error(interfaceCopy('来源文档已删除或不可访问。'));
-  const view = await invokeOffice(
+  const view = await snapshot.read(
     operation,
-    {
-      ...target,
-      documentId: material.documentId,
-      targetVersion: material.pinnedVersion
-    },
-    undefined,
+    material.documentId,
+    material.pinnedVersion,
+    target,
     signal
   );
   signal?.throwIfAborted();

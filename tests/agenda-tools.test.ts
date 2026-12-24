@@ -5,7 +5,7 @@ it('rejects incomplete event input and missing execution authority before resolv
   const authorize = vi.fn(async () => {
     throw new Error('missing execution authority');
   });
-  const createTool = agendaTools(resolve, authorize).find(
+  const createTool = agendaTools(resolve, authorize, authorize).find(
     (tool) => tool.id === 'agenda.events.create'
   )!;
   await expect(
@@ -21,12 +21,12 @@ it('rejects incomplete event input and missing execution authority before resolv
   expect(resolve).not.toHaveBeenCalled();
 });
 it('states the one-year read window in the schema instead of refusing at run time', () => {
-  const read = agendaTools(
-    () => undefined,
-    async () => {
-      throw new Error('unused');
-    }
-  ).find((tool) => tool.id === 'agenda.events.read')!;
+  const unused = async () => {
+    throw new Error('unused');
+  };
+  const read = agendaTools(() => undefined, unused, unused).find(
+    (tool) => tool.id === 'agenda.events.read'
+  )!;
   const from = '2026-01-01T00:00:00+08:00';
   const until = (days: number) => new Date(Date.parse(from) + days * 86_400_000).toISOString();
   expect(read.schema.safeParse({ from, until: until(1) }).success).toBe(true);

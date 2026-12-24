@@ -7,7 +7,7 @@ import { registerReportRoutes } from '../apps/api/src/reports.js';
 import { registerArtifactRoutes } from '../apps/api/src/artifacts.js';
 import { SafeWebTransport } from '@keeco/websearch';
 import { fixture } from './fixtures/websearch/server.js';
-import { pageMetadata } from '../packages/plugins/src/modules/websearch/service/src/page-metadata.js';
+import { pageMetadata } from '../packages/websearch/src/page-metadata.js';
 import { savedExecutionReports } from '../apps/api/src/native-agent-executions.js';
 import type { CallRecord } from '@keeco/agent-runtime';
 

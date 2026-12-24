@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { workflowAuthoring } from '@keeco/shared/pluginUI/workflowAuthoring';
+const { workflowApi } = workflowAuthoring!;
 import { WorkflowReleaseDrawer } from './WorkflowReleaseDrawer';
 
 vi.mock('@keeco/plugins/workflows/client/api/workflow', async (importOriginal) => {

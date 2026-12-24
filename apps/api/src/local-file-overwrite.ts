@@ -5,7 +5,7 @@ import {
   type ProjectFileView
 } from '@keeco/contracts';
 import { HarnessError } from '@keeco/harness/runtime/types';
-import type { FileEditArguments } from '@keeco/plugins/workspace-files';
+import type { FileEditArguments } from '@keeco/plugins/composition/libraries/workspace/files';
 import type { SqliteDatabase } from '@keeco/storage';
 
 function refuse(gap?: { version: number; offset: number }): never {

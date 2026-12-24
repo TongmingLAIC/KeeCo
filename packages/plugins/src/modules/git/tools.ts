@@ -4,11 +4,8 @@ import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { gitWorkbenchTools, type GitWorkbenchPort } from './git-workbench-tools.js';
 
-export interface GitCall {
-  actor: { tenantId: string; userId: string };
-  sessionId: string;
-  signal?: AbortSignal;
-}
+import type { GitCall } from '@keeco/contracts';
+export type { GitCall };
 
 export interface GitToolsPort {
   gitWorkbench?: GitWorkbenchPort;
@@ -39,6 +36,7 @@ export function gitTools(resolve: () => GitToolHost | null): BuiltinToolContribu
       description:
         'Show branch and working tree status in the repository selected for this session or its project repository. The host resolves the authorized directory. Results include a dirty file count and bounded porcelain entries.',
       sideEffect: 'none',
+      parallelRead: true,
       schema: z.strictObject({}),
       async run(input, run, signal, dispatch) {
         const { ctx, git } = port(run, dispatch);
@@ -55,6 +53,7 @@ export function gitTools(resolve: () => GitToolHost | null): BuiltinToolContribu
       description:
         'Show a unified diff of the session repository, optionally for one path or staged-only. Output is bounded with an honest truncation flag. Local directory projects return unstaged changes by default and staged changes when staged=true.',
       sideEffect: 'none',
+      parallelRead: true,
       schema: z.strictObject({
         path: z.string().min(1).max(512).optional(),
         staged: z.boolean().optional()
@@ -76,6 +75,7 @@ export function gitTools(resolve: () => GitToolHost | null): BuiltinToolContribu
       description:
         'Read back recent commit history of the session repository (oneline entries, newest first), optionally scoped to one path.',
       sideEffect: 'none',
+      parallelRead: true,
       schema: z.strictObject({
         limit: z.number().int().min(1).max(50).optional(),
         path: z.string().min(1).max(512).optional()

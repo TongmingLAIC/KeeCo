@@ -1,4 +1,4 @@
-import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { Workflow } from '@keeco/shared/api/types/workflow';
 import { presentWorkflowReleaseStatus } from './workflowListPresentation';

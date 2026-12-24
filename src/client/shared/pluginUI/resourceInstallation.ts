@@ -8,6 +8,11 @@ import type {
 export type ConfigurationField = NonNullable<AppStoreManifest['configuration']>[number];
 export type DraftValue = string | number | boolean | null;
 
+export interface ResourceLabels {
+  configuration?(field: ConfigurationField): string | undefined;
+  permission?(permission: string): string | undefined;
+}
+
 export interface InstallationFieldProps {
   installationId: string;
   value: string;

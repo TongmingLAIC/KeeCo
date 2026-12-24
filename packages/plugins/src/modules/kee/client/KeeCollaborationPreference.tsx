@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { PersonalMemoryEntry } from '@keeco/contracts';
-import { parseCollaborationPreference } from '@keeco/plugins/memory/public';
+import { parseCollaborationPreference } from '@keeco/shared/pluginUI/memoryPreferences';
 import { MultilineInput, Radio, TextInput } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { languageOptions, type LanguageCode } from '@keeco/shared/i18n';
@@ -24,7 +24,7 @@ type Preference = {
 
 export function collaborationDraft(entry?: PersonalMemoryEntry): Preference | undefined {
   if (!entry) return { scene: '', drafts: {} };
-  const parsed = parseCollaborationPreference(entry);
+  const parsed = parseCollaborationPreference?.(entry);
   if (!parsed) return;
   const { scene, label: method, details } = parsed;
   for (const { value: language } of languageOptions) {

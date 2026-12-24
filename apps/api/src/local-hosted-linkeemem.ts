@@ -1,10 +1,9 @@
-import { createManagedMemoryEngine } from '@keeco/plugins/memory/host/server';
+import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
 import {
   MemoryStartError,
-  hostedMemoryDeclaration,
   type MemoryStartStage
-} from '@keeco/plugins/memory/public';
+} from '@keeco/plugins/composition/libraries/memory-status';
 import type { openLocalStandardPlugins } from './local-standard-plugins.js';
 
 type McpHost = Awaited<ReturnType<typeof openLocalStandardPlugins>>;
@@ -14,7 +13,9 @@ export function hostedLinkeeMem(
   operatorHome: string,
   mcp: () => McpHost | undefined
 ) {
-  const engine = createManagedMemoryEngine(root, operatorHome);
+  if (!memoryHost) throw new MemoryStartError('host_unavailable', 'environment');
+  const { managedMemory, hostedMemoryDeclaration } = memoryHost;
+  const engine = memoryHost.createManagedMemoryEngine(root, operatorHome);
   let binding: { installationId: string; owner: string; url: string } | undefined;
   const ownerKey = (actor: StandardActor) =>
     JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId]);
@@ -64,10 +65,10 @@ export function hostedLinkeeMem(
         return undefined;
       const peer = engine.current();
       return peer &&
-        context.component.id === 'mcp:linkeemem' &&
+        context.component.id === managedMemory.componentId &&
         binding?.owner === ownerKey(context.actor) &&
         binding.installationId === context.installationId
-        ? { url: peer.url, serverName: 'linkeemem' }
+        ? { url: peer.url, serverName: managedMemory.serverName }
         : null;
     },
     async stop(actor: StandardActor) {

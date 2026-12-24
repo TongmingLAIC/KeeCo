@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/phone-settings.js';
+export { default } from '../../../../libraries/devices/phone-settings/actions.js';

@@ -5,6 +5,11 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
+    "./conversation": {
+      "types": "./dist/conversation.d.ts",
+      "browser": "./src/conversation.ts",
+      "import": "./dist/conversation.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -19,6 +24,7 @@
   ],
   "dependencies": {
     "@keeco/contracts": "0.1.0",
+    "@keeco/dsh-conversation-core": "0.2.2-e8f7b93",
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-client": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",

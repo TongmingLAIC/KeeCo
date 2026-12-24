@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
-import { projectFileTabKey } from '@keeco/shared/pluginUI/fileNavigation';
+import { workspaceTabProvider } from './workspaceTabRegistry';
+import { fileEntryKey, projectFileTabKey } from '@keeco/shared/pluginUI/fileNavigation';
 import {
   readWorkspaceLayout,
   workspaceLayoutKey,
@@ -25,6 +26,51 @@ const code: SessionTab = {
   projectId: 'p',
   path: 'main.ts'
 };
+it('keeps other tabs when a provider cannot decode a saved descriptor', () => {
+  localStorage.setItem(
+    workspaceLayoutKey('partial'),
+    JSON.stringify({
+      version: 1,
+      tabs: [code, doc],
+      active: code.key
+    })
+  );
+  vi.spyOn(workspaceTabProvider(code.kind)!, 'descriptor').mockImplementationOnce(() => {
+    throw new Error('Unsupported descriptor');
+  });
+  expect(readWorkspaceLayout('partial')).toMatchObject({ tabs: [doc], active: doc.key });
+});
+it('restores the editable original independently from a publication with the same ID', () => {
+  const entry = {
+    kind: 'attachment' as const,
+    id: 'notes',
+    name: 'notes.txt',
+    mediaType: 'text/plain',
+    version: null
+  };
+  const local = {
+    ...entry,
+    localFile: true as const,
+    preview: 'private draft',
+    localDigest: 'private revision'
+  };
+  const publication = { key: fileEntryKey(entry), kind: 'file' as const, title: entry.name, entry };
+  writeWorkspaceLayout('original', {
+    tabs: [doc, { ...publication, entry: local }],
+    active: publication.key,
+    lastActive: publication.key,
+    full: false
+  });
+  const restored = renderHook(() => useWorkspaceTabs('original', true));
+  expect(restored.result.current.active).toBe(fileEntryKey(local));
+  act(() => restored.result.current.open(publication));
+  expect(restored.result.current.tabs.map((tab) => tab.key)).toEqual([
+    doc.key,
+    fileEntryKey(local),
+    publication.key
+  ]);
+  expect(localStorage.getItem(workspaceLayoutKey('original'))).not.toContain('private');
+});
 it('keeps a saved file revision distinct from the live editor across moves and reloads', () => {
   const revision = { version: 3, digest: 'a'.repeat(64) };
   const recorded: SessionTab = {
@@ -36,7 +82,7 @@ it('keeps a saved file revision distinct from the live editor across moves and r
   act(() => {
     first.result.current.open(code);
     first.result.current.open(recorded);
-    first.result.current.moveProjectFiles('p', 'main.ts', 'new.ts');
+    first.result.current.relocateTabs('project-file', 'p', 'main.ts', 'new.ts');
   });
   first.unmount();
   const second = renderHook(() => useWorkspaceTabs('recorded-file', true));

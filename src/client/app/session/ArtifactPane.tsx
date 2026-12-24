@@ -15,7 +15,8 @@ import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen } from 'lucide-react';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { snapshotViewerFor } from '../plugins/filePreviews';
+import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
 import {
   artifactKind,
   artifactTypeLabel,
@@ -25,7 +26,7 @@ import {
 import { ArtifactPreview, artifactHasSource, useResourceDescription } from './ArtifactPreview';
 import type { SessionItemView } from './types';
 import type { SessionResourceDescription } from './sessionApi';
-import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 
@@ -49,8 +50,6 @@ interface ArtifactPaneProps {
   onReference?: (reference: ArtifactReference) => void;
   onClose?: () => void;
 }
-
-/** These open in the document workspace from the preview itself. */
 
 interface ArtifactRow {
   item: SessionItemView;
@@ -81,7 +80,7 @@ function ArtifactDetail({
   void interfaceLanguage;
   const { resourceId, versionRef, sessionId } = address;
   const { description, failed, retry } = useResourceDescription(sessionId, resourceId, versionRef);
-  const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
+  const { open, available } = useSessionDocuments();
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
@@ -91,13 +90,13 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
-  const pinnedOffice = Boolean(description?.documentId && description.documentVersion);
+  const pinnedDocument = Boolean(description?.documentId && description.documentVersion);
   useEffect(() => {
     if (heading?.name)
       onTitle?.(
-        pinnedOffice ? `${heading.name} · 快照 v${description?.documentVersion}` : heading.name
+        pinnedDocument ? `${heading.name} · 快照 v${description?.documentVersion}` : heading.name
       );
-  }, [heading?.name, onTitle, pinnedOffice, description?.documentVersion]);
+  }, [heading?.name, onTitle, pinnedDocument, description?.documentVersion]);
   const meta = [
     heading ? artifactTypeLabel(kind) : undefined,
     heading ? formatByteSize(heading.contentLength) : undefined,
@@ -133,9 +132,11 @@ function ArtifactDetail({
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label={pinnedOffice ? interfaceCopy('引用此版本') : interfaceCopy('继续修改')}
+          aria-label={pinnedDocument ? interfaceCopy('引用此版本') : interfaceCopy('继续修改')}
           title={
-            pinnedOffice ? interfaceCopy('引用这份固定版本') : interfaceCopy('引用这份文件继续修改')
+            pinnedDocument
+              ? interfaceCopy('引用这份固定版本')
+              : interfaceCopy('引用这份文件继续修改')
           }
           onClick={() => onReference({ resourceId, versionRef })}
         >
@@ -144,14 +145,14 @@ function ArtifactDetail({
       ) : null}
       {!remote &&
       description?.documentId &&
-      officeWorkspaceAvailable &&
-      !['pdf', 'word', 'sheet', 'slides'].includes(kind) ? (
+      available &&
+      !snapshotViewerFor(kind)?.opensDocument ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
           aria-label={interfaceCopy('在文档区打开')}
           title={interfaceCopy('在文档区打开')}
-          onClick={() => openOfficePreview({ documentId: description.documentId!, name })}
+          onClick={() => open({ documentId: description.documentId!, name })}
         >
           <PanelLeftOpen size={16} />
         </ControlButton>
@@ -230,7 +231,6 @@ function ArtifactDetail({
             historical={historical}
             mode={artifactHasSource(kind) ? mode : 'preview'}
             onClose={onBack ?? (() => undefined)}
-            onOfficeOpen={onClose}
           />
         )}
       </div>

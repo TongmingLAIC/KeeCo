@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiQuery } from '@keeco/shared/api/client';
-import { ASRStreamClient, fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
+import { ASRStreamClient, fetchSpeechModels } from './asrStream';
 
 vi.mock('@keeco/shared/api/client', () => ({
   apiBaseUrl: () => '',

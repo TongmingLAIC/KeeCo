@@ -9,13 +9,16 @@ import {
   profileBundleManifestPath,
   bundleClosureSchema,
   storedBuiltinPackageName,
+  withdrawalReason,
   isWithdrawnBuiltinPackage,
+  isStandaloneSkillRevision,
   releasePluginDeclaration,
   canonicalPluginContract,
   pluginClientMembers,
   pluginAccessChangeSchema,
   pluginPointerValue,
-  PluginOwnerUnavailableError,
+  type PluginRuntimeCapabilities,
+  type PluginCapabilityRequirement,
   type PluginAccessChange,
   type PluginAcquisition,
   type PluginPackageMetadata,
@@ -31,8 +34,15 @@ import {
   recordManifestOrigin,
   restoreManifestIndex
 } from './standard-manifest.js';
+import {
+  assertRuntimeDependencies,
+  hasRequiredCapabilities,
+  runtimeGraph,
+  type RuntimeProvider
+} from './runtime-capabilities.js';
 import type { ManifestOrigin } from './standard-types.js';
 import {
+  assertPluginRequirementRanges,
   bundleStandardMembers,
   manifestPackageSupply,
   manifestInstallIndex,
@@ -83,31 +93,9 @@ const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
 function assertCurrentPackageName(name: string) {
-  if (name === 'keeco-command-permission')
-    fail(
-      'invalid_package',
-      'The /permission command is now provided by the Permission control plugin.'
-    );
+  const reason = withdrawalReason(name);
+  if (reason) fail('invalid_package', reason);
   const current = storedBuiltinPackageName(name);
-  if (name === 'appweave-mcp')
-    fail(
-      'invalid_package',
-      'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
-    );
-  if (name === '@keeco/h2h' || name === 'h2h' || name === 'keeco-h2h')
-    fail('invalid_package', 'The personal companion plugin was retired.');
-  if (current === '@keeco/plugins/ios-wallet')
-    fail('invalid_package', 'This device plugin has been retired.');
-  if (current === '@keeco/plugins/http-request')
-    fail(
-      'invalid_package',
-      'The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service.'
-    );
-  if (isWithdrawnBuiltinPackage(name))
-    fail(
-      'invalid_package',
-      'This community plugin was retired. Install Linkee Community and authorize it again.'
-    );
   if (name !== current)
     fail('invalid_package', 'This builtin package was retired. Import ' + current);
 }
@@ -184,6 +172,31 @@ function codeDecision(
       audit.detail.digest === rev.digest
   )?.action;
 }
+function actorUpgrade(audit: StandardAudit) {
+  return audit.action === 'upgrade_requested' && audit.detail.initiatedBy !== 'system';
+}
+
+function selectedRelease(
+  control: StandardControl,
+  installed: StandardRevision,
+  upgrade: StandardAudit | undefined
+) {
+  if (control.releasePolicy === 'explicit') return true;
+  // Only a system request for the installed builtin supersedes an older selection.
+  return (
+    !!upgrade &&
+    (actorUpgrade(upgrade) ||
+      upgrade.detail.targetPackageId !== installed.packageId ||
+      installed.acquisition?.channel !== 'builtin')
+  );
+}
+
+function latestUpgrade(state: StandardResourceView, id: string) {
+  return state.audits.findLast(
+    (audit) => audit.installationId === id && audit.action === 'upgrade_requested'
+  );
+}
+
 function installation(
   state: StandardResourceView,
   id: string
@@ -216,6 +229,7 @@ export interface StandardPluginServiceOptions {
 type StandardInstallInput = {
   packageId: string;
   idempotencyKey: string;
+  hostSeedDigest?: string;
   scopeKind?: PluginScopeKind;
   scopeId?: string | null;
 };
@@ -740,6 +754,7 @@ export class StandardPluginService {
               'New Bundle releases require a 1.1 keeco declaration in their Cordis patch',
               'bundle_contract_required'
             );
+          assertPluginRequirementRanges(contract, pkg.runtime?.client);
           return contract;
         };
         const declaration = readContract(metadata, '');
@@ -775,6 +790,21 @@ export class StandardPluginService {
           )
             throw new Error('Declared client members require their native client module');
           for (const client of clients) {
+            const metadataClient = metadata.runtime.client;
+            if (
+              client.descriptor.moduleId !== metadata.packageKey ||
+              client.descriptor.version !== metadata.version ||
+              client.descriptor.immediately !== metadataClient?.immediately ||
+              canonicalPluginContract(client.descriptor.external ?? []) !==
+                canonicalPluginContract(metadataClient?.external ?? []) ||
+              canonicalPluginContract(client.descriptor.dependencies ?? []) !==
+                canonicalPluginContract(metadataClient?.inject ?? []) ||
+              canonicalPluginContract(client.descriptor.requires ?? []) !==
+                canonicalPluginContract(metadataClient?.requires ?? [])
+            )
+              throw new Error(
+                'Bundle client dependency declarations differ from their sealed metadata'
+              );
             if (declaration.mcps && client.assetPaths.includes('mcp.json'))
               throw new Error('Declared MCP configuration belongs to its server');
             if (
@@ -936,6 +966,10 @@ export class StandardPluginService {
       };
       state.installations.push(row);
       state.controls.push({
+        releasePolicy:
+          input.hostSeedDigest === target.digest && target.acquisition?.channel === 'builtin'
+            ? 'host'
+            : 'explicit',
         installationId: row.id,
         tenantId: actor.tenantId,
         phase: 'idle',
@@ -966,6 +1000,153 @@ export class StandardPluginService {
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
   }
+  async admitBundle(context: StandardResourceContext) {
+    const { actor, installationId } = context;
+    await this.authorize(actor, 'read', { installationId });
+    return this.readResources(actor.tenantId, { installationId }, (state) => {
+      const { row, control } = installation(state, installationId);
+      const installed = revision(state, row.packageId);
+      if (codeDecision(state, installed) !== 'code_approved')
+        fail('unauthorized', 'Bundle code approval is absent or withdrawn');
+      if (
+        row.desiredState !== 'enabled' ||
+        !['activating', 'active', 'partially_active'].includes(row.observedState) ||
+        row.controlVersion !== context.controlVersion ||
+        installed.packageId !== context.packageId ||
+        installed.digest !== context.revisionDigest ||
+        !installed.components.some(
+          (part) => part.kind === 'bundle-host' && part.id === context.component.id
+        ) ||
+        !control.acquisitions.some(
+          (acquisition) =>
+            acquisition.key === context.acquisitionKey &&
+            acquisition.packageId === context.packageId &&
+            acquisition.controlVersion === context.controlVersion &&
+            acquisition.componentId === context.component.id &&
+            !acquisition.released &&
+            !acquisition.failure
+        )
+      )
+        fail('cas_conflict', 'Bundle activation was superseded');
+      return { control, revision: installed };
+    });
+  }
+
+  private dependencyGraph(state: StandardResourceView, visible?: ReadonlyMap<string, string>) {
+    const revisions = new Map(state.revisions.map((item) => [item.packageId, item]));
+    const controls = new Map(state.controls.map((item) => [item.installationId, item]));
+    return runtimeGraph(
+      state.installations.flatMap((installation) => {
+        if (visible && visible.get(installation.id) !== installation.packageId) return [];
+        const revision = revisions.get(installation.packageId);
+        const control = controls.get(installation.id);
+        if (!revision || !control) return [];
+        return [
+          {
+            installation,
+            revision,
+            control,
+            codeApproved: codeDecision(state, revision) === 'code_approved'
+          }
+        ];
+      }),
+      this.options.owners?.['bundle-host']
+    );
+  }
+  private async runtimeVisibility(actor: StandardActor, workspaceId = this.options.workspaceId) {
+    await this.authorize(actor, 'read');
+    const candidates = await this.readResources(actor.tenantId, 'installations', (state) =>
+      state.installations
+        .filter(
+          (row) =>
+            row.desiredState !== 'uninstalled' &&
+            standardInstallationInScope(row, actor, workspaceId)
+        )
+        .map(({ id, packageId, scopeKind, scopeId }) => ({
+          installationId: id,
+          packageId,
+          scopeKind,
+          scopeId
+        }))
+    );
+    const allowed = await this.authorizeMany(actor, 'read', candidates);
+    return new Map(
+      candidates
+        .filter((_, index) => allowed[index])
+        .map((row) => [row.installationId, row.packageId])
+    );
+  }
+
+  async runtimeCapabilities(
+    actor: StandardActor,
+    workspaceId = this.options.workspaceId
+  ): Promise<PluginRuntimeCapabilities> {
+    const visible = await this.runtimeVisibility(actor, workspaceId);
+    return this.readResources(actor.tenantId, 'installations', (state) => {
+      const { providers, dependencies } = this.dependencyGraph(state, visible);
+      return { providers, dependencies };
+    });
+  }
+
+  /** Discovery only. The selected operation still needs its own grants and an admitted invocation. */
+  async resolveRuntimeCapability(
+    actor: StandardActor,
+    binding: { installationId: string; controlVersion: number; digest: string },
+    kind: PluginCapabilityRequirement['kind'],
+    id: string,
+    workspaceId = this.options.workspaceId
+  ): Promise<RuntimeProvider | null> {
+    const { installationId, controlVersion, digest } = binding;
+    await this.authorizeComponent(
+      actor,
+      installationId,
+      'host',
+      controlVersion,
+      digest,
+      workspaceId
+    );
+    const read = async () => {
+      const visible = await this.runtimeVisibility(actor, workspaceId);
+      return this.readResources(actor.tenantId, 'installations', (state) => {
+        const { row } = installation(state, installationId);
+        const graph = this.dependencyGraph(state, visible);
+        if (
+          !graph.live.has(installationId) ||
+          row.controlVersion !== controlVersion ||
+          revision(state, row.packageId).digest !== digest
+        )
+          fail('conflict', 'Plugin consumer changed');
+        assertRuntimeDependencies(graph, installationId);
+        const edge = graph.dependencies.find(
+          (value) =>
+            value.installationId === installationId &&
+            value.requires.kind === kind &&
+            value.requires.id === id
+        );
+        return (edge ?? fail('unauthorized', 'Undeclared capability requirement')).provider;
+      });
+    };
+    const provider = await read();
+    if (provider) {
+      await this.authorizeComponent(
+        actor,
+        provider.installationId,
+        'host',
+        provider.controlVersion,
+        provider.digest,
+        workspaceId
+      );
+      const latest = await read();
+      if (
+        latest?.installationId !== provider.installationId ||
+        latest.controlVersion !== provider.controlVersion ||
+        latest.digest !== provider.digest
+      )
+        fail('conflict', 'Plugin provider changed');
+    }
+    return provider;
+  }
+
   /** A permission decision belongs to one authenticated subject and a sealed operation contract. */
   async capabilityAccess(
     actor: StandardActor,
@@ -1088,7 +1269,8 @@ export class StandardPluginService {
       binding.installationId,
       'host',
       binding.controlVersion,
-      binding.digest
+      binding.digest,
+      workspaceId
     );
     const parsed = releasePluginDeclaration({
       originalManifest: {},
@@ -1178,14 +1360,12 @@ export class StandardPluginService {
     );
   }
   /** Return only packages the caller can update to a revision exposed by the catalog. */
-  async updatablePackages(actor: StandardActor, builtinDigests: ReadonlyMap<string, string>) {
+  async updatablePackages(actor: StandardActor) {
     await this.authorize(actor, 'read');
-    const candidates = await this.readStandard(actor.tenantId, (state) => {
+    const candidates = await this.readResources(actor.tenantId, 'installations', (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
         if (revision.localFilesDeleted || isWithdrawnBuiltinPackage(revision.packageKey)) continue;
-        const shipped = builtinDigests.get(revision.packageKey);
-        if (shipped && revision.digest !== shipped) continue;
         if (revision.sequence > (heads.get(revision.packageKey)?.sequence ?? 0))
           heads.set(revision.packageKey, revision);
       }
@@ -1224,8 +1404,9 @@ export class StandardPluginService {
   }
   /** Scoped discovery facts only: no permission decision, resource acquisition or execution grant. */
   async installationContext(actor: StandardActor, componentKind?: ComponentKindFilter) {
-    return await this.readStandard(actor.tenantId, (state) =>
-      state.installations.flatMap((row) => {
+    return await this.readStandard(actor.tenantId, (state) => {
+      let graph: ReturnType<typeof runtimeGraph> | undefined;
+      return state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
         if (
           isWithdrawnBuiltinPackage(installed.packageKey) ||
@@ -1233,6 +1414,11 @@ export class StandardPluginService {
         )
           return [];
         if (!matchesComponent(installed, componentKind)) return [];
+        if (
+          hasRequiredCapabilities(installed) &&
+          (graph ??= this.dependencyGraph(state)).blocked.has(row.id)
+        )
+          return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
           fail('not_found', 'Standard control not found');
@@ -1244,8 +1430,8 @@ export class StandardPluginService {
             codeApproved: codeDecision(state, installed) === 'code_approved'
           })
         ];
-      })
-    );
+      });
+    });
   }
   /** A replacement must not reopen a stopped or untrusted host service on first provisioning. */
   async hasStoppedPredecessor(
@@ -1289,8 +1475,12 @@ export class StandardPluginService {
     }[]
   > {
     await this.authorize(actor, 'read');
-    const rows = await this.readResources(actor.tenantId, 'installations', (state) =>
-      state.installations.flatMap((row) => {
+    const rows = await this.readResources(actor.tenantId, 'installations', (state) => {
+      const upgrades = new Map<string, StandardAudit>();
+      for (const audit of state.audits)
+        if (audit.installationId && audit.action === 'upgrade_requested')
+          upgrades.set(audit.installationId, audit);
+      return state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
         if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
         if (
@@ -1307,13 +1497,15 @@ export class StandardPluginService {
         return [
           {
             installation: row,
-            control,
+            control: selectedRelease(control, installed, upgrades.get(row.id))
+              ? { ...control, releasePolicy: 'explicit' as const }
+              : control,
             revision: installed,
             codeApproved: codeDecision(state, installed) === 'code_approved'
           }
         ];
-      })
-    );
+      });
+    });
     const decisions = await this.authorizeMany(
       actor,
       'read',
@@ -1338,8 +1530,9 @@ export class StandardPluginService {
    * another process enabled or disabled them.
    */
   async activeComponents(tenantId: string, kind: StandardComponent['kind']) {
-    return this.readStandard(tenantId, (state) =>
-      state.installations.flatMap((row) => {
+    return this.readStandard(tenantId, (state) => {
+      let graph: ReturnType<typeof runtimeGraph> | undefined;
+      return state.installations.flatMap((row) => {
         const control = state.controls.find((value) => value.installationId === row.id);
         if (
           !control ||
@@ -1349,6 +1542,11 @@ export class StandardPluginService {
         )
           return [];
         const installed = revision(state, row.packageId);
+        if (
+          hasRequiredCapabilities(installed) &&
+          (graph ??= this.dependencyGraph(state)).blocked.has(row.id)
+        )
+          return [];
         return control.acquisitions.flatMap((acquisition) => {
           const component = installed.components.find(
             (value) => value.id === acquisition.componentId
@@ -1360,13 +1558,17 @@ export class StandardPluginService {
             ? [{ installationId: row.id, acquisitionKey: acquisition.key, component }]
             : [];
         });
-      })
-    );
+      });
+    });
   }
 
   async restoreProcessResources(
     kinds: readonly StandardComponent['kind'][],
-    shouldRestore?: (row: PluginInstallationRecord, revision: StandardRevision) => boolean,
+    shouldRestore?: (
+      row: PluginInstallationRecord,
+      revision: StandardRevision,
+      releaseSelected: boolean
+    ) => boolean,
     builtinPackageKey?: string
   ) {
     const result = { restored: 0, failed: 0 };
@@ -1396,7 +1598,15 @@ export class StandardPluginService {
                 storedBuiltinPackageName(installed.packageKey) !== builtinPackageKey
               )
                 return null;
-              if (shouldRestore && !shouldRestore(row, installed)) return null;
+              if (
+                shouldRestore &&
+                !shouldRestore(
+                  row,
+                  installed,
+                  selectedRelease(control, installed, latestUpgrade(state, row.id))
+                )
+              )
+                return null;
               if (!installed.components.some((component) => kinds.includes(component.kind)))
                 return null;
               const audit =
@@ -1414,12 +1624,6 @@ export class StandardPluginService {
                   subjectKind: audit.actorKind
                 }
               };
-            }).catch((error: unknown) => {
-              // An installation whose owner is disabled, closed or ambiguous waits for that
-              // owner; it must not keep the host from restoring every other one.
-              if (!(error instanceof PluginOwnerUnavailableError)) throw error;
-              result.failed++;
-              return null;
             });
             if (!snapshot) return;
             const unsupported = hasUnsupportedBundleDeclaration(snapshot.revision);
@@ -1599,8 +1803,42 @@ export class StandardPluginService {
   ): Promise<PluginInstallationRecord> {
     return this.activate(actor, id, expectedControlVersion, approvedDigest);
   }
-  private transition<T>(tenantId: string, mutate: (state: StandardState) => T) {
-    return this.store.transactStandard(tenantId, mutate, 'lifecycle');
+  private readonly installationListeners = new Set<{
+    tenantId: string;
+    packageKey: string;
+    refresh(): Promise<void>;
+  }>();
+  onInstallationChange(tenantId: string, packageKey: string, refresh: () => Promise<void>) {
+    const listener = { tenantId, packageKey, refresh };
+    this.installationListeners.add(listener);
+    return () => {
+      this.installationListeners.delete(listener);
+    };
+  }
+  private async transition<T>(tenantId: string, mutate: (state: StandardState) => T) {
+    if (!this.installationListeners.size)
+      return this.store.transactStandard(tenantId, mutate, 'lifecycle');
+    const changed = new Set<string>();
+    const result = await this.store.transactStandard(
+      tenantId,
+      (state) => {
+        const previous = new Map(state.installations.map((row) => [row.id, row.observedState]));
+        const value = mutate(state);
+        for (const row of state.installations)
+          if (previous.get(row.id) !== row.observedState)
+            changed.add(revision(state, row.packageId).packageKey);
+        return value;
+      },
+      'lifecycle'
+    );
+    // A projection failure cannot undo a committed transition or confer invocation rights.
+    if (changed.size)
+      await Promise.allSettled(
+        [...this.installationListeners]
+          .filter((entry) => entry.tenantId === tenantId && changed.has(entry.packageKey))
+          .map(async (entry) => entry.refresh())
+      );
+    return result;
   }
   private async activate(
     actor: StandardActor,
@@ -1634,6 +1872,9 @@ export class StandardPluginService {
       snapshot.revision.components.every((component) => !this.options.owners?.[component.kind])
     )
       this.owner(snapshot.revision.components[0]!.kind);
+    const visible = hasRequiredCapabilities(snapshot.revision)
+      ? await this.runtimeVisibility(actor)
+      : undefined;
     const operationId = restoreOperationId ?? newEntityId();
     return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
       await this.transition(actor.tenantId, (state) => {
@@ -1668,7 +1909,7 @@ export class StandardPluginService {
             digest: approvedDigest
           });
         }
-        this.beginActivation(state, actor, row, control, operationId);
+        this.beginActivation(state, actor, row, control, operationId, visible);
       });
       return this.finishEnable(actor, id, operationId);
     });
@@ -1678,11 +1919,17 @@ export class StandardPluginService {
     actor: StandardActor,
     row: StandardState['installations'][number],
     control: StandardControl,
-    operationId: string
+    operationId: string,
+    visible: ReadonlyMap<string, string> | undefined
   ) {
     const rev = revision(state, row.packageId);
     assertCurrentBundleFormat(rev);
     assertModelServiceScope(rev, row.scopeKind);
+    if (hasRequiredCapabilities(rev)) {
+      if (visible?.get(row.id) !== row.packageId)
+        fail('unauthorized', 'Consumer outside visible scope');
+      assertRuntimeDependencies(this.dependencyGraph(state, visible), row.id);
+    }
     row.controlVersion++;
     row.desiredState = 'enabled';
     row.observedState = 'activating';
@@ -1799,6 +2046,9 @@ export class StandardPluginService {
         )
       );
       await this.authorize(actor, 'enable', { installationId: id });
+      const visible = hasRequiredCapabilities(snapshot.revision)
+        ? await this.runtimeVisibility(actor)
+        : undefined;
       return await this.transition(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         if (
@@ -1821,6 +2071,11 @@ export class StandardPluginService {
         row.lastError = failures.length ? 'component_failed' : null;
         row.activatedAt = this.now().toISOString();
         row.updatedAt = this.now().toISOString();
+        if (visible) {
+          if (visible.get(id) !== row.packageId)
+            fail('unauthorized', 'Consumer outside visible scope');
+          assertRuntimeDependencies(this.dependencyGraph(state, visible), id);
+        }
         this.audit(state, actor, 'enabled', row);
         return row;
       });
@@ -1955,18 +2210,18 @@ export class StandardPluginService {
     actor: StandardActor,
     id: string,
     expected: number,
-    targetPackageId: string
+    targetPackageId: string,
+    migration?: { approvedDigest: string }
   ): Promise<PluginInstallationRecord> {
-    return this.release(actor, id, expected, 'upgrade', targetPackageId);
-  }
-  /** Desktop startup supplies the exact shipped digest. Imported packages use the manual upgrade path. */
-  async synchronizeHostRevision(
-    actor: StandardActor,
-    id: string,
-    expected: number,
-    target: Pick<StandardRevision, 'packageId' | 'digest'>
-  ) {
-    return this.release(actor, id, expected, 'upgrade', target.packageId, null, target.digest);
+    return this.release(
+      actor,
+      id,
+      expected,
+      'upgrade',
+      targetPackageId,
+      null,
+      migration?.approvedDigest
+    );
   }
   private async release(
     actor: StandardActor,
@@ -1975,7 +2230,7 @@ export class StandardPluginService {
     operation: 'disable' | 'revoke' | 'upgrade',
     targetPackageId: string | null = null,
     reason: string | null = null,
-    shippedDigest?: string,
+    approvedDigest?: string,
     removeLocalFiles = false
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
@@ -1986,8 +2241,12 @@ export class StandardPluginService {
       );
       assertCurrentBundleFormat(rev);
       visible = await this.visibleManifestProviders(actor, rev);
-      if (shippedDigest !== undefined) {
-        if (rev.digest !== shippedDigest) fail('conflict', 'Shipped bundle digest changed');
+      if (approvedDigest !== undefined) {
+        if (
+          rev.digest !== approvedDigest ||
+          !rev.components.some((component) => component.kind === 'bundle-host')
+        )
+          fail('conflict', 'Native migration target changed');
         await this.authorize(actor, 'trust', { packageId: targetPackageId });
       }
       await this.checkAssets(actor, rev.assets);
@@ -2001,6 +2260,11 @@ export class StandardPluginService {
       const { row, control } = installation(state, id);
       cas(row, expected);
       if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+      if (
+        approvedDigest !== undefined &&
+        selectedRelease(control, revision(state, row.packageId), latestUpgrade(state, id))
+      )
+        fail('conflict', 'The installed release requires an explicit upgrade');
       if (removeLocalFiles) {
         const current = revision(state, row.packageId);
         if (!this.canRemoveLocalFiles(actor, row, current))
@@ -2033,10 +2297,12 @@ export class StandardPluginService {
         if (bound) control.pendingManifestBinding = bound;
       }
       const keepEnabled =
-        shippedDigest !== undefined &&
+        targetPackageId !== null &&
+        (approvedDigest !== undefined ||
+          codeDecision(state, revision(state, targetPackageId)) === 'code_approved') &&
         row.desiredState === 'enabled' &&
         codeDecision(state, revision(state, row.packageId)) === 'code_approved';
-      if (keepEnabled) {
+      if (keepEnabled && approvedDigest !== undefined) {
         const target = revision(state, targetPackageId!);
         if (!codeDecision(state, target)) {
           this.audit(state, actor, 'code_approved', undefined, {
@@ -2052,6 +2318,8 @@ export class StandardPluginService {
       row.updatedAt = this.now().toISOString();
       control.phase = 'releasing';
       control.operation = operation;
+      if (operation === 'upgrade')
+        control.releasePolicy = approvedDigest === undefined ? 'explicit' : 'host';
       control.operationId = operationId;
       control.targetPackageId = targetPackageId;
       control.reason = reason;
@@ -2059,7 +2327,7 @@ export class StandardPluginService {
       this.audit(state, actor, `${operation}_requested`, row, {
         operationId,
         targetPackageId,
-        ...(shippedDigest !== undefined ? { initiatedBy: 'system' } : {}),
+        ...(approvedDigest !== undefined ? { initiatedBy: 'system' } : {}),
         reason
       });
     });
@@ -2162,6 +2430,16 @@ export class StandardPluginService {
         );
       if (snapshot.control.localFileRemoval)
         await this.removeLocalPackageFiles(actor, id, operationId);
+      const target =
+        snapshot.installation.desiredState === 'enabled' && snapshot.control.targetPackageId;
+      const visible =
+        target &&
+        (await this.readResources(actor.tenantId, 'history', (state) =>
+          hasRequiredCapabilities(revision(state, target))
+        ))
+          ? await this.runtimeVisibility(actor)
+          : undefined;
+      if (target && visible?.has(id)) visible.set(id, target);
       const activationId = newEntityId();
       const updated = await this.transition(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
@@ -2195,8 +2473,15 @@ export class StandardPluginService {
         control.operationId = null;
         control.targetPackageId = null;
         if (row.desiredState === 'enabled') {
-          if (codeDecision(state, revision(state, row.packageId)) === 'code_approved') {
-            this.beginActivation(state, actor, row, control, activationId);
+          if (
+            visible &&
+            (visible.get(id) !== row.packageId ||
+              this.dependencyGraph(state, visible).blocked.has(id))
+          ) {
+            row.desiredState = 'disabled';
+            row.lastError = 'manifest_dependency_unresolved';
+          } else if (codeDecision(state, revision(state, row.packageId)) === 'code_approved') {
+            this.beginActivation(state, actor, row, control, activationId, visible);
           } else {
             row.desiredState = 'disabled';
           }
@@ -2301,8 +2586,7 @@ export class StandardPluginService {
         (audit) =>
           ['disable_requested', 'revoke_requested', 'activation_cleanup_requested'].includes(
             audit.action
-          ) ||
-          (audit.action === 'upgrade_requested' && audit.detail.initiatedBy !== 'system')
+          ) || actorUpgrade(audit)
       );
       if (stop?.action !== 'activation_cleanup_requested' || stop.detail.initiatedBy !== 'system')
         return null;
@@ -2409,7 +2693,13 @@ export class StandardPluginService {
           : []
       );
     });
-    for (const id of stopped) await this.restoreCleaned(actor.tenantId, id);
+    for (const id of stopped) {
+      try {
+        await this.restoreStopped(actor.tenantId, id, { approvedDigest: undefined });
+      } catch {
+        // A failed restore leaves the durable stop in place for the next startup.
+      }
+    }
   }
   /** A Bundle returns through provisioning, which knows its shipped digest. */
   private async restoreCleaned(tenantId: string, id: string): Promise<void> {
@@ -2547,11 +2837,12 @@ export class StandardPluginService {
     id: string,
     componentId: string,
     expected: number,
-    digest: string
+    digest: string,
+    workspaceId = this.options.workspaceId
   ): Promise<StandardResourceContext> {
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
-    const read = () =>
-      this.readStandard(actor.tenantId, (state) => {
+    const read = (visible?: ReadonlyMap<string, string>) =>
+      this.readResources(actor.tenantId, 'installations', (state) => {
         const { row, control } = installation(state, id);
         cas(row, expected);
         const rev = revision(state, row.packageId);
@@ -2563,15 +2854,24 @@ export class StandardPluginService {
         )
           fail('conflict', 'Component is not executable at this revision');
         assertCurrentBundleFormat(rev);
+        if (visible) {
+          if (visible.get(id) !== row.packageId)
+            fail('unauthorized', 'Consumer outside visible scope');
+          assertRuntimeDependencies(this.dependencyGraph(state, visible), id);
+        }
         const acquisition =
           control.acquisitions.find(
             (value) => value.componentId === componentId && !value.released && value.resourceId
           ) ?? fail('not_found', 'Active component not found');
-        return this.context(actor, id, acquisition, rev);
+        return {
+          context: this.context(actor, id, acquisition, rev),
+          dependent: hasRequiredCapabilities(rev)
+        };
       });
-    const context = await read();
+    const { context, dependent } = await read();
     await this.checkAssets(actor, context.assets);
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
+    if (dependent) return (await read(await this.runtimeVisibility(actor, workspaceId))).context;
     return context;
   }
 
@@ -2592,7 +2892,13 @@ export class StandardPluginService {
             (part) => part.id === acquisition.componentId && part.kind === 'agent-skill'
           )
         )
-          return { id: row.id, version: row.controlVersion, digest: rev.digest, acquisition };
+          return {
+            id: row.id,
+            version: row.controlVersion,
+            digest: rev.digest,
+            acquisition,
+            standalone: isStandaloneSkillRevision(rev)
+          };
       }
       return fail('unauthorized', 'No admitted skill installation in this scope');
     });
@@ -2608,7 +2914,8 @@ export class StandardPluginService {
     return {
       installationId: receipt.id,
       controlVersion: receipt.version,
-      packageDigest: receipt.digest
+      packageDigest: receipt.digest,
+      standalone: receipt.standalone
     };
   }
 

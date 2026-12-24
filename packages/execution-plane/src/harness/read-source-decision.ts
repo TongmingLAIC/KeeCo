@@ -1,3 +1,5 @@
+import { readSources } from '@keeco/plugins/composition/session-policy';
+import { decisionScope } from './decision-principal.js';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import type { NativeModelCall } from '@keeco/agent-protocol';
@@ -7,24 +9,18 @@ import type { DecisionRequest } from '@keeco/harness';
 import { createNovitaJevDecisionProvider } from './jev-model.js';
 
 const point = 'session.read-sources';
-const questions = new Map([
-  [
-    'session.search',
-    {
-      key: 'history',
-      instructions:
-        'Does the user ask to consult a previous conversation? A reference to time alone is insufficient. Exclude any source the user forbids.'
-    }
-  ],
-  [
-    'knowledge.search',
-    {
-      key: 'knowledge',
-      instructions:
-        'Does the user ask to consult their internal knowledge base? Exclude public web searches, editing supplied text and any forbidden source.'
-    }
-  ]
-]);
+// Replayed decisions compare ordered candidates independently of discovery priority.
+const sources = readSources
+  .flatMap(({ question }) => question ?? [])
+  .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+const questions = new Map<string, { key: string; instructions: string }>();
+const keys = new Set<string>();
+for (const question of sources) {
+  if (keys.has(question.key) || questions.has(question.tool))
+    throw new Error('Duplicate read source: ' + question.key);
+  keys.add(question.key);
+  questions.set(question.tool, question);
+}
 const provider = { id: 'keeco.jev.read-sources', version: '1' };
 
 export interface ReadSourceModel {
@@ -52,13 +48,14 @@ export function readSourceDecisionPlugin(options: ReadSourceModel): Plugin.Objec
 class ReadSourceSelection extends Service {
   private readonly pending = new Map<
     string,
-    { principal: ExecutionPrincipal; request: DecisionRequest }
+    { principal: ExecutionPrincipal; request: DecisionRequest; scope: object }
   >();
   constructor(
     ctx: Context,
     private readonly options: ReadSourceModel
   ) {
     super(ctx, 'readSourceSelection');
+    if (!questions.size) return;
     ctx.decision.registerPoint(
       {
         id: point,
@@ -112,7 +109,7 @@ class ReadSourceSelection extends Service {
             request.modelBinding !== current.request.modelBinding ||
             JSON.stringify(request.state) !== JSON.stringify(current.request.state) ||
             JSON.stringify(request.candidates) !== JSON.stringify(current.request.candidates) ||
-            !(await ctx.decision.enabled()) ||
+            !(await ctx.decision.enabled(current.scope)) ||
             (await options.resolve(principal)) !== request.modelBinding ||
             this.pending.get(sessionId) !== current
           )
@@ -138,6 +135,7 @@ class ReadSourceSelection extends Service {
     signal: AbortSignal,
     visible: (names: string[]) => Promise<ReadonlySet<string>>
   ): Promise<readonly string[]> {
+    if (!questions.size) return [];
     const session = agent.session;
     const service = agent.ctx.get('decision');
     const user = events.findLast((e) => e.type === 'user/message' && e.data.source.kind === 'user');
@@ -172,6 +170,8 @@ class ReadSourceSelection extends Service {
     // Durable user inputs are committed before turn/start. Closed turns cannot supply fresh evidence.
     if (events.some((e) => e.type === 'turn/end' && e.seq > user.seq)) return [];
     try {
+      const scope = decisionScope(principal);
+      if (!(await service.enabled(scope))) return [];
       const modelBinding = await this.options.resolve(principal);
       if (!modelBinding || (existing && existing.request.modelBinding !== modelBinding)) return [];
       const allowed = await visible([...questions.keys()]);
@@ -187,13 +187,13 @@ class ReadSourceSelection extends Service {
         state: { request: text }
       };
       if (this.pending.has(session.id)) return [];
-      this.pending.set(session.id, { principal, request });
+      this.pending.set(session.id, { principal, request, scope });
       try {
-        const proposal = await service.ask(session, request, signal);
+        const proposal = await service.ask(session, request, signal, scope);
         if (!proposal || (await this.options.resolve(principal)) !== modelBinding) return [];
         const current = await visible([...proposal.suggestions]);
         const selected = proposal.suggestions.filter((k) => current.has(k));
-        await service.consume(session, proposal.id, selected, user.seq, signal);
+        await service.consume(session, proposal.id, selected, user.seq, signal, scope);
         return selected;
       } finally {
         this.pending.delete(session.id);

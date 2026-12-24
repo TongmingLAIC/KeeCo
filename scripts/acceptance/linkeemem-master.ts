@@ -8,9 +8,11 @@ import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { openSqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { detectLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
-import { configureLinkeeMemPlugin } from '@keeco/plugins/memory/host/offer';
-import { linkeeMemConnection, type MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
+import {
+  mcpToolPrefixes,
+  type McpRegistryContribution
+} from '@keeco/plugins/composition/mcp-registry';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import { SqliteDatabase } from '@keeco/storage/local';
 import Fastify from 'fastify';
@@ -41,6 +43,36 @@ import {
   invocationFor,
   principal
 } from '../../tests/fixtures/mcp-installed/helpers.js';
+
+interface MemoryLibraryRegistration {
+  installationId: string;
+  status: string;
+  access: { sections: string[] };
+  canBrowse: boolean;
+}
+
+const {
+  detectLocalLinkeeMem,
+  configureLinkeeMemPlugin,
+  memoryRegistryContribution,
+  linkeeMemConnection
+} = await pluginTool<{
+  detectLocalLinkeeMem(
+    scan: ReturnType<typeof localMcpListenerScan>
+  ): Promise<{ url: string; requiresAuthorization: boolean } | null>;
+  configureLinkeeMemPlugin(
+    key: string,
+    name: string,
+    url: string
+  ): Parameters<typeof installPackage>[1];
+  memoryRegistryContribution(
+    server: undefined,
+    browsable: (
+      owner: Parameters<typeof browsableMemoryLibraries>[1]
+    ) => ReturnType<typeof browsableMemoryLibraries>
+  ): McpRegistryContribution;
+  linkeeMemConnection: { serverName: string; profile: typeof defaultMcpProfile };
+}>('memory.discovery');
 
 async function verifyDesktopClient(root: string, url: string, token: string) {
   const key = randomBytes(32);
@@ -253,9 +285,15 @@ try {
   );
   registerStandardPluginRoutes(api, {
     service: h.service,
+    mcpRegistry: {
+      contributions: [
+        memoryRegistryContribution(undefined, (owner) =>
+          browsableMemoryLibraries(session, owner, 'http-session')
+        )
+      ]
+    },
     resolveActor: () => actor,
-    connectedMcp: () => h.owner.availableComponents(principal),
-    browsableMemoryLibraries: (owner) => browsableMemoryLibraries(session, owner, 'http-session')
+    connectedMcp: () => h.owner.availableComponents(principal)
   });
   const experience = (payload: Record<string, unknown>) =>
     api.inject({
@@ -289,12 +327,12 @@ try {
         (entry: {
           installationId: string;
           componentId: string;
-          memoryLibrary?: boolean;
+          management?: { serviceKey: string };
           connected?: boolean;
         }) =>
           entry.installationId === row.id &&
           entry.componentId === componentId &&
-          entry.memoryLibrary &&
+          entry.management?.serviceKey === 'keeco.memory' &&
           entry.connected
       )
   );
@@ -312,6 +350,7 @@ try {
   assert.deepEqual([...tool.operations].sort(), [...ready.names].sort());
   const registered: ToolDefinition[] = [];
   const sync = startMcpDshToolSync({
+    toolPrefixes: mcpToolPrefixes,
     owner: h.owner,
     pollMs: 0,
     register: (definitions) => {

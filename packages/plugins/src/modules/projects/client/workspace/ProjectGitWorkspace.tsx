@@ -18,7 +18,7 @@ import {
   RefreshCw,
   PanelLeft
 } from 'lucide-react';
-import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import {
   getProjectWorkspace,
   getProjectGitIndex,

@@ -6,7 +6,7 @@ import {
   registerSessionSurfaceRoutes,
   type SessionSurfaceRouteOptions
 } from './session-surfaces.js';
-import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
+import type { ProjectApplicationGuard } from '@keeco/session/portable';
 import { PeerSessionAttachments } from './peer-session-attachments.js';
 import {
   sessionApplicationFailureOf,

@@ -1,6 +1,6 @@
 import type { LocalOwnerExecutionProof } from '@keeco/contracts';
 import { describeLoginDevice, type ResourceAuthentication } from '@keeco/identity';
-import type { SessionPeerBinding, SessionSenderDeviceLookup } from '@keeco/plugins/sessions';
+import type { SessionPeerBinding, SessionSenderDeviceLookup } from '@keeco/session';
 import type { StorageEngine } from '@keeco/storage/driver';
 
 interface SenderEvidence {

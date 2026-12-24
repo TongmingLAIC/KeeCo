@@ -6,9 +6,9 @@ import {
   type MobileDeviceAction
 } from '@keeco/contracts/mobile-device';
 import { deviceOwners, devicePaths, systemUI } from '@keeco/plugins/composition/system-ui';
-import type { Review } from '@keeco/plugins/system-shared/reviews';
+import type { Review } from '@keeco/plugins/libraries/devices/reviews';
 import type { DeviceReceipts, ReceiptRenderer } from '@keeco/shared/pluginUI/deviceReceipt';
-import { devicePresentations } from './devicePresentations';
+import { devicePresentations } from '@keeco/shared/pluginUI/devicePresentations';
 import { deviceAttachments } from './deviceAttachments';
 
 const manifests = import.meta.glob<string>(
@@ -125,7 +125,7 @@ it('keeps browser paths and clipboard contents for the final phone confirmation'
 it.each(['android', 'ios'] as const)(
   'registers only owned %s operations for composer files',
   (platform) => {
-    const { sources, batches, inbox } = deviceAttachments[platform];
+    const { sources, batches, inbox, saves, references } = deviceAttachments[platform];
     expect(sources).toMatchObject({
       file: { action: 'file.pick' },
       photos: { action: 'media.pick' },
@@ -138,5 +138,8 @@ it.each(['android', 'ios'] as const)(
     expect(inbox?.action).toBe('share.receive');
     expect(batches.share?.action).toBe('file.share');
     expect(batches.export?.action).toBe('files.export');
+    expect(saves).toEqual({ download: 'file.export', savePhoto: 'photo.save' });
+    expect(references.get('folder')?.action).toBe('folder.fetch');
+    expect(references.get('photo')?.action).toBe('photo.fetch');
   }
 );

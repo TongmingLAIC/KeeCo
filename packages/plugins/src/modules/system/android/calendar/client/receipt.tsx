@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/CalendarReceipt';
+export { default } from '../../../../../libraries/devices/calendar/client/CalendarReceipt';

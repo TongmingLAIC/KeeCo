@@ -1,9 +1,10 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Download, RotateCw } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import { Download, FolderOpen, RotateCw } from 'lucide-react';
+import { Button, Tooltip } from '@keeco/components/basic';
 import { useDesktopUpdate } from '../../shared/host/useDesktopUpdate';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { workspaceRailTooltipProps } from '../workspace/workspaceRailTooltip';
 import './DesktopUpdateButton.css';
 
 export function DesktopUpdateButton({
@@ -14,7 +15,8 @@ export function DesktopUpdateButton({
   collapsed?: boolean;
 }) {
   useInterfaceLanguage();
-  const { state, act, pending, requestError, desktop } = useDesktopUpdate();
+  const { state, act, pending, requestError, desktop, canSkip, skipped, setSkipped } =
+    useDesktopUpdate();
   if (!desktop) return null;
   if (!readHostBridge()?.getUpdate)
     return details ? <p>{interfaceCopy('此版本不支持应用内更新，请下载新版安装包。')}</p> : null;
@@ -29,11 +31,13 @@ export function DesktopUpdateButton({
   const visible =
     ['available', 'downloading', 'downloaded', 'installing'].includes(state.phase) ||
     (state.phase === 'error' && state.retry !== 'check');
-  if (!details && !visible) return null;
+  if (!details && (!visible || skipped)) return null;
   const install = state.phase === 'downloaded' || state.retry === 'install';
   const download = state.phase === 'available' || state.retry === 'download';
-  const label =
-    state.phase === 'downloading'
+  const saved = state.mode === 'manual' && state.phase === 'available' && state.percent === 100;
+  const label = saved
+    ? interfaceCopy('查看安装包')
+    : state.phase === 'downloading'
       ? interfaceCopy('下载中 {{v0}}%', { v0: Math.floor(state.percent) })
       : state.phase === 'installing'
         ? interfaceCopy('正在重启…')
@@ -63,6 +67,26 @@ export function DesktopUpdateButton({
             : interfaceCopy('下载失败，当前版本可继续使用。')
           : interfaceCopy('安装未完成，请重试或重新打开应用。')
       : null;
+  const tooltip = error ?? (state.version ? label + ' · ' + state.version : label);
+  const Icon = install || state.phase === 'installing' ? RotateCw : saved ? FolderOpen : Download;
+  const action = (
+    <Button
+      type={details ? 'default' : 'text'}
+      className="desktop-update-action"
+      aria-label={label}
+      aria-haspopup={install ? 'dialog' : undefined}
+      title={collapsed ? undefined : tooltip}
+      disabled={disabled}
+      onClick={() => void act(install ? 'install' : download ? 'download' : 'check')}
+    >
+      {collapsed && state.phase === 'downloading' ? (
+        <span className="desktop-update-percent">{Math.floor(state.percent)}%</span>
+      ) : (
+        <Icon size={20} aria-hidden />
+      )}
+      {!collapsed && <span>{label}</span>}
+    </Button>
+  );
   return (
     <div className={`desktop-update${details ? ' desktop-update-details' : ''}`}>
       {details && (
@@ -82,26 +106,22 @@ export function DesktopUpdateButton({
             {interfaceCopy('此安装包未配置更新通道。')}
           </StatusNotice>
         )
+      ) : collapsed ? (
+        <Tooltip {...workspaceRailTooltipProps} title={tooltip}>
+          {action}
+        </Tooltip>
       ) : (
-        <Button
-          type={details ? 'default' : 'text'}
-          className="desktop-update-action"
-          aria-label={label}
-          title={
-            error ??
-            (state.version
-              ? interfaceCopy('更新至 {{v0}}。{{v1}}', {
-                  v0: state.version,
-                  v1: install ? interfaceCopy('请先保存当前工作。') : ''
-                })
-              : label)
-          }
-          disabled={disabled}
-          onClick={() => void act(install ? 'install' : download ? 'download' : 'check')}
-        >
-          {install ? <RotateCw size={20} aria-hidden /> : <Download size={20} aria-hidden />}
-          {!collapsed && <span>{label}</span>}
+        action
+      )}
+      {details && canSkip && (
+        <Button type="text" disabled={pending} onClick={() => setSkipped(!skipped)}>
+          {skipped ? interfaceCopy('恢复提醒') : interfaceCopy('跳过此版本')}
         </Button>
+      )}
+      {details && state.phase === 'downloaded' && (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('更新已下载，重启前请先保存当前工作。')}
+        </StatusNotice>
       )}
       {details && state.phase === 'idle' && (
         <StatusNotice as="p" tone="info" role="status">

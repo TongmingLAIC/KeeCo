@@ -1,4 +1,4 @@
-export { planOutputRecovery } from './model-output-recovery.js';
+export { MAX_OUTPUT_RECOVERIES, planOutputRecovery } from './model-output-recovery.js';
 
 /** Language protocols the agent ModelClient loop can speak. */
 export const LANGUAGE_PROTOCOLS = [

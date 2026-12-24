@@ -1,9 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import {
-  WebSearchError,
-  type WebSearchActor,
-  type WebSearchService
-} from '@keeco/plugins/websearch';
+import { WebSearchError, type WebSearchActor, type WebSearchService } from '@keeco/websearch';
 
 export interface WebSearchRoutesOptions {
   service: WebSearchService;

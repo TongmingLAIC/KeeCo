@@ -319,7 +319,7 @@ describe('V37 — 通用 schema 违反在执行前拒绝', () => {
 // ---------------------------------------------------------------------------
 
 describe('V38 — 工具输出违反 schema', () => {
-  it('a real handler returning a schema-violating value settles as INVALID_TOOL_OUTPUT; the receipt keeps the failure (§17.2)', async () => {
+  it('a real read returning a schema-violating value settles as INVALID_TOOL_OUTPUT; the receipt keeps the failure (§17.2)', async () => {
     const { host, tools } = await generationWithGrantedTools('pub-v38', [
       'v38_strict_bad',
       'v38_strict_good'
@@ -336,6 +336,7 @@ describe('V38 — 工具输出违反 schema', () => {
       const badDefinition: ToolDefinition = {
         name: 'v38_strict_bad',
         description: 'strict output, violating body',
+        sideEffect: 'none',
         parameters: { type: 'object', properties: {}, additionalProperties: false },
         output: { schema: strictOutput, render: () => [{ type: 'text', text: 'ok' }] },
         execute: bad
@@ -391,6 +392,36 @@ describe('V38 — 工具输出违反 schema', () => {
 // ---------------------------------------------------------------------------
 
 describe('V41 — 只读工具并发与副作用工具顺序', () => {
+  it('names the cause when a call rejects with its cancel cause', async () => {
+    const { host, tools } = await generationWithGrantedTools('pub-cancel', ['cancelled_read']);
+    try {
+      const turn = new AbortController();
+      tools.register({
+        name: 'cancelled_read',
+        description: 'waits for its turn to end',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: {
+          schema: { type: 'string' },
+          render: (_args, value) => [{ type: 'text', text: String(value) }]
+        },
+        execute: async (_args, { signal }) => {
+          turn.abort({ kind: 'disposed' });
+          signal.throwIfAborted();
+          return 'read';
+        }
+      });
+      const result = await tools.execute({
+        callId: 'c-cancel' as never,
+        name: 'cancelled_read',
+        arguments: {},
+        signal: turn.signal
+      });
+      expect(result).toMatchObject({ isError: true, error: { message: 'interrupted (disposed)' } });
+    } finally {
+      await host.close();
+    }
+  });
+
   it('executionMode is fail-closed: only an exact true classifies parallel', async () => {
     const { host, tools } = await preparedGeneration('pub-v41');
     try {

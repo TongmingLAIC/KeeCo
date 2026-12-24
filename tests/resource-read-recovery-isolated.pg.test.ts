@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { probeResourceProcess, killResourceWriter } from './helpers/probe-resource-process.js';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { officeRegistration } from '@keeco/plugins';
+import { officeRegistration } from '@keeco/plugins/composition/bindings/office.registration';
 import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { pgExecutor } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -11,7 +11,7 @@ import {
   type NativeAgentTools,
   PgCoreMemoryProvider
 } from '@keeco/execution-plane';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 

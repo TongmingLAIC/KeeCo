@@ -6,14 +6,13 @@ import {
   type DocxBlock,
   type OfficeElement,
   type OfficeInspectResult,
-  type OfficeProposalSummary,
   type OfficeSelection,
+  type WordPageStoryParagraph,
   type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
 import { officeThemeLayoutNames } from './officeThemeLayoutNames';
-import type { WordPageStoryParagraph } from '@keeco/client-ui/office';
 
 type Entry = { label: string; content: string; format?: string };
 type Change = {
@@ -29,16 +28,6 @@ export interface SourceProposalPatch {
   endCharacter: number;
   expectedText: string;
   replacement: string;
-}
-
-export function officeProposalSummary(proposal: OfficeProposalSummary): string {
-  if (proposal.candidate?.summary?.trim()) return proposal.candidate.summary.trim();
-  const sourceCount = sourceProposalPatches(proposal.candidate).length;
-  if (sourceCount) return interfaceCopy('{{v0}} 处原文修改', { v0: sourceCount });
-  const slideCount = proposal.candidate?.slides?.length ?? 0;
-  return slideCount
-    ? interfaceCopy('{{v0}} 页候选内容', { v0: slideCount })
-    : interfaceCopy('修改内容待核对');
 }
 
 export function sourceProposalPatches(view?: OfficeInspectResult): SourceProposalPatch[] {
@@ -566,16 +555,6 @@ function describeWordBlock(block: DocxBlock): string[] {
   ].filter(Boolean);
   return lines;
 }
-/** A Word table's cell-level shading, alignment and per-row height/repeat, none
- *  of which the table block's own format fields carry. */
-/** A paragraph's own alignment, spacing and bullet, or empty when it inherits
- *  every one of them. */
-/** Each paragraph and each of its runs, so alignment and span formatting that
- *  the element's own style fields do not carry stay reviewable. */
-// statistics keys per engine: docx paragraphs/tables/characters, xlsx
-// sheets/rows, pdf pages.
-/** Document-level facts that are not tied to one block: a Word section's page
- *  setup and page background, or a deck's theme and master background. */
 const pageOrientationValues: Record<string, string> = {
   portrait: '纵向',
   landscape: '横向'
@@ -785,7 +764,12 @@ const readOnlyCodeValues: Record<string, string> = {
   protected_worksheet: '工作表受保护',
   protected_workbook: '工作簿受保护',
   structured_workbook: '结构化工作簿',
-  sparse_range_exceeded: '稀疏范围过大'
+  sparse_range_exceeded: '稀疏范围过大',
+  // PDF read-only codes from pdf-edits.ts (see OfficePdfEditor for the copy).
+  encrypted: '加密 PDF 仅预览',
+  signed: '已签名 PDF 仅预览',
+  unsupported: '此 PDF 当前仅支持阅读',
+  resource_budget: '文件资源超出编辑预算'
 };
 const capabilityValues: Record<string, string> = {
   preserveOnly: '仅保留',
@@ -1080,26 +1064,6 @@ function paragraphStoryText(paragraph: WordPageStoryParagraph): string {
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
   if (!view) return result;
-  view.styles?.forEach((style) =>
-    result.set(`word-style:${style.id}`, {
-      label: interfaceCopy('Word 样式 · {{v0}}', { v0: style.name }),
-      content: `${style.name}${style.default ? '（默认）' : ''}：${describe(style.format ?? {}).replaceAll('\n', '、')}`
-    })
-  );
-  view.numbering?.forEach((definition) =>
-    definition.levels.forEach((level) =>
-      result.set(`word-list:${definition.numId}:${level.level}`, {
-        label: interfaceCopy('Word 列表 · {{v0}}', { v0: definition.numId }),
-        content: `列表 ${definition.numId} · 第 ${level.level + 1} 级：${level.text} · ${listFormatValues[level.format] ?? level.format}`
-      })
-    )
-  );
-  view.tableStyles?.forEach((style) =>
-    result.set(`word-table-style:${style.styleId}`, {
-      label: interfaceCopy('Word 表格样式 · {{v0}}', { v0: style.name }),
-      content: `${style.name}${style.note ? `：${style.note}` : ''}`
-    })
-  );
   // Document identity and totals: a renamed title or a changed page/character
   // count is a real change but belongs to no slide, block, sheet or page.
   const meta = [
@@ -1246,6 +1210,8 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           : sheet.hidden
             ? '可见性：隐藏'
             : '',
+        // A partial window carries none of the sheet-wide structure, so its
+        // absence is not a removal; only a complete catalogue proves it.
         ...(view.partial ? [] : describeSheetStructure(sheet)),
         ...describeSheetObjects(sheet),
         ...describeSheetPrint(sheet)

@@ -19,7 +19,7 @@ import {
   type NativeToolPreparationReference
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { nativeDiscoveryNames } from '../native-discovery.js';
+import { nativeDiscoveryNames, releasedToolNames } from '../native-discovery.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
@@ -2011,14 +2011,17 @@ export class SqlRunStore {
     return rows.length > 0;
   }
 
-  /** Active Run ids of this host, oldest first: the restart adoption scan. */
-  async listActiveRunIds(limit: number): Promise<string[]> {
+  async listActiveRunIds(
+    limit: number,
+    page?: { beforeId: string | undefined }
+  ): Promise<string[]> {
     await this.engine.transact((tx) => this.assertCompositionOwner(tx, true));
     const served = this.servedRuns('');
     const { rows } = await this.engine.query(
       `SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling') AND ${served.sql}
-       ORDER BY created_at, id LIMIT ?`,
-      [...served.params, limit]
+       ${page?.beforeId ? 'AND id < ?' : ''}
+       ORDER BY ${page ? 'id DESC' : 'created_at, id'} LIMIT ?`,
+      [...served.params, ...(page?.beforeId ? [page.beforeId] : []), limit]
     );
     return rows.map((row) => text(row['id']));
   }
@@ -2186,7 +2189,7 @@ export class SqlRunStore {
     for (let scanned = 0; scanned < 256; scanned++) {
       const served = this.servedRuns('r.');
       const entry = await this.one(
-        `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
+        `SELECT o.id, o.call_id, o.run_id, r.tenant_id, r.idempotency_key, r.status FROM agent_outbox o
          JOIN agent_runs r ON r.id = o.run_id
          LEFT JOIN resource_run_dispatch_fairness fair ON fair.actor = r.dispatch_actor
          WHERE o.claimed = false ${skipped.length ? `AND o.id NOT IN (${placeholders(skipped.length)})` : ''}
@@ -2195,6 +2198,18 @@ export class SqlRunStore {
         [...skipped, ...served.params]
       );
       if (!entry) return null;
+      if (
+        input.canAdvance &&
+        entry['status'] === 'running' &&
+        !(await input.canAdvance({
+          id: text(entry['run_id']),
+          tenantId: text(entry['tenant_id']),
+          idempotencyKey: text(entry['idempotency_key'])
+        }))
+      ) {
+        skipped.push(entry['id']!);
+        continue;
+      }
       // The run key first, then the fairness lock: the order of every run ledger writer.
       const outcome = await this.engine.coordinate(`agent-run:${text(entry['run_id'])}`, () =>
         this.dispatchEntry(entry, input)
@@ -3647,6 +3662,8 @@ export class SqlRunStore {
        ORDER BY receipt_recorded_at DESC, call_id`,
       [runId, ...sources]
     );
+    // Newest first: a name that left later than it was loaded is no longer held.
+    const released = new Set<string>();
     return rows.flatMap((row) => {
       const intent = parse<Record<string, unknown>>(row['intent']);
       const receipt = parse<{
@@ -3658,11 +3675,15 @@ export class SqlRunStore {
         receipt.result?.isError !== false
       )
         return [];
-      return nativeDiscoveryNames(
+      const loaded = nativeDiscoveryNames(
         String(row['provider_or_tool']),
         intent ?? undefined,
         receipt.result.value
       );
+      const held = loaded.filter((name) => !released.has(name));
+      if (loaded.length && row['provider_or_tool'] === 'tools.load')
+        for (const name of releasedToolNames(receipt.result.value)) released.add(name);
+      return held;
     });
   }
 
@@ -3767,11 +3788,15 @@ export class SqlRunStore {
   }
 
   private nativeEvidence(row: Row) {
+    const result = parse<{ result?: { value?: unknown; verification?: unknown } }>(
+      row['result']
+    )?.result;
     return nativeToolEvidence({
       callId: text(row['call_id']),
       tool: text(row['tool']),
       arguments: parse<{ arguments?: Record<string, unknown> }>(row['input'])?.arguments,
-      value: parse<{ result?: { value?: unknown } }>(row['result'])?.result?.value
+      value: result?.value,
+      verification: result?.verification
     });
   }
 

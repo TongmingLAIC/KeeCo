@@ -39,9 +39,10 @@ interface CatalogPresentation {
   application?: AppStoreApplication;
   compositionTypes?: ('agent' | 'skill' | 'workflow' | 'model' | 'plugin')[];
   catalogListed?: false;
-  brandKey?: 'feishu';
+  brandKey?: string;
 }
 export interface AppStoreManagementAdapters {
+  nativeComponents?: ReadonlyMap<string, { brandKey?: string }>;
   insights?: {
     usage(installation: AppStoreInstallation, query: AppStoreUsageQuery): Promise<AppStoreUsage>;
     uninstallImpact(installation: AppStoreInstallation): Promise<AppStoreUninstallImpact>;
@@ -52,7 +53,10 @@ export interface AppStoreManagementAdapters {
       owner: AppStoreOwner,
       installationId: string
     ): Promise<AppStoreSessionSelection>;
-    inspectFeishuCalendars?(owner: AppStoreOwner, installationId: string): Promise<boolean>;
+    inspectActions?(
+      owner: AppStoreOwner,
+      installationId: string
+    ): Promise<Readonly<Record<string, boolean>>>;
     /** Read-only validation of the resolved configuration against the original
      * host identities. Repeated at commit; grants no execution or resource access. */
     validatePlan?(plan: AppStorePlan): Promise<void>;
@@ -234,15 +238,13 @@ export class AppStoreManagementService {
     const sourceOwner = await this.catalog.getSourceOwner(item.id);
     const source = sourceOwner && (await this.catalog.getSource(sourceOwner, item.id, version.id));
     if (source?.sourceIdentity !== 'keeco.native-descriptions') return { application };
-    if (source.sourceKey === 'http-service')
-      return { application: { ...application, display: 'component' }, catalogListed: false };
-    if (source.sourceKey === 'feishu')
-      return {
-        application: { ...application, display: 'component' },
-        brandKey: 'feishu',
-        catalogListed: false
-      };
-    return { application };
+    const component = this.adapters.nativeComponents?.get(source.sourceKey);
+    if (!component) return { application };
+    return {
+      application: { ...application, display: 'component' },
+      ...(component.brandKey ? { brandKey: component.brandKey } : {}),
+      catalogListed: false
+    };
   }
   /** Read-only projection of delivered parts. Requires/uses never contribute labels. */
   private async deliveredTypes(owner: AppStoreOwner, item: AppStoreItem, version: AppStoreVersion) {
@@ -537,10 +539,10 @@ export class AppStoreManagementService {
         // A lost use binding does not hide owner-scoped installation history.
       }
     }
-    let feishuCalendarsAvailable = false;
-    if (this.adapters.host?.inspectFeishuCalendars) {
+    let actions: Readonly<Record<string, boolean>> = {};
+    if (this.adapters.host?.inspectActions) {
       try {
-        feishuCalendarsAvailable = await this.adapters.host.inspectFeishuCalendars(owner, id);
+        actions = await this.adapters.host.inspectActions(owner, id);
       } catch {
         // Provider loss must not hide installation history or saved settings.
       }
@@ -552,9 +554,9 @@ export class AppStoreManagementService {
       effective,
       ...(resource ? { resource } : {}),
       actions: {
+        ...actions,
         openAvailable: false,
-        useInSessionAvailable,
-        ...(feishuCalendarsAvailable ? { feishuCalendarsAvailable: true } : {})
+        useInSessionAvailable
       }
     };
   }

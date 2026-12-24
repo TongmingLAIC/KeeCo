@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/share';
+export { default } from '../../../../../libraries/devices/share/client/failures';

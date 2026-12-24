@@ -38,11 +38,7 @@ const markets = [
   }
 ] as const;
 
-export function CommunityMarkets() {
-  const { data: status, isSuccess } = useCommunityConnection(false);
-  const now = useCommunityTime();
-  if (!isSuccess || !status?.enabled) return null;
-  const canBrowse = canAccessCommunityMarkets(status, now);
+function CommunityMarkets({ canBrowse }: { canBrowse: boolean }) {
   return (
     <nav key="markets" className="community-markets" aria-label={copy('社区市场')}>
       <h2>{copy('社区市场')}</h2>
@@ -78,7 +74,7 @@ export function CommunityMarkets() {
   );
 }
 
-export function CommunityHome({ includeMarkets = true }: { includeMarkets?: boolean }) {
+export function CommunityHome() {
   const overview = useContext(PluginConnectionOverview);
   const introduction = !overview && (
     <section className="community-intro">
@@ -189,7 +185,7 @@ export function CommunityHome({ includeMarkets = true }: { includeMarkets?: bool
   return (
     <div className="community-home">
       {account}
-      {includeMarkets && <CommunityMarkets />}
+      <CommunityMarkets canBrowse={canAccessCommunityMarkets(status, now)} />
       {introduction}
     </div>
   );

@@ -27,8 +27,8 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 export { versionedBase } from './endpoint-base.js';
 
 /**
- * `touch` moves the content deadline without scheduling a native timer for each
- * chunk. A separate absolute deadline bounds continuously producing streams.
+ * The idle deadline follows content. The absolute deadline bounds even a
+ * stream that continuously produces content.
  */
 export function combineSignals(
   timeoutMs: number,
@@ -38,45 +38,43 @@ export function combineSignals(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let absoluteTimer: ReturnType<typeof setTimeout> | undefined;
-  let cleared = false;
-  const absoluteDeadlineAt = Date.now() + maxDurationMs;
-  let deadlineAt = Date.now() + timeoutMs;
   const clear = () => {
-    cleared = true;
     if (timer !== undefined) clearTimeout(timer);
     if (absoluteTimer !== undefined) clearTimeout(absoluteTimer);
     timer = undefined;
     absoluteTimer = undefined;
   };
-  const arm = (delay: number) => {
-    timer = setTimeout(() => {
-      const remaining = deadlineAt - Date.now();
-      if (remaining > 0) {
-        arm(remaining);
-        return;
-      }
-      const reason = new Error(`timed out after ${timeoutMs}ms`);
-      reason.name = 'TimeoutError';
-      controller.abort(reason);
-      clear();
-    }, delay);
-    timer.unref?.();
+  // Progress only moves the deadline. Replacing native timers for every
+  // token crosses the host bridge twice on mobile.
+  let idleAt = performance.now() + timeoutMs;
+  const checkIdle = () => {
+    if (timer === undefined) return;
+    const remaining = idleAt - performance.now();
+    if (remaining > 0) {
+      timer = setTimeout(checkIdle, Math.ceil(remaining));
+      timer.unref?.();
+      return;
+    }
+    const reason = new Error(`timed out after ${timeoutMs}ms`);
+    reason.name = 'TimeoutError';
+    controller.abort(reason);
+    clear();
   };
   absoluteTimer = setTimeout(() => {
     const reason = new Error(`stream exceeded ${maxDurationMs}ms`);
     reason.name = 'TimeoutError';
     controller.abort(reason);
     clear();
-  }, absoluteDeadlineAt - Date.now());
+  }, maxDurationMs);
   absoluteTimer.unref?.();
-  arm(timeoutMs);
+  timer = setTimeout(checkIdle, timeoutMs);
+  timer.unref?.();
   const timeout = controller.signal;
   return {
     timeout,
     signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
     touch: () => {
-      if (!cleared && !timeout.aborted)
-        deadlineAt = Math.min(Date.now() + timeoutMs, absoluteDeadlineAt);
+      if (timer !== undefined) idleAt = performance.now() + timeoutMs;
     },
     clear
   };

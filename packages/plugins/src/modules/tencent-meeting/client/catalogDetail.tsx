@@ -1,5 +1,5 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { PluginServiceAccounts } from '../../connections/client/PluginServiceAccounts';
+import { PluginServiceAccounts } from '@keeco/shared/pluginUI/connectionAccounts';
 import { tencentMeetingAccountPresentation } from './accounts';
 export const tencentMeetingCatalogDetail: CatalogDetailProvider = ({
   pkg,
@@ -11,6 +11,7 @@ export const tencentMeetingCatalogDetail: CatalogDetailProvider = ({
     pkg.packageKey !== '@keeco/plugins/tencent-meeting'
   )
     return;
+  if (!PluginServiceAccounts) return;
   return {
     accountLayout: true,
     settingsStyle: true,

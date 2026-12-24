@@ -1,4 +1,4 @@
-import type { SessionDelegationRecord } from '@keeco/plugins/sessions';
+import type { SessionDelegationRecord } from '@keeco/session/portable';
 
 /** The capability runs as its human grant holder. The parent Run, not that principal,
  * issued a tool delegation. Selections instead belong to the actor who submitted them. */

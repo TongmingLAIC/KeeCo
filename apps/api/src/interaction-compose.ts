@@ -41,23 +41,21 @@ import type {
   OwnedAttachmentPort
 } from '@keeco/interaction-runtime';
 import { RESOURCE_ACTIVE_SET } from '@keeco/interaction-runtime';
-import type { NativeToolInvoker, NativeToolSpec } from '@keeco/execution-plane';
-import { computerGrantRefusal, type KeeCoComputerGrant } from './interaction-availability.js';
 import {
-  preRunOpenError,
-  verifyBrowserPreRun,
-  type BrowserPreRunFacts
-} from '@keeco/plugins/browser';
-import {
-  BROWSER_TOOL_WHITELIST,
+  browserIntegration,
   type BrowserToolContext,
   type ToolInvoke
-} from '@keeco/plugins/browser';
+} from '@keeco/plugins/composition/libraries/browser-integration';
 import {
-  COMPUTER_TOOL_WHITELIST,
+  computerIntegration,
   type ComputerToolContext,
   type ToolInvoke as ComputerToolInvoke
-} from '@keeco/plugins/computer-use';
+} from '@keeco/plugins/composition/libraries/computer-integration';
+import type { NativeToolInvoker, NativeToolSpec } from '@keeco/execution-plane';
+import { computerGrantRefusal, type KeeCoComputerGrant } from './interaction-availability.js';
+import { preRunOpenError, verifyBrowserPreRun, type BrowserPreRunFacts } from '@keeco/browser-use';
+const BROWSER_TOOL_WHITELIST = browserIntegration?.tools ?? [];
+const COMPUTER_TOOL_WHITELIST = computerIntegration?.tools ?? [];
 
 /** Trusted composition chooses the identity authority. Local hosts resolve
  * host owners; Web resolves cloud accounts. Neither accepts a caller's ID as
@@ -518,52 +516,8 @@ export function createSessionResourceRehydrator(input: {
   };
 }
 
-const browserPresentation: Record<string, { operation: string; summary: string }> = {
-  'browser.open': { operation: '打开网页', summary: '为任务打开浏览器，访问指定网页。' },
-  'browser.observe': { operation: '查看页面', summary: '查看当前页面的内容、可操作元素及截图。' },
-  'browser.read': { operation: '读取网页', summary: '读取当前网页的正文和页面信息。' },
-  'browser.act': {
-    operation: '操作网页',
-    summary: '点击、填写、选择或滚动页面。提交表单等操作可能改变外部系统的数据。'
-  },
-  'browser.tabs': { operation: '管理标签页', summary: '查看、切换和管理任务使用的浏览器标签页。' },
-  'browser.wait': { operation: '等待页面', summary: '等待页面加载或指定内容出现。' },
-  'browser.files': { operation: '接收下载', summary: '将浏览器完成的下载保存为你可访问的附件。' },
-  'browser.upload': { operation: '上传附件', summary: '把你有权使用的附件上传到当前网页。' },
-  'browser.diagnostics': {
-    operation: '诊断页面',
-    summary: '读取页面错误和网络请求概况，帮助排查访问问题。'
-  },
-  'browser.close': { operation: '关闭浏览器', summary: '结束任务的浏览器使用并释放相关资源。' }
-};
-
-/** Invocation identity is assigned by sealed dispatch, never by the model. */
-function browserModelSchema(
-  tool: (typeof BROWSER_TOOL_WHITELIST)[number]
-): Record<string, unknown> {
-  if (tool.id !== 'browser.act') return tool.schema;
-  const { invocationId: _trusted, ...properties } = tool.schema.properties as Record<
-    string,
-    unknown
-  >;
-  return {
-    ...tool.schema,
-    properties,
-    required: (tool.schema.required as string[]).filter((key) => key !== 'invocationId')
-  };
-}
-
-/** browser.* whitelist → native tool specs (sideEffect vocabulary mapping). */
-export function browserNativeToolSpecs(): readonly NativeToolSpec[] {
-  return BROWSER_TOOL_WHITELIST.map((tool) => ({
-    id: tool.id,
-    display: { provider: '浏览器', ...browserPresentation[tool.id]! },
-    ...(tool.activity ? { activity: tool.activity } : {}),
-    description: tool.description,
-    schema: browserModelSchema(tool),
-    sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown'
-  }));
-}
+export const browserNativeToolSpecs: () => readonly NativeToolSpec[] = () =>
+  browserIntegration?.nativeTools() ?? [];
 
 /**
  * The native invoke path: ledger run → tool context (scope from the run's
@@ -853,13 +807,14 @@ export class BrowserToolTarget implements ExecutionTarget {
 
   describeCapability(capabilityId: string): ToolCapability | null {
     const tool = BROWSER_TOOL_WHITELIST.find((candidate) => candidate.id === capabilityId);
-    if (!tool) return null;
+    if (!tool || !browserIntegration) return null;
     return {
       id: tool.id,
       version: '1.0.0',
       sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown',
       description: tool.description,
-      inputSchema: browserModelSchema(tool),
+      inputSchema: browserIntegration.modelSchema(tool),
+      ...(tool.isIsolatedRead ? { isIsolatedRead: tool.isIsolatedRead } : {}),
       ...(tool.activity ? { activity: tool.activity } : {}),
       async run() {
         throw new Error('Browser tools require sealed dispatch');
@@ -962,15 +917,8 @@ export class BrowserToolTarget implements ExecutionTarget {
 // each other.
 // ---------------------------------------------------------------------------
 
-/** computer.* whitelist → native tool specs (sideEffect vocabulary mapping). */
-export function computerNativeToolSpecs(): readonly NativeToolSpec[] {
-  return COMPUTER_TOOL_WHITELIST.map((tool) => ({
-    id: tool.id,
-    description: tool.description,
-    schema: tool.schema as Record<string, unknown>,
-    sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown'
-  }));
-}
+export const computerNativeToolSpecs: () => readonly NativeToolSpec[] = () =>
+  computerIntegration?.nativeTools() ?? [];
 
 /**
  * The computer.* capability ids in whitelist order — they join the default

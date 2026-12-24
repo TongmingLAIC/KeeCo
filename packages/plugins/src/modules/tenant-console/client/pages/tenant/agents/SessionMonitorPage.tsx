@@ -24,7 +24,7 @@ import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { apiGet, ApiError } from '@keeco/shared/api';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
-import { workflowFailurePresentation } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
+import { workflowRuns } from '@keeco/shared/pluginUI/workflowRuns';
 import { rebaseAdminHref, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import dayjs from 'dayjs';
 import './SessionMonitorPage.css';
@@ -182,7 +182,9 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
     else clearTimeout(timerRef.current);
     setPaused(!paused);
   };
-  const failure = run?.failureCode ? workflowFailurePresentation(run.failureCode) : null;
+  const failure = run?.failureCode
+    ? workflowRuns?.workflowFailurePresentation(run.failureCode)
+    : null;
   return (
     <div className="session-monitor">
       <div className="enterprise-detail-grid session-detail-grid">
@@ -420,6 +422,28 @@ interface Authorization {
   mode: string | null;
   source: string;
 }
+const policyDeciderLabels: ReadonlyArray<readonly [string, string]> = [
+  ['policy:recheck:', '授权策略复核'],
+  ['policy:tool-review:', '风险审查放行'],
+  ['policy:denied:', '策略拒绝'],
+  ['policy:mode-change:', '授权策略变更']
+];
+const deciderSentinelLabels: Record<string, string> = {
+  expired: '已过期',
+  'terminal-run': '运行已结束',
+  'external-call-closed': '外部调用已关闭'
+};
+function deciderLabel(a: Authorization) {
+  if (a.decidedByName) return a.decidedByName;
+  const decidedBy = a.decidedBy;
+  if (!decidedBy) return null;
+  if (deciderSentinelLabels[decidedBy]) return deciderSentinelLabels[decidedBy];
+  if (decidedBy.startsWith('peer:')) return '对端设备授权';
+  for (const [prefix, label] of policyDeciderLabels) {
+    if (decidedBy.startsWith(prefix)) return label;
+  }
+  return decidedBy;
+}
 const reasons: Record<string, string> = {
   'delegation-required': '需要权限委派',
   'operation-confirmation': '操作确认',
@@ -517,14 +541,7 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                         {a.tool} · {states[a.status] ?? a.status}
                       </strong>
                       <span>{a.reason ? (reasons[a.reason] ?? a.reason) : '原因未记录'}</span>
-                      <span>
-                        决定人 ·{' '}
-                        {a.decidedByName ||
-                          (a.decidedBy?.startsWith('policy:mode-change:')
-                            ? '授权策略变更'
-                            : a.decidedBy) ||
-                          '未记录'}
-                      </span>
+                      <span>决定人 · {deciderLabel(a) || '未记录'}</span>
                       <span>
                         申请 {formatFullDateTime(a.requestedAt)} · 决定{' '}
                         {formatFullDateTime(a.decidedAt)}
@@ -585,12 +602,7 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                   },
                   {
                     label: '决定人',
-                    value:
-                      a.decidedByName ||
-                      (a.decidedBy?.startsWith('policy:mode-change:')
-                        ? '授权策略变更'
-                        : a.decidedBy) ||
-                      '—'
+                    value: deciderLabel(a) || '—'
                   },
                   { label: '申请时间', value: formatFullDateTime(a.requestedAt) },
                   { label: '决定时间', value: a.decidedAt ? formatFullDateTime(a.decidedAt) : '—' },

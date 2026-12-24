@@ -11,19 +11,13 @@ import {
   type PackageProviderSelection,
   type PackageProviderSourceResolver,
   type PackageProviderSource
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { PluginAuthority, PluginOperationExecutor } from '@keeco/agent-runtime';
 import type { HarnessBootstrap, InstallationLifecycleSurface } from '@keeco/execution-plane';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { Pool } from 'pg';
-import {
-  TEXT_CONTENT_DIGEST,
-  TEXT_PACKAGE_DIGEST,
-  TEXT_PACKAGE_VERSION,
-  TEXT_TOOL_NAME
-} from './first-party-text-package.js';
-
+import { pureOperationFor, pureOperations, type PureOperation } from './native-pure-operations.js';
 import { nativeCapability, nativePluginKey, ownedNativePlugin } from './cordis-native-executor.js';
 import type { BundleSession } from './bundle-session.js';
 import type { CatalogInstallations } from './session-catalog/installations.js';
@@ -47,17 +41,8 @@ export async function ownedNativeText(options: NativeTextOptions, tenantId: stri
   )
     return null;
   const pkg = await options.lifecycle.store.findPackage(tenantId, installation.packageId);
-  if (
-    !pkg ||
-    pkg.sourceNamespace !== 'keeco' ||
-    pkg.packageKey !== 'text-tools' ||
-    pkg.version !== TEXT_PACKAGE_VERSION ||
-    pkg.digest !== TEXT_PACKAGE_DIGEST ||
-    pkg.contentDigest !== TEXT_CONTENT_DIGEST ||
-    pkg.trust !== 'trusted' ||
-    pkg.status !== 'available'
-  )
-    return null;
+  const adapter = pkg && pureOperationFor(pkg);
+  if (!pkg || !adapter || pkg.trust !== 'trusted' || pkg.status !== 'available') return null;
   const generation = options.bootstrap.installationGeneration(id);
   const snapshot = generation?.snapshot(false);
   if (
@@ -65,7 +50,7 @@ export async function ownedNativeText(options: NativeTextOptions, tenantId: stri
     snapshot?.state !== 'active' ||
     snapshot.admissionClosed ||
     !snapshot.entries.some(
-      (e) => e.id === 'keeco-text-tools' && e.name === '@keeco/text-tools' && e.active
+      (e) => e.id === adapter.entryId && e.name === adapter.packageName && e.active
     )
   )
     return null;
@@ -86,26 +71,23 @@ export async function ownedNativeText(options: NativeTextOptions, tenantId: stri
     ]
   );
   if (!association.rowCount) return null;
-  return { installation, pkg, generation };
+  return { installation, pkg, generation, adapter };
 }
-const inputSchema = {
-  type: 'object',
-  properties: { text: { type: 'string', maxLength: 100000 } },
-  required: ['text'],
-  additionalProperties: false
-};
-
 /** A narrow first-party bridge into the existing governed Run/Call target.
  * Executes the real Cordis ToolRuntime under the sealed publication's lease. */
-export function nativeTextExecutor(options: NativeTextOptions): PluginOperationExecutor {
+export function nativeTextExecutor(
+  options: NativeTextOptions,
+  adapter = pureOperations.length === 1 ? pureOperations[0] : undefined
+): PluginOperationExecutor {
+  if (!adapter) throw new Error('native_operation_unavailable');
   return {
-    pluginKey: 'text-tools',
-    version: TEXT_PACKAGE_VERSION,
-    description: '通过已授权的 Cordis 文本插件规范化 Unicode、空白和大小写。',
-    inputSchema,
+    pluginKey: adapter.packageKey,
+    version: adapter.version,
+    description: adapter.description,
+    inputSchema: adapter.inputSchema,
     operations: [
       {
-        name: TEXT_TOOL_NAME,
+        name: adapter.operation,
         sideEffect: 'none',
         async handler(context) {
           const pin = context.installation;
@@ -118,6 +100,7 @@ export function nativeTextExecutor(options: NativeTextOptions): PluginOperationE
             : null;
           if (
             !owned ||
+            owned.adapter !== adapter ||
             !pin ||
             pin.installationControlVersion !==
               (owned.installation.effectiveVersion ?? owned.installation.controlVersion) ||
@@ -127,12 +110,10 @@ export function nativeTextExecutor(options: NativeTextOptions): PluginOperationE
             context.invocation.tool?.publicationId !== owned.generation.publicationId
           )
             throw new Error('native_plugin_binding_changed');
-          if (
-            Object.keys(context.input).some((key) => key !== 'text' && key !== 'operation') ||
-            typeof context.input['text'] !== 'string' ||
-            context.input['text'].length > 100000
-          )
-            throw new Error('native_plugin_input_invalid');
+          const input = { ...context.input };
+          delete input['operation'];
+          const args = adapter.arguments(input);
+          if (!args) throw new Error('native_plugin_input_invalid');
           const lease = await options.bootstrap.acquire({
             generationId: owned.generation.id,
             publicationId: owned.generation.publicationId,
@@ -156,8 +137,8 @@ export function nativeTextExecutor(options: NativeTextOptions): PluginOperationE
               },
               {
                 callId: ToolCallId(context.invocation.callId),
-                name: TEXT_TOOL_NAME,
-                arguments: { text: context.input['text'] },
+                name: adapter.operation,
+                arguments: args,
                 signal
               }
             );
@@ -196,7 +177,7 @@ export class CordisNativeCatalog
     const result: { view: AgentPluginView; source: PackageProviderSource }[] = [];
     const sources: {
       owned: NonNullable<Awaited<ReturnType<typeof ownedNativePlugin>>>;
-      legacy: boolean;
+      legacy: PureOperation | undefined;
     }[] = [];
     for (const installation of await this.options.lifecycle.store.listInstallations(
       audience.tenantId
@@ -205,7 +186,7 @@ export class CordisNativeCatalog
       if (owned)
         sources.push({
           owned,
-          legacy: !!(await ownedNativeText(this.options, audience.tenantId, installation.id))
+          legacy: (await ownedNativeText(this.options, audience.tenantId, installation.id))?.adapter
         });
     }
     if (this.bundles) {
@@ -220,17 +201,17 @@ export class CordisNativeCatalog
         : await service.listInstallations(actor, 'bundle-host');
       for (const row of bundles) {
         const owned = await this.bundles.owned(actor, row.installation.id);
-        if (owned) sources.push({ owned, legacy: false });
+        if (owned) sources.push({ owned, legacy: undefined });
       }
     }
     for (const { owned, legacy } of sources) {
       const { installation } = owned;
       const capability = nativeCapability(this.options, installation.id);
       if (!capability) continue;
-      const pluginKey = legacy ? 'text-tools' : nativePluginKey(installation.id);
-      const operations = legacy ? [TEXT_TOOL_NAME] : capability.operations.map((op) => op.name);
+      const pluginKey = legacy ? legacy.packageKey : nativePluginKey(installation.id);
+      const operations = legacy ? [legacy.operation] : capability.operations.map((op) => op.name);
       const interfaceSchemaDigest = legacy
-        ? hash({ inputSchema, operations })
+        ? hash({ inputSchema: legacy.inputSchema, operations })
         : capability.schemaDigest;
       const definitionRevisionDigest = pluginDefinitionDigest({
         key: pluginKey,
@@ -255,13 +236,13 @@ export class CordisNativeCatalog
         packageKey: owned.pkg.packageKey,
         packageVersion: owned.pkg.version,
         pluginKey,
-        displayName: legacy ? '文本规范化' : owned.pkg.packageKey,
+        displayName: legacy ? legacy.displayName : owned.pkg.packageKey,
         description: legacy
-          ? '原生 Cordis 插件，按安装配置规范化 Unicode、空白和大小写。'
+          ? legacy.summary
           : capability.operations.map((op) => op.description).join('；'),
         projectionDigest,
         policyReceiptDigest,
-        componentKey: legacy ? 'keeco-text-tools' : 'cordis-tools',
+        componentKey: legacy ? legacy.entryId : 'cordis-tools',
         componentKind: 'builtin',
         definitionRevisionDigest,
         interfaceSchemaDigest,

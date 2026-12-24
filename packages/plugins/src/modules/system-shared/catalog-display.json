@@ -1,0 +1,34 @@
+{
+  "contacts": {
+    "shelf": "keeco",
+    "order": 180
+  },
+  "photos": {
+    "shelf": "keeco",
+    "order": 290
+  },
+  "device-actions": {
+    "shelf": "keeco",
+    "order": 300
+  },
+  "location": {
+    "shelf": "keeco",
+    "order": 310
+  },
+  "alarms": {
+    "shelf": "keeco",
+    "order": 330
+  },
+  "phone-settings": {
+    "shelf": "keeco",
+    "order": 360
+  },
+  "bluetooth": {
+    "shelf": "keeco",
+    "order": 380
+  },
+  "music": {
+    "shelf": "keeco",
+    "order": 400
+  }
+}

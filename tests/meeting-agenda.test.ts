@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
+import { executionValueDigest } from '@keeco/agent-runtime';
+import type { AgendaEvent, ReadBack, ResultCoverage } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
@@ -13,19 +15,22 @@ import {
   extractMeetingLinks,
   meetingJoinUrl
 } from '@keeco/plugins/agenda';
-import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
+import { agendaTools, createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
+import { expectDeclared } from './helpers/declared-output.js';
+import { readObservation } from '../packages/execution-plane/src/harness/tools.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import {
   groupAgendaOccurrences,
   linkedAgendaOverlaps
 } from '../packages/plugins/src/modules/meeting-agenda/occurrences.js';
+import type { PreparedAgendaChange } from '../packages/plugins/src/modules/meeting-agenda/preparation.js';
 import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function world(meeting?: AgendaMeetingPort) {
+async function world(meeting?: AgendaMeetingPort, admitted = false) {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-agenda-'));
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
@@ -41,13 +46,18 @@ async function world(meeting?: AgendaMeetingPort) {
         if (!accounts.includes(id)) throw Object.assign(new Error('denied'), { statusCode: 403 });
       },
       ...(meeting ? { meeting } : {}),
+      ...(admitted ? { admission: (_invocation, _operation, _args, action) => action() } : {}),
       now: () => new Date(time)
     })
   );
   await fiber;
   cleanup.push(() => fiber.dispose());
   const service = ctx.meetingAgenda;
-  const source = await service.createSource(owner, { provider: 'feishu', label: '我的日历' });
+  const host = { kind: 'background', principal: { kind: 'local-owner', ownerId: owner } } as never;
+  const source = await (admitted ? service.forInvocation(host) : service).createSource(owner, {
+    provider: 'feishu',
+    label: '我的日历'
+  });
   let current: string | undefined = owner;
   const app = Fastify();
   mountMeetingAgenda(
@@ -60,6 +70,7 @@ async function world(meeting?: AgendaMeetingPort) {
     owner,
     other: accounts[1]!,
     service,
+    host,
     source,
     db,
     time: (value: string) => {
@@ -653,6 +664,185 @@ it('creates an owned KeeCo event without connecting an external calendar and ded
     'denied'
   );
 });
+
+/** The calendar tools over a real service, with the host's admission reduced to the owner check. */
+async function agendaTasks() {
+  const w = await world(undefined, true);
+  const tools = agendaTools(
+    () => w.service,
+    async (_run, capabilityId, input, callId) => ({
+      ownerId: w.owner,
+      invocation: {
+        kind: 'agent',
+        principal: { kind: 'agent-run', runId: 'run' } as never,
+        context: {
+          capabilityId,
+          argumentsDigest: executionValueDigest(input),
+          callId: `tool:${callId}`
+        },
+        withCommitGuard: (action) => action()
+      }
+    }),
+    async () => ({
+      ownerId: w.owner,
+      invocation: w.host,
+      readable: true
+    })
+  );
+  const run = {
+    id: 'run',
+    workspaceId: 'personal',
+    input: {
+      principal: { tenantId: 'tenant', subject: { kind: 'user', id: w.owner } },
+      sessionContext: { sessionId: 'session', sourceInputSeq: 1 }
+    }
+  } as never;
+  let calls = 0;
+  const signal = new AbortController().signal;
+  const toolOf = (id: string) => tools.find((entry) => entry.id === id)!;
+  const prepare = async (id: string, input: Record<string, unknown>) => {
+    const { prepare, schema } = toolOf(id);
+    return prepare!.schema.parse(
+      await prepare!.run(schema.parse(input), run, 'call', signal)
+    ) as PreparedAgendaChange;
+  };
+  const submit = async (id: string, input: Record<string, unknown>) => {
+    const result = await toolOf(id).run(input, run, signal, {
+      callId: `call-${++calls}`
+    } as never);
+    expectDeclared(toolOf(id), result);
+    return result as {
+      event: AgendaEvent;
+      events: AgendaEvent[];
+      coverage: ResultCoverage;
+      nextCursor?: string;
+      readBack: ReadBack;
+    };
+  };
+  return {
+    ...w,
+    toolOf,
+    prepare,
+    submit,
+    call: async (id: string, input: Record<string, unknown>) =>
+      submit(id, toolOf(id).prepare ? await prepare(id, input) : input),
+    snapshot: () => w.service.forInvocation(w.host).snapshot(w.owner)
+  };
+}
+const targetOf = (event: AgendaEvent) => ({
+  sourceId: event.sourceId,
+  eventId: event.id,
+  expectedRevisionAt: event.revisionAt
+});
+const at = (hour: number) => new Date(Date.UTC(2026, 9, 23, hour)).toISOString();
+
+it('recognizes an unchanged calendar after sync but notices source failures', async () => {
+  const { call, toolOf } = await agendaTasks();
+  const tool = toolOf('agenda.events.read');
+  const range = { from: at(8), until: at(12) };
+  const page = await call(tool.id, range);
+  const { observation } = readObservation(tool.id, tool.readResult?.observation);
+  const key = (lastSyncedAt: string, syncError?: string) =>
+    observation!(range, { ...page, sources: [{ id: 'source', lastSyncedAt, syncError }] });
+  expect(key(at(9))).toBe(key(at(10)));
+  expect(key(at(9))).not.toBe(key(at(10), 'unavailable'));
+});
+
+it('returns every event once across pages and declares what each calendar operation returns', async () => {
+  const { call } = await agendaTasks();
+  const ids: string[] = [];
+  for (let index = 0; index < 61; index++) {
+    // Pairs share a start time, so the page boundary falls between equal times.
+    const startsAt = new Date(Date.UTC(2026, 9, 1 + Math.floor(index / 2), 2)).toISOString();
+    const endsAt = new Date(Date.parse(startsAt) + 3_600_000).toISOString();
+    ids.push(
+      (await call('agenda.events.create', { title: `会议 ${index}`, startsAt, endsAt })).event.id
+    );
+  }
+  const range = { from: '2026-10-01T00:00:00+08:00', until: '2026-12-01T00:00:00+08:00' };
+  const first = await call('agenda.events.read', range);
+  expect(first.coverage).toEqual({ total: 61, returned: 50 });
+  const second = await call('agenda.events.read', { ...range, cursor: first.nextCursor });
+  expect(second.coverage).toEqual({ total: 61, returned: 11 });
+  expect(second).not.toHaveProperty('nextCursor');
+  const listed = [...first.events, ...second.events];
+  expect(listed.map((event) => event.id).sort()).toEqual([...ids].sort());
+  expect(listed.map((event) => event.startsAt)).toEqual(
+    listed.map((event) => event.startsAt).sort()
+  );
+
+  const updated = await call('agenda.events.update', {
+    ...targetOf(listed[0]!),
+    changes: { title: '改期会议' }
+  });
+  expect(updated).toMatchObject({ event: { title: '改期会议' }, readBack: { unexpected: [] } });
+  const deleted = await call('agenda.events.delete', targetOf(updated.event));
+  expect(deleted).toMatchObject({ event: { status: 'cancelled' }, readBack: { unexpected: [] } });
+});
+
+it('keeps duration from the source for an absolute move and requires explicit resizing', async () => {
+  const w = await agendaTasks();
+  const { event } = await w.call('agenda.events.create', {
+    title: '交付复盘',
+    startsAt: at(1),
+    endsAt: '2026-10-23T01:15:00Z'
+  });
+  const id = 'agenda.events.update';
+  const request = {
+    ...targetOf(event),
+    changes: { time: { kind: 'timed', startsAt: at(3), endsAt: '2026-10-23T03:30:00Z' } }
+  };
+  await expect(w.prepare(id, request)).rejects.toThrow('时长');
+  const resize = await w.prepare(id, { ...request, changeDuration: true });
+  expect(resize.prepared).not.toHaveProperty('preserveDurationMs');
+  const move = await w.prepare(id, {
+    ...targetOf(event),
+    changes: { time: { kind: 'timed', startsAt: at(3) } }
+  });
+  expect(move.prepared?.preserveDurationMs).toBe(900_000);
+  expect(w.toolOf(id).schema.safeParse(move).success).toBe(false);
+  expect(await w.submit(id, move)).toMatchObject({
+    event: { startsAt: at(3), endsAt: '2026-10-23T03:15:00.000Z', durationMs: 900_000 },
+    readBack: { unexpected: [] }
+  });
+});
+
+it('moves an event by an amount and writes exactly what was confirmed, unless the new time is taken', async () => {
+  const w = await agendaTasks();
+  const create = async (title: string, start: number, end: number) =>
+    (await w.call('agenda.events.create', { title, startsAt: at(start), endsAt: at(end) })).event;
+  const review = await create('项目会', 1, 2);
+  const later = {
+    ...targetOf(review),
+    changes: { time: { kind: 'shift', startMinutes: 60 } }
+  };
+  const confirmed = await w.prepare('agenda.events.update', later);
+  expect(confirmed).toMatchObject({
+    changes: { time: { kind: 'timed', startsAt: at(2), endsAt: at(3) } },
+    prepared: { title: '项目会', startsAt: at(1), endsAt: at(2), external: false }
+  });
+
+  const taken = await create('一对一', 2, 3);
+  const titles = async () =>
+    (await w.snapshot()).events.map(({ title, startsAt }) => [title, startsAt]);
+  const before = await titles();
+  await expect(w.prepare('agenda.events.update', later)).rejects.toThrow('一对一');
+  // The overlap appeared while the owner was still deciding.
+  await expect(w.submit('agenda.events.update', confirmed)).rejects.toThrow('没有写入');
+  expect(await titles()).toEqual(before);
+
+  const accepted = await w.prepare('agenda.events.update', { ...later, onConflict: 'continue' });
+  expect(accepted.prepared!.conflicts).toEqual([
+    { eventId: taken.id, title: '一对一', startsAt: at(2), endsAt: at(3) }
+  ]);
+  const moved = await w.submit('agenda.events.update', accepted);
+  expect(moved).toMatchObject({
+    event: { startsAt: at(2), endsAt: at(3), title: '项目会' },
+    readBack: { unexpected: [] }
+  });
+  await expect(w.submit('agenda.events.update', accepted)).rejects.toThrow('已被改动');
+});
+
 it('does not create a source when the requested calendar time range is invalid', async () => {
   const w = await world();
   await expect(

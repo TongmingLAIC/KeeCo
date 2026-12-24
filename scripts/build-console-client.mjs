@@ -36,8 +36,14 @@ export async function buildConsoleClient(key) {
       {
         name: 'console-host',
         setup(build) {
+          build.onResolve({ filter: /^@keeco\/capabilities\// }, ({ path }) => {
+            if (!/^@keeco\/capabilities\/console\.[a-z][a-z0-9.-]*$/.test(path))
+              throw new Error('Capability is not published to the management console: ' + path);
+            return { external: true, path };
+          });
           build.onResolve({ filter: /^@keeco\/(shared|components|plugins)(\/|$)/ }, ({ path }) => {
-            if (path.endsWith('.css') || path.startsWith('@keeco/plugins/console-ui/')) return;
+            if (path.endsWith('.css') || path.startsWith('@keeco/plugins/libraries/console/'))
+              return;
             return { external: true, path };
           });
         }

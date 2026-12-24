@@ -1,75 +1,33 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
-import type {
-  ExecutionPrincipal,
-  RunHistorySource,
-  RunRecord,
-  RunStore,
-  RunToolEvidence,
-  SessionToolEvidence
-} from '@keeco/agent-runtime';
+import type { ExecutionPrincipal, RunRecord, SessionToolEvidence } from '@keeco/agent-runtime';
 import {
   assertSessionEvidenceSourceScope,
   assertSessionMaintenanceEvidenceScope,
-  type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceEvidenceScope,
   type SessionMaintenanceSourceAuthorizer,
   sessionEvidenceMatchesReceipt,
   sessionEvidenceReceiptValue,
-  type SessionEvidenceOptions,
-  type SessionEvidenceSourceScope
+  type SessionEvidenceOptions
 } from '@keeco/execution-plane';
 import {
   recordedDataResultSources,
-  resolveDataSourceOperation,
-  type DataSourceOperationResolver
+  resolveDataSourceOperation
 } from './local-data-model-sources.js';
 
-export const dataHistorySourceAuthority = (run: RunRecord) => ({
-  id: run.id,
-  tenantId: run.tenantId,
-  workspaceId: run.workspaceId,
-  input: run.input,
-  binding: run.binding,
-  executionKind: run.executionKind
-});
-
-export interface DataHistorySourceContext {
-  accessRun: RunHistorySource;
-  sourceRun: RunRecord;
-  entry: SessionToolEvidence;
-  sourceScope: SessionEvidenceSourceScope;
-}
-export type DataHistorySourceMaterial = ReturnType<typeof recordedDataResultSources> & {
-  receipt: RunToolEvidence;
-};
-export type DataHistorySourceConsumer = (
-  context: DataHistorySourceContext,
-  material: DataHistorySourceMaterial,
-  signal?: AbortSignal
-) => Promise<void>;
-
-export interface DataMaintenanceSourceContext {
-  request: SessionMaintenanceSourceRequest;
-  sourceRun: RunRecord;
-  entry: SessionToolEvidence;
-  sourceScope: SessionMaintenanceEvidenceScope;
-}
-export type DataMaintenanceSourceConsumer = (
-  context: DataMaintenanceSourceContext,
-  material: DataHistorySourceMaterial,
-  signal?: AbortSignal
-) => Promise<void>;
-
-type SourceOptions<Context> = {
-  runs: Pick<RunStore, 'getRun' | 'readToolEvidence'>;
-  resolveOperation?: DataSourceOperationResolver<RunRecord>;
-  consume(
-    context: Context,
-    material: DataHistorySourceMaterial,
-    signal?: AbortSignal
-  ): Promise<void>;
-};
+import {
+  dataHistorySourceAuthority,
+  type DataHistorySourceContext,
+  type DataMaintenanceSourceContext,
+  type SourceOptions
+} from '@keeco/plugins/composition/libraries/analysis/ports';
+export {
+  dataHistorySourceAuthority,
+  type DataHistorySourceContext,
+  type DataHistorySourceConsumer,
+  type DataHistorySourceMaterial,
+  type DataMaintenanceSourceContext,
+  type DataMaintenanceSourceConsumer
+} from '@keeco/plugins/composition/libraries/analysis/ports';
 type SourceAccess<Context> = {
   principal: ExecutionPrincipal | null | undefined;
   tenantId: string;

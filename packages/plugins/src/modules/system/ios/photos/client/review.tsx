@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/photos';
+export { default } from '../../../../../libraries/devices/photos/client/review';

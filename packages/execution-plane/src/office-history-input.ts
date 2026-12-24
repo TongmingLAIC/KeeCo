@@ -8,11 +8,11 @@ import {
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
-import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import {
   canPreviewOfficeResult,
-  isOfficeHistoryTool
-} from '@keeco/plugins/office/host/history-tools';
+  isOfficeHistoryTool,
+  isOfficePreviewTool
+} from '@keeco/plugins/composition/libraries/documents/host/history-tools';
 import { budgetedRunResultView } from './tool-result-preview.js';
 import type { RunEvidenceAuthorizer } from './run-evidence.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -56,15 +56,15 @@ function visibleOfficeResults(request: AgentInputRequest) {
     for (const call of entry.toolCalls ?? []) {
       const previous = calls.get(call.id);
       if (
-        (entry.role !== 'assistant' && isRecordedOfficeUseTool(call.name)) ||
-        (previous && (isRecordedOfficeUseTool(call.name) || isRecordedOfficeUseTool(previous.name)))
+        (entry.role !== 'assistant' && isOfficePreviewTool(call.name)) ||
+        (previous && (isOfficePreviewTool(call.name) || isOfficePreviewTool(previous.name)))
       )
         throw invalidPreview();
       calls.set(call.id, call);
     }
     if (entry.role !== 'tool' || entry.isError) return [];
     const call = calls.get(entry.toolCallId ?? '');
-    if (!isRecordedOfficeUseTool(call?.name) && !isRecordedOfficeUseTool(entry.toolName)) return [];
+    if (!isOfficePreviewTool(call?.name) && !isOfficePreviewTool(entry.toolName)) return [];
     if (
       !call ||
       seen.has(call.id) ||
@@ -107,7 +107,10 @@ async function validateCurrentOfficeResults(
       !owner ||
       entry.contentParts?.length ||
       !canPreviewOfficeResult(call.name, args, result) ||
-      budgetedRunResultView(evidence) !== entry.content
+      // A resumed session may have persisted the generic head/tail view before Word previews.
+      (budgetedRunResultView(evidence) !== entry.content &&
+        budgetedRunResultView(evidence, 'text-only') !== entry.content &&
+        budgetedRunResultView(evidence, true) !== entry.content)
     )
       throw invalidPreview();
     await owner.authorize(run, evidence, signal);

@@ -90,7 +90,15 @@ describe('automation run reason projection', () => {
     'history_unavailable',
     'recovery_unavailable',
     'provider_truncated',
-    'task_blocked'
+    'task_blocked',
+    // session-entry outcome reasons for a session-targeted (owner_review) run
+    'session_stopped',
+    'question_continuation_refused',
+    'session_input_failed',
+    'session_input_rejected',
+    'session_input_canceled',
+    'steer_not_supported',
+    'delivery_attempt_5:delivery_unavailable'
   ])('localizes the %s run reason instead of leaking the raw code', (reason) => {
     // run.reason is the persisted RunFailureCode (or execution_canceled) that the
     // dispatcher settles a failed/skipped run with. The desktop table, mobile
@@ -100,7 +108,6 @@ describe('automation run reason projection', () => {
       {
         id: 'run-1',
         tenantId: 'tenant-1',
-        ownerUserId: 'user-1',
         taskId: 'task-1',
         status: 'failed',
         scheduledAt: '2026-12-23T00:00:00Z',
@@ -121,13 +128,9 @@ describe('automation run reason projection', () => {
       {
         id: 'run-2',
         tenantId: 'tenant-1',
-        ownerUserId: 'user-1',
         taskId: 'task-1',
         status: 'failed',
         scheduledAt: '2026-12-23T00:00:00Z',
-        startedAt: null,
-        finishedAt: null,
-        agentExecutionId: null,
         reason: '所属项目不可用，请检查项目状态与访问权限。',
         createdAt: '2026-12-23T00:00:00Z'
       },

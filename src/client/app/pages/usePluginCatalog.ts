@@ -1,12 +1,14 @@
 import type { CatalogCategory } from '../workspace/capabilitySections';
+import { useCallback } from 'react';
 import { loadPublishedPluginResources, type PublishedPluginKind } from './publishedPluginResources';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import type { CatalogInstall } from './capabilityInventory';
-import { loadStandardPluginPackages } from './standardPluginPackages';
+import { useInstallationOptions, useStandardPluginPackages } from './standardPluginPackages';
 import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
 import { packageOrigin } from './capabilityOrigin';
 import type { PluginPackage } from './pluginLibraryPresentation';
@@ -34,44 +36,76 @@ export function useSessionGrantRequired(enabled: boolean) {
     packageOrigin(pkg) === 'builtin' && blocked.has(pkg.packageKey) && !ready.has(pkg.packageKey);
 }
 
+type CatalogRead = {
+  isError: boolean;
+  isEnabled: boolean;
+  isFetching: boolean;
+  refetch(): Promise<unknown>;
+};
+
+function useCatalogResult<T>(data: T | undefined, first: CatalogRead, second?: CatalogRead) {
+  const isError = first.isError || !!second?.isError;
+  const refreshFirst = first.refetch;
+  const refreshSecond = second?.refetch;
+  const refetch = useCallback(
+    () => Promise.all([refreshFirst(), refreshSecond?.()]),
+    [refreshFirst, refreshSecond]
+  );
+  const state = {
+    isError,
+    isEnabled: first.isEnabled,
+    isPending: !isError && data === undefined,
+    isFetching: first.isFetching || !!second?.isFetching,
+    refetch
+  };
+  return data !== undefined && !isError
+    ? { ...state, isSuccess: true as const, data }
+    : { ...state, isSuccess: false as const, data };
+}
+
 export function usePluginCatalog(
   inventoryCategory: 'skills' | 'mcp' | null,
   skillList: boolean,
-  enabled = true
+  enabled = true,
+  detailKey?: string | null
 ) {
+  const combined = !inventoryCategory && !skillList && !hostCapability('mobileRuntime');
+  const packages = useStandardPluginPackages(enabled, combined);
+  // Installed detail controls share a single live controlVersion. An uninstalled offer needs only the catalog.
+  const separate =
+    !skillList &&
+    (!combined ||
+      (packages.isSuccess &&
+        (!packages.data.installations ||
+          (!!detailKey &&
+            packages.data.installations.some((row) => row.revision.packageKey === detailKey)))));
+  const rows = useQuery(useInstallationOptions(inventoryCategory, enabled && separate));
+  const installations: CatalogInstall[] | undefined = skillList
+    ? []
+    : separate
+      ? rows.data
+      : packages.data?.installations;
+  return useCatalogResult(
+    packages.data && installations && { ...packages.data, installations },
+    packages,
+    separate ? rows : undefined
+  );
+}
+
+export function usePluginImportPermission(enabled: boolean) {
   const { user } = useAuth();
-  const key = ['plugin-installations', authSubjectId(user), user?.tenantId];
   return useQuery({
-    enabled,
-    queryKey: [...key, inventoryCategory, skillList],
+    enabled: enabled && !!authSubjectId(user),
+    queryKey: ['plugin-installations', authSubjectId(user), user?.tenantId, 'capabilities'],
     retry: false,
-    queryFn: async ({ signal }) => {
-      const [packages, installations, capabilities] = await Promise.all([
-        loadStandardPluginPackages(signal),
-        skillList
-          ? []
-          : apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', {
-              signal,
-              ...(inventoryCategory ? { query: { inventory: inventoryCategory } } : {})
-            }),
-        apiGet<{ import: boolean; catalog: boolean }>('/api/v1/standard-plugins/capabilities', {
-          signal
-        }).catch((cause: unknown) => {
-          if (cause instanceof ApiError && cause.status === 403)
-            return { import: false, catalog: true };
-          throw cause;
-        })
-      ]);
-      return {
-        packages: packages.packages,
-        offers: packages.offers,
-        connections: packages.connections,
-        capabilities,
-        installations: installations.filter(
-          (row) => row.installation.observedState !== 'tombstoned'
-        )
-      };
-    }
+    queryFn: ({ signal }) =>
+      apiGet<{ import: boolean; catalog: boolean }>('/api/v1/standard-plugins/capabilities', {
+        signal
+      }).catch((cause: unknown) => {
+        if (cause instanceof ApiError && cause.status === 403)
+          return { import: false, catalog: true };
+        throw cause;
+      })
   });
 }
 

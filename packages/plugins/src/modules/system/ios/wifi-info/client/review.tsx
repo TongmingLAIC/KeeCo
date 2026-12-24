@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/wifi-info';
+export { default } from '../../../../../libraries/devices/wifi-info/client/review';

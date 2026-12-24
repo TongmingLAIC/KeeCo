@@ -1,3 +1,10 @@
+import { requirementPresentation } from './requirementPresentation';
+import type {
+  AgentDirectory,
+  ProjectDirectory,
+  ListMemoryScopes
+} from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
@@ -22,7 +29,6 @@ import { FormActions, FormHelpText } from '@keeco/components/basic/FormLayout';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import { Globe2 } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { listProjects } from '@keeco/plugins/projects/client/projectApi';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import dayjs from 'dayjs';
@@ -31,9 +37,6 @@ import timezone from 'dayjs/plugin/timezone';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
-import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
-import { keeTaskRequirementDraft } from '@keeco/plugins/kee/client/taskRequirement';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useSelfModels } from '@keeco/shared/hooks';
 import {
   changeSourceLabel,
@@ -48,6 +51,11 @@ import {
 } from './automationTaskModel';
 import { defaultScheduleTimezone, timezoneOptions } from './automationTimezones';
 import './AutomationPage.css';
+
+const listProjects = optionalWorkspaceService<ProjectDirectory>('project.directory')?.listProjects;
+const useAgentCatalog =
+  optionalWorkspaceService<AgentDirectory>('agent.catalog')?.useAgentCatalog ?? (() => undefined);
+const listMemoryScopes = optionalWorkspaceService<ListMemoryScopes>('memory.scopes');
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -100,7 +108,7 @@ export function AutomationEditorPage({
   const projects = useQuery({
     queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
     queryFn: listProjects,
-    enabled: !!user,
+    enabled: !!listProjects && !!user,
     retry: false
   });
   const [projectId, setProjectId] = useState(task?.projectId ?? initialValues.projectId);
@@ -109,7 +117,7 @@ export function AutomationEditorPage({
   const source: AutomationSource = task?.source ?? initialValues.source ?? 'manual';
   const [name, setName] = useState(task?.name ?? initialValues.name ?? '');
   const [requirement] = useState(() =>
-    keeTaskRequirementDraft(task?.prompt ?? initialValues.prompt ?? '')
+    requirementPresentation.draft(task?.prompt ?? initialValues.prompt ?? '')
   );
   const [prompt, setPrompt] = useState(requirement.text);
   const [agentId, setAgentId] = useState(task?.agentId ?? initialValues.agentId);
@@ -162,7 +170,7 @@ export function AutomationEditorPage({
     frequency.kind === 'change' ? frequency : undefined
   );
 
-  const agentOptions = (agentsQuery.data ?? [])
+  const agentOptions = (agentsQuery?.data ?? [])
     .filter((agent) => (agent.tenantStatus ?? agent.status) === 'enabled')
     .map((agent) => ({ value: agent.id, label: agent.name }));
   const modelOptions = [
@@ -268,7 +276,7 @@ export function AutomationEditorPage({
         projectId,
         agentId: selectedAgentId,
         resources: resources.length ? resources : undefined,
-        agentName: (agentsQuery.data ?? []).find((agent) => agent.id === selectedAgentId)?.name,
+        agentName: (agentsQuery?.data ?? []).find((agent) => agent.id === selectedAgentId)?.name,
         modelId,
         permission,
         frequency,
@@ -316,6 +324,7 @@ export function AutomationEditorPage({
           <Form.Item label={interfaceCopy('所属项目')} htmlFor="automation-project">
             <Select
               id="automation-project"
+              disabled={!listProjects}
               aria-label={interfaceCopy('所属项目')}
               value={projectId ?? ''}
               onChange={(value: string) => setProjectId(value || undefined)}
@@ -480,12 +489,12 @@ export function AutomationEditorPage({
             action={<Button onClick={reloadResources}>{interfaceCopy('重试')}</Button>}
           />
         )}
-        {agentsQuery.isError && (
+        {agentsQuery?.isError && (
           <Alert
             type="error"
             title={interfaceCopy('智能体列表加载失败')}
             action={
-              <Button onClick={() => void agentsQuery.refetch()}>{interfaceCopy('重试')}</Button>
+              <Button onClick={() => void agentsQuery?.refetch()}>{interfaceCopy('重试')}</Button>
             }
           />
         )}
@@ -495,8 +504,8 @@ export function AutomationEditorPage({
             required={enabled}
             extra={
               !supportsResources &&
-              !agentsQuery.isLoading &&
-              !agentsQuery.isError &&
+              !agentsQuery?.isLoading &&
+              !agentsQuery?.isError &&
               !agentOptions.length
                 ? interfaceCopy('可以先保存为暂停任务，添加智能体后再启用。')
                 : undefined
@@ -523,11 +532,11 @@ export function AutomationEditorPage({
                 showSearch
                 optionFilterProp="label"
                 value={selectedAgentId}
-                loading={agentsQuery.isLoading}
+                loading={agentsQuery?.isLoading}
                 placeholder={interfaceCopy(
                   supportsResources
                     ? '请选择智能体或插件方案'
-                    : !agentsQuery.isLoading && !agentOptions.length
+                    : !agentsQuery?.isLoading && !agentOptions.length
                       ? '暂无可用智能体'
                       : '选择执行智能体'
                 )}
@@ -619,9 +628,12 @@ function FrequencyEditor({
   void interfaceLanguage;
   const scopes = useQuery({
     queryKey: ['memory-scopes'],
-    queryFn: ({ signal }) =>
-      scopedMemoryApi.scopes({ signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }),
-    enabled: frequency.kind === 'change' && frequency.source === 'memory.document@1'
+    queryFn: listMemoryScopes
+      ? ({ signal }) =>
+          listMemoryScopes({ signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal })
+      : undefined,
+    enabled:
+      !!listMemoryScopes && frequency.kind === 'change' && frequency.source === 'memory.document@1'
   });
   if (frequency.kind === 'change' && frequency.source !== 'memory.document@1')
     return (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, DateTimePicker, Input, Modal, StatusNotice } from '@keeco/components/basic';
-import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
+import { listLinkedPersonalTodos } from '@keeco/shared/pluginUI/todoLinks';
 import { apiCommand } from '@keeco/shared/api';
 import { todoDate } from '@keeco/contracts';
 import type {
@@ -18,7 +18,7 @@ export function useMeetingTodos(sessionId?: string) {
   const [result, setResult] = useState<{ sessionId: string; todos: PersonalTodo[] | null }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !listLinkedPersonalTodos) return;
     const controller = new AbortController();
     void listLinkedPersonalTodos('session', sessionId, controller.signal).then(
       ({ todos }) => {
@@ -70,6 +70,7 @@ export function MeetingActionTodo({
 }) {
   useInterfaceLanguage();
   const [preview, setPreview] = useState(false);
+  if (!listLinkedPersonalTodos) return null;
   const origins = meeting.actionOrigins?.[index] ?? [{ revision: meeting.revision, index }];
   const todos = (linked ?? []).filter((todo) => {
     const source = todo.meetingAction;

@@ -10,20 +10,14 @@ import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { NativeTextOptions } from './cordis-native-text.js';
 import { pluginFail, pluginProblem, idempotencyKey } from './plugin-http.js';
 
-const fields = z.strictObject({
-  form: z.enum(['NFC', 'NFKC']),
-  casing: z.enum(['preserve', 'lower', 'upper'])
-});
-const defaultValues = fields.parse({ form: 'NFKC', casing: 'preserve' });
-const overlay = z
-  .array(z.strictObject({ id: z.literal('keeco-text-tools'), config: fields.partial().optional() }))
-  .max(1);
+import { pureOperations } from './native-pure-operations.js';
+const editorFor = (entryId: string) =>
+  pureOperations.find((adapter) => adapter.entryId === entryId);
 
 /** Accept only the complete overlay understood by the editor. Never expose arbitrary asset bytes. */
-export function readTextPluginConfiguration(asset: string) {
+function readConfiguration(entryId: string, asset: string) {
   try {
-    const entries = overlay.safeParse(asset.trim() ? parse(asset) : []);
-    return entries.success ? { ...defaultValues, ...entries.data[0]?.config } : null;
+    return editorFor(entryId)?.configuration?.(asset.trim() ? parse(asset) : []) ?? null;
   } catch {
     return null;
   }
@@ -230,7 +224,9 @@ export function registerRuntimePluginGovernance(
         permission: n ? (n.singleRoot ? '当前企业' : '随所属安装管理') : '基础服务',
         manageable,
         capabilities: [],
-        operations: n?.textConfiguration ? ['text.normalize'] : [],
+        operations: n?.textConfiguration
+          ? pureOperations.filter((op) => op.entryId === n.entryId).map((op) => op.operation)
+          : [],
         dependencies: n?.textConfiguration ? [`工具运行时${toolsReady ? ' · 已就绪' : ''}`] : [],
         native: n
       };
@@ -262,8 +258,8 @@ export function registerRuntimePluginGovernance(
     const matchesEffective = effective !== undefined && (desired ?? '') === effective;
     const result = apply.rows[0]?.result_kind;
     return {
-      desired: readTextPluginConfiguration(desired ?? ''),
-      effective: effective === undefined ? null : readTextPluginConfiguration(effective),
+      desired: readConfiguration(n.entryId, desired ?? ''),
+      effective: effective === undefined ? null : readConfiguration(n.entryId, effective),
       savedAt: times.rows[0]?.desired_at?.toISOString() ?? null,
       effectiveAt: times.rows[0]?.effective_at?.toISOString() ?? null,
       matchesEffective,
@@ -335,7 +331,7 @@ export function registerRuntimePluginGovernance(
   const base = { key: z.string(), expectedControlVersion: z.number().int().positive() };
   const command = z.discriminatedUnion('action', [
     z.strictObject({ ...base, action: z.enum(['enable', 'disable']) }),
-    z.strictObject({ ...base, action: z.literal('configure'), values: fields })
+    z.strictObject({ ...base, action: z.literal('configure'), values: z.unknown() })
   ]);
   app.post(path, async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
@@ -350,9 +346,10 @@ export function registerRuntimePluginGovernance(
       const n = row.native;
       let configurationAsset: string | undefined;
       if (cmd.action === 'configure') {
-        if (!n.textConfiguration || !(await textConfig(n)).desired)
+        const values = editorFor(n.entryId)?.configure?.(cmd.values);
+        if (!n.textConfiguration || !values || !(await textConfig(n)).desired)
           throw pluginFail.invalid('当前配置无法在此编辑。');
-        configurationAsset = stringify([{ id: n.entryId, config: cmd.values }]);
+        configurationAsset = stringify([{ id: n.entryId, config: values }]);
       }
       // The durable lifecycle service owns CAS, idempotent replay and publication/activation.
       const outcome = await options.runtime.lifecycle.service[cmd.action]({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LoopAggregation, ValueSchema } from '@keeco/plugins/agents/client/lifecycle';
+import type { LoopAggregation, ValueSchema } from '@keeco/contracts/graph-definition';
 import {
   createCatalogNode,
   createInitialAgentSpec,
@@ -1521,6 +1521,39 @@ describe('validateWorkflowSpecDraft product contracts', () => {
         message: '出口“matched”尚未连线。'
       })
     ]);
+  });
+
+  it('names a Condition default exit as 否则 rather than the raw else port', () => {
+    const spec = testSpec('control-flow-default-port');
+    const condition = createCatalogNode('Condition', 'condition');
+    if (condition.kind !== 'Condition') throw new Error('fixture requires condition node');
+    condition.config.condition.branches = [
+      {
+        name: 'matched',
+        predicate: {
+          kind: 'literal',
+          literal: { value: { kind: 'boolean', boolean: true } }
+        }
+      }
+    ];
+    spec.graph.nodes.splice(1, 0, condition);
+    // Only the matched branch is wired; the default (else) exit is left open.
+    spec.graph.controlEdges = [
+      {
+        from: { nodeId: 'start', port: 'success' },
+        to: { nodeId: 'condition', port: 'control' }
+      },
+      {
+        from: { nodeId: 'condition', port: 'matched' },
+        to: { nodeId: 'end', port: 'control' }
+      }
+    ];
+
+    const issues = validateWorkflowSpecDraft(spec).issues.filter(
+      ({ code, nodeId }) => code === 'incomplete_control_flow' && nodeId === 'condition'
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message).toBe('出口“否则”尚未连线。');
   });
 
   it('marks a reachable path that can never arrive at an End node', () => {

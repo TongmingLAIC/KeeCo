@@ -34,6 +34,7 @@ import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
+import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 import {
   FixtureSessionTable,
   GatedGovernedClient,
@@ -95,6 +96,7 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
         ])
       )
     });
+    approveFixtureTools(generation.internalContext(), 'boundary_probe');
     bootstrap.registerGovernedRoutes({
       routes: { governed: { name: 'P06 gated fixture route' } },
       clientFor: () => client,
@@ -119,54 +121,85 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     await bootstrap.close();
   });
 
-  it('holds immediate input until the next tool invocation begins and applies it once', async () => {
-    const generate = client.generate.bind(client);
-    vi.spyOn(client, 'generate').mockImplementationOnce(async (request) => {
-      const result = await generate(request);
-      return {
-        ...result,
-        toolCalls: [{ id: 'boundary-call', name: 'boundary_probe', arguments: '{}' }]
-      };
-    });
-    const tools = generation.internalContext().get('tools') as ToolRuntime;
-    const unregister = tools.register({
-      name: 'boundary_probe',
-      description: 'Read context at tool start',
-      sideEffect: 'none',
-      parameters: { type: 'object', additionalProperties: false },
-      output: { schema: { type: 'null' }, render: () => [] },
-      execute: async (_args, exec) => {
-        expect(JSON.stringify(exec.agent!.session.snapshotEvents())).toContain('补充时间要求');
-        return null;
+  it.each(['before', 'during'] as const)(
+    'applies input arriving %s a tool once, before the next inference',
+    async (timing) => {
+      const suffix = `immediate-${timing}`;
+      const runId = `run-p06${suffix}`;
+      let releaseTool: (() => void) | undefined;
+      const toolStarts: boolean[] = [];
+      const generate = client.generate.bind(client);
+      vi.spyOn(client, 'generate').mockImplementationOnce(async (request) => {
+        const result = await generate(request);
+        return {
+          ...result,
+          toolCalls: [{ id: `boundary-call-${timing}`, name: 'boundary_probe', arguments: '{}' }]
+        };
+      });
+      const tools = generation.internalContext().get('tools') as ToolRuntime;
+      const unregister = tools.register({
+        name: 'boundary_probe',
+        description: 'Read context at tool start',
+        sideEffect: 'idempotent',
+        parameters: { type: 'object', additionalProperties: false },
+        output: { schema: { type: 'null' }, render: () => [] },
+        execute: async (_args, exec) => {
+          toolStarts.push(
+            JSON.stringify(exec.agent!.session.snapshotEvents()).includes('补充时间要求')
+          );
+          if (timing === 'during')
+            await new Promise<void>((resolve) => {
+              releaseTool = resolve;
+            });
+          return null;
+        }
+      });
+      ledger.seedRun(runId);
+      const baseline = client.calls.length;
+      const selection = await orchestrator.selectOrCreate({
+        ownership: ownershipFor(suffix),
+        agentOptions: AGENT_OPTIONS,
+        resume: false
+      });
+      if (selection.path !== 'bridge') throw new Error('expected bridge');
+      await orchestrator.deliver(runId, 'initial', 'first request');
+      await until(() => client.inFlight);
+      if (timing === 'during') {
+        client.release();
+        await until(() => releaseTool !== undefined || client.calls.length > baseline + 1);
       }
-    });
-    ledger.seedRun('run-p06immediate');
-    const baseline = client.calls.length;
-    const selection = await orchestrator.selectOrCreate({
-      ownership: ownershipFor('immediate'),
-      agentOptions: AGENT_OPTIONS,
-      resume: false
-    });
-    if (selection.path !== 'bridge') throw new Error('expected bridge');
-    await orchestrator.deliver('run-p06immediate', 'initial', 'first request');
-    await until(() => client.inFlight);
-    await orchestrator.deliver('run-p06immediate', 'immediate', '补充时间要求', 'steer');
-    await orchestrator.deliver('run-p06immediate', 'immediate', '补充时间要求', 'steer');
-    expect(selection.run.agent.inbox.nextStep).toHaveLength(0);
-    expect(userEventsFor('immediate', 'immediate')).toHaveLength(0);
-    expect(selection.run.agent.inbox.nextTurn).toHaveLength(0);
-    client.release();
-    await until(() => client.calls.length === baseline + 2);
-    expect(JSON.stringify(client.calls.at(-1))).toContain('补充时间要求');
-    client.release();
-    await selection.run.whenIdle();
-    expect(storedEvents('immediate').filter((event) => event.type === 'turn/start')).toHaveLength(
-      1
-    );
-    expect(userEventsFor('immediate', 'immediate')).toHaveLength(1);
-    unregister();
-    vi.restoreAllMocks();
-  });
+      await orchestrator.deliver(runId, 'immediate', '补充时间要求', 'steer');
+      await orchestrator.deliver(runId, 'immediate', '补充时间要求', 'steer');
+      expect(selection.run.agent.inbox.nextStep).toHaveLength(0);
+      expect(userEventsFor(suffix, 'immediate')).toHaveLength(0);
+      expect(selection.run.agent.inbox.nextTurn).toHaveLength(0);
+      if (releaseTool) releaseTool();
+      else client.release();
+      await until(() => client.calls.length === baseline + 2);
+      client.release();
+      await selection.run.whenIdle();
+      unregister();
+      vi.restoreAllMocks();
+      expect(toolStarts).toEqual(timing === 'before' ? [] : [false]);
+      const call = (await ledger.loadCorrelations(runId, [`tool:boundary-call-${timing}`]))[0];
+      if (timing === 'before') {
+        expect(call).toMatchObject({
+          intent: { notDispatched: true },
+          receipt: {
+            outcome: 'failed',
+            result: { error: { info: { code: 'TOOL_INPUT_CHANGED' } } }
+          }
+        });
+      } else expect(call?.receipt?.outcome).toBe('succeeded');
+      expect(client.calls.at(-1)?.transcript.slice(-2)).toMatchObject([
+        { role: 'tool', toolCallId: `boundary-call-${timing}` },
+        { role: 'user', content: '补充时间要求' }
+      ]);
+      expect(storedEvents(suffix).filter((event) => event.type === 'turn/start')).toHaveLength(1);
+      expect(userEventsFor(suffix, 'immediate')).toHaveLength(1);
+      expect(ledger.inputState(runId, 'immediate').processed).toBe(true);
+    }
+  );
 
   it('serializes duplicate concurrent deliveries before adopting the durable event and wakes once', async () => {
     ledger.seedRun('run-p06concurrent');

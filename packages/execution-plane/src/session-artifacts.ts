@@ -1,13 +1,10 @@
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import type { ToolDispatchIntent } from '@keeco/harness';
 import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
-import type {
-  ResourceAuthority,
-  SessionResourceStore,
-  SessionResources
-} from '@keeco/plugins/sessions';
-import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
-import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/documents';
+import type { ResourceAuthority, SessionResourceStore } from '@keeco/session';
+import type { SessionResources } from '@keeco/session/portable';
+import { OFFICE_USE_CAPABILITY } from '@keeco/document/task-policy';
+import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/composition/libraries/documents/authorization';
 
 /**
  * Recover artifact links from successful native or plugin Office receipts. The document

@@ -122,7 +122,11 @@ const usageNames: Record<string, string> = {
 const documentNames: Record<string, string> = {
   pptx: '演示文稿',
   docx: '文档',
-  xlsx: '表格'
+  xlsx: '表格',
+  pdf: 'PDF',
+  markdown: 'Markdown 文档',
+  text: '文本文档',
+  code: '源代码'
 };
 interface JournalRow {
   id: string;

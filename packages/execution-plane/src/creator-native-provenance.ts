@@ -4,7 +4,7 @@ import { CreatorError, type CreatorCreationContext } from '@keeco/creator-runtim
 import {
   creatorCreationArgumentsSchema,
   type CreatorNativeCreationReader
-} from '@keeco/plugins/authoring';
+} from '@keeco/plugins/composition/libraries/authoring/creator';
 import { createToolCreationProvenanceReader } from './tool-creation-provenance.js';
 
 /** Current identity comes from the original run authority, independent of modelOrigin. */

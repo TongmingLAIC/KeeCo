@@ -12,15 +12,18 @@ import {
   type personalTodoUpdateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
-import type { NotificationService } from '@keeco/plugins/notifications';
+import type {
+  NotificationDelivery,
+  NotificationSink
+} from '../../composition/slots/notification.delivery.js';
 import { PersonalTodos, TodoError } from './service.js';
 /** Internal collaboration uses the original todo row and account authority. Sharing is explicit and never moves local content. */
 export class InternalTodos {
   private readonly todos: PersonalTodos;
   constructor(
     private readonly pool: Pool,
-    private readonly notifications?: Pick<NotificationService, 'create'> &
-      Partial<Pick<NotificationService, 'markRead'>>
+    private readonly notifications?: NotificationSink &
+      Partial<Pick<NotificationDelivery, 'markRead'>>
   ) {
     this.todos = PersonalTodos.postgres(pool);
   }
@@ -401,6 +404,7 @@ export class InternalTodos {
     });
   }
   async notices(actor: string, limit: number, readId?: string) {
+    if (!this.notifications) throw new TodoError(503, '通知暂不可用。');
     return pgTransaction(this.pool, async () => {
       const account = await this.account(actor);
       const predicate =

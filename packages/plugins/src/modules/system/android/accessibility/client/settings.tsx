@@ -7,10 +7,10 @@ import {
   Note,
   type Controls,
   type Value
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 import { StatusNotice } from '@keeco/components/basic';
 import { mobileDeviceValues } from '@keeco/contracts/mobile-device';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 function ScreenMagnification({
   state,
   actions,

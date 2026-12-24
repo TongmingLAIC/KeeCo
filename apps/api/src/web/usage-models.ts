@@ -54,7 +54,7 @@ import { PgFairScheduler, postgresEngine } from '@keeco/storage';
 import { SqlUsageOutbox, WebUsageLedger, type UsagePricingResolver } from '@keeco/usage';
 import { RedisChannelBindingCodeStore } from '../channel-binding-redis.js';
 import { type ChannelHostBinder } from '../channel-host.js';
-import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { SqlProtocolRouteGraphReader } from '@keeco/model-gateway';
 import type { SessionCatalogScope } from './session-catalog.js';
 
@@ -319,6 +319,15 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
     config.modelGateway?.privateProviders,
     options.modelProviderFetch
   );
+  const taskBudget = pool
+    ? {
+        goalBudget: createGoalModelBudgetResolver({
+          runs: runStore,
+          admission: new PgSessionAdmission(pool),
+          goals: pgSessionStore(pool)
+        })
+      }
+    : {};
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedDispatchModelClient({
@@ -335,15 +344,7 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
           credentials: catalogCredentials,
           fallbackPrincipal: runtimeModelPrincipal,
           resolveDefaultIdentifier: resolveDefaultModelId,
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: pgSessionStore(pool)
-                })
-              }
-            : {}),
+          ...taskBudget,
           quotaGuard,
           usageMeter,
           traceSink,
@@ -358,15 +359,7 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
           ...providerTransport,
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: pgSessionStore(pool)
-                })
-              }
-            : {}),
+          ...taskBudget,
           ...(documentAttachments
             ? {
                 readMedia: documentModelMediaReader(documentAttachments),
@@ -393,6 +386,7 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedNativeModelCall({
           ...providerTransport,
+          ...taskBudget,
           ...(pool
             ? { graphs: new SqlProtocolRouteGraphReader(postgresEngine(pool, { detached: true })) }
             : {}),

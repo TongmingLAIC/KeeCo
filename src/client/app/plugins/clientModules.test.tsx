@@ -101,3 +101,33 @@ it('shares script dispatch without exposing one loader’s imports to another', 
   privileged.dispose();
   expect('__ModuleLoader__' in window).toBe(false);
 });
+
+it('binds declared public exports and leaves unavailable optional modules undefined', async () => {
+  const loader = new ClientModuleLoader(document, {});
+  const input = {
+    ...descriptor(),
+    external: ['published', 'optional'],
+    requires: [
+      { id: 'published', version: '^1.0.0' },
+      { id: 'optional', version: '2.x', optional: true }
+    ]
+  };
+  try {
+    const provider = { version: '1.3.0', exports: { available: true } };
+    await expect(loader.load(input)).rejects.toThrow('dependency is unavailable');
+    expect(document.querySelector('script')).toBeNull();
+    const bindings = new Map([
+      ['published', provider],
+      ['optional', provider]
+    ]);
+    const loading = loader.load(input, undefined, 'shared', bindings);
+    handoff(document.querySelector('script')!, {
+      id: input.moduleId,
+      factory: (require: (id: string) => unknown) => [require('published'), require('optional')]
+    });
+    const module = await loading;
+    expect(module.exports).toEqual([provider.exports, undefined]);
+  } finally {
+    loader.dispose();
+  }
+});

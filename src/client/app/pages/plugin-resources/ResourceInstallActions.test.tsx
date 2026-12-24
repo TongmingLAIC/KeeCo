@@ -9,6 +9,7 @@ import {
 } from '@keeco/shared/api/pluginResources';
 import { ConfigProvider } from 'antd';
 import { ResourceInstallActions } from './ResourceInstallActions';
+import { resourceInstallationView } from './resourceInstallationView';
 import { ApiError } from '@keeco/shared/api/errors';
 
 vi.mock('@keeco/shared/api/pluginResources', () => ({
@@ -165,6 +166,15 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+it('selects a credential editor only for the matching resource brand', () => {
+  const field = { key: 'credential', kind: 'secret-reference' as const, required: true };
+  expect(
+    resourceInstallationView({ resource: detail }).field?.(field)?.authorizationProvider
+  ).toBeUndefined();
+  const branded = resourceInstallationView({ resource: { ...detail, brandKey: 'feishu' } });
+  expect(branded.field?.(field)?.authorizationProvider).toBe('feishu');
+});
+
 it('installs through plan and commit and reuses the commit key after ambiguous network failure', async () => {
   vi.mocked(pluginResourcesApi.commit).mockRejectedValueOnce(new Error('网络中断'));
   mount();

@@ -2,7 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { PersonalTodoPage } from '@keeco/contracts';
-import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
+import { listLinkedPersonalTodos } from '@keeco/shared/pluginUI/todoLinks';
 import { Button } from '@keeco/components/basic';
 export function AgendaTodoBacklinks({
   eventId,
@@ -15,6 +15,7 @@ export function AgendaTodoBacklinks({
     [error, setError] = useState(false),
     [retry, setRetry] = useState(0);
   useEffect(() => {
+    if (!listLinkedPersonalTodos) return;
     let active = true;
     setError(false);
     void listLinkedPersonalTodos('calendar', eventId)

@@ -87,7 +87,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       expect(operationScopes(operation)).toEqual([minimal]);
       expect(operationScopes(operation, [existing])).toEqual([existing]);
     }
-    const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+    const { item } = await host.runtime.context.pluginResources.feishuSource!.ensure({
       kind: 'local-owner',
       id: boot.owner.ownerId
     });

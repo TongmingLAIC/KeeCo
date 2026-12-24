@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
 import { devicePaths, deviceOwners } from '@keeco/plugins/composition/system-ui';
-import type { Reviews, Review } from '@keeco/plugins/system-shared/reviews';
+import type { Reviews, Review } from '@keeco/plugins/libraries/devices/reviews';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import {
   mobileAccess,

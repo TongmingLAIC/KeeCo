@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import en from '../../shared/locales/interface-en-US.json';
 import zh from '../../shared/locales/interface-zh-CN.json';
 import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
-import { collaborationPermissionLabels } from '../../app/pages/userTaskDefaults';
+import { agentPermissionLabels } from '@keeco/plugins/permission-control/client/options';
 import { approvalModeLabels } from '../../app/genui/approvalPresentation';
 
 it('uses the same confirmation and review names across permission surfaces', () => {
@@ -11,8 +11,8 @@ it('uses the same confirmation and review names across permission surfaces', () 
     ['on_risk', '自动审查']
   ] as const) {
     expect(agentPermissionOptions.find((entry) => entry.value === mode)?.label).toBe(label);
-    expect(collaborationPermissionLabels[mode]).toBe(label);
-    expect(approvalModeLabels[mode]).toBe(label);
+    expect(agentPermissionLabels[mode]).toBe(label);
+    expect(approvalModeLabels?.[mode]).toBe(label);
   }
   for (const entry of agentPermissionOptions) {
     expect(zh[entry.label as keyof typeof zh], entry.label).toBeTruthy();

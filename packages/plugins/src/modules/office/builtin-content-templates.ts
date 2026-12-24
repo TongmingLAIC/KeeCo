@@ -13,70 +13,83 @@ interface ContentTemplate {
 
 const paper = (accent: string) => ({ ink: '000000', paper: 'FFFFFF', accent });
 const letterhead = paper('FF0000');
+const plain = paper('000000');
+const workbook = { ink: '1F2937', paper: 'FFFFFF', accent: '3B7DD8' };
 
 /**
- * Shipped templates carry structure and bracketed prompts only; no sample facts.
+ * Shipped templates carry structure, usual row labels and bracketed prompts; no sample facts.
  * Tags are search terms, so a renamed template keeps its former names.
  */
 export const BUILTIN_CONTENT: Record<string, ContentTemplate> = {
   'weekly.pptx': {
     name: '周例会汇报',
-    tags: ['周报', '团队周报', '团队周会简报', '周例会', '产品发布评审'],
+    tags: ['周报', '部门周报', '团队周报', '团队周会简报', '周例会', '项目周报', '产品发布评审'],
     description:
-      '周例会用的商务演示稿，共八页：封面、目录、本周结论、已完成事项、进展对比、下周分工、待定事项和结束页。',
+      '部门周例会使用，共八页：上周待办完成情况、项目进展总表、重点项目进展、关键指标、人力投入、下周计划、风险与协调事项。',
     format: 'pptx',
-    palette: { ink: '1D2129', paper: 'FFFFFF', accent: '165DFF' },
+    palette: { ink: '1F2A3D', paper: 'FFFFFF', accent: '2F6FDE' },
     pagePurposes: [
       '封面',
-      '目录',
-      '本周结论',
-      '已完成事项',
-      '进展对比',
-      '下周分工',
-      '待定事项',
-      '结束'
+      '上周待办完成情况',
+      '项目进展总表',
+      '重点项目进展',
+      '关键指标',
+      '人力投入情况',
+      '下周工作计划',
+      '风险与协调事项'
     ]
   },
   'pitch.pptx': {
     name: '方案提案',
-    tags: ['路演', '客户提案', '客户试点提案', '售前方案', '品牌包装提案', '方案提案'],
+    tags: ['合作方案', '客户提案', '售前方案', '投标方案', '路演', '客户试点提案', '品牌包装提案'],
     description:
-      '向客户或决策人提交的方案演示稿，共八页：封面、目录、背景与需求、方案对比、费用估算、实施计划、结论与下一步和结束页。',
+      '向客户提交合作方案使用，共十二页：方案摘要、现状与需求、总体架构、流程变化、方案比选、实施计划、团队、报价、风险与下一步。',
     format: 'pptx',
-    palette: { ink: '1F2033', paper: 'FFFFFF', accent: '5A4BDA' },
+    palette: { ink: '1D2B36', paper: 'FFFFFF', accent: '0E86B4' },
     pagePurposes: [
       '封面',
-      '目录',
-      '背景与需求',
-      '方案对比',
-      '费用估算',
+      '方案摘要',
+      '现状与问题',
+      '需求与应答',
+      '总体架构',
+      '流程变化',
+      '方案比选',
       '实施计划',
-      '结论与下一步',
-      '结束'
+      '项目团队',
+      '报价明细',
+      '风险与保障',
+      '下一步'
     ]
   },
   'special-report.pptx': {
-    name: '季度经营复盘',
-    tags: ['专项汇报', '专项进展汇报', '工作汇报', '进度汇报', '经营分析', '季度汇报'],
+    name: '季度经营分析报告',
+    tags: [
+      '季度经营复盘',
+      '经营分析',
+      '季度汇报',
+      '月度经营分析',
+      '专项汇报',
+      '专项进展汇报',
+      '工作汇报',
+      '进度汇报'
+    ],
     description:
-      '经营复盘用的演示稿，共十四页，分经营概况、分析与举措两章：总体情况、收入与毛利、毛利率变化、重点项目分析、问题与原因、改进措施、下一步计划和会议决定。',
+      '季度或月度经营分析会使用，共十二页：经营结论、主要指标、收入与毛利、利润变动、费用执行、现金流与应收、上季决议、问题、目标与决策事项。',
     format: 'pptx',
-    palette: { ink: '14213D', paper: 'FFFFFF', accent: '1F4E9C' },
+    palette: { ink: '1F2B2A', paper: 'FFFFFF', accent: '17916B' },
     pagePurposes: [
       '封面',
-      '目录',
-      '经营概况',
-      '总体情况',
-      '收入与毛利',
-      '毛利率变化',
-      '分析与举措',
-      '重点项目分析',
-      '问题与原因',
-      '改进措施',
-      '下一步计划',
-      '需协调与决策事项',
-      '会议决定',
-      '结束'
+      '经营结论',
+      '主要指标完成情况',
+      '收入完成情况',
+      '分业务收入与毛利',
+      '利润变动因素',
+      '费用执行情况',
+      '现金流与应收账款',
+      '上季度决议执行情况',
+      '主要问题及原因',
+      '下季度目标与措施',
+      '提请决策事项'
     ]
   },
   'notice.docx': {
@@ -102,70 +115,94 @@ export const BUILTIN_CONTENT: Record<string, ContentTemplate> = {
   },
   'special-report.docx': {
     name: '专项工作进展报告',
-    tags: ['专项汇报', '专项报告'],
+    tags: ['专项汇报', '专项报告', '工作报告'],
     description:
-      '专项工作的书面进展报告，含总体进展、主要工作及成效、存在问题、下一步安排和需协调事项。',
+      '专项工作的书面进展报告，含总体进展、主要工作及成效、存在的问题、下一步工作安排、需协调解决的事项和附件。',
     format: 'docx',
-    palette: { ink: '193C48', paper: 'FFFFFF', accent: '855032' }
+    palette: plain
   },
   'article.docx': {
     name: '经验分享文章',
     tags: ['通用文章', '经验总结', '案例分享'],
-    description:
-      '经验分享类文章的结构稿，含导语、背景、做法、效果和反思，并留有署名和参考资料的位置。',
+    description: '用于总结和推广工作经验，含背景与问题、主要做法、实施成效对比表、不足与建议。',
     format: 'docx',
-    palette: paper('754B35')
+    palette: plain
   },
   'project-brief.docx': {
-    name: '项目立项书',
-    tags: ['项目立项与需求', '需求分析', '立项申请'],
-    description: '立项评审用表，含立项背景、项目目标、交付范围、验收标准、风险与假设和启动条件。',
+    name: '项目立项申请书',
+    tags: ['项目立项书', '项目立项与需求', '需求分析', '立项申请'],
+    description:
+      '用于申请立项，含立项理由、交付成果与验收标准、费用预算、项目组成员、主要风险和审批意见。',
     format: 'docx',
-    palette: paper('285568')
+    palette: plain
   },
   'project-plan.docx': {
     name: '项目实施计划',
-    tags: ['项目实施计划', '项目排期', '试点实施计划'],
+    tags: ['项目排期', '试点实施计划', '横道图', '甘特图'],
     description:
-      '项目实施计划表，含计划目标、阶段与里程碑、任务分解、资源安排、风险与应对和计划变更。',
+      '用于安排项目实施，含阶段与里程碑、任务分解、按周横道图、人员与职责、沟通与变更、风险与应对。',
     format: 'docx',
-    palette: paper('25594F')
+    palette: plain
   },
   'project-minutes.docx': {
     name: '项目会议纪要',
-    tags: ['项目会议纪要', '会议记录', '会议纪要', '项目决议与行动清单'],
-    description: '项目会议纪要，记录会议议题、讨论情况、会议决定、待办事项和待定事项。',
+    tags: ['会议记录', '会议纪要', '项目决议与行动清单'],
+    description: '用于记录项目会议，含上次会议事项落实情况、议题与结论、待办事项和待定事项。',
     format: 'docx',
-    palette: paper('654A70')
+    palette: plain
   },
   'project-status.docx': {
     name: '项目进度周报',
     tags: ['项目进展报告', '项目周报'],
-    description: '项目周报，含总体进度、本期完成、计划完成情况、存在问题和下期计划。',
+    description: '用于每周报告项目进度，含总体进度、里程碑、本周完成情况、问题与风险和下周计划。',
     format: 'docx',
-    palette: paper('345B78')
+    palette: plain
   },
   'project-change.docx': {
     name: '项目变更申请单',
     tags: ['项目变更申请', '需求变更'],
-    description: '项目变更申请表，含变更内容、变更原因、前后对比、影响分析和审批记录。',
+    description:
+      '用于申请变更范围、进度或费用，含变更说明、变更前后对比、影响、审批意见和执行确认。',
     format: 'docx',
-    palette: paper('814A27')
+    palette: plain
   },
   'project-acceptance.docx': {
-    name: '项目验收交接单',
-    tags: ['项目验收与交接', '项目移交'],
-    description: '项目验收与交接用表，含验收范围、验收结果、遗留问题、交接内容和验收结论。',
+    name: '项目验收报告',
+    tags: ['项目验收交接单', '项目验收与交接', '项目移交'],
+    description:
+      '用于项目验收和移交，含交付成果验收、目标达成情况、遗留问题、资料与权限移交和验收结论。',
     format: 'docx',
-    palette: paper('355B49')
+    palette: plain
   },
   'summary.xlsx': {
-    name: '月度经营对比表',
-    tags: ['汇总表', '经营月报', '收支对比', '门店月度经营对照表'],
+    name: '月度经营分析表',
+    tags: ['月度经营对比表', '经营月报', '收支对比', '汇总表', '预算执行', '门店月度经营对照表'],
     description:
-      '按月对比收入、成本和各项费用，自动算出毛利、经营费用合计和经营结余，并留有差异说明栏。',
+      '填写收入、成本和费用后，自动计算毛利、经营利润、预算完成率、环比和同比；另附全年趋势表及图表。',
     format: 'xlsx',
-    palette: { ink: '203F40', paper: 'F3F8F6', accent: '28635B' }
+    palette: workbook
+  },
+  'project-schedule.xlsx': {
+    name: '项目进度计划表',
+    tags: ['甘特图', '横道图', '项目排期', '进度表'],
+    description: '填写任务的开始和完成日期后，自动计算工期并生成按周显示的进度条，可覆盖十六周。',
+    format: 'xlsx',
+    palette: workbook
+  },
+  'task-ledger.xlsx': {
+    name: '工作任务台账',
+    tags: ['任务清单', '督办台账', '待办清单', '工作台账'],
+    description: '用于登记和督办工作任务，可按部门、责任人和状态筛选，自动统计各状态数量及完成率。',
+    format: 'xlsx',
+    palette: workbook
+  },
+  'expense-claim.xlsx': {
+    name: '费用报销单',
+    tags: ['差旅报销', '报销单', '费用报销'],
+    description:
+      '用于填报差旅和日常费用，自动合计单据张数、金额及应付金额，A4 单页打印并附签字栏。',
+    format: 'xlsx',
+    palette: workbook
   }
 };
 

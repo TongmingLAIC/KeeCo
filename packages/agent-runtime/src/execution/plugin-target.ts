@@ -16,7 +16,7 @@ import { withModelInvocationOrigin } from './model-origin.js';
  * Trust rule (unchanged from LocalTrustedTarget): only first-party,
  * allow-listed in-process executors may register here; the production
  * registry is assembled at the API edge and is honestly EMPTY until Office
- * (packages/plugins/src/modules/office/service) registers. With an empty registry this target declares
+ * (packages/office) registers. With an empty registry this target declares
  * nothing, so the binding authority refuses every `plugin.*` submission
  * (unknown_capability) — an honest gap, never a success stand-in.
  *

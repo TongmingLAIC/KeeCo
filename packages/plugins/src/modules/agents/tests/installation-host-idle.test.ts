@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentInstallationHost,
-  type AgentPublicationSource,
-  type SkillPublicationSource
-} from '@keeco/plugins/composition';
+  type AgentPublicationSource
+} from '@keeco/plugins/composition/bindings/agent.publication';
+import { type SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import type { AppStoreCatalog, AppStoreInstallations } from '@keeco/plugin-platform/resources';
 import type {
   AppStoreInstallation,

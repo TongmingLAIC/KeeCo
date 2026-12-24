@@ -242,10 +242,14 @@ it('refreshes the open artifact directory after the local index changes', async 
 it('uses one identity for a document across Files and conversation while keeping attachments distinct', () => {
   expect(fileEntryKey(entry)).toBe('document:server-document');
   expect(fileEntryKey({ kind: 'attachment', id: entry.id })).toBe('attachment:server-document');
-  expect(filePreviewPresentation(entry)).toMatchObject({ inlineSource: false, office: true });
+  expect(filePreviewPresentation(entry)).toMatchObject({
+    inlineSource: false,
+    editor: true,
+    opensDocument: true
+  });
   expect(
     filePreviewPresentation({ ...entry, name: '方案.docx', preview: undefined })
-  ).toMatchObject({ office: true });
+  ).toMatchObject({ editor: true });
   expect(
     filePreviewPresentation({
       ...entry,
@@ -253,7 +257,7 @@ it('uses one identity for a document across Files and conversation while keeping
       name: '方案.pdf',
       mediaType: 'application/pdf'
     })
-  ).toMatchObject({ office: true, kind: 'pdf' });
+  ).toMatchObject({ editor: true, kind: 'pdf' });
   expect(
     filePreviewPresentation({
       ...entry,
@@ -261,5 +265,5 @@ it('uses one identity for a document across Files and conversation while keeping
       name: 'page.html',
       mediaType: 'text/html'
     })
-  ).toMatchObject({ office: true, kind: 'html' });
+  ).toMatchObject({ editor: true, kind: 'html' });
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Readable } from 'node:stream';
 import { reconcileAttempts, usageFromWire } from './harness-efficiency-usage.mjs';
+import { ProviderHttpError } from '@keeco/model-adapters';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import {
   openIsolatedInference,
@@ -121,6 +122,38 @@ test('missing usage and missing buckets do not become zero-cost tokens', () => {
   assert.equal(partial.outputTokens, null);
   assert.equal(partial.cacheReadTokens, null);
   assert.equal(partial.usageReports, 1);
+});
+
+test('relays only unbilled transient refusals and never retries or forwards exception text', async (t) => {
+  const meter = await observeLocalInference({
+    protocol: 'anthropic.messages',
+    async request({ started }) {
+      throw new ProviderHttpError(
+        'provider_http_error',
+        529,
+        'private',
+        started ? { input: 1 } : undefined,
+        undefined,
+        1200
+      );
+    }
+  });
+  t.after(() => meter.close());
+  const send = (started) =>
+    fetch(meter.baseUrl + '/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': meter.apiKey },
+      body: JSON.stringify({ messages: [], started })
+    });
+  const res = await send(false);
+  assert.equal(res.status, 529);
+  assert.equal(res.headers.get('retry-after'), '2');
+  assert.equal(await res.text(), '');
+  assert.equal((await send(true)).status, 502);
+  assert.deepEqual(
+    meter.calls.map((c) => c.status),
+    [529, 'transport_error']
+  );
 });
 
 test('observes stream bytes unchanged and separates local refusals from upstream sends', async (t) => {

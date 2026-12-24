@@ -4,7 +4,8 @@ import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileAudioPlayer } from '@keeco/components/advanced/resourceDocument/FilePlayback';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import { speechModelSelections } from '@keeco/plugins/speech/client/api/asrStream';
+import { meetingSpeech } from '@keeco/shared/pluginUI/meetingSpeech';
+
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 import { localizedAssetField, meetingStatusLabel } from '@keeco/contracts';
@@ -89,7 +90,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
       ? `本段送识别 ${formatMeetingClock(m.recognizedAudio.sentMs)}，跳过静音 ${formatMeetingClock(m.recognizedAudio.skippedMs)}`
       : ''
   ].filter(Boolean);
-  const choices = speechModelSelections(m.speechModels, m.transcriptionModel);
+  const choices = meetingSpeech?.speechModelSelections(m.speechModels, m.transcriptionModel) ?? [];
   const audioUnsettled = Boolean(
     m.audioError || m.audioPending || m.pendingAudio || m.unsavedAudio.length
   );
@@ -123,6 +124,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
           : CircleDot;
   const native = hostCapability('mobileRuntime');
   const missingSpeechModel =
+    !meetingSpeech ||
     !m.transcriptionModel ||
     (native && !choices.some((item) => item.value === m.transcriptionModel));
   const needsModelChoice =

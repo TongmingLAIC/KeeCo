@@ -1,3 +1,4 @@
+import { collaborationBridge } from '../collaboration-bridge.js';
 import type { FastifyInstance } from 'fastify';
 import type { SessionGuard } from '../session-auth.js';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
@@ -175,12 +176,10 @@ export async function composeLifecycle(d: DispatchScope) {
     }
   }
   d.product.pluginResources({
-    calendarSource: async (owner) =>
-      (
-        await runtime.context
-          .get('pluginResources')
-          ?.catalog.findSource(owner, 'keeco.native-descriptions', 'feishu', '')
-      )?.item.id,
+    calendarSource: async (owner) => {
+      const store = runtime.context.get('pluginResources');
+      return store ? collaborationBridge()?.calendar(store)?.source(owner) : undefined;
+    },
     externalAuthority: (request, owner) =>
       captureExternalPublicationAuthority(
         request,

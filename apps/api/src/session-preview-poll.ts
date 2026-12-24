@@ -1,5 +1,5 @@
 import type { SessionPreviewFrame } from '@keeco/contracts';
-import type { SessionPreviewHub } from '@keeco/plugins/sessions';
+import type { SessionPreviewHub } from '@keeco/session';
 
 type Tail = {
   seq: number;

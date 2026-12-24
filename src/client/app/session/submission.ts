@@ -3,7 +3,8 @@ import { parseLeadingSessionCommand } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
-import { trackMonitorSubmission } from '@keeco/shared/telemetry/monitorDelivery';
+import { observeSubmission } from '../plugins/sessionTelemetry';
+import { pluginSubmissionError } from '../plugins/sessionPresentations';
 import { sessionCapabilityRefusalText } from './executionFailure';
 
 import {
@@ -227,8 +228,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
   async function admitInput(body: Body, attempt: Attempt): Promise<SessionSubmissionAccepted> {
     const startedAt = performance.now();
     const result = await submitSessionInput({ ...body, submissionToken: attempt.token });
-    if (body.kind === 'advance' && !attempt.unknownOutcome)
-      trackMonitorSubmission(result, startedAt);
+    if (body.kind === 'advance' && !attempt.unknownOutcome) observeSubmission(result, startedAt);
     if (body.kind === 'advance') productMeasurements.firstMessageAccepted();
     return result;
   }
@@ -266,12 +266,8 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         return '所选本地智能体当前不可用，请在智能体管理中检查连接。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_selection_unavailable')
         return '当前入口不支持这次外部智能体选择。请在桌面端单独发送文本任务，任务内容已保留。';
-      if (refusalCode(error) === 'document_selection_stale')
-        return '文档已更新，请重新选择需要修改的内容。修改要求已保留。';
-      if (refusalCode(error) === 'document_collaboration_unavailable')
-        return '无法提交文档修改，请使用默认助手并确认文档工具可用。';
-      if (refusalCode(error) === 'document_selection_not_authorized')
-        return '这份文档已不可访问，请检查文件权限。修改要求已保留。';
+      const pluginError = pluginSubmissionError(refusalCode(error));
+      if (pluginError) return pluginError;
       if (refusalCode(error) === 'steer_not_supported')
         return '当前执行流程无法在运行中接收补充。请改为下一轮发送，输入内容已保留。';
       if (refusalCode(error) === 'session_command_argument_required')

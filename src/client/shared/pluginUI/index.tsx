@@ -100,6 +100,8 @@ export class UISurfaceRegistry extends Service {
         kind: 'list',
         scope: 'session-maybe'
       }).handle,
+      'files.section': this.core.declare({ name: 'files.section', kind: 'keyed', scope: 'root' })
+        .handle,
       'plugin.settings': this.core.declare({
         name: 'plugin.settings',
         kind: 'keyed',
@@ -151,7 +153,7 @@ export class UISurfaceRegistry extends Service {
   /** Prepare registry changes without exposing a partially applied plugin. */
   prepare(ctx: Context, source: SlotSource) {
     const state: Activation = { published: false, closed: false, entries: new Set() };
-    const context = ctx.intercept('slots', { ...source, [activation]: state });
+    const context = ctx.intercept('slots', Object.freeze({ ...source, [activation]: state }));
     const dispose = () => {
       if (state.closed) return;
       state.closed = true;
@@ -211,6 +213,14 @@ export class UISurfaceRegistry extends Service {
   }
   register(ctx: Context, entry: UIContribution) {
     if (isPermissionSlot(entry.slot)) throw new Error('Reserved permission slot');
+    const source = ctx[Context.intercept].slots as RegistrationScope | undefined;
+    if (
+      source?.installationId &&
+      (entry.pluginKey !== source.moduleId ||
+        entry.version !== source.version ||
+        (entry.installationId !== undefined && entry.installationId !== source.installationId))
+    )
+      throw new Error('UI contribution does not match its installation');
     if (
       entry.contractVersion !== 1 ||
       !entry.pluginKey ||
@@ -224,6 +234,7 @@ export class UISurfaceRegistry extends Service {
     const lifetime = new AbortController();
     const binding: Binding = {
       ...entry,
+      ...(source?.installationId ? { installationId: source.installationId } : {}),
       generation: ++this.generation,
       signal: lifetime.signal,
       View: lazy(async () => {

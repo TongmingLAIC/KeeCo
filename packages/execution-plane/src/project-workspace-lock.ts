@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
-import { ProjectError } from '@keeco/plugins/sessions';
+import { ProjectError } from '@keeco/session/portable';
 
 // A workspace keeps one session advisory lock while its file/authority ports
 // query the pool. Leave room for a credential transaction and its owner check.

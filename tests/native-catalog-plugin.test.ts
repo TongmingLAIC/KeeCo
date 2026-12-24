@@ -5,7 +5,7 @@ import { createNativeAgentCatalogPlugin } from '../packages/plugins/src/modules/
 import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/external-agents/library.js';
 import { CodexNativeLibrary } from '../packages/plugins/src/modules/external-agents/codex-library.js';
 import { NativeAgentCatalogLinks } from '../packages/plugins/src/modules/external-agents/catalog-links.js';
-import { openSqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
+import { openSqliteProjects } from '../packages/session/src/projects-sqlite.js';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
 import { migrateSqliteSessions, SessionItemProjection, SqlSessionSearch } from '@keeco/session';

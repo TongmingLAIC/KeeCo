@@ -1,3 +1,4 @@
+import { prepareCapabilities } from '../../scripts/plugin-capabilities.mjs';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { brandingAssetDefines } from './brandingAssets.ts';
@@ -5,6 +6,7 @@ import { brandingAssetDefines } from './brandingAssets.ts';
 // CI passes exclusions relative to the Vitest project root. Ordinary runs discover all tests.
 const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES ?? '[]');
 
+prepareCapabilities(path.resolve(import.meta.dirname, '../..'));
 const sharedRoot = path.resolve(import.meta.dirname, 'shared');
 const sharedAliases = [
   ['api/runtime', 'api/runtime/index.ts'],
@@ -24,6 +26,10 @@ export default defineConfig({
   define: brandingAssetDefines,
   resolve: {
     alias: [
+      {
+        find: '@keeco/capabilities',
+        replacement: path.resolve(import.meta.dirname, '.capabilities')
+      },
       {
         find: /^@keeco\/components\/(.+)$/,
         replacement: `${path.join(import.meta.dirname, 'components')}/$1`
@@ -68,6 +74,7 @@ export default defineConfig({
     include: [
       'apiProxyTarget.test.ts',
       '{app,admin,shared,components}/**/*.test.{ts,tsx}',
+      '../../packages/plugins/src/libraries/**/client/**/*.test.{ts,tsx}',
       ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
         ? ['../../packages/plugins/src/modules/**/client/**/*.test.{ts,tsx}']
         : [])

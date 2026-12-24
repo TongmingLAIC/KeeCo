@@ -27,7 +27,7 @@ import {
   sortUsageBreakdowns,
   usageTotalsToInsightSummary,
   useUsageInsightControls
-} from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
+} from '@keeco/plugins/libraries/console/client/pages/shared/UsageInsightHelpers';
 
 /** 团队用量洞察：子树汇总 + 趋势 + 团队/成员/智能体/模型分布。 */
 const TEAM_USAGE_INSIGHT_SECTIONS =

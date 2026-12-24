@@ -5,7 +5,7 @@ import {
   AgentDebugConversationContext,
   type SessionAgentDebugConversationProps
 } from '@keeco/shared/pluginUI/agentDebug';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import type { PluginProviderSelection } from '@keeco/shared/api/types/agentLifecycle';
 import {

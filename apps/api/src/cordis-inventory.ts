@@ -6,7 +6,6 @@ import {
 import type { StandardActor } from '@keeco/plugin-platform';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
 import { createCordisInventory } from '@keeco/plugins/composition/portable';
-import { platformCatalogBundles } from '@keeco/plugins/composition';
 import type { HostBundle } from './builtin-bundles.js';
 import type { BundleSession } from './bundle-session.js';
 import { bundledPluginMetadata, bundledProductKey } from './bundled-plugin-metadata.js';
@@ -41,10 +40,7 @@ export async function cordisInventory(options: {
   native?: readonly CordisPluginDocument[];
 }): Promise<CordisInventoryEntry[]> {
   const { runtime, actor } = options;
-  const inventory = createCordisInventory(
-    [...options.bundles, ...platformCatalogBundles],
-    presentation
-  );
+  const inventory = createCordisInventory(options.bundles, presentation);
   function generation(
     scope: string,
     gen: Generation,
@@ -91,7 +87,7 @@ export async function cordisInventory(options: {
     for (const { installation, revision } of visible) {
       if (
         installation.observedState === 'tombstoned' ||
-        session.options.hostBundle?.(revision.digest) ||
+        session.options.hostBundle?.(revision) ||
         !revision.components.some((part) => part.kind === 'bundle-host')
       )
         continue;

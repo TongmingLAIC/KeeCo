@@ -24,13 +24,24 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
-import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
+import { discoverContributions, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { MobileVoiceSettings } from './MobileVoiceSettings';
 import { MobileModelOverview } from './MobileModelOverview';
 import { MobileModelServices } from './MobileModelServices';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import './ModelSettingsPage.css';
+
+const redirects = uniqueEntries(
+  'settings.modelRedirects',
+  discoverContributions<{ tab: string; href: string }>(
+    'settings.modelRedirects',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/settings.modelRedirects.ts',
+      { eager: true, import: 'default' }
+    )
+  ).map(({ tab, href }) => [tab, href] as const)
+);
 
 export default function ModelSettingsPage() {
   useInterfaceLanguage();
@@ -140,10 +151,10 @@ export default function ModelSettingsPage() {
     },
     compact && !services
   );
-  if ((active === 'history' || requested === 'routing') && !historyAvailable)
+  const redirect = requested && redirects.get(requested);
+  if ((active === 'history' || redirect) && !historyAvailable)
     return <Navigate replace to="/settings/models" state={location.state} />;
-  if (requested === 'routing')
-    return <Navigate replace state={location.state} to={modelRoutingManagement.href} />;
+  if (redirect) return <Navigate replace state={location.state} to={redirect} />;
   if (services)
     return (
       <ConfigProvider

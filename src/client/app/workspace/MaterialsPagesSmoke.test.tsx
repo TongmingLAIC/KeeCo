@@ -20,7 +20,8 @@ import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { MaterialsLibrary } from './MaterialsLibrary';
 import { describeSessionResource } from '../session/sessionApi';
 import { resultPage } from './SessionDeliveries';
-import { FilesScopeResources } from './WorkspaceAppPanels';
+import { PersonalFilesBrowser } from './PersonalFilesBrowser';
+import FilesPage from '../pages/FilesPage';
 
 vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
   useKnowledgeBases: vi.fn(() => ({
@@ -43,6 +44,7 @@ vi.mock('@keeco/shared/api', async (load) => ({
   apiQuery: vi.fn(async () => ({ data: [], ancestors: [], hasMore: false, directoriesReady: true }))
 }));
 vi.mock('@keeco/shared/api/client', () => ({
+  apiCommand: vi.fn(),
   apiGet: vi.fn(async () => ({
     links: [
       {
@@ -237,8 +239,41 @@ it('defers to the service outage notice and recovers without showing an empty li
   }
 });
 
+it('opens a contributed preview only for listed personal entries and closes it on revoked access', async () => {
+  vi.spyOn(selfKnowledgeApi, 'list').mockResolvedValue([]);
+  vi.spyOn(scopedMemoryApi, 'scopes')
+    .mockResolvedValueOnce([
+      { kind: 'personal', id: 'u1', label: '个人记忆', writable: true },
+      { kind: 'team', id: 't1', label: '团队记忆', writable: false }
+    ])
+    .mockRejectedValue(new ApiError(403, 'revoked'));
+  const read = vi.spyOn(scopedMemoryApi, 'read').mockResolvedValue({
+    memory: { text: '' },
+    enabled: true,
+    private: true,
+    revision: 1,
+    updatedAt: null
+  });
+  const client = library('mine');
+  const row = await screen.findByRole('button', { name: '个人记忆' });
+  expect(screen.queryByText('团队记忆')).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(row);
+  await screen.findByRole('link', { name: '查看记忆' });
+  expect(read).toHaveBeenCalledWith(
+    { kind: 'personal', id: 'u1' },
+    { signal: expect.any(AbortSignal) }
+  );
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['material-scopes'] });
+  });
+  await screen.findByText(/记忆.*暂无查看权限/);
+  expect(screen.queryByRole('link', { name: '查看记忆' })).toBeNull();
+  expect(screen.queryByText('个人记忆')).toBeNull();
+});
+
 it('shared knowledge listing renders the section heading and columns', async () => {
-  withClient(<FilesScopeResources section="tenant" expanded />);
+  withClient(<FilesPage />, '/files?section=tenant');
   expect(screen.queryByRole('heading', { name: '与我共享' })).toBeNull();
   await waitFor(() =>
     expect(screen.getAllByRole('button', { name: '团队手册' }).length).toBeGreaterThan(0)
@@ -251,7 +286,7 @@ it('shared knowledge listing renders the section heading and columns', async () 
 });
 
 it('work results listing renders heading, columns and the linked artifact row', async () => {
-  withClient(<FilesScopeResources section="self" expanded />);
+  withClient(<PersonalFilesBrowser />);
   expect(screen.queryByRole('heading', { name: '最近生成' })).toBeNull();
   await waitFor(() =>
     expect(screen.getAllByRole('button', { name: '季度成果报告.md' }).length).toBeGreaterThan(0)

@@ -1,3 +1,4 @@
+import type { OfficeHost as DocumentRuntimeHost } from '../../libraries/documents/runtime.js';
 /**
  * Office Cordis ownership — moved from `@keeco/office`'s plugin entry into the
  * office builtin module. The format engines, the `OfficeService` and the
@@ -45,55 +46,24 @@ function mentionsExclusion(text: unknown) {
   );
 }
 
-function scopeReview(operation: string, body: string, receipt: Record<string, unknown>) {
-  if (!['create', 'startgeneration', 'transact'].includes(operation)) return;
-  const metadata = record(receipt.metadata);
-  const generation = record(metadata?.generation);
-  const word = receipt.format === 'docx';
-  if (word) {
-    const request = record(JSON.parse(body));
-    if (operation === 'transact') {
-      if (!Array.isArray(request?.commands)) return;
-      const flagged = request.commands.some((cmd) => {
-        const entry = record(cmd);
-        return entry?.type === 'insertParagraph' && mentionsExclusion(entry.text);
-      });
-      if (!flagged) return;
-      return {
-        check:
-          '复核刚追加的段落。用户要的是回答某个问题时，来源里与该问题无关的事项不算遗漏。若误加了另一个事项，撤回自己误加的段落，不改已有正文。保留用户明确要求的内容。'
-      };
-    }
-    if (!request?.plan || request.template) return;
-  }
-  const outline = operation === 'startgeneration' && generation?.designMode === 'newTheme';
-  const items = word ? metadata?.blocks : outline ? generation?.pages : undefined;
-  if (!Array.isArray(items)) return;
-  const locations: string[] = [];
-  for (const [index, item] of items.entries()) {
+function slideScopeReview(operation: string, receipt: Record<string, unknown>) {
+  if (operation !== 'startgeneration') return;
+  const generation = record(record(receipt.metadata)?.generation);
+  if (generation?.designMode !== 'newTheme' || !Array.isArray(generation.pages)) return;
+  const pageNumbers: string[] = [];
+  for (const [index, item] of generation.pages.entries()) {
     const entry = record(item);
-    if (!entry || (word && entry.type !== 'paragraph')) continue;
-    const text = word ? entry.text : `${entry.title} ${entry.purpose}`;
-    if (mentionsExclusion(text)) {
-      locations.push(word ? String(entry.blockId) : String(index + 1));
-      if (locations.length === 4) break;
+    if (entry && mentionsExclusion(`${entry.title} ${entry.purpose}`)) {
+      pageNumbers.push(String(index + 1));
+      if (pageNumbers.length === 4) break;
     }
   }
-  if (!locations.length) {
-    if (!word) return;
+  if (pageNumbers.length)
     return {
+      pageNumbers,
       check:
-        '已写入正文。请按用户的问题核对成稿。材料明确说与议题无关的内容，省略是正确的，不要以补漏为由追加。用户明确要求完整收录的除外。分清原有规则与分析假设，别把测算情景写成额外的硬性条件。'
+        '草稿中有内容自称与议题无关。交付前对照用户原问题复核。如果是另一个事项且用户没要求收录，请移去该事项的标题、正文和附表。保留必要的范围说明、反证、引文和用户指定的内容。请在生成页面前用 updateoutline 修订本次大纲。'
     };
-  }
-  return {
-    [word ? 'blockIds' : 'pageNumbers']: locations,
-    check:
-      '草稿中有内容自称与议题无关。交付前对照用户原问题复核。如果是另一个事项且用户没要求收录，请移去该事项的标题、正文和附表。保留必要的范围说明、反证、引文和用户指定的内容。' +
-      (word
-        ? '单一决策简报可用 compose 在本稿以 plan.replaceExisting=true 写回精简稿，保留建议、关键差异和判断条件。'
-        : '请在生成页面前用 updateoutline 修订本次大纲。')
-  };
 }
 
 export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute'> {
@@ -120,12 +90,6 @@ function extractionFormat(name: string): OfficeFormat {
   return extension as OfficeFormat;
 }
 
-declare module '@keeco/cordis' {
-  interface Context {
-    office: OfficeHost;
-  }
-}
-
 /**
  * Trusted Cordis owner for the Office product service. Document and attachment
  * authorities are borrowed; the bounded compute host and admitted calls belong
@@ -140,11 +104,11 @@ export const officeProjection = {
 /** Shown in plugin management only where the host actually wraps this plugin. */
 export const officeManagement = {
   name: '办公',
-  consequence: '停用后模板分区和办公能力不可用。已有文档和模板仍保留。',
-  href: '/market/templates'
+  consequence: '停用后，智能体无法创建或编辑 Office 文档。已有文档和模板仍保留。',
+  href: '/market/plugins?plugin=%40keeco%2Fplugins%2Fdocuments'
 } as const;
 
-export class OfficeHost extends Service {
+export class OfficeHost extends Service implements DocumentRuntimeHost {
   private readonly compute: ReturnType<OfficePluginOptions['computeFactory']>;
   private readonly service: OfficeService;
   private readonly inFlight = new Set<Promise<unknown>>();
@@ -208,13 +172,19 @@ export class OfficeHost extends Service {
       const receipt = record(result);
       if (!receipt) return result;
       // The model may see only the beginning and end of a large native receipt.
-      const review = !context.reviews?.length && scopeReview(operation, body, receipt);
+      const review = !context.reviews?.length && slideScopeReview(operation, receipt);
       const draft = review ? { draftReview: review, ...receipt } : receipt;
       let guide: string | undefined;
       if (operation === 'create') {
         if (receipt.format === 'pptx')
           guide = record(receipt.template)?.kind === 'template' ? 'template-pptx' : 'report-pptx';
-        else if (receipt.format === 'docx') guide = 'word-report';
+        // A blank Word draft may inherit an article template's styles without its content.
+        else if (
+          receipt.format === 'docx' &&
+          record(receipt.template)?.kind === 'template' &&
+          record(JSON.parse(body))?.template
+        )
+          guide = 'word-report';
         else if (receipt.format === 'xlsx') guide = 'excel-table';
       } else if (operation === 'generatepage') {
         const generation = record(record(receipt.metadata)?.generation);

@@ -1,9 +1,7 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
-import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
-import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import '../../app/plugins/permissionSlots';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
-setPermissionSlotViews(registerPermissionViews);
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FolderOpen, Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -1543,7 +1541,6 @@ describe('AgentInputComposer', () => {
           onOpen: vi.fn(),
           palette: {
             plugins: [{ id: 'plugin', name: 'docs', description: 'plugin', onSelect: select }],
-            operations: [],
             loading: false,
             onBrowse: vi.fn(),
             onRetry: vi.fn()
@@ -2145,6 +2142,32 @@ describe('AgentInputComposer', () => {
     expect(screen.getByRole('dialog', { name: 'image.png' })).toBeTruthy();
     fireEvent.click(within(attachments).getByRole('button', { name: '移除附件 image.png' }));
     expect(onAttachmentRemove).toHaveBeenCalledWith('image-1');
+  });
+
+  it('keeps file access while submission is pending', () => {
+    const onAttachmentRemove = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="read"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          submitPending
+          onAttachmentRemove={onAttachmentRemove}
+          attachments={[
+            {
+              localId: 'one',
+              name: 'note.txt',
+              mediaType: 'text/plain',
+              sizeBytes: 4,
+              state: 'ready'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '移除附件 note.txt' }));
+    expect(onAttachmentRemove).not.toHaveBeenCalled();
   });
 
   it('summarizes image sizes separately from other composer references', () => {
@@ -2781,9 +2804,15 @@ describe('AgentInputComposer capabilities', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  function SkillKindHarness({ standalone = true }: { standalone?: boolean }) {
+  function SkillKindHarness({
+    standalone = true,
+    restored = false
+  }: {
+    standalone?: boolean;
+    restored?: boolean;
+  }) {
     const [value, setValue] = useState('');
-    const [selected, setSelected] = useState<string[]>([]);
+    const [selected, setSelected] = useState<string[]>(restored ? ['plugin-doc'] : []);
     return (
       <AgentInputComposer
         value={value}
@@ -2797,6 +2826,7 @@ describe('AgentInputComposer capabilities', () => {
             description: '',
             icon: Sparkles,
             emptyText: '还没有可用的技能，可先在技能目录安装',
+            limit: 1,
             onToggle: (item, next) =>
               setSelected((prior) =>
                 next ? [...prior, item.id] : prior.filter((id) => id !== item.id)
@@ -2825,26 +2855,21 @@ describe('AgentInputComposer capabilities', () => {
     );
   }
 
-  it('keeps a plugin skill out of the dollar picker while it stays available for the turn', () => {
+  it('offers only standalone skills in Add, slash and dollar pickers', () => {
     render(<SkillKindHarness />);
-    let input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    const input = screen.getByRole('textbox', { name: '消息输入' });
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const add = screen.getByRole('listbox', { name: '添加内容' });
-    expect(within(add).getByRole('option', { name: /Word文档/ })).toBeTruthy();
-    fireEvent.click(within(add).getByRole('option', { name: /Word文档/ }));
-    expect(input.value).toBe('/Word文档 ');
-    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
-
-    cleanup();
-    render(<SkillKindHarness />);
-    input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '$' } });
-    const picker = screen.getByRole('listbox', { name: '选择技能' });
-    expect(
-      within(picker)
-        .getAllByRole('option')
-        .map((option) => option.querySelector('b')?.textContent)
-    ).toEqual(['周报助手']);
+    expect(within(add).getByRole('option', { name: '周报助手' })).toBeTruthy();
+    expect(within(add).queryByRole('option', { name: /Word文档/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    for (const prefix of ['/', '$']) {
+      fireEvent.change(input, { target: { value: prefix } });
+      expect(screen.getByRole('option', { name: '周报助手' })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: /Word文档/ })).toBeNull();
+      fireEvent.change(input, { target: { value: prefix + 'Word' } });
+      expect(screen.queryByRole('region', { name: '技能' })).toBeNull();
+    }
   });
 
   it('does not offer plugin skills from a dollar sign even when they are the only installed skills', () => {
@@ -2858,11 +2883,20 @@ describe('AgentInputComposer capabilities', () => {
     expect(within(picker).queryByText('还没有可用的技能，可先在技能目录安装')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    expect(
-      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('option', {
-        name: /Word文档/
-      })
-    ).toBeTruthy();
+    const add = screen.getByRole('listbox', { name: '添加内容' });
+    expect(within(add).queryByRole('region', { name: '技能' })).toBeNull();
+  });
+
+  it('counts a restored plugin skill until its inline tag is removed', () => {
+    render(<SkillKindHarness restored />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    expect(input.value).toBe('/Word文档 ');
+    fireEvent.change(input, { target: { value: input.value + '$' } });
+    const standalone = () => screen.getByRole('option', { name: '周报助手' }) as HTMLButtonElement;
+    expect(standalone().disabled).toBe(true);
+    expect(screen.queryByRole('option', { name: /Word文档/ })).toBeNull();
+    fireEvent.change(input, { target: { value: '$' } });
+    expect(standalone().disabled).toBe(false);
   });
 
   it('keeps the draft unchanged until an asynchronous skill choice is accepted', () => {

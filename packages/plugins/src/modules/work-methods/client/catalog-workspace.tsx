@@ -2,7 +2,7 @@ import { lazy, type ComponentProps } from 'react';
 import { BookOpenCheck } from 'lucide-react';
 import { Navigate, useHref, useLinkClickHandler, useSearchParams } from 'react-router-dom';
 import type { InstalledSkillEntry } from '@keeco/contracts';
-import type { CatalogWorkspace } from '@keeco/plugins/catalog/client';
+import type { CatalogWorkspace } from '@keeco/shared/pluginUI/catalogWorkspaces';
 import { Button, ContentState } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useInstalledSkillCatalog } from '@keeco/shared/api/installedSkillCatalog';
@@ -22,14 +22,12 @@ const Team = lazy(() =>
 );
 
 function available(entries: InstalledSkillEntry[], installationId?: string) {
-  return entries.flatMap(({ source, origin, state, invocation, versions }) =>
+  return entries.flatMap(({ source, origin, state, versions }) =>
     origin === 'builtin' &&
     source.kind === 'standard' &&
     source.packageKey === pluginKey &&
     (!installationId || source.installationId === installationId) &&
     (state === 'active' || state === 'partially_active') &&
-    invocation?.user === true &&
-    invocation.model === false &&
     !!versions[0]?.selections.length
       ? [source.slug]
       : []

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { WorkspaceSearchResult } from '@keeco/contracts/workspace-search';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
+import { composeContributionHooks, discoverContributions } from '@keeco/shared/pluginUI/discovery';
+import type { CapabilitySearchProvider } from '@keeco/shared/pluginUI/workspaceSearch';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useSelfMaasModels, useSelfMaasProviders } from '@keeco/shared/hooks';
@@ -11,20 +12,35 @@ import { usePluginCatalog } from '../pages/usePluginCatalog';
 
 export type CapabilityResult = WorkspaceSearchResult & { icon?: ReactNode };
 
+const useSearchProviders = composeContributionHooks(
+  discoverContributions<CapabilitySearchProvider>(
+    'workspace.search',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/workspace.search.ts',
+      { eager: true, import: 'default' }
+    )
+  )
+);
+
 export function useNativeCapabilityResults(active: boolean, query: string) {
   const { user } = useAuth();
   const language = useInterfaceLanguage();
   const enabled = active && !!authSubjectId(user);
-  const includeAgents = enabled && !user?.unavailableFeatures?.includes('agentCatalog');
   const catalog = usePluginCatalog(null, false, enabled);
   const options = { enabled, retry: false, staleTime: 0 } as const;
-  const agents = useAgentCatalog(undefined, { ...options, enabled: includeAgents });
+  const term = query.trim().toLocaleLowerCase();
+  const extensions = useSearchProviders({
+    enabled,
+    term,
+    unavailable: user?.unavailableFeatures ?? []
+  });
   const models = useSelfMaasModels(options);
   const providers = useSelfMaasProviders(options);
-  const sources = enabled ? [catalog, models, providers, ...(includeAgents ? [agents] : [])] : [];
+  const sources = enabled
+    ? [catalog, models, providers, ...extensions.flatMap(({ source }) => (source ? [source] : []))]
+    : [];
   const failed = sources.filter((source) => source.isError);
   const items: CapabilityResult[] = [];
-  const term = query.trim().toLocaleLowerCase();
   function add(
     kind: string,
     id: string,
@@ -55,19 +71,20 @@ export function useNativeCapabilityResults(active: boolean, query: string) {
       updatedAt: ''
     });
   }
-  if (includeAgents && agents.isSuccess && agents.isFetchedAfterMount) {
-    for (const agent of agents.data)
-      add(
-        'agent',
-        agent.id,
-        agent.name,
-        copy('智能体'),
-        agent.description,
-        '/market/agents?' + new URLSearchParams({ agent: agent.id }),
-        [agent.subtitle, ...(agent.tags ?? [])].join(' ').toLocaleLowerCase().includes(term),
-        agent.avatarUrl
-      );
-  }
+  if (enabled)
+    for (const { items: results } of extensions)
+      for (const item of results) {
+        add(
+          item.kind,
+          item.id,
+          item.title,
+          item.location,
+          item.excerpt,
+          item.href,
+          item.otherMatch,
+          item.icon
+        );
+      }
   if (enabled && catalog.isSuccess) {
     const { packages, installations } = catalog.data;
     for (const category of ['skills', 'mcp'] as const) {

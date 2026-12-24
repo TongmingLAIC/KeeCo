@@ -8,16 +8,16 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
 import type { Pool, PoolClient } from 'pg';
 import type { MemoryScopeRef } from '@keeco/contracts';
+import { memoryWriteToolSchema } from '@keeco/plugins/composition/libraries/memory-write';
 import {
   CallGate,
   CoreMemory,
   CoreMemoryError,
-  memoryWriteToolSchema,
   openLinkeeMem,
   type CoreMemoryPort,
   type MemoryScopeAccess,
   type ResourceMemoryRequest
-} from '@keeco/plugins/memory';
+} from '@keeco/memory';
 import {
   SqlMemoryScopeAuthority,
   type MemoryIdentityPort,
@@ -196,7 +196,14 @@ class WebMemoryPolicy implements MemoryAuthorityPolicy {
       if (ref) {
         const dispatch = await runs.readNativeToolDispatchIn(tx, ref);
         const declared = memoryWriteToolSchema.safeParse(dispatch?.arguments);
-        const actual = memoryWriteToolSchema.parse(target.input);
+        // Optimistic locks come from the host snapshot, never from declared model arguments.
+        const {
+          expectedRevision: _revision,
+          expectedRecordId: _record,
+          expectedScopeId: _scope,
+          ...args
+        } = target.input;
+        const actual = memoryWriteToolSchema.parse(args);
         if (
           dispatch?.capabilityId !== 'memory.write' ||
           !declared.success ||
@@ -254,7 +261,7 @@ class WebMemoryPolicy implements MemoryAuthorityPolicy {
     request.signal?.throwIfAborted();
     const run = request.runId ? await runRow(on, request.runId, hold) : null;
     const actor = await this.actorFor(on, request, run, hold);
-    const scopes = core ? await core.scopes(actor) : [];
+    const scopes = core ? await core.scopeAccess(actor) : [];
     let privateTask = false;
     let teamAudience = true;
     let projectId: string | null = null;

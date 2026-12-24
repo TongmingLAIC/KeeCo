@@ -1,5 +1,25 @@
 import type { Principal } from '@keeco/contracts';
-import type { ProviderAppOwner } from './connection-core-store.js';
+import type { ProviderAppOwner, ProviderAppRecord } from './connection-core-store.js';
+import type { ProviderDefinition } from './registry.js';
+
+/** A previous installation's stored callback is not authority for the current host. */
+export function trustedProductApp(
+  provider: ProviderDefinition,
+  record: ProviderAppRecord
+): ProviderAppRecord | null {
+  const app = provider.productApp;
+  if (
+    !app ||
+    record.appType !== 'product' ||
+    record.providerId !== provider.id ||
+    record.status !== 'active' ||
+    record.tenantId !== null ||
+    record.clientId !== app.clientId ||
+    record.clientType !== app.clientType
+  )
+    return null;
+  return { ...record, redirectUris: app.redirectUris ?? [] };
+}
 
 /**
  * 个人提供方应用的所有者锚点（2026-10-30 个人提供方应用所有者模型）。

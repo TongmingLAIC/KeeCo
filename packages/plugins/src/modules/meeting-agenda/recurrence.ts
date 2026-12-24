@@ -10,37 +10,8 @@ import {
 import type { AgendaEventMutation } from './mutations.js';
 import { agendaWriteConflict, type AgendaStore, type AgendaSeriesWrite } from './store.js';
 
-type Template = Pick<
-  AgendaEvent,
-  'title' | 'location' | 'description' | 'participants' | 'reminderMinutesBefore'
-> & { startsAt: string; endsAt: string; timeZone: string };
-
-interface Segment {
-  id: string;
-  template: Template;
-  rule: AgendaRepeatRule | null;
-  /** The cut excludes the original slot, even if that occurrence was moved. */
-  before?: string;
-  monthDay: number;
-}
-
-interface Series {
-  segments: Segment[];
-  revisionAt: string;
-  materialized?: number;
-  lastMutation?: { commandKey: string; digest: string; eventId: string };
-}
-
-export interface AgendaRow extends AgendaEvent {
-  series?: Series;
-  seriesSlot?: {
-    segmentId: string;
-    overrides?: Omit<AgendaEventChanges, 'repeat'>;
-    cancelled?: boolean;
-    detached?: boolean;
-  };
-}
-
+import type { Template, Segment, Series, AgendaRow } from '../../libraries/calendar/store.js';
+export type { AgendaRow } from '../../libraries/calendar/store.js';
 export type AgendaDateRange = { from: string; until: string };
 const dayMs = 86_400_000;
 const dayNumber = (date: string) => Date.parse(date + 'T00:00:00Z') / dayMs;

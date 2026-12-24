@@ -39,7 +39,6 @@ function mount(initial: string[]) {
       />
     </QueryClientProvider>
   );
-
   return saveSources;
 }
 it('removes obsolete choices before saving and requires one valid source', () => {

@@ -231,7 +231,6 @@ export function ModelSetupWizard({
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
-  const discoveryMessage = interfaceCopy(discoveryNotice, { count: refreshedCount });
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -334,9 +333,7 @@ export function ModelSetupWizard({
         if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
         setDiscoveryNotice(
-          cause instanceof ApiError && cause.message.trim()
-            ? cause.message
-            : '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
+          '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
         );
       }
     } finally {
@@ -398,11 +395,7 @@ export function ModelSetupWizard({
       if (mounted.current) {
         if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
-        setDiscoveryNotice(
-          cause instanceof ApiError && cause.message.trim()
-            ? cause.message
-            : '模型列表刷新失败，请检查地址、密钥与接口格式后重试。'
-        );
+        setDiscoveryNotice('模型列表刷新失败，请检查地址、密钥与接口格式后重试。');
       }
     } finally {
       saving.current = false;
@@ -576,7 +569,7 @@ export function ModelSetupWizard({
   };
   const saveButton = (
     <PrimaryActionButton
-      presentation={welcome ? 'onboarding' : undefined}
+      className={welcome ? 'personal-welcome-primary' : undefined}
       mobileAction={mobile && embedded ? 'primary' : undefined}
       size="large"
       form={mobilePage ? formId : undefined}
@@ -968,14 +961,14 @@ export function ModelSetupWizard({
                   </Button>
                 </div>
               </div>
-              {discoveryMessage && (
+              {discoveryNotice && (
                 <StatusNotice
                   as="p"
                   tone={discoveryFailed ? 'error' : 'info'}
                   className="provider-model-list-notice"
                   role={discoveryFailed ? 'alert' : 'status'}
                 >
-                  {discoveryMessage}
+                  {interfaceCopy(discoveryNotice, { count: refreshedCount })}
                 </StatusNotice>
               )}
               <ul className="provider-model-list">
@@ -1141,7 +1134,7 @@ export function ModelSetupWizard({
                       className="model-setup-discovery-notice"
                       role={discoveryFailed ? 'alert' : 'status'}
                     >
-                      {discoveryMessage}
+                      {interfaceCopy(discoveryNotice)}
                     </StatusNotice>
                   )}
                 </>
@@ -1187,7 +1180,6 @@ export function ModelSetupWizard({
                 </Form.Item>
                 <Button
                   htmlType="button"
-                  presentation={welcome ? 'onboarding-soft' : undefined}
                   color="default"
                   variant="outlined"
                   size="large"

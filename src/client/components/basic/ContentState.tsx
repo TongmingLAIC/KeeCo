@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { StateIcon } from './StatusNotice';
-import { useContentLoading } from './ContentLoadingBoundary';
+import { loadingMarkSize } from './LoadingLogo';
+import { useContentLoading, useLoadingIndicator } from './ContentLoadingBoundary';
 import './ContentState.css';
 
 /** A shared, unboxed state for content that is loading, unavailable, or empty. */
@@ -9,7 +10,7 @@ export function ContentState({
   description,
   actions,
   busy = false,
-  loadingSize = 32,
+  loadingSize,
   showBusyTitle = false,
   tone = 'neutral',
   layout = 'section',
@@ -30,6 +31,8 @@ export function ContentState({
 }) {
   useContentLoading(busy);
   const markOnly = busy && !showBusyTitle && !description && !actions && typeof title === 'string';
+  const showIndicator = useLoadingIndicator(markOnly);
+  if (markOnly && !showIndicator) return null;
   return (
     <section
       aria-label={markOnly ? title : undefined}
@@ -41,7 +44,7 @@ export function ContentState({
     >
       <div className="content-state-symbol" aria-hidden>
         {busy ? (
-          <StateIcon tone="loading" size={loadingSize} />
+          <StateIcon tone="loading" size={loadingSize ?? loadingMarkSize[layout]} />
         ) : (
           (icon ?? <StateIcon tone={tone} size={32} />)
         )}

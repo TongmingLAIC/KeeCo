@@ -4,8 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { applyCoreMemorySchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { CallGate } from '../packages/plugins/src/modules/memory/engine/src/admission.js';
-import { localCoreMemory } from '../packages/plugins/src/modules/memory/engine/src/core-memory-local.js';
+import { CallGate } from '../packages/memory/src/admission.js';
+import { localCoreMemory } from '../packages/memory/src/core-memory-local.js';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 

@@ -1,7 +1,6 @@
 import { fetchSpeechModels, speechModelSelections } from './api/asrStream';
 import { useSpeechServices } from '@keeco/shared/pluginUI/speech';
 import { useSlotSignal } from '@keeco/client-ui';
-import { useMeetingUIBinding } from '../../meeting/client/runtime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,17 +10,23 @@ import {
   streamingSpeechCaptureUnsupportedMessage
 } from './streamingSpeechCapture';
 
+export interface SpeechCaptureBinding {
+  assertActive(): void;
+  acquire(shutdown: () => Promise<void>): () => void;
+}
+
 type SpeechInputStatus = 'unsupported' | 'idle' | 'listening' | 'transcribing' | 'error';
 
 /** Short-form voice input backed by the same PCM WebSocket capture as meetings. */
 export function useStreamingSpeechInput({
+  binding,
   onTranscriptChange
 }: {
+  binding: SpeechCaptureBinding | undefined;
   onTranscriptChange: (committed: string, interim: string) => void;
 }) {
   useInterfaceLanguage();
   const speech = useSpeechServices();
-  const binding = useMeetingUIBinding();
   const signal = useSlotSignal();
   const modelKey = useSpeechModelPreferenceKey();
   const supported = useMemo(streamingSpeechCaptureSupported, []);
@@ -98,8 +103,8 @@ export function useStreamingSpeechInput({
   }, [emitTranscript]);
 
   const startListening = useCallback(async () => {
-    if (signal?.aborted) return;
-    binding?.assertActive();
+    if (!binding || signal?.aborted) return;
+    binding.assertActive();
     if (!supported || !speech) {
       setError(streamingSpeechCaptureUnsupportedMessage());
       setStatus('error');

@@ -10,7 +10,7 @@ import {
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { OfficePdfReadingBar } from './OfficePdfReadingBar';
-import { EditorDraftScope } from './editorDraftStorage';
+import { EditorDraftScope } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
 vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {

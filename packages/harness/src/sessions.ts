@@ -142,8 +142,25 @@ export function cancelledStreamedReadReceipt(): DispatchReceipt {
   };
 }
 
+export function cancelledFinishReceipt(): DispatchReceipt {
+  const reason =
+    'This finish was voided during verification. Check the current task and authorization before finishing. Do not repeat committed actions.';
+  return {
+    outcome: 'cancelled',
+    toolResultVersion: 'native-tool-result-v1',
+    reason,
+    result: {
+      isError: true,
+      error: { message: reason, info: { name: 'ToolInputChanged', code: 'TOOL_INPUT_CHANGED' } },
+      content: [{ type: 'text', text: reason }]
+    }
+  };
+}
+
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** A finish can await an independent review while new inputs arrive. */
+  readonly finishProposalSeq?: number;
   /** Host-owned replay contract: submission uses the original run/call command key. */
   readonly childWait?: 'session-plan-v1';
   /** Trusted parent of an owner-attested, provisional side-effect-free read. */
@@ -165,7 +182,10 @@ export interface ToolDispatchIntent {
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   readonly activity?: SessionActivityAction;
   readonly schemaDigest: string;
+  /** The exact call that was authorized, confirmed and run. */
   readonly arguments: Record<string, unknown>;
+  /** What the model sent, when the application prepared different arguments from it. */
+  readonly requestedArguments?: Record<string, unknown>;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
 }
 
@@ -620,6 +640,8 @@ export interface RunLedgerPort {
     readonly callId: string;
     readonly attemptId: string;
     readonly providerOrTool: string;
+    /** A later persisted steer invalidates an unstarted proposal under the run lock. */
+    readonly toolProposalSeq?: number;
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
     /** Never reserve or reclaim an attempt; only an existing receipt may be read. */
@@ -641,6 +663,18 @@ export interface RunLedgerPort {
     record: CallCorrelationRecord & { readonly writerFence: string },
     receipt: DispatchReceipt
   ): Promise<void>;
+  /** Atomically discard a provisional result if a steer followed its parent model input.
+   * Without this operation reads must wait for the ordinary, non-streaming scheduler. */
+  recordStreamedReadReceipt?(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt,
+    boundarySeq: number
+  ): Promise<DispatchReceipt>;
+  /** Publish a finish only if its proposal still covers every steer under the run lock. */
+  recordFinishReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt
+  ): Promise<DispatchReceipt>;
   /** Read intents/receipts (with payload) for recovery.
    * Omitted callIds reads the Run; an explicit list bounds evidence reads. */
   loadCorrelations(

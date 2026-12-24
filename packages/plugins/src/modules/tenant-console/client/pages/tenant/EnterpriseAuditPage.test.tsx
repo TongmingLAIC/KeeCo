@@ -70,6 +70,54 @@ it('names management sessions and shows unknown action codes only once', async (
   expect(screen.getAllByText('future.event')).toHaveLength(1);
 });
 
+it.each([
+  ['account.management_session.revoke', '退出管理控制台'],
+  ['host.management_session.issue', '签发管理会话'],
+  ['host.management_session.revoke', '撤销管理会话'],
+  ['gateway.tenant_api_key.copy', '复制 API Key'],
+  ['gateway.personal_api_key.copy', '复制个人 API Key'],
+  ['gateway.tenant_api_key.rotation_link_rejected', 'API Key 轮换关联被拒绝'],
+  ['identity.tenant_role.define', '更新企业角色'],
+  ['identity.tenant_role.assign', '分配企业角色'],
+  ['identity.channel_binding.bind', '绑定外部渠道账号'],
+  ['identity.channel_binding.fail', '外部渠道绑定失败'],
+  ['team_space.create', '创建团队空间'],
+  ['team_space.invite', '邀请团队成员'],
+  ['team_space.invitation.revoke', '撤销团队邀请'],
+  ['team_space.join', '加入团队空间'],
+  ['team_space.member.role', '修改团队成员角色'],
+  ['team_space.member.remove', '移出团队空间成员'],
+  ['creator_review.submit', '提交创作审核'],
+  ['creator_review.approve', '通过创作审核'],
+  ['creator_review.return', '退回创作审核'],
+  ['creator_review.publish', '发布创作审核'],
+  ['creator_review.approve-code', '批准代码创作审核'],
+  ['creator_review.withdraw', '撤回创作审核'],
+  ['account.personal_space.create', '创建个人空间'],
+  ['account.context.leave', '退出企业'],
+  ['account.closure.leave', '注销账号并退出企业'],
+  ['host.owner.initialize', '初始化本机所有者'],
+  ['peer.session.request', '对端会话请求']
+])('names the %s audit action in Chinese instead of its raw code', async (action, title) => {
+  vi.mocked(auditApi.tenant).mockResolvedValue({
+    data: [{ ...record, action, resourceType: 'tenant' }],
+    hasMore: false
+  });
+  renderAudit('/tenant/audit?tid=tenant-a');
+  expect(await screen.findByRole('button', { name: title })).toBeTruthy();
+});
+
+it('names the audit resource type instead of printing its raw code', async () => {
+  vi.mocked(auditApi.tenant).mockResolvedValue({
+    data: [{ ...record, action: 'model.routing.update', resourceType: 'model' }],
+    hasMore: false
+  });
+  renderAudit('/tenant/audit?tid=tenant-a');
+  expect(await screen.findByRole('button', { name: '修改模型路由' })).toBeTruthy();
+  expect(screen.getByText('模型')).toBeTruthy();
+  expect(screen.queryByText('关联对象')).toBeNull();
+});
+
 it('reads one enterprise action exactly and restores that filter after the record', async () => {
   const tenant = vi.mocked(auditApi.tenant);
   tenant.mockImplementation(async (params) =>

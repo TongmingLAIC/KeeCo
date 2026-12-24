@@ -10,6 +10,7 @@ export type FileEntry = {
   artifactId?: string;
   localFile?: true;
   localOnly?: true;
+  localDigest?: string;
   name: string;
   kind: 'folder' | 'document' | 'attachment';
   mediaType: string;

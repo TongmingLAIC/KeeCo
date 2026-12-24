@@ -12,11 +12,11 @@ vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
 
 const document: KnowledgeDocument = {
   id: 'doc-1',
-  tenantId: 'tenant',
   knowledgeBaseId: 'kb-1',
   name: '产品手册',
   mimeType: 'text/markdown',
   sizeBytes: 1024,
+  tenantId: 'tenant',
   checksum: 'sha256:0',
   uploaderUserId: 'u1',
   status: 'indexed',
@@ -47,7 +47,7 @@ it('shows when the document was last updated, matching the document list', () =>
 it('dates when the document was created, not only when it last changed', () => {
   render(
     <KnowledgeChunksDrawer
-      scope="personal"
+      scope="self"
       knowledgeBaseId="kb-1"
       document={document}
       canManage={false}
@@ -63,7 +63,7 @@ it('dates when the document was created, not only when it last changed', () => {
 it('shows why a failed document failed, matching the document list', () => {
   render(
     <KnowledgeChunksDrawer
-      scope="personal"
+      scope="self"
       knowledgeBaseId="kb-1"
       document={{ ...document, status: 'failed', error: '解析超时' }}
       canManage={false}
@@ -78,7 +78,7 @@ it('shows why a failed document failed, matching the document list', () => {
 it('shows the document size, matching the document list', () => {
   render(
     <KnowledgeChunksDrawer
-      scope="personal"
+      scope="self"
       knowledgeBaseId="kb-1"
       document={document}
       canManage={false}

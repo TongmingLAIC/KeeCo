@@ -1,7 +1,5 @@
-# knowledge 浏览器界面
+# 知识库界面
 
-知识库列表、文档上传与分块、检索、共享查询 Hooks由本插件维护。通过显式浏览器入口提供给应用，
-复用共享认证、请求、导航契约和基础组件，不反向依赖应用页面。
+`contributions/route.pages.ts` 声明知识库工作区入口和资料中心布局，`contributions/route.resourceNavigation.ts` 提供原生端的资料来源导航。
 
-身份、权限、持久化和业务 API 路径保持原有契约。
-知识库由应用传入 Frame、LayoutSwitch、QueryMessage；应用继续管理窗口和路由。
+插件通过共享认证与文件权限接口判断可用操作。移动端通过 `useWorkspaceChrome` 使用设备选择器与文件预览，返回首页时由宿主导航守卫确认是否可离开。

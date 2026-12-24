@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
 import {
   stageWordCommands,
   wordDraftBlock

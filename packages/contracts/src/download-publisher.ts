@@ -40,7 +40,7 @@ export const downloadPublisherSchema = z.strictObject({
 
 export type DownloadPublisher = z.infer<typeof downloadPublisherSchema>;
 
-export function desktopDownloadRoot(publisher: DownloadPublisher): string {
+export function desktopDownloadRoot(publisher: Pick<DownloadPublisher, 'origin'>): string {
   return publisher.origin + '/downloads/desktop/';
 }
 
@@ -100,6 +100,12 @@ export function macStoreManifestUrl(publisher: Pick<DownloadPublisher, 'origin' 
   return publisher.origin + '/downloads/desktop/channels/' + publisher.channel + '/macos.json';
 }
 
+const androidBuild = z.number().int().positive().max(2_100_000_000);
+
+function androidReleasePath(version: string) {
+  return `/downloads/mobile/android/v${version}/KeeCo-${version}-android-production.apk`;
+}
+
 export const mobileUpdateManifestSchema = z.discriminatedUnion('platform', [
   z
     .strictObject({
@@ -122,7 +128,7 @@ export const mobileUpdateManifestSchema = z.discriminatedUnion('platform', [
         .string()
         .max(64)
         .regex(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/),
-      build: z.number().int().positive().max(2_100_000_000),
+      build: androidBuild,
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
       bytes: z
         .number()
@@ -134,8 +140,7 @@ export const mobileUpdateManifestSchema = z.discriminatedUnion('platform', [
     .refine(
       (entry) =>
         (entry.channel === 'beta' || !entry.version.split('+')[0]!.includes('-')) &&
-        entry.path ===
-          `/downloads/mobile/android/v${entry.version}/KeeCo-${entry.version}-android-production.apk`
+        entry.path === androidReleasePath(entry.version)
     )
 ]);
 
@@ -179,4 +184,102 @@ export function parseLinuxDownloads(value: unknown, publisher: DownloadPublisher
     targets.add(key);
   }
   return downloads;
+}
+
+type HistoryPublisher = Pick<DownloadPublisher, 'origin' | 'channel'>;
+
+export function historyUrl(publisher: HistoryPublisher) {
+  return desktopDownloadRoot(publisher) + 'channels/' + publisher.channel + '/history.json';
+}
+
+export const releaseHistoryMaxBytes = 128 * 1024;
+export const releaseHistoryMaxRecords = 50;
+
+const historyDownload = z.strictObject({
+  platform: z.enum(['darwin', 'win32', 'linux', 'android', 'ios', 'macos']),
+  arch: linuxInstaller.shape.arch.optional(),
+  format: z.enum(['dmg', 'pkg', 'exe', 'AppImage', 'deb', 'apk', 'store']),
+  url: z.string().max(2048)
+});
+const historyRecord = z.strictObject({
+  publishedAt: z.iso.datetime(),
+  version: linuxInstaller.shape.version,
+  build: mobileBuildSchema.optional(),
+  notes: mobileRelease.notes,
+  downloads: z.array(historyDownload).min(1).max(10)
+});
+const historySchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  channel: downloadPublisherSchema.shape.channel,
+  records: z.array(historyRecord).max(releaseHistoryMaxRecords)
+});
+export type ReleaseHistoryDownload = z.infer<typeof historyDownload>;
+export type ReleaseHistoryRecord = z.infer<typeof historyRecord>;
+
+export function releaseHistoryTargetKey(
+  { version, build }: Pick<ReleaseHistoryRecord, 'version' | 'build'>,
+  { platform, arch, format }: ReleaseHistoryDownload
+) {
+  return [version, build, platform, arch, format].join(':');
+}
+
+function validHistoryDownload(
+  { origin, channel }: HistoryPublisher,
+  { version, build }: ReleaseHistoryRecord,
+  { url, platform, arch, format }: ReleaseHistoryDownload
+) {
+  if (platform === 'ios' || platform === 'macos') {
+    const schema = platform === 'ios' ? mobileUpdateManifestSchema : macStoreManifestSchema;
+    return (
+      !arch &&
+      format === 'store' &&
+      schema.safeParse({ schemaVersion: 1, channel, platform, version, build, url }).success
+    );
+  }
+  const prerelease = version.split('+')[0]!.includes('-');
+  if (platform === 'android')
+    return (
+      !arch &&
+      format === 'apk' &&
+      (channel === 'beta' || !prerelease) &&
+      androidBuild.safeParse(build).success &&
+      url === origin + androidReleasePath(version)
+    );
+  if (
+    !arch ||
+    build !== undefined ||
+    prerelease !== (channel === 'beta') ||
+    (platform === 'darwin' && format !== 'dmg' && format !== 'pkg') ||
+    (platform === 'win32' && format !== 'exe') ||
+    (platform === 'linux' && !linuxInstaller.shape.format.safeParse(format).success)
+  )
+    return false;
+  const system = { darwin: 'mac', win32: 'win', linux: 'linux' }[platform];
+  const name = `KeeCo-${version}-${system}-${arch}.${format}`;
+  return url === desktopDownloadRoot({ origin }) + 'v' + version + '/' + encodeURIComponent(name);
+}
+
+export function parseReleaseHistory(value: unknown, publisher: HistoryPublisher) {
+  const { origin, channel } = publisher;
+  downloadPublisherSchema.parse({ origin, channel });
+  const history = historySchema.parse(value);
+  if (
+    history.channel !== channel ||
+    new TextEncoder().encode(JSON.stringify(history)).length > releaseHistoryMaxBytes
+  )
+    throw new Error('invalid_release_history');
+  const seen = new Set<string>();
+  let latest = Infinity;
+  for (const record of history.records) {
+    const time = Date.parse(record.publishedAt);
+    if (time > latest) throw new Error('invalid_release_history_order');
+    latest = time;
+    for (const target of record.downloads) {
+      const key = releaseHistoryTargetKey(record, target);
+      if (seen.has(key) || !validHistoryDownload(publisher, record, target))
+        throw new Error('invalid_release_download');
+      seen.add(key);
+    }
+  }
+  return history.records;
 }

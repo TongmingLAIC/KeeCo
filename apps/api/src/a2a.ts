@@ -2,7 +2,7 @@ import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Plugin } from '@keeco/cordis';
 import type { SessionGuard } from './session-auth.js';
-import type { AgentLifecycleService } from '@keeco/plugins/agents';
+import type { AgentLifecycleService } from '@keeco/agent-platform';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import { principalOfMachineCredential } from '@keeco/agent-runtime';
 import { SecretsBox } from '@keeco/secrets';

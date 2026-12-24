@@ -8,13 +8,13 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../creator-runtime"
+      "path": "../../../../../creator-runtime"
     },
     {
       "path": "../../../../../cordis"
     },
     {
-      "path": "../../agents/platform"
+      "path": "../../../../../agent-platform"
     },
     {
       "path": "../../../../../contracts"
@@ -23,7 +23,7 @@
       "path": "../../../../../ids"
     },
     {
-      "path": "../authoring-guidance"
+      "path": "../../../../../authoring-guidance"
     }
   ]
 }

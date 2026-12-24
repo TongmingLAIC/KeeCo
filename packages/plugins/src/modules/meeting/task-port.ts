@@ -1,10 +1,11 @@
+import type { MeetingTaskHost } from '../../composition/slots/session.records.js';
 import { personalDataOwnerId } from '@keeco/identity/portable';
 import type { MeetingOrganizationRequest, MeetingResearchTask } from '@keeco/contracts';
 import { meetingOrganizationRequestSchema } from '@keeco/contracts';
 import type { MeetingActor, MeetingServiceOptions } from './service.js';
-import type { SessionService, SessionAdmissionStore } from '@keeco/session';
-import { isDriverState, type RunStore } from '@keeco/agent-runtime';
-import type { RunLedgerPort } from '@keeco/harness';
+
+import { isDriverState } from '@keeco/agent-runtime';
+
 import { meetingTools } from './tool-contract.js';
 
 /** Return actionable copy from known failure codes, never provider bodies. */
@@ -42,14 +43,9 @@ function meetingFailureMessage(
 }
 
 /** Meeting uses the same admission, authorization, execution and usage ledger as chat. */
-export function createMeetingTaskPort(options: {
-  service: () => SessionService;
-  admission: SessionAdmissionStore;
-  runs: () => RunStore | undefined;
-  workspaceId: string;
-  ledger: () => Pick<RunLedgerPort, 'loadRunInputs' | 'loadCorrelations'>;
-  ceiling: (actor: MeetingActor) => Promise<Record<string, unknown>>;
-}): NonNullable<MeetingServiceOptions['tasks']> {
+export function createMeetingTaskPort(
+  options: MeetingTaskHost
+): NonNullable<MeetingServiceOptions['tasks']> {
   const organizerActor = async (actor: MeetingActor, request?: MeetingOrganizationRequest) => ({
     type: 'service' as const,
     id: 'meeting-organizer',

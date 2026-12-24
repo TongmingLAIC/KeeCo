@@ -3,6 +3,8 @@ import { Context } from '@keeco/cordis';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { newEntityId } from '@keeco/ids';
 import { lookupInstalledSkill } from '@keeco/contracts';
+import { skillAuthorityOf } from '@keeco/execution-plane';
+import { makeAuthority, PRINCIPAL, submit } from './execution-binding/fixtures.js';
 import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.js';
 import { installedSessionSkillProvider } from '../apps/api/src/session-skill-providers.js';
 import {
@@ -11,7 +13,7 @@ import {
   CODING_SKILL_ACTOR
 } from '../packages/plugins/src/modules/coding/index.js';
 
-it('offers the shipped revision by name only while published, readable and current', async () => {
+it('offers the current coding revision to the model and refuses direct names and pins', async () => {
   const service = new SkillService(new InMemorySkillStore());
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const ctx = new Context();
@@ -27,8 +29,19 @@ it('offers the shipped revision by name only while published, readable and curre
     );
     const initial = await session(actor);
     const item = lookupInstalledSkill(initial, 'coding-development', 'model')!;
-    expect(lookupInstalledSkill(initial, '代码开发与验证', 'user')).toBe(item);
+    expect(item.invocation).toEqual({ model: true, user: false });
+    for (const name of ['代码开发与验证', 'coding-development', item.skillId!])
+      expect(() => lookupInstalledSkill(initial, name, 'user')).toThrow(
+        'skill_selection_unavailable'
+      );
     const pin = item.versions[0]!.selections[0]!;
+    const scope = { tenantId: actor.tenantId, workspaceId: PRINCIPAL.workspaceId };
+    const fixture = makeAuthority({ deps: () => ({ scope, skills: skillAuthorityOf(service) }) });
+    const principal = { ...PRINCIPAL, ...scope };
+    expect(await submit(fixture, { principal, scope, skills: [pin] })).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
     const instruction = await service.readInstruction(actor.tenantId, pin.revisionId);
     expect(instruction.text).toBe(
       codingSkillDefinitions.find((s) => s.key.endsWith('coding-development'))!.instruction

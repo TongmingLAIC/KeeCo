@@ -5,6 +5,7 @@ import {
   renderHistoricalToolFact,
   type AgentContextAssemblyRequest,
   type AgentHistoryAdoption,
+  type SessionToolEvidence,
   type ModelMessage
 } from '@keeco/agent-protocol';
 import type { AgentContextStrategy } from './index.js';
@@ -69,6 +70,54 @@ export function eligibleWorkingSetResults(
       });
     })
   );
+}
+
+/** Keep verbatim sibling calls and their ordered results. Never split provider reasoning across two calls. */
+export function exchangeFactPatch(
+  transcript: readonly ModelMessage[],
+  evidence: SessionToolEvidence,
+  fact: string,
+  receiptView?: string
+) {
+  const index = transcript.findIndex(
+    (entry) => entry.role === 'tool' && entry.toolCallId === evidence.toolCallId
+  );
+  if (!eligibleWorkingSetResults(transcript).has(index)) return;
+  let start = index - 1;
+  while (transcript[start]?.role === 'tool') start--;
+  const invocation = transcript[start]!;
+  const { toolCalls: calls, ...intro } = invocation;
+  if (!calls || invocation.contentParts) return;
+  const position = index - start - 1;
+  const call = calls[position]!;
+  const results = transcript.slice(start + 1, start + 1 + calls.length);
+  if (
+    results.some((result, i) => result.contentParts || result.toolCallId !== calls[i]!.id) ||
+    results[position]!.isError ||
+    results[position]!.content !== evidence.content ||
+    call.name !== evidence.tool ||
+    call.arguments !== evidence.arguments
+  )
+    return;
+  const before = calls.slice(0, position);
+  const after = calls.slice(position + 1);
+  if (before.length && after.length && invocation.reasoning !== undefined) return;
+  const entries: ModelMessage[] = [];
+  if (before.length) entries.push({ ...intro, toolCalls: before }, ...results.slice(0, position));
+  else if (intro.content)
+    entries.push(after.length ? { role: 'assistant', content: intro.content } : intro);
+  entries.push(
+    !entries.length && !after.length
+      ? { ...intro, content: fact }
+      : { role: 'assistant', content: fact }
+  );
+  if (after.length)
+    entries.push({ ...intro, content: '', toolCalls: after }, ...results.slice(position + 1));
+  if (receiptView !== undefined)
+    results[position] = { ...results[position]!, content: receiptView };
+  const bytes = (value: unknown) => utf8ByteLength(JSON.stringify(value));
+  if (bytes(entries) >= bytes([invocation, ...results])) return;
+  return { start, count: 1 + calls.length, entries };
 }
 
 /** Exact-reading policy: every original message and tool exchange survives unchanged. */
@@ -221,6 +270,16 @@ function smallerView(
     request.historicalEvidence?.find(
       (entry) =>
         entry.toolCallId === proposal.toolCallId && entry.content === proposal.expectedContent
+    );
+  if (proposal.preserveExchange && proposal.source)
+    return !!exchangeFactPatch(
+      request.transcript,
+      proposal.source.evidence,
+      renderHistoricalToolFact(
+        proposal.toolCallId,
+        proposal.source.evidence.reference,
+        proposal.content
+      )
     );
   if (!evidence || isolatedHistoricalPairIndex(request.transcript, evidence) !== resultIndex)
     return false;

@@ -2,6 +2,7 @@ import type {} from './kimi-work-library.js';
 import type { Plugin } from '@keeco/cordis';
 import { NativeAgentCatalogLinks } from './catalog-links.js';
 import { DesktopExternalAgentLibrary } from './library.js';
+import type { DesktopExternalAgentLibrary as AgentLibraryPort } from '../../libraries/external-protocol.js';
 import { CodexNativeLibrary } from './codex-library.js';
 import { ZCodeNativeLibrary } from './zcode-library.js';
 import { NativeAcpLibrary } from './native-acp-library.js';
@@ -33,7 +34,7 @@ export function createNativeAgentCatalogPlugin(input: {
     import('./discovery.js').ExternalAgentConfigurations,
     'deepseek-harness' | 'openclaw' | 'hermes-agent' | 'cursor'
   >;
-  library?: DesktopExternalAgentLibrary;
+  library?: AgentLibraryPort;
   enabled?(provider: ExternalAgentProvider): boolean;
   ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
   projectHistory?: ConstructorParameters<typeof NativeAgentCatalogLinks>[6];

@@ -24,6 +24,7 @@ export interface ManifestInstallMember {
 }
 export interface ManifestInstallIndex {
   root: string;
+  at?: boolean;
   members: ManifestInstallMember[];
   dependencies: NonNullable<ManifestResource['spec']['dependencies']>;
 }
@@ -31,6 +32,7 @@ export interface ManifestInstallIndex {
 export function manifestInstallIndex(assembly: ManifestAssembly): ManifestInstallIndex {
   return {
     root: assembly.root,
+    ...(assembly.resource.spec.at === true ? { at: true } : {}),
     dependencies: assembly.resource.spec.dependencies ?? {},
     members: [...assembly.parts].map(([key, { resource, owner }]) => ({
       key,

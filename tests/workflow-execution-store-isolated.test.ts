@@ -193,6 +193,12 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       }
       const ordered = await store.listCancellationRequests(3);
       const cancelledRuns: string[] = [];
+      const fault = new WorkflowRunReconciler(store, { getRun: async () => null }, async (id) => {
+        if (id === ordered[0]!.agentRunId) throw new Error('cancellation write failed');
+        cancelledRuns.push(id);
+      });
+      await expect(fault.propagateCancels()).rejects.toThrow('cancellation write failed');
+      expect(cancelledRuns.splice(0)).toEqual(ordered.slice(1).map((row) => row.agentRunId));
       const reconciler = new WorkflowRunReconciler(
         store,
         { getRun: async () => null },

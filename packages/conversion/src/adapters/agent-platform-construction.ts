@@ -1,4 +1,4 @@
-import type { AgentLifecycleService } from '@keeco/agent-platform';
+import type { ConversionInstallations } from './catalog-ports.js';
 import type { ConstructionAgent, ConstructionAgentResolver } from '../ports.js';
 import { bindingRef } from '../route.js';
 import { ConversionError } from '../types.js';
@@ -24,14 +24,14 @@ const unbound = (): ConversionError =>
   new ConversionError('unavailable', 'workspace_session_unbound', '没有可启动的建设智能体。');
 
 export function createAgentPlatformConstructionResolver(
-  lifecycle: AgentLifecycleService,
+  lifecycle: ConversionInstallations,
   options: AgentPlatformConstructionOptions
 ): ConstructionAgentResolver {
   return {
     async resolve(tenantId, _userId, _kind, decision): Promise<ConstructionAgent> {
       const agentId = options.constructionAgentId.trim();
       if (agentId === '') throw unbound();
-      let resolved: Awaited<ReturnType<AgentLifecycleService['resolveInstalledConfig']>>;
+      let resolved: Awaited<ReturnType<ConversionInstallations['resolveInstalledConfig']>>;
       try {
         resolved = await lifecycle.resolveInstalledConfig({ tenantId, agentId });
       } catch {

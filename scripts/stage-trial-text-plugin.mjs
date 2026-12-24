@@ -3,10 +3,8 @@ import { acquireRuntimeAdmission, assertTrialEntrypoint, createPool } from '@kee
 import { HarnessBootstrap, createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import { PluginPlatformService, archiveFromEntries } from '@keeco/plugin-platform';
 import { join } from 'node:path';
-import {
-  textPackageFiles,
-  textPackageRegistration
-} from '../apps/api/dist/first-party-text-package.js';
+import { pluginTool } from './lib/plugin-tools.mjs';
+const { textPackageFiles, textPackageRegistration } = await pluginTool('trial.normalization');
 
 /** Trusted deployment operator, not an HTTP session impersonation. Holds the
  * same exclusive deployment lock; only the compiled pure first-party package
@@ -39,7 +37,11 @@ async function main() {
       tenantId: config.runtime.tenantId
     });
     const content = await lifecycle.service.installPackageContent(
-      { name: '@keeco/text-tools', version: '1.0.0', trust: 'trusted' },
+      {
+        name: textPackageRegistration.manifest.name,
+        version: textPackageRegistration.version,
+        trust: textPackageRegistration.trust
+      },
       archiveFromEntries(textPackageFiles)
     );
     await lifecycle.store.sealContentDigest(config.runtime.tenantId, pkg.id, content.contentDigest);

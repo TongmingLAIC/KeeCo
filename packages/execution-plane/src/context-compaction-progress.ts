@@ -1,4 +1,4 @@
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 
 /** One reduction of model context, as the session timeline and monitoring see it. */
 export interface ContextCompactionProgress {

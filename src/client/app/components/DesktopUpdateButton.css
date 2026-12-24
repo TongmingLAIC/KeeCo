@@ -17,15 +17,21 @@
   color: var(--app-muted, #64748b);
 }
 .workspace-rail-utilities > .desktop-update {
-  width: 100%;
+  display: grid;
+  place-items: center;
 }
 .workspace-rail-utilities .desktop-update-action {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: auto;
-  gap: 4px;
-  white-space: normal;
+  inline-size: var(--workspace-rail-item-size);
+  block-size: var(--workspace-rail-item-size);
+  min-height: var(--workspace-rail-item-size);
+  padding: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+.desktop-update-percent {
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
 }
 .workspace-rail-utilities .desktop-update-error {
   position: absolute;

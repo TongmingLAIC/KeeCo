@@ -1,14 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
-import {
-  createContext,
-  useContext,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState
-} from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal, Select } from '@keeco/components/basic';
 import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
@@ -17,10 +9,8 @@ import type { ConnectionIndexView } from '@keeco/contracts';
 
 import { GenericConnectionDialog } from './GenericConnectionDialog';
 
-import type {
-  CredentialAuthorizationProps,
-  CredentialAuthorizationPresentation
-} from '@keeco/shared/pluginUI/resourceInstallation';
+import type { CredentialAuthorizationProps } from '@keeco/shared/pluginUI/resourceInstallation';
+import type { CredentialFieldProps as Props } from '@keeco/shared/pluginUI/credentialField';
 export type { CredentialAuthorizationPresentation } from '@keeco/shared/pluginUI/resourceInstallation';
 function StandardCredentialAuthorization({
   providerId,
@@ -42,32 +32,8 @@ function StandardCredentialAuthorization({
 }
 
 const copy = (value: string) => interfaceCopy(value);
-export const CredentialSourceAccount = createContext<string | null>(null);
-
-export function useAppStoreCredentialPending() {
-  const pending = useRef(new Set<string>());
-  const [busy, setBusy] = useState(false);
-  const report = useCallback((field: string, active: boolean) => {
-    if (active) pending.current.add(field);
-    else pending.current.delete(field);
-    setBusy(pending.current.size > 0);
-  }, []);
-  return { busy, report, isBusy: () => pending.current.size > 0 };
-}
-type Props = {
-  itemId: string;
-  configurationKey: string;
-  label: string;
-  queryScope: string[];
-  value: string | null;
-  disabled: boolean;
-  required?: boolean;
-  allowRevoke?: boolean;
-  authorizationProvider?: string;
-  authorization?: CredentialAuthorizationPresentation | undefined;
-  onChange: (value: string | null) => void;
-  onBusyChange: (busy: boolean) => void;
-};
+import { CredentialSourceAccount } from '@keeco/shared/pluginUI/credentialField';
+export { CredentialSourceAccount };
 
 export function CredentialReferenceField(props: Props) {
   return (

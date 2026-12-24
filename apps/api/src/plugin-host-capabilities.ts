@@ -167,21 +167,6 @@ export function pluginModelRequest(value: unknown): ModelGenerateRequest {
 
 export { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
 
-export type KnowledgeSettingsOperation =
-  | 'knowledge.plans.list'
-  | 'knowledge.plans.save'
-  | 'knowledge.plans.remove'
-  | 'knowledge.sources.preview'
-  | 'knowledge.sources.add'
-  | 'knowledge.sources.update'
-  | 'knowledge.sources.remove'
-  | 'knowledge.speech.get'
-  | 'knowledge.speech.save'
-  | 'knowledge.speech.verify'
-  | 'knowledge.speech.voice.remove'
-  | 'knowledge.config.get'
-  | 'knowledge.config.save';
-
 export function createPluginHostCapabilities(options: {
   input: PluginEngineCall;
   registration: PluginEngineRegistration;
@@ -207,7 +192,11 @@ export function createPluginHostCapabilities(options: {
     /** The structured copy of the delivered document, for readers that lay it out. */
     document?: PluginDeliveryDocument | undefined;
   }): Promise<void>;
-  knowledgePlans?(operation: KnowledgeSettingsOperation): Promise<unknown>;
+  settings?: {
+    executableId: string;
+    operations: readonly string[];
+    invoke(operation: string): Promise<unknown>;
+  };
   artifactContext?(): Promise<unknown>;
   readArtifact?(id: string): Promise<unknown>;
   speech?(value: unknown): Promise<unknown>;
@@ -269,30 +258,15 @@ export function createPluginHostCapabilities(options: {
         if (!allowed.has(operation)) throw new Error('app_host_capability_unavailable');
         return await options
           .guard(async () => {
-            if (
-              operation === 'knowledge.plans.list' ||
-              operation === 'knowledge.plans.save' ||
-              operation === 'knowledge.plans.remove' ||
-              operation === 'knowledge.sources.preview' ||
-              operation === 'knowledge.sources.add' ||
-              operation === 'knowledge.sources.update' ||
-              operation === 'knowledge.sources.remove' ||
-              operation === 'knowledge.speech.get' ||
-              operation === 'knowledge.speech.save' ||
-              operation === 'knowledge.speech.verify' ||
-              operation === 'knowledge.speech.voice.remove' ||
-              operation === 'knowledge.config.get' ||
-              operation === 'knowledge.config.save'
-            ) {
+            if (options.settings?.operations.includes(operation)) {
               if (
-                input.executableId !== 'bundle.knowledge-subscription' ||
-                input.toolName !== operation ||
-                !options.knowledgePlans
+                input.executableId !== options.settings.executableId ||
+                input.toolName !== operation
               )
                 throw new Error('app_host_capability_unavailable');
-              // Plan fields come exclusively from the original authorized dispatch.
+              // Settings come exclusively from the original authorized dispatch.
               z.strictObject({}).parse(value);
-              return options.knowledgePlans(operation);
+              return options.settings.invoke(operation);
             }
             if (operation === 'artifacts.context' && options.artifactContext) {
               z.strictObject({}).parse(value);

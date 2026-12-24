@@ -1,7 +1,7 @@
 import type { RunRecord } from '@keeco/agent-runtime';
 import { readSessionDecisions } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 
 function reasonCategory(reason: string) {
   if (reason === 'decision_monitor_cooldown') return 'cooldown';

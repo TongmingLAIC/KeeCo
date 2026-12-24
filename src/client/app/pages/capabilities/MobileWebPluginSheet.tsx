@@ -4,7 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import { ContentState, ListItemButton, StatusNotice } from '@keeco/components/basic';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
-import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
+import { catalogAccountConnectionHref } from '../../plugins/catalog/managementContributions';
 import {
   isResourceConnectionAvailable,
   type ResourceConnection
@@ -128,7 +128,7 @@ export function MobileWebPluginSheet({
           </StatusNotice>
         )}
         <Link
-          to={starmapConnectionHref('enterprise')}
+          to={catalogAccountConnectionHref('enterprise')}
           state={{ marketReturnTo: { pathname: marketRootPath } }}
         >
           {copy('管理企业连接')}
