@@ -33,7 +33,6 @@ import {
 } from '../gateway-tts.js';
 import { pluginHostErrorCode, pluginHostErrorLogFields } from '../plugin-host-capabilities.js';
 import { localMcpListenerScan } from '../local-mcp-discovery.js';
-import { localTodosAuthority } from '../local-todos-authority.js';
 import { PluginBrowserHost } from '../plugin-browser-host.js';
 import type { PluginEngineCall } from '../plugin-engine-host.js';
 import { PluginEngineHost } from '../plugin-engine-host.js';
@@ -43,6 +42,7 @@ import { producerToolContext } from '../producer-tools.js';
 import { sharedMemoryMcp } from '../shared-memory-mcp.js';
 import { sharedPersonalPluginTools } from '../shared-personal-plugin-tools.js';
 import { AsrError } from '@keeco/asr';
+import type { CallSource } from '@keeco/harness/kernel';
 import type { Principal } from '@keeco/contracts';
 import { SessionTitleGeneration, createPersonalLocalExecutionPump } from '@keeco/execution-plane';
 import { openSqliteHighlights } from '@keeco/highlights';
@@ -87,6 +87,7 @@ import { taskProvider } from '../personal-todos.js';
 import { type ProtocolAgentRegistry } from '../protocol-agent-registry.js';
 import { CatalogSpeechModels, listTtsSpeechModels } from '../speech-models.js';
 import type { IdentityScope } from './identity.js';
+import { connectKernelData } from './kernel-data.js';
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
@@ -186,7 +187,6 @@ export async function composeHostServices(d: IdentityScope) {
     sandbox,
     secrets,
     sessions,
-    todoPlugin,
     workspacePlugins
   } = d;
   const later = d as unknown as Later;
@@ -526,24 +526,46 @@ export async function composeHostServices(d: IdentityScope) {
       register({ database: d.database, projects, sessions })
     )
   );
-  const todoAuthority = localTodosAuthority({
-    plugin: () => todoPlugin,
+  const { kernel } = d.runtime;
+  await connectKernelData(app, kernel, {
+    database: d.database,
+    secrets,
+    plugin: d.localHostPlugin,
     authorization: d.runtime.context.authorization,
     owner: () => d.owners.current(),
-    policy: async (ownerId, capability, action) => {
+    principal: localExecutionPrincipal,
+    policy: async (ownerId, permission, action) => {
       const actor = await resolveActor();
       if (!actor || actor.ownerId !== ownerId)
-        throw Object.assign(new Error('待办权限服务暂不可用。'), { statusCode: 503 });
-      return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
+        throw Object.assign(new Error('应用权限服务暂不可用。'), {
+          statusCode: 503,
+          applicationPublicMessage: '应用权限服务暂不可用。'
+        });
+      return businessPermissions.withApplicationPolicy(actor.userId, permission, action);
     }
   });
   const tasks = taskProvider();
-  const todoService = await tasks?.local(d.database, todoAuthority.admission);
-  if (tasks && todoService) {
-    app.addHook('onClose', async () => todoService.dispose());
+  const todos = tasks?.local((invocation, permission, work) =>
+    kernel.run(
+      tasks.release.packageKey,
+      {
+        principal: invocation.principal,
+        origin: { agent: 'agent', background: 'job', human: 'user' }[
+          invocation.kind
+        ] as CallSource['origin'],
+        permission,
+        ...(invocation.kind === 'agent' ? { evidence: invocation } : {})
+      },
+      work
+    )
+  );
+  const todoService = todos?.service;
+  if (tasks && todos) {
+    app.addHook('onClose', async () => todos.service.dispose());
     await d.runtime.composition.mountAll([
-      tasks.register(todoService, todoAuthority.evaluator, 'host')
+      { name: tasks.release.packageKey, plugin: todos.plugin }
     ]);
+    d.runtime.context.provide('personalTodos', todos.service);
   }
   const todoOwner = (await d.owners.current())!;
   const applicationServices: PersonalApplicationService[] = [];
@@ -865,70 +887,6 @@ export async function composeHostServices(d: IdentityScope) {
       actor: (request: FastifyRequest) => request.localActor
     };
     for (const producer of producers.values()) producer.registerRoutes?.(routes);
-  }
-  if (tasks && todoService && notificationProducer) {
-    const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = tasks;
-    const deliverLocalTodoReminders = async () => {
-      const owner = await d.owners.current();
-      if (!owner || owner.ownerId !== todoOwner.ownerId) return;
-      // A disabled installation has no background work. Recheck on each tick so
-      // enabling it resumes reminders without restarting the host.
-      if (
-        !(await todoPlugin.context({
-          tenantId: owner.tenantId,
-          subjectId: owner.userId,
-          subjectKind: 'user'
-        }))
-      )
-        return;
-      const proof = await localExecutionPrincipal(owner);
-      const invocation = {
-        kind: 'background' as const,
-        principal: {
-          ...proof.localOwnerAuthentication,
-          scope: { tenantId: owner.tenantId, userId: owner.userId }
-        }
-      };
-      const current = todoService.forInvocation(invocation);
-      type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
-      const reminderPort = {
-        list: (cursor?: string) => current.list(owner.ownerId, cursor),
-        listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
-        deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
-          d.database.withCommitGuard(
-            [
-              {
-                sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
-                params: [owner.ownerId, todo.id, todo.revision],
-                expectRows: 1
-              }
-            ],
-            async () => {
-              await current.get(owner.ownerId, todo.id);
-              await notificationProducer.create({
-                sourceKey,
-                tenantId: owner.tenantId,
-                userId: owner.userId,
-                title: todo.title.slice(0, 160),
-                body: todo.details?.description.slice(0, 2000) ?? '',
-                level: 'info',
-                actionLabel: '查看待办',
-                actionRoute: '/?homeView=todos&todoId=' + todo.id
-              });
-            }
-          )
-      };
-      await deliverTodoReminders(reminderPort);
-    };
-    let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
-    app.addHook('onReady', async () => {
-      stopTodoReminders = startTodoReminderPump(deliverLocalTodoReminders, (error) =>
-        app.log.warn({ err: error }, 'todo reminder delivery failed')
-      );
-    });
-    app.addHook('onClose', async () => {
-      await stopTodoReminders?.();
-    });
   }
   d.product.highlights({
     service: await openSqliteHighlights(d.database),

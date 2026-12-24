@@ -500,13 +500,14 @@ it.each([false, true])(
       const wait = new Promise<void>((resolve) => {
         resume = resolve;
       });
-      const query = db.query.bind(db);
-      const intercepted = vi.spyOn(db, 'query').mockImplementation(async (sql, params) => {
-        if (sql.includes('INSERT INTO personal_todos')) {
+      const transact = db.transact.bind(db);
+      const intercepted = vi.spyOn(db, 'transact').mockImplementation(async (work) => {
+        // The admission holds the installation's lifetime around the write.
+        if (!paused && Reflect.get(db, 'lifecycleFences').getStore()?.length) {
           paused = true;
           await wait;
         }
-        return query(sql, params);
+        return transact(work);
       });
       try {
         const pending = tools
@@ -535,7 +536,7 @@ it.each([false, true])(
         }
         resume();
         expect(await pending).toHaveProperty('error');
-        expect((await query('SELECT id FROM personal_todos')).rows).toHaveLength(1);
+        expect((await db.query('SELECT id FROM personal_todos')).rows).toHaveLength(1);
       } finally {
         resume();
         intercepted.mockRestore();

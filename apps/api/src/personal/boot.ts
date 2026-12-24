@@ -812,7 +812,6 @@ export async function composeBoot(d: Entry) {
     ),
     resolveCommunity,
     personalPlugins,
-    todoPlugin: authority('todos'),
     documentsPlugin: authority('documents'),
     meetingPlugin: authority('meeting'),
     agendaPlugin: authority('agenda'),

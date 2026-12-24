@@ -269,7 +269,6 @@
       "@keeco/office": 1,
       "@keeco/plugins/libraries/documents": 1
     },
-    "apps/api/src/local-todos-authority.ts": { "@keeco/plugins/libraries/tasks": 1 },
     "apps/api/src/local-workflow-execution.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/local-workflows.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/local-workspace-profile.ts": {
@@ -1627,7 +1626,6 @@
     "apps/api/src/native-running-agents.ts": { "external_agent_calls": 1 },
     "apps/api/src/personal/agent-runtime.ts": { "skill_owner_state": 1 },
     "apps/api/src/personal/applications.ts": { "session_meetings": 1 },
-    "apps/api/src/personal/host-services.ts": { "personal_todos": 1 },
     "apps/api/src/resource-actor.ts": { "workflow_account_installations": 1 },
     "apps/api/src/session-item-hydration.ts": { "agent_revisions": 1 },
     "apps/api/src/web/workspace-routes.ts": { "personal_todos": 2 },

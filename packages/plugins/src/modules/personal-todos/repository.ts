@@ -126,7 +126,6 @@ function completeChange(change: PersonalTodoChange, current: PersonalTodo, comma
   };
 }
 
-const sqlitePendingRemindersFilter = " AND json_array_length(details,'$.reminders')>0";
 export const todoPendingRemindersIndexMigration =
   "CREATE INDEX IF NOT EXISTS personal_todos_pending_reminders ON personal_todos(owner_id, id DESC) WHERE deleted=0 AND completed=0 AND json_array_length(details,'$.reminders')>0";
 
@@ -135,7 +134,8 @@ export class TodoRepository {
   constructor(
     readonly query: TodoQuery,
     private readonly batch: TodoBatch,
-    private readonly indexedPendingReminders = false
+    /** Told which to-dos a write may have changed, before the write is read back. */
+    private readonly wrote: (ids: readonly string[]) => void = () => {}
   ) {}
   private async listPage(
     whereSql: string,
@@ -157,14 +157,9 @@ export class TodoRepository {
   async list(owner: string, cursor?: string): Promise<PersonalTodoPage> {
     return this.listPage('subject_id=? AND deleted=0', owner, cursor, true);
   }
-  /** Reminder pump candidate scan: skips completed/deleted rows and (on SQLite) reminderless rows via partial index. */
-  async listReminderCandidates(owner: string, cursor?: string): Promise<PersonalTodoPage> {
-    const reminderFilter = this.indexedPendingReminders ? sqlitePendingRemindersFilter : '';
-    return this.listPage(
-      `subject_id=? AND deleted=0 AND completed=0${reminderFilter}`,
-      owner,
-      cursor
-    );
+  /** The open to-dos, without a total. */
+  async listOpen(owner: string, cursor?: string): Promise<PersonalTodoPage> {
+    return this.listPage('subject_id=? AND deleted=0 AND completed=0', owner, cursor);
   }
   async linked(owner: string, kind: string, target: string): Promise<PersonalTodoPage> {
     const rows = await this.query(
@@ -191,6 +186,13 @@ export class TodoRepository {
   }
   async get(owner: string, id: string) {
     return view(await this.row(owner, id));
+  }
+  async find(owner: string, id: string): Promise<PersonalTodo | null> {
+    const [row] = await this.query(
+      'SELECT * FROM personal_todos WHERE subject_id=? AND id=? AND deleted=0',
+      [owner, id]
+    );
+    return row ? view(row) : null;
   }
   async create(
     owner: string,
@@ -243,12 +245,14 @@ export class TodoRepository {
     )
       throw new TodoError(409, '新增请求已变化，请重试原内容或另建待办。');
     if (row.deleted) throw new TodoError(410, '此新增请求对应的待办已删除。');
+    this.wrote([row.id]);
     return view(row);
   }
   async update(owner: string, id: string, raw: z.infer<typeof personalTodoUpdateSchema>) {
     const body = personalTodoUpdateSchema.parse(raw);
-    const { statements } = await this.plan(owner, await this.row(owner, id), body);
+    const { statements, written } = await this.plan(owner, await this.row(owner, id), body);
     if (statements.length) await this.batch(statements);
+    this.wrote(written);
     return this.get(owner, id);
   }
   /** Writes every change or none, then reads each todo back beside what was asked of it. */
@@ -278,6 +282,7 @@ export class TodoRepository {
     if (refused.length)
       throw new TodoError(status, `这一批没有写入任何修改。${refused.join('；')}`);
     if (statements.length) await this.batch(statements);
+    this.wrote([...written]);
     const results = [];
     for (const { id, ...plan } of planned)
       results.push({ ...plan, after: await this.get(owner, id) });
@@ -371,6 +376,7 @@ export class TodoRepository {
     const statements: TodoStatement[] = [];
     if (next) {
       const nextId = newEntityId();
+      written.push(nextId);
       series.rootId ??= id;
       series.index ??= 0;
       series.anchorDay ??= Number(todoDate(nextTemplate.due!, nextTemplate.timeZone).slice(-2));
@@ -491,6 +497,7 @@ export class TodoRepository {
     ]);
     if (!(await this.row(owner, id, true)).deleted)
       throw new TodoError(409, '待办没有删除，请重新读取。');
+    this.wrote([id]);
     return { deleted: true as const, id };
   }
 }

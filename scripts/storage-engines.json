@@ -466,7 +466,6 @@
     "packages/plugins/src/modules/knowledge-subscription/host/plans.ts",
     "packages/plugins/src/modules/knowledge/open.ts",
     "packages/plugins/src/modules/memory/host/local-client.ts",
-    "packages/plugins/src/modules/personal-todos/service.ts",
     "packages/plugins/src/modules/project-files/local-environments.ts",
     "packages/plugins/src/modules/project-files/local-execution.ts",
     "packages/plugins/src/modules/project-files/local-files.ts",

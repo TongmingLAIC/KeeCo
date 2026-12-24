@@ -133,14 +133,21 @@ export interface ModelEndpoint {
 
 export interface Jobs {
   /** Runs at least once per due time, so the handler must tolerate a repeat. */
-  define(id: string, handler: (job: JobCall) => Promise<void>): Dispose;
+  define(id: string, handler: (job: JobCall) => Promise<void>, options?: JobOptions): Dispose;
   /**
    * One plan per key; scheduling the key again replaces it. The job runs as the person who
-   * scheduled it and stops when that person loses the authorization. Runs missed while the host
-   * was down are made up once.
+   * scheduled it and waits while that person has the plugin disabled or lost the authorization.
+   * Runs missed while the host was down are made up once. A run that keeps failing is retried
+   * with growing pauses and then given up.
    */
   schedule(call: Call, plan: JobPlan): Promise<void>;
   cancel(call: Call, key: string): Promise<void>;
+}
+export interface JobOptions {
+  /** The declared permission the job acts under. */
+  readonly permission?: string;
+  /** Also plans the job, at this interval, for every person who has the plugin enabled. */
+  readonly everyMinutes?: number;
 }
 export interface JobPlan {
   readonly job: string;

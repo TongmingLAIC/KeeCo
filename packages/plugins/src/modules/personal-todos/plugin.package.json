@@ -32,7 +32,10 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
+    "@keeco/local-schema": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/plugin-platform": "0.1.0",
     "@keeco/storage": "0.1.0"
   },
   "dependencies": {

@@ -2,6 +2,7 @@ import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import type { CallSource, KernelInstallation, KernelPort } from '@keeco/harness/kernel';
 import { KernelRefusal } from '@keeco/harness/kernel';
 import type { KernelErrorCode, Routes } from '@keeco/kernel-api';
+import { pluginOf, type KernelAdmission } from './kernel-admission.js';
 
 /** A mounted route as a host serves it: the host states who asks, the handler runs as one Call. */
 export type ServedRoute = HostRoute<CallSource>;
@@ -25,6 +26,7 @@ const refusals: Record<KernelErrorCode, readonly [status: number, message: strin
   approval_required: [409, '请先确认这项操作。'],
   withdrawn: [503, '插件已停止，请重试。'],
   budget_exceeded: [429, '已达到用量上限。'],
+  conflict: [409, '内容已发生变化，请刷新后重试。'],
   outcome_unknown: [502, '无法确认操作结果，请先查看实际状态。']
 };
 
@@ -32,6 +34,7 @@ const refusals: Record<KernelErrorCode, readonly [status: number, message: strin
 export class KernelRoutes implements KernelPort<'routes'> {
   private readonly mounted = new Set<Mounted>();
   private target: KernelRouteTarget | undefined;
+  constructor(private readonly admission: () => KernelAdmission | undefined = () => undefined) {}
 
   connect(target: KernelRouteTarget): void {
     if (this.target) throw new Error('kernel routes are already connected');
@@ -39,7 +42,8 @@ export class KernelRoutes implements KernelPort<'routes'> {
     this.target = target;
   }
 
-  open({ entry, calls }: KernelInstallation): Routes {
+  open(installation: KernelInstallation): Routes {
+    const { entry, calls } = installation;
     return {
       mount: (routes) =>
         entry.effect(() => {
@@ -54,7 +58,8 @@ export class KernelRoutes implements KernelPort<'routes'> {
             for (const definition of routes) {
               if (!definition.path.startsWith('/api/v1/'))
                 throw new Error(`route ${definition.path} is outside /api/v1/`);
-              if (definition.capability !== undefined)
+              const permission = definition.capability;
+              if (permission !== undefined && !this.admission())
                 throw new KernelRefusal(
                   'unavailable',
                   `${definition.operation}: this host cannot check a route's capability`
@@ -71,7 +76,17 @@ export class KernelRoutes implements KernelPort<'routes'> {
                 ...definition,
                 handler: async (source, input) => {
                   try {
-                    return await calls.run(source, (call) => definition.handler(call, input));
+                    const handle = (served: CallSource) =>
+                      calls.run(served, (call) => definition.handler(call, input));
+                    if (permission === undefined) return await handle(source);
+                    const admission = this.admission();
+                    if (!admission)
+                      throw new KernelRefusal('unavailable', 'This host cannot check permissions.');
+                    const served = { ...source, permission };
+                    return await admission.admit(
+                      { plugin: pluginOf(installation), source: served },
+                      () => handle(served)
+                    );
                   } catch (error) {
                     if (!(error instanceof KernelRefusal)) throw error;
                     const [status, message] = refusals[error.code];

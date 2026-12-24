@@ -2,6 +2,7 @@ import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
 import platformServices, {
   type PlatformService
 } from '@keeco/plugins/composition/bindings/platform.service';
+import shippedPlugins from '@keeco/plugins/composition/bindings/kernel.plugin';
 import { profileEntries } from '@keeco/plugins/composition';
 import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
@@ -102,7 +103,9 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       },
       start.patches
     );
-    const kernel = new KernelHost(['tools', 'routes', 'notifications']);
+    const kernel = start.local
+      ? new KernelHost(['tools', 'routes', 'notifications', 'storage', 'jobs'], shippedPlugins)
+      : new KernelHost(['tools', 'routes', 'notifications']);
     composition = openComposition(context, profile.entries, undefined, kernel.ports);
     let released = false;
     const foundation: Plugin = {

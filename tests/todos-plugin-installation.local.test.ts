@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { emptyTodoDetails } from '@keeco/contracts';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 
@@ -92,9 +93,9 @@ it.each(['desktop', 'mobile'] as const)(
       if (hostProfile === 'desktop') {
         // Exercise the real background timer against this isolated disabled installation.
         await new Promise((resolve) => setTimeout(resolve, 15_100));
-        expect(
-          warnings.mock.calls.filter((call) => call.includes('todo reminder delivery failed'))
-        ).toEqual([]);
+        expect(warnings.mock.calls.filter((call) => call.includes('plugin job failed'))).toEqual(
+          []
+        );
       }
       warnings.mockRestore();
       expect((await update(false, 2)).statusCode).toBe(409);
@@ -148,6 +149,24 @@ it.each(['desktop', 'mobile'] as const)(
       expect((await get(permissions)).json().capabilities.map((c: { id: string }) => c.id)).toEqual(
         initial.json().capabilities.map((c: { id: string }) => c.id)
       );
+      if (hostProfile === 'desktop') {
+        const due = new Date(Date.now() + 1000).toISOString();
+        const reminded = await post('/api/v1/personal-todos', {
+          title: '重启后提醒',
+          commandKey: 'remind',
+          details: { ...emptyTodoDetails(), due: { kind: 'instant', value: due }, reminders: [0] }
+        });
+        expect(reminded.statusCode, reminded.body).toBe(200);
+        await host.close();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        host = await startPersonalLocal(config, options);
+        // Nobody opens the to-dos after the restart.
+        await expect
+          .poll(async () => JSON.stringify((await get('/api/v1/notifications')).json()), {
+            timeout: 20_000
+          })
+          .toContain('重启后提醒');
+      }
     } finally {
       await host.close();
       await rm(root, { recursive: true, force: true });

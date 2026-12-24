@@ -6,14 +6,17 @@ export interface Storage {
   /**
    * Reaches only the tables this plugin declares, and only in plugins shipped with a release.
    * Installation and authorization are checked again before the commit; a refusal rolls back.
+   * Jobs scheduled and canceled with the same call meanwhile commit with it. Await nothing slow
+   * besides `sql`.
    */
   transaction<T>(call: Call, run: (sql: PluginSql) => Promise<T>): Promise<T>;
 }
 
+/** An id is stored in the clear, so it holds nothing private. */
 export interface Collection<T extends JsonObject> {
   get(call: Call, id: string): Promise<StoredRecord<T> | null>;
   list(call: Call, page?: PageRequest): Promise<Page<StoredRecord<T>>>;
-  /** A null revision creates the record. A stale revision rejects and changes nothing. */
+  /** A null revision creates the record. A stale one rejects with `conflict` and changes nothing. */
   put(call: Call, id: string, value: T, revision: number | null): Promise<StoredRecord<T>>;
   delete(call: Call, id: string, revision: number): Promise<void>;
 }
@@ -26,9 +29,12 @@ export interface StoredRecord<T extends JsonObject> {
 export interface PluginSql {
   /** Every statement on an owned table filters by this value and writes it. */
   readonly owner: string;
+  /** The column that holds `owner`: accounts own the rows of a server, a device owner its own. */
+  readonly ownerColumn: 'account_id' | 'owner_id';
+  /** Parameters are `?`, a timestamp is ISO-8601 UTC text, a boolean is 0 or 1 and JSON is text. */
   query<Row extends object>(
     text: string,
-    params?: readonly (string | number | bigint | boolean | Uint8Array | null)[]
+    params?: readonly (string | number | Uint8Array | null)[]
   ): Promise<readonly Row[]>;
 }
 

@@ -12,9 +12,10 @@ import {
   type ReadBack,
   type ResultCoverage
 } from '@keeco/contracts';
-import { personalTodoTools, PersonalTodos } from '@keeco/plugins/todos';
+import { personalTodoTools } from '@keeco/plugins/todos';
 import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { expectDeclared } from './helpers/declared-output.js';
+import { openLocalTodos } from './helpers/local-todos.js';
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.reverse()) await close();
@@ -27,11 +28,14 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
   cleanups.push(() => db.close());
   const app = Fastify();
   cleanups.push(() => app.close());
-  const owner = (await ensureTestLocalOwner(db)).ownerId,
+  const identity = await ensureTestLocalOwner(db);
+  const owner = identity.ownerId,
     other = newEntityId();
   let actor: string | undefined = owner;
+  const { service, invocation, close } = await openLocalTodos(db, identity);
   registerPersonalTodoRoutes(app, {
-    service: await PersonalTodos.sqlite(db),
+    service,
+    invocation: () => invocation,
     subjectId: () => actor
   });
   const create = (body: Record<string, unknown>) =>
@@ -54,13 +58,14 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
   expect((await update(1)).statusCode).toBe(200);
   expect((await update(1, '覆盖旧内容')).statusCode).toBe(409);
   actor = other;
-  expect((await app.inject('/api/v1/personal-todos')).json().todos).toEqual([]);
-  expect((await update(2)).statusCode).toBe(404);
+  expect((await app.inject('/api/v1/personal-todos')).statusCode).toBe(403);
+  expect((await update(2)).statusCode).toBe(403);
   actor = undefined;
   expect((await create(body)).statusCode).toBe(401);
+  await close();
   await db.close();
   db = await SqliteDatabase.open(join(directory, 'todos.sqlite'));
-  const reopened = await PersonalTodos.sqlite(db);
+  const { todos: reopened } = await openLocalTodos(db, identity);
   expect((await reopened.list(owner)).todos).toEqual([
     expect.objectContaining({ id: task.id, completed: true })
   ]);
@@ -77,13 +82,12 @@ it('declares what each todo operation returns and how many entries exist', async
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'todos.sqlite'));
   cleanups.push(() => db.close());
-  const owner = (await ensureTestLocalOwner(db)).ownerId;
-  const service = await PersonalTodos.sqlite(db, (_invocation, _owner, _capability, action) =>
-    action()
-  );
+  const identity = await ensureTestLocalOwner(db);
+  const owner = identity.ownerId;
+  const { service, invocation } = await openLocalTodos(db, identity);
   const tools = personalTodoTools(
     () => service,
-    async () => ({ ownerId: owner, invocation: { kind: 'background' } as never })
+    async () => ({ ownerId: owner, invocation: invocation as never })
   );
   let calls = 0;
   const run = async (id: string, input: Record<string, unknown>) => {

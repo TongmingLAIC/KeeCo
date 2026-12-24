@@ -7,9 +7,9 @@ import type {
   PersonalTodoPage
 } from '@keeco/contracts';
 import type { HostRoute, RouteError } from '@keeco/contracts/host-route';
-import type { Context } from '@keeco/cordis';
-import type { ResourceEvaluator } from '@keeco/identity';
-import type { SqliteDatabase } from '@keeco/storage';
+import type { Context, Plugin } from '@keeco/cordis';
+import type { Call } from '@keeco/kernel-api';
+import type { ShippedPlugin } from '@keeco/plugin-platform/kernel';
 import type { Pool } from 'pg';
 import type {
   PersonalTasks,
@@ -22,12 +22,15 @@ import type { PluginRegistration } from '../mount.js';
 import type { NotificationDelivery, NotificationSink } from './notification.delivery.js';
 
 export interface TaskProvider {
-  local(database: SqliteDatabase, admit: TodoAdmission): Promise<PersonalTasks>;
-  register(
-    service: PersonalTasks,
-    evaluator: ResourceEvaluator,
-    ownership: 'host'
-  ): PluginRegistration;
+  release: ShippedPlugin;
+  /** Runs on the kernel's capabilities. `enter` serves the operations the host still mounts. */
+  local(
+    enter: <T>(
+      invocation: ApplicationInvocation,
+      permission: string,
+      work: (call: Call) => Promise<T>
+    ) => Promise<T>
+  ): { plugin: Plugin.Object; service: PersonalTasks };
   web(pool: Pool, admit: TodoAdmission): PersonalTasks;
   shared(
     pool: Pool,
@@ -53,7 +56,6 @@ export interface TaskProvider {
   watch(tick: () => Promise<void>, error: (error: unknown) => void): () => Promise<void>;
   deliver(port: {
     list(cursor?: string): Promise<PersonalTodoPage>;
-    listPending?: (cursor?: string) => Promise<PersonalTodoPage>;
     deliver(todo: PersonalTodo, key: string): Promise<void>;
   }): Promise<void>;
   routes: readonly HostRoute<PersonalTodoRouteContext>[];

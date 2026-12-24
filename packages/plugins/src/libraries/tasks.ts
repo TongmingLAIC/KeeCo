@@ -73,7 +73,6 @@ export interface PersonalTasks extends TaskOperations {
   probe(): Promise<{ version: string; abi: string; incarnation: string }>;
   dispose(): void;
   forInvocation(invocation: ApplicationInvocation): TaskOperations & {
-    listReminderCandidates(owner: string, cursor?: string): Promise<PersonalTodoPage>;
     updateMany(
       owner: string,
       changes: PersonalTodoChange[],

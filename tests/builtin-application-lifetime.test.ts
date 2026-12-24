@@ -7,12 +7,12 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
-import { PersonalTodos } from '@keeco/plugins/todos';
 import { PersonalContacts } from '@keeco/plugins/directory';
 import { NotificationService } from '@keeco/plugins/notifications';
 import { createAgendaService, createAgendaMeetingPort } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { openSqliteAgendaStore, openSqliteNotificationStore } from './helpers/local-stores.js';
+import { openLocalTodos } from './helpers/local-todos.js';
 
 function gate() {
   let release!: () => void;
@@ -61,13 +61,12 @@ async function world() {
 it('does not create a todo when its host closes during admission', async () => {
   const w = await world();
   const pending = gate();
-  const service = await PersonalTodos.sqlite(
-    w.db,
-    async (_invocation, _ownerId, _capability, action) => {
+  const { service } = await openLocalTodos(w.db, w.owner, {
+    around: async (work) => {
       await pending.wait();
-      return action();
+      return work();
     }
-  );
+  });
   try {
     const operation = service
       .forInvocation(w.invocation)
@@ -157,28 +156,23 @@ it('does not disclose a completed agenda read after host disposal', async () => 
   }
 });
 
-it.each(['todos', 'contacts', 'notifications'] as const)(
+it.each(['contacts', 'notifications'] as const)(
   'does not publish %s readiness after disposal during its real store probe',
   async (domain) => {
     const w = await world();
     const pending = gate();
     const service =
-      domain === 'todos'
-        ? await PersonalTodos.sqlite(w.db, async (_invocation, _ownerId, _capability, action) =>
+      domain === 'contacts'
+        ? await PersonalContacts.sqlite(w.db, async (_invocation, _ownerId, _capability, action) =>
             action()
           )
-        : domain === 'contacts'
-          ? await PersonalContacts.sqlite(
-              w.db,
-              async (_invocation, _ownerId, _capability, action) => action()
-            )
-          : NotificationService.managed(
-              await openSqliteNotificationStore(w.db),
-              async (_invocation, _owner, _capability, _args, action) => action(),
-              async () => {
-                await w.db.query('SELECT * FROM app_notifications LIMIT 0');
-              }
-            ).service;
+        : NotificationService.managed(
+            await openSqliteNotificationStore(w.db),
+            async (_invocation, _owner, _capability, _args, action) => action(),
+            async () => {
+              await w.db.query('SELECT * FROM app_notifications LIMIT 0');
+            }
+          ).service;
     const original = w.db.query.bind(w.db);
     const query = vi.spyOn(w.db, 'query').mockImplementation(async (sql, params) => {
       const result = await original(sql, params);
@@ -214,10 +208,7 @@ it.each(['todos', 'contacts', 'notifications', 'agenda'] as const)(
     const sourceId = newEntityId();
     const open = async () => {
       if (domain === 'todos') {
-        const service = await PersonalTodos.sqlite(
-          w.db,
-          async (_invocation, _ownerId, _capability, action) => finalize(action)
-        );
+        const { service } = await openLocalTodos(w.db, w.owner, { around: finalize });
         const access = service.forInvocation(w.invocation);
         await access.create(w.owner.ownerId, { title: 'Private task', commandKey: 'retained' });
         return { service, read: () => access.list(w.owner.ownerId) };

@@ -50,11 +50,18 @@ const portMethods: PortMethods = {
   device: { run: true, folder: true, audio: true, computer: true }
 };
 
-export type CallSource = Pick<Call, 'principal' | 'origin'> & { readonly signal?: AbortSignal };
+/** What a host states about a call. A plugin sees the principal, the origin and the signal only. */
+export type CallSource = Pick<Call, 'principal' | 'origin'> & {
+  readonly signal?: AbortSignal;
+  /** The declared permission of the entry point. The host's admission enforces it. */
+  readonly permission?: string;
+  /** The host's own proof of the caller, which its admission verifies again. */
+  readonly evidence?: unknown;
+};
 
 /** The calls one installation is serving. Nothing outside this set is accepted as a Call. */
 export class KernelCalls {
-  private readonly live = new WeakSet<object>();
+  private readonly live = new WeakMap<object, CallSource>();
   constructor(private readonly stopped: AbortSignal) {}
 
   run<T>(source: CallSource, body: (call: Call) => T | Promise<T>): Promise<T>;
@@ -76,7 +83,7 @@ export class KernelCalls {
       origin: source.origin,
       signal: source.signal ? AbortSignal.any([this.stopped, source.signal]) : this.stopped
     });
-    this.live.add(call);
+    this.live.set(call, source);
     try {
       return await body(call as never);
     } finally {
@@ -85,13 +92,12 @@ export class KernelCalls {
   }
 
   assertLive(call: unknown): void {
-    if (
-      typeof call !== 'object' ||
-      call === null ||
-      !this.live.has(call) ||
-      (call as Call).signal.aborted
-    )
-      throw withdrawn();
+    this.sourceOf(call);
+  }
+  sourceOf(call: unknown): CallSource {
+    const source = typeof call === 'object' && call !== null ? this.live.get(call) : undefined;
+    if (!source || (call as Call).signal.aborted) throw withdrawn();
+    return source;
   }
 }
 

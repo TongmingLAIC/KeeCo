@@ -40,6 +40,8 @@ export type KernelErrorCode =
   | 'approval_required'
   | 'withdrawn'
   | 'budget_exceeded'
+  /** The record changed since it was read. */
+  | 'conflict'
   /** The effect may have happened. Read the target back before trying again. */
   | 'outcome_unknown';
 export interface KernelError extends Error {

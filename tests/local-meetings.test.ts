@@ -9,10 +9,10 @@ import { newEntityId } from '@keeco/ids';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { Context } from '@keeco/cordis';
 import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { PersonalTodos } from '@keeco/plugins/todos';
 import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { sessionMeetings } from '../apps/api/src/session-meetings.js';
 import { createSqliteMeetingStore } from './helpers/local-stores.js';
+import { openLocalTodos } from './helpers/local-todos.js';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -73,12 +73,16 @@ async function world(withTodos = false) {
     });
     const owner = sessionMeetings({ principal: () => actor }, () => root.meeting);
     owner.mount(app);
-    if (withTodos)
+    if (withTodos) {
+      const { service, invocation, close } = await openLocalTodos(db, actor);
+      app.addHook('onClose', close);
       registerPersonalTodoRoutes(app, {
-        service: await PersonalTodos.sqlite(db),
+        service,
+        invocation: () => invocation,
         subjectId: () => actor.ownerId,
         withMeetingAction: owner.withAction
       });
+    }
     return owner;
   };
   let owner = await boot();

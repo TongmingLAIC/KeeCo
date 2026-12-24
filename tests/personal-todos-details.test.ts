@@ -1,16 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
 import { emptyTodoDetails, nextTodoOccurrence, todoWallToInstant } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
 import { NotificationService } from '@keeco/plugins/notifications';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { openSqliteNotificationStore } from './helpers/local-stores.js';
+import { openLocalTodos } from './helpers/local-todos.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const fn of cleanup.reverse()) await fn();
   cleanup.length = 0;
 });
@@ -20,44 +21,79 @@ async function fixture() {
   const db = await SqliteDatabase.open(join(dir, 'owner.sqlite'));
   cleanup.push(() => db.close());
   const identity = await ensureTestLocalOwner(db);
-  return { db, owner: identity.ownerId, identity, service: await PersonalTodos.sqlite(db) };
+  const notifications = new NotificationService(await openSqliteNotificationStore(db));
+  const { todos, kernel, state, close } = await openLocalTodos(db, identity, { notifications });
+  cleanup.push(close);
+  return {
+    db,
+    owner: identity.ownerId,
+    service: todos,
+    kernel,
+    state,
+    notifications: async () =>
+      (await notifications.list(identity.tenantId, identity.userId, 20)).data
+  };
 }
 describe('complete todo persistence', () => {
-  it('delivers reminders through the persistent notification store only once across retries', async () => {
-    const { db, owner, identity, service } = await fixture();
-    const details = {
-      ...emptyTodoDetails(),
-      due: { kind: 'instant' as const, value: '2026-11-05T10:00:00.000Z' },
-      reminders: [30, 0]
+  it('plans reminders with the to-do and delivers each once', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-05T09:00:00Z'), toFake: ['Date'] });
+    const { db, owner, service, kernel, notifications, state } = await fixture();
+    const sent = async (at: string) => {
+      vi.setSystemTime(new Date(at));
+      await kernel.jobs.runDue();
+      expect(state.failures).toEqual([]);
+      return (await notifications()).map(({ title }) => title).sort();
     };
-    const todo = await service.create(owner, { title: '提醒', commandKey: 'remind', details });
-    let notifications = new NotificationService(await openSqliteNotificationStore(db));
-    const port = {
-      list: (cursor?: string) => service.list(owner, cursor),
-      deliver: async (item: typeof todo, sourceKey: string) => {
-        await notifications.create({
-          tenantId: identity.tenantId,
-          userId: identity.userId,
-          sourceKey,
-          title: item.title,
-          body: '',
-          level: 'info',
-          actionLabel: '查看待办',
-          actionRoute: '/?homeView=todos&todoId=' + item.id
-        });
-      }
-    };
-    await deliverTodoReminders(port, new Date('2026-11-05T09:31:00Z'));
-    notifications = new NotificationService(await openSqliteNotificationStore(db));
-    await deliverTodoReminders(port, new Date('2026-11-05T09:32:00Z'));
-    expect((await notifications.list(identity.tenantId, identity.userId, 20)).data).toHaveLength(1);
-    await service.update(owner, todo.id, {
-      title: todo.title,
+    const create = (title: string, reminders: number[]) =>
+      service.create(owner, {
+        title,
+        commandKey: title,
+        details: {
+          ...emptyTodoDetails(),
+          due: { kind: 'instant', value: '2026-11-05T10:00:00.000Z' },
+          reminders
+        }
+      });
+    const [both, moved, removed] = [
+      await create('两次', [30, 0]),
+      await create('改期', [30]),
+      await create('删除', [30])
+    ];
+    // What an earlier version stored has no plan until the daily job makes one.
+    await create('旧数据', [30]);
+    await db.query("DELETE FROM kernel_plugin_jobs WHERE plan_key LIKE 'reminder:%'");
+    expect(await sent('2026-11-05T09:29:00Z')).toEqual([]);
+    await service.update(owner, moved.id, {
+      title: moved.title,
+      completed: false,
+      expectedRevision: 1,
+      details: { ...moved.details!, due: { kind: 'instant', value: '2026-11-05T12:00:00.000Z' } }
+    });
+    await service.remove(owner, removed.id, 1);
+    expect(await sent('2026-11-05T09:31:00Z')).toEqual(['两次', '旧数据']);
+    expect(await sent('2026-11-05T09:32:00Z')).toEqual(['两次', '旧数据']);
+    await service.update(owner, both.id, {
+      title: both.title,
       completed: true,
       expectedRevision: 1
     });
-    await deliverTodoReminders(port, new Date('2026-11-05T10:01:00Z'));
-    expect((await notifications.list(identity.tenantId, identity.userId, 20)).data).toHaveLength(1);
+    expect(await sent('2026-11-05T10:01:00Z')).toEqual(['两次', '旧数据']);
+    expect(await sent('2026-11-05T11:30:00Z')).toEqual(['两次', '改期', '旧数据']);
+    const keys = (await db.query('SELECT source_key FROM app_notifications')).rows;
+    expect(keys).toContainEqual({ source_key: `todo:${both.id}:2026-11-05T10:00:00.000Z:30` });
+  });
+  it('reads a row stored before to-dos had details', async () => {
+    const { db, owner, service } = await fixture();
+    const id = newEntityId();
+    const at = '2026-11-24T00:00:00.000Z';
+    await db.query(
+      `INSERT INTO personal_todos(id, owner_id, title, completed, revision, command_key, initial_title, created_at, updated_at)
+       VALUES(?, ?, '旧待办', 0, 1, 'old', '旧待办', ?, ?)`,
+      [id, owner, at, at]
+    );
+    const todo = await service.get(owner, id);
+    expect(todo).toMatchObject({ details: emptyTodoDetails(), activity: [] });
+    expect(todo.series).toBeUndefined();
   });
   it('replays an update with newly allocated subtasks after a lost response', async () => {
     const { owner, service } = await fixture();
@@ -125,7 +161,7 @@ describe('complete todo persistence', () => {
     );
   });
   it('persists all details, assigns child identities and protects retry intent', async () => {
-    const { db, owner, service } = await fixture();
+    const { owner, service } = await fixture();
     const details = {
       ...emptyTodoDetails(),
       description: '讨论范围',
@@ -141,10 +177,8 @@ describe('complete todo persistence', () => {
     await expect(
       service.create(owner, { ...command, details: { ...details, description: '不同内容' } })
     ).rejects.toMatchObject({ status: 409 });
-    expect((await (await PersonalTodos.sqlite(db)).get(owner, first.id)).details).toMatchObject(
-      details
-    );
-    await expect(service.get(newEntityId(), first.id)).rejects.toMatchObject({ status: 404 });
+    expect((await service.get(owner, first.id)).details).toMatchObject(details);
+    await expect(service.get(newEntityId(), first.id)).rejects.toMatchObject({ status: 403 });
     const changed = await service.update(owner, first.id, {
       title: first.title,
       completed: false,
