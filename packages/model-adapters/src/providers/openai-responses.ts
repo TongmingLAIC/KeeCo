@@ -14,7 +14,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData, type JsonSseFrame } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import { openAiToolNameRestorer } from './transcript.js';
 import { responsesInput } from './request-input.js';
 import type {
