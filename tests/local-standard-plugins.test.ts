@@ -490,8 +490,9 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     await expect
       .poll(
         async () => {
-          observed = await call('GET', '/api/v1/standard-plugins/builtins/memory/server');
-          return observed.state === 'running' || observed.activity?.failure ? observed : null;
+          const current = await call('GET', '/api/v1/standard-plugins/builtins/memory/server');
+          observed = current;
+          return current.state === 'running' || current.activity?.failure ? current : null;
         },
         { timeout: 180_000, interval: 250 }
       )
