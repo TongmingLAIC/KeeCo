@@ -358,7 +358,7 @@ export function FeishuProgressReview({
         }
       >
         {onRetry && work?.missing && <WorkScopeHelp missing={work.missing} app={work.app} />}
-        {url && phone && <FeishuPhoneAuthorization url={url} onCheck={onCheck} />}
+        {url && phone && <FeishuPhoneAuthorization url={url} />}
         {url && !onRetry && (
           <Button
             type="link"

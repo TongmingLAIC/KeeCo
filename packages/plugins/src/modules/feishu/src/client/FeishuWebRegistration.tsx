@@ -1,4 +1,5 @@
-import { FeishuPhoneAuthorization } from './FeishuPhoneAuthorization';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { FeishuPhoneAuthorization, phoneAuthorizationUrl } from './FeishuPhoneAuthorization';
 import { FeishuProgressReview } from './FeishuConsentReview';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
@@ -15,7 +16,6 @@ export function FeishuAuthorizationStatus({
   account,
   scopes,
   url,
-  onCheck,
   onCancel,
   onRetry
 }: {
@@ -23,7 +23,6 @@ export function FeishuAuthorizationStatus({
   account?: string | undefined;
   scopes?: string[];
   url?: string | null | undefined;
-  onCheck?: (() => void) | undefined;
   onCancel: () => void;
   onRetry?: (() => void) | undefined;
 }) {
@@ -40,7 +39,7 @@ export function FeishuAuthorizationStatus({
           ))}
         </div>
       ) : null}
-      {url && !onRetry && <FeishuPhoneAuthorization url={url} onCheck={onCheck} />}
+      {url && !onRetry && <FeishuPhoneAuthorization url={url} />}
       <div className="plugin-registration-actions">
         {onRetry && <PrimaryActionButton onClick={onRetry}>{copy('重试')}</PrimaryActionButton>}
         {url && !onRetry && (
@@ -82,6 +81,15 @@ export function FeishuWebRegistration({
   callback.current = onReady;
   const opened = useRef('');
   const advance = useRef<(() => void) | null>(null);
+  const mobile = useMobileForm();
+  useEffect(() => {
+    if (!mobile || !url || error || !phoneAuthorizationUrl(url, mobile)) return;
+    const resume = () => {
+      if (document.visibilityState === 'visible') advance.current?.();
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [mobile, url, error]);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;

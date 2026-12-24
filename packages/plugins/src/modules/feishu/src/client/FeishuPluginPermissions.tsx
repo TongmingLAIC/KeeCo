@@ -1630,7 +1630,6 @@ function PersonalAccounts({
                           />
                         ) : (
                           <FeishuAuthorizationStatus
-                            onCheck={onCheck}
                             account={consent.name}
                             scopes={consent.scopes}
                             message={
