@@ -302,6 +302,9 @@ const events = new Map(
     'agent.message.interrupted': '回复中断',
     'artifact.available': '生成交付物',
     'context.compaction': '整理上下文',
+    'context.compaction.started': '整理上下文',
+    'context.compaction.progress': '正在整理上下文',
+    'context.compaction.finished': '已整理上下文',
     'context.compacted': '上下文已整理',
     'model.routing.applied': '选择模型',
     'plan.updated': '更新任务计划',
@@ -318,6 +321,10 @@ const events = new Map(
     'memory.used': '读取记忆',
     'question.asked': '等待回答',
     'question.answered': '收到回答',
+    'question.none': '等待回答',
+    'question.dependencies': '等待依赖',
+    'question.run': '等待回答',
+    'checkpoint.saved': '保存检查点',
     'process.updated': '更新执行进度',
     'call.re-dispatched': '重新派发调用'
   })
