@@ -691,6 +691,36 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(document.querySelector('.protocol-route-flow__deny')).toBeTruthy();
   });
 
+  it('names gateway stage events in the stage timeline instead of showing raw stage codes', () => {
+    const detail = {
+      requestId: '20260717120000stages123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'sophnet/gpt-5.5',
+      status: 'succeeded',
+      stage: 'completed',
+      statusCode: 200,
+      latencyMs: 80,
+      createdAt: '2026-07-17T12:00:00Z',
+      updatedAt: '2026-07-17T12:00:00Z',
+      spans: [],
+      stageEvents: [
+        { stage: 'request_received', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00Z' },
+        { stage: 'provider', status: 'ok', latencyMs: 72, at: '2026-07-17T12:00:00.008Z' },
+        { stage: 'completed', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00.08Z' }
+      ]
+    };
+    traces.push(detail);
+    detailTrace.data = detail;
+
+    renderTraceStudio('/tenant/traces/detail?tid=Tenant123456&request=20260717120000stages123456');
+
+    const timeline = screen.getByLabelText('请求阶段时间线');
+    expect(timeline.textContent).toContain('网关接收');
+    expect(timeline.textContent).toContain('供应商响应');
+    expect(timeline.textContent).toContain('请求结束');
+    expect(timeline.textContent).not.toMatch(/request_received|completed/);
+  });
+
   it('uses an Ant Timeline when only legacy stage events are available', () => {
     const detail = {
       requestId: '20260717120000legacy123456',

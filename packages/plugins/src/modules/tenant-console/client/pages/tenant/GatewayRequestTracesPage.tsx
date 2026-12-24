@@ -2834,7 +2834,11 @@ function StageTimeline({ stages }: { stages: NonNullable<GatewayRequestTrace['st
             content: (
               <div className="gateway-stage-timeline-item">
                 <Flex gap={8} wrap align="center">
-                  <Text strong>{stage.stage}</Text>
+                  <Text strong>
+                    {Object.hasOwn(failureStageNames, stage.stage)
+                      ? failureStageNames[stage.stage]
+                      : stage.stage}
+                  </Text>
                   <Tag color={spanStatusTagColor(tone)} variant="filled">
                     {stageStatusLabel(stage.status)}
                   </Tag>
