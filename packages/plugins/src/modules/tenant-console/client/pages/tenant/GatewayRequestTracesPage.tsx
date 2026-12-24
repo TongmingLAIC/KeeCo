@@ -89,6 +89,7 @@ import {
   formatCostByCurrency,
   formatMillisecondsAsSeconds,
   normalizeProtocolRouteProtocol,
+  protocolRouteProtocolLabel,
   protocolRouteStrategyLabel,
   protocolRouteSummary,
   resolveCacheTokenBuckets
@@ -2067,8 +2068,7 @@ function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
               {resolvedRoute.requestedProtocol ? (
                 <Text type="secondary">
                   请求协议：
-                  {normalizeProtocolRouteProtocol(resolvedRoute.requestedProtocol) ??
-                    resolvedRoute.requestedProtocol}
+                  {protocolRouteProtocolLabel(resolvedRoute.requestedProtocol)}
                   {resolvedRoute.protocolMode
                     ? ` · 模式 ${protocolModeLabel(resolvedRoute.protocolMode)}`
                     : ''}
@@ -2103,10 +2103,10 @@ function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
                         <Text type="secondary">
                           {[
                             attempt.ingressProtocol
-                              ? `入 ${normalizeProtocolRouteProtocol(attempt.ingressProtocol) ?? attempt.ingressProtocol}`
+                              ? `入 ${protocolRouteProtocolLabel(attempt.ingressProtocol)}`
                               : null,
                             attempt.upstreamProtocol
-                              ? `出 ${normalizeProtocolRouteProtocol(attempt.upstreamProtocol) ?? attempt.upstreamProtocol}`
+                              ? `出 ${protocolRouteProtocolLabel(attempt.upstreamProtocol)}`
                               : null,
                             attempt.strategy ? protocolRouteStrategyLabel(attempt.strategy) : null,
                             attempt.channel ? `通道 ${attempt.channel}` : null,

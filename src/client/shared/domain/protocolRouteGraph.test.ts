@@ -56,6 +56,14 @@ describe('protocolRouteGraph helpers', () => {
     expect(protocolRouteStrategyLabel('deny')).toBe('deny');
   });
 
+  it('names every declared protocol and an unknown protocol in Chinese', () => {
+    for (const protocol of PROTOCOL_ROUTE_PROTOCOLS)
+      expect(protocolRouteProtocolLabel(protocol), protocol).not.toBe(protocol);
+    expect(protocolRouteProtocolLabel('jina.embeddings')).toBe('Jina 向量');
+    expect(protocolRouteProtocolLabel('volcengine.tts.http')).toBe('火山引擎 2.0');
+    expect(protocolRouteProtocolLabel('future_protocol')).toBe('其他协议');
+  });
+
   it('normalizes underscore protocol aliases', () => {
     expect(normalizeProtocolRouteProtocol('openai_chat')).toBe('openai.chat');
     expect(normalizeProtocolRouteProtocol('openai.chat')).toBe('openai.chat');
