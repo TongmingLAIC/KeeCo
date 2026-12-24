@@ -77,7 +77,8 @@ function parseResponsesBody(
   streamedText = ''
 ): ProviderTurn {
   const output = asArray(body['output']) ?? [];
-  let content = body.status === 'completed' && body.output === undefined ? streamedText : '';
+  const sparse = body.output === undefined || (Array.isArray(body.output) && !body.output.length);
+  let content = body.status === 'completed' && sparse ? streamedText : '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   for (const [index, raw] of output.entries()) {

@@ -143,7 +143,7 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
     });
   });
 
-  it('retains streamed tool calls and tool_calls finishReason when response.completed omits output', async () => {
+  it('rejects a streamed item missing from the final response and retains usage', async () => {
     const { baseUrl } = await startLocalServer((_req, res) =>
       respondSse(res, [
         {
@@ -201,22 +201,30 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
       model: 'gpt-5',
       apiKey: 'test-key'
     });
-    const result = await adapter.generate({
-      transcript: [{ role: 'user', content: 'run' }],
-      tools: [{ id: 'test.echo' }],
-      stream: true
-    });
-    expect(result).toMatchObject({
-      content: null,
-      toolCalls: [{ id: 'call_1', name: 'test.echo', arguments: '{"x":1}' }],
-      finishReason: 'tool_calls',
+    const deltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate({
+        transcript: [{ role: 'user', content: 'run' }],
+        tools: [{ id: 'test.echo' }],
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      })
+    ).rejects.toMatchObject({
+      code: 'provider_empty_completion',
       usage: { promptTokens: 8, completionTokens: 4, totalTokens: 12 }
     });
+    expect(deltas.flatMap((delta) => delta.toolCallComplete ?? [])).toEqual([]);
   });
 
-  it('mints an id for streamed tool calls lacking wire call_id on minimal response.completed', async () => {
+  it.each(['omitted', 'empty', 'interrupted'])('refuses partial calls (%s)', async (mode) => {
+    const interrupted = mode === 'interrupted';
+    const event = interrupted ? 'response.in_progress' : 'response.completed';
     const { baseUrl } = await startLocalServer((_req, res) =>
       respondSse(res, [
+        {
+          event: 'response.output_text.delta',
+          data: { type: 'response.output_text.delta', delta: 'Draft' }
+        },
         {
           event: 'response.output_item.added',
           data: {
@@ -234,8 +242,15 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
           }
         },
         {
-          event: 'response.completed',
-          data: { type: 'response.completed', response: { status: 'completed' } }
+          event,
+          data: {
+            type: event,
+            response: {
+              status: interrupted ? 'in_progress' : 'completed',
+              output: mode === 'empty' ? [] : undefined,
+              usage: { input_tokens: 6, output_tokens: 4, total_tokens: 10 }
+            }
+          }
         }
       ])
     );
@@ -244,16 +259,20 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
       model: 'gpt-5',
       apiKey: 'test-key'
     });
-    const result = await adapter.generate({
-      transcript: [{ role: 'user', content: 'run' }],
-      tools: [{ id: 'test.echo' }],
-      stream: true
+    const deltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate({
+        transcript: [{ role: 'user', content: 'run' }],
+        tools: [{ id: 'test.echo' }],
+        stream: true,
+        streamToolDeclarations: true,
+        onDelta: (delta) => deltas.push(delta)
+      })
+    ).rejects.toMatchObject({
+      code: interrupted ? 'provider_stream_interrupted' : 'provider_empty_completion',
+      usage: { totalTokens: 10 }
     });
-    expect(result.finishReason).toBe('tool_calls');
-    expect(result.toolCalls).toHaveLength(1);
-    expect(result.toolCalls[0]!.id).toMatch(/^call_/);
-    expect(result.toolCalls[0]!.name).toBe('test.echo');
-    expect(result.toolCalls[0]!.arguments).toBe('{"y":2}');
+    expect(deltas).toEqual([{ text: 'Draft' }, { toolCall: { index: 0, arguments: '{"y":2}' } }]);
   });
 
   it('preserves standard non-streaming message and function_call responses unchanged', async () => {
