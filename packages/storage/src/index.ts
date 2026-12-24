@@ -217,15 +217,14 @@ export async function databaseStatus(
     const applied = await pool.query<{ name: string; checksum: string }>(
       `SELECT name, checksum FROM ${quoteSchema(schema)}.keeco_schema_migrations`
     );
-    const actual = new Map(
-      applied.rows.map((row) => [currentMigrationName(row.name), row.checksum])
-    );
-    if (
-      !expected.length ||
-      actual.size !== expected.length ||
-      expected.some((row) => !matchesMigration(row, actual.get(row.name)))
-    )
-      return 'migration-required';
+    const required = new Map(expected.map((row) => [row.name, row]));
+    const present = new Set<string>();
+    for (const row of applied.rows) {
+      const migration = required.get(currentMigrationName(row.name));
+      if (!migration || !matchesMigration(migration, row.checksum)) return 'migration-required';
+      present.add(migration.name);
+    }
+    if (!required.size || present.size !== required.size) return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
        WHERE table_schema=$1 AND table_name || '.' || column_name = ANY($2::text[])`,
