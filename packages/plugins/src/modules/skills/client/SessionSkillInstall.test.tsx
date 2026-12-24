@@ -68,6 +68,110 @@ it('explains package incompatibility without offering installation on macOS', as
   expect(screen.queryByRole('button', { name: /确认安装/ })).toBeNull();
 });
 
+it('names package findings in the UI language instead of the server message', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-one',
+        status: 'previewed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-one',
+        requestedVersion: '1.0.2',
+        actualVersion: '1.0.2',
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: 'snapshot',
+        findings: [
+          {
+            code: 'compatibility_unknown',
+            message: 'Platform compatibility has not been fully declared.',
+            severity: 'warning'
+          },
+          {
+            code: 'file_too_large',
+            message: 'Entry big.bin exceeds the 8 MiB community per-file cap.',
+            severity: 'blocking',
+            details: { path: 'big.bin' }
+          },
+          {
+            code: 'reference_budget_exceeded',
+            message: 'Reference assets exceed the local 4 MiB budget.',
+            severity: 'blocking'
+          }
+        ],
+        failure: null,
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText('该技能尚未完整声明平台兼容性。')).toBeTruthy();
+  expect(screen.getByText('文件 big.bin 超过社区单文件 8 MiB 限制。')).toBeTruthy();
+  expect(screen.getByText('参考资料超过 4 MiB 导入上限。')).toBeTruthy();
+  expect(
+    screen.queryByText(/Platform compatibility|exceeds the 8 MiB|exceeds the local 4 MiB/)
+  ).toBeNull();
+});
+
+it('names an acquisition failure in the UI language instead of the server message', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-two',
+        status: 'failed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-two',
+        requestedVersion: '1.0.2',
+        actualVersion: null,
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: null,
+        findings: [
+          {
+            code: 'hub_archive_unsafe',
+            message: 'Package is not a readable ZIP archive.',
+            severity: 'blocking'
+          }
+        ],
+        failure: {
+          code: 'hub_archive_unsafe',
+          message: 'Package is not a readable ZIP archive.'
+        },
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(
+    (await screen.findAllByText('技能包包含不安全或损坏的文件，已拒绝导入。')).length
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText(/Package is not a readable ZIP archive/)).toBeNull();
+});
+
 it('shows when the upstream skill was last updated', async () => {
   vi.mocked(skillHubApi.detail).mockResolvedValue({ data: detail });
   mount();
