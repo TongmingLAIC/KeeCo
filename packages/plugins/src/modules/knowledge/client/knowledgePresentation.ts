@@ -12,7 +12,7 @@ export const knowledgeKindLabels: Record<KnowledgeBaseKind, string> = {
 };
 
 export function knowledgeKindLabel(kind: string): string {
-  return knowledgeKindLabels[kind as KnowledgeBaseKind] ?? kind;
+  return knowledgeKindLabels[kind as KnowledgeBaseKind] ?? '其他知识库类型';
 }
 
 export const knowledgeScopeLabels: Record<KnowledgeScope, string> = {
@@ -32,6 +32,14 @@ export const baseStatusLabels: Record<KnowledgeBaseStatus, string> = {
   disabled: '已停用'
 };
 
+export function baseStatusLabel(status: string): string {
+  return baseStatusLabels[status as KnowledgeBaseStatus] ?? '状态未知';
+}
+
+export function visibilityLabel(visibility: string): string {
+  return visibilityLabels[visibility as KnowledgeVisibility] ?? '可见范围未知';
+}
+
 export const baseStatusTagColors: Record<KnowledgeBaseStatus, string> = {
   ready: 'green',
   provisioning: 'gold',
@@ -47,6 +55,10 @@ export const documentStatusLabels: Record<KnowledgeDocumentStatus, string> = {
   failed: '失败',
   deleted: '已删除'
 };
+
+export function documentStatusLabel(status: string): string {
+  return documentStatusLabels[status as KnowledgeDocumentStatus] ?? '状态未知';
+}
 
 export const documentStatusTagColors: Record<KnowledgeDocumentStatus, string> = {
   uploading: 'default',

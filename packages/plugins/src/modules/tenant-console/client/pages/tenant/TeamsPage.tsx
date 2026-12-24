@@ -987,7 +987,8 @@ function TeamDirectory() {
                                   ? tokens(member.quotaTokenLimit)
                                   : 'Tokens 无上限'}
                                 {member.quotaSource
-                                  ? ' · ' + quotaSourceLabels[member.quotaSource]
+                                  ? ' · ' +
+                                    (quotaSourceLabels[member.quotaSource] ?? '其他额度来源')
                                   : ''}
                               </small>
                             </>
@@ -1322,7 +1323,7 @@ function TeamDirectory() {
                     key: 'source',
                     label: '额度来源',
                     value: currentMember.quotaSource
-                      ? quotaSourceLabels[currentMember.quotaSource]
+                      ? (quotaSourceLabels[currentMember.quotaSource] ?? '其他额度来源')
                       : undefined
                   },
                   {
@@ -1335,9 +1336,7 @@ function TeamDirectory() {
                   {
                     key: 'overage',
                     label: '超额处理',
-                    value:
-                      overagePolicyLabels[currentMember.quotaOveragePolicy] ??
-                      currentMember.quotaOveragePolicy
+                    value: overagePolicyLabels[currentMember.quotaOveragePolicy] ?? '按默认策略处理'
                   },
                   currentMember.quotaStatus !== 'unavailable' &&
                     currentMember.quotaCostLimitYuan > 0 && {

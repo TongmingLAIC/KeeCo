@@ -1663,7 +1663,7 @@ const modalityLabels: Record<string, string> = {
 
 export function modalityText(values: readonly string[] | undefined) {
   if (!values?.length) return '—';
-  return values.map((value) => modalityLabels[value] ?? value).join('、');
+  return values.map((value) => modalityLabels[value] ?? '其他模态').join('、');
 }
 
 function modelTagText(record: CatalogView) {

@@ -110,7 +110,7 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       <header className="matter-history-heading">
         <h1>{record.data.title}</h1>
         <Tag>{interfaceCopy('只读')}</Tag>
-        <Tag>{matterStateLabels[record.data.state] ?? record.data.state}</Tag>
+        <Tag>{matterStateLabels[record.data.state] ?? '状态未知'}</Tag>
       </header>
       <StatusNotice as="p" tone="info" className="matter-history-notice">
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
@@ -401,7 +401,7 @@ const matterFactKindLabels: Record<string, string> = {
   todo: '待办'
 };
 function matterFactKindLabel(kind: string) {
-  return interfaceCopy(matterFactKindLabels[kind] ?? kind);
+  return interfaceCopy(matterFactKindLabels[kind] ?? '其他字段');
 }
 const memberRoles: Record<MatterMemberView['role'], string> = {
   owner: '负责人',
@@ -410,7 +410,7 @@ const memberRoles: Record<MatterMemberView['role'], string> = {
   observer: '观察者'
 };
 function memberRoleLabel(role: MatterMemberView['role']) {
-  return interfaceCopy(memberRoles[role] ?? role);
+  return interfaceCopy(memberRoles[role] ?? '其他角色');
 }
 function formatHistoryDate(value: string) {
   const date = new Date(value);

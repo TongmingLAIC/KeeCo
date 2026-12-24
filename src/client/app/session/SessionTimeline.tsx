@@ -3147,7 +3147,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
                           : 'pending')
                       }
                     >
-                      {interfaceCopy(deliveryTargetKindLabels[target.kind] ?? target.kind)} ·{' '}
+                      {interfaceCopy(deliveryTargetKindLabels[target.kind] ?? '其他目标')} ·{' '}
                       {target.destination} ·{' '}
                       {outcome === 'succeeded'
                         ? interfaceCopy('已送达')
