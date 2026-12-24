@@ -104,6 +104,7 @@ export function modelTypeLabel(kind: string): string {
     audio: '音频',
     image: '图像',
     video: '视频',
+    document: '文档',
     embedding: '向量',
     rerank: '重排',
     extension: '模型扩展',
