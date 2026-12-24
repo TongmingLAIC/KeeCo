@@ -64,7 +64,7 @@ const activityText: Record<string, Record<string, string>> = {
 };
 function activity(kind: string, result: string | null) {
   if (!result) return '处理中';
-  return activityText[kind]?.[result] ?? result;
+  return activityText[kind]?.[result] ?? '操作结果未确认';
 }
 function stamp(value: string, clockOnly = false) {
   const date = new Date(value);
