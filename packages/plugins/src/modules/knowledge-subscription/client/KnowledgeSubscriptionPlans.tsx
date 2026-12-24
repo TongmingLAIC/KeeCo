@@ -3,6 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
 import { KnowledgeSources } from './KnowledgeSources';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import { PersonalPlanFields, type SchedulePreference } from './PersonalPlanFields';
 import {
@@ -863,6 +864,8 @@ export function KnowledgeSettings() {
   const plans = useKnowledgePlans();
   return (
     <>
+      {/* Every plan's briefs. This page has no plan selected and never filters by one. */}
+      <KnowledgeBriefHistory />
       <HostSettings />
       <KnowledgeNetworkSettings />
       {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}

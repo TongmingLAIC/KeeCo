@@ -1,7 +1,12 @@
 import { isKnowledgeSubscription } from '@keeco/contracts';
 import { createPluginBriefContext } from '../host/brief-context.js';
 import { registerLinkeeBriefings } from '../host/briefings.js';
-import { registerKnowledgePlanRoutes, registerKnowledgeTtsModelsRoute } from '../host/routes.js';
+import {
+  registerKnowledgeBriefHistoryRoute,
+  registerKnowledgePlanBriefRoute,
+  registerKnowledgePlanRoutes,
+  registerKnowledgeTtsModelsRoute
+} from '../host/routes.js';
 import { z } from 'zod';
 import type { PersonalProducer } from '../../../composition/slots/personal.producer.js';
 import { createKnowledgeSubscriptionPlugin } from '../index.js';
@@ -65,6 +70,8 @@ export default {
           if (speechModels) registerKnowledgeTtsModelsRoute(routes, speechModels);
         },
         registerSessionRoutes(routes) {
+          registerKnowledgePlanBriefRoute(routes, plans);
+          registerKnowledgeBriefHistoryRoute(routes, plans);
           registerLinkeeBriefings({
             ...routes,
             plugin: admission,

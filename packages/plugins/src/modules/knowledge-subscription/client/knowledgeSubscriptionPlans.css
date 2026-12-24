@@ -40,18 +40,131 @@
   padding: var(--keeco-space-4);
 }
 /* The settings cards follow the plans card as siblings: separate frames
-   need breathing room between them. */
+   need breathing room between them. On the plugin detail page the history
+   follows the host's feature overview, which is not one of our frames. */
 .knowledge-plans + .knowledge-settings,
-.knowledge-settings + .knowledge-settings {
+.knowledge-settings + .knowledge-settings,
+.knowledge-plans + .knowledge-history,
+.plugin-feature-overview + .knowledge-history {
   margin-block-start: var(--keeco-space-6);
 }
-/* A split line above the host-rendered "功能概览" section: our cards are
-   framed, and the reading column that follows needs a visible separation
-   instead of just whitespace. Whichever of our cards is last, the reading
-   column directly after it gets the rule. */
-.knowledge-settings + .plugin-detail-reading,
+
+.knowledge-history-controls,
+.knowledge-history-navigation,
+.knowledge-history-links,
+.knowledge-history-range {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-label);
+}
+.knowledge-history-controls label,
+.knowledge-history-range p,
+.knowledge-history-issue time {
+  color: var(--keeco-color-text-secondary);
+}
+.knowledge-history-navigation {
+  flex-wrap: nowrap;
+  gap: var(--keeco-space-1);
+  max-width: 100%;
+}
+.knowledge-history-navigation .keeco-icon-button:not(:disabled) {
+  color: var(--keeco-color-text-secondary);
+}
+.knowledge-history-date {
+  width: auto;
+  min-width: 0;
+}
+.knowledge-history-weeks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: var(--keeco-space-5);
+}
+.knowledge-history-week {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.knowledge-history-week h3,
+.knowledge-history-week h4,
+.knowledge-history-week p {
+  margin: 0;
+}
+.knowledge-history-range {
+  justify-content: space-between;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
+}
+.knowledge-history-week:first-child .knowledge-history-range {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.knowledge-history-range h3 {
+  font-size: var(--keeco-font-body);
+  color: inherit;
+}
+.knowledge-history-issue {
+  padding-inline: var(--keeco-space-3);
+}
+.knowledge-history-issue + .knowledge-history-issue {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-3);
+}
+.knowledge-history-issue time {
+  font-size: var(--keeco-font-caption);
+}
+.knowledge-history-issue h4 {
+  margin-block-start: var(--keeco-space-1);
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-color-text-heading);
+}
+.knowledge-history-issue ol {
+  /* A global `ol, ul, menu { list-style: none }` reset strips every marker. */
+  list-style-type: disc;
+  margin-block: var(--keeco-space-2) 0;
+  padding-inline-start: var(--keeco-space-5);
+  line-height: var(--keeco-leading-body);
+}
+.knowledge-history-issue li + li {
+  margin-block-start: var(--keeco-space-1);
+}
+.knowledge-history-issue li::marker {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.knowledge-history-links {
+  gap: var(--keeco-space-4);
+  margin-block-start: var(--keeco-space-3);
+}
+.knowledge-history-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-primary);
+  text-decoration: none;
+}
+.knowledge-history-links a[download] {
+  color: var(--keeco-color-text-secondary);
+}
+.knowledge-history-links a:hover {
+  text-decoration: underline;
+}
+
+/* A split line above the host-rendered "功能概览" section when it follows the
+   unframed plans list. The settings cards carry their own frame, so after one
+   of those only the breathing room is kept: a second line would double the
+   card's own bottom edge. */
 .knowledge-plans + .plugin-detail-reading {
   border-block-start: 1px solid var(--keeco-color-split);
+}
+.knowledge-settings + .plugin-detail-reading,
+.knowledge-plans + .plugin-detail-reading {
   padding-block-start: var(--keeco-space-6);
   /* Keep a little air between the line and the card above it. */
   margin-block-start: var(--keeco-space-4);

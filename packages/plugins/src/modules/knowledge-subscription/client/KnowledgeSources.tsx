@@ -50,7 +50,6 @@ export function KnowledgeSources({
     available.find(
       (item) => item.listing === preview.listing && directory.sources.includes(item.name)
     );
-  const article = preview?.articles[0];
   const full = selected.length >= 12;
   const rows = [...new Set([...plan.sources, ...directory.sources, ...selected])];
   const reset = () => {
@@ -141,14 +140,19 @@ export function KnowledgeSources({
             <strong>{existing?.name || new URL(preview.listing).hostname}</strong>
             <small>{copy('公开栏目')}</small>
           </div>
-          {article && <p title={article.title}>{article.title}</p>}
-          <div>
-            <a href={article?.url ?? preview.listing} target="_blank" rel="noreferrer">
-              {copy('打开原文')}
-              <Glyph name="open" />
-            </a>
-            {existing &&
-              (selected.includes(existing.name) ? (
+          <ul className="ks-articles" aria-label={copy('可采集的文章')}>
+            {preview.articles.map((article) => (
+              <li key={article.url}>
+                <a href={article.url} target="_blank" rel="noreferrer">
+                  <span>{article.title}</span>
+                  <Glyph name="open" />
+                </a>
+              </li>
+            ))}
+          </ul>
+          {existing && (
+            <div>
+              {selected.includes(existing.name) ? (
                 <span>{copy('已加入方案')}</span>
               ) : (
                 <Button
@@ -158,8 +162,9 @@ export function KnowledgeSources({
                 >
                   {copy('加入方案')}
                 </Button>
-              ))}
-          </div>
+              )}
+            </div>
+          )}
           {!existing && (
             <>
               <Input
