@@ -327,13 +327,30 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
+      - name: Select tools for the backend queue
+        id: tools
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const plan = JSON.parse(fs.readFileSync(".local/ci/plan/plan.json", "utf8"));
+            const files = [
+              ...(plan.groups?.["backend-unit"] ?? []),
+              ...(plan.groups?.["backend-serial"] ?? [])
+            ];
+            const attach = files.some(
+              (file) =>
+                file === "tests/interaction/attach.test.ts" ||
+                file === "tests/interaction/attach-invalidation.test.ts"
+            );
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `attach=${attach}\n`);
+          '
       # The gated Klein tests need the upstream commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: '3.12'
+          enable-cache: false
       - name: Prepare the upstream toolchain pinned by the Klein lock
-        if: matrix.project == 'unit'
         env:
           KLEIN_UPSTREAM_TOKEN: ${{ secrets.KLEIN_UPSTREAM_TOKEN }}
         run: node scripts/ci/klein-toolchain.mjs

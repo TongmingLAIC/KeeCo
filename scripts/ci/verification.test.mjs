@@ -956,6 +956,61 @@ test('workflow matrices and final needs cover the registered suites', () => {
         (step) => step.name === 'Run backend queue with an isolated database'
       )
   );
+  const downloadPlan = jobs['backend-tests'].steps.find(
+    (step) => step.uses === 'actions/download-artifact@v4' && step.with?.path === '.local/ci/plan'
+  );
+  const backendTools = jobs['backend-tests'].steps.find((step) => step.id === 'tools');
+  const chromeSandbox = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Restore the packaged sandbox for standalone Chromium'
+  );
+  assert(downloadPlan, 'backend-tests must download the frozen test plan before selecting tools');
+  assert(backendTools, 'backend-tests must define id: tools before the Chrome sandbox step');
+  assert(chromeSandbox);
+  assert.equal(chromeSandbox.if, "steps.tools.outputs.attach == 'true'");
+  assert(
+    jobs['backend-tests'].steps.indexOf(downloadPlan) <
+      jobs['backend-tests'].steps.indexOf(backendTools)
+  );
+  assert(
+    jobs['backend-tests'].steps.indexOf(backendTools) <
+      jobs['backend-tests'].steps.indexOf(chromeSandbox)
+  );
+  const toolProbeDir = mkdtempSync(join(tmpdir(), 'keeco-ci-tools-'));
+  try {
+    mkdirSync(join(toolProbeDir, '.local/ci/plan'), { recursive: true });
+    for (const [groups, expected] of [
+      [{ 'backend-unit': ['tests/interaction/attach.test.ts'], 'backend-serial': [] }, 'true'],
+      [
+        { 'backend-unit': [], 'backend-serial': ['tests/interaction/attach-invalidation.test.ts'] },
+        'true'
+      ],
+      [{ 'backend-unit': ['tests/a.test.ts'], 'backend-serial': ['tests/b.test.ts'] }, 'false'],
+      [{ 'backend-unit': ['tests/a.test.ts'] }, 'false'],
+      [{}, 'false']
+    ]) {
+      writeJson(join(toolProbeDir, '.local/ci/plan/plan.json'), { groups });
+      const output = join(toolProbeDir, 'github-output');
+      writeFileSync(output, '');
+      execFileSync('sh', ['-ec', backendTools.run], {
+        cwd: toolProbeDir,
+        env: { ...process.env, GITHUB_OUTPUT: output },
+        stdio: 'pipe'
+      });
+      assert.equal(readFileSync(output, 'utf8').trim(), `attach=${expected}`);
+    }
+  } finally {
+    rmSync(toolProbeDir, { recursive: true, force: true });
+  }
+  const setupUv = jobs['backend-tests'].steps.find(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('astral-sh/setup-uv@')
+  );
+  assert(setupUv);
+  assert.equal(setupUv.with?.['enable-cache'], false);
+  const kleinToolchain = jobs['backend-tests'].steps.find(
+    (step) => step.run === 'node scripts/ci/klein-toolchain.mjs'
+  );
+  assert(kleinToolchain);
+  assert.equal(kleinToolchain.if, undefined);
   const suites = suiteDefinitions(root, true, 'system', true);
   assert(!Object.hasOwn(suiteDefinitions(root, true), 'desktop-windows'));
   assert(!Object.hasOwn(suiteDefinitions(root, true, 'client', true), 'desktop-windows'));

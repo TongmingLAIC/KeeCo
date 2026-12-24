@@ -410,9 +410,15 @@ it('publishes before terminal completion and converges duplicate and late events
   void job.then(() => {
     settled = true;
   });
-  await vi.waitFor(() => expect(updates.some((x) => x.value.kind === 'plan')).toBe(true), {
-    timeout: 2000
-  });
+  await vi.waitFor(
+    () => {
+      expect(updates.some((x) => x.value.kind === 'plan')).toBe(true);
+      expect(updates.some((x) => x.value.itemRef === 'cmd' && x.value.status === 'running')).toBe(
+        true
+      );
+    },
+    { timeout: 3000 }
+  );
   expect(settled).toBe(false);
   const partial = await w.store.activities(w.input.sessionId);
   expect(partial.find((x) => x.value.itemRef === 'cmd')?.value.status).toBe('running');
