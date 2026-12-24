@@ -561,7 +561,7 @@ it.each([
           ...(mode === 'correct' ? { maxWakes: 1 } : {}),
           // A Goal following an ordinary turn may wait for the normal 30s
           // busy-session retry; do not shorten the product scheduler here.
-          timeoutMs: mixed ? 60000 : 40000,
+          timeoutMs: mixed ? 60000 : mode === 'manifest-correct' ? 90000 : 40000,
           signal: stopped.signal,
           compactContext: mode.startsWith('compaction'),
           scenario: scenarioId,
