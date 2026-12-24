@@ -4117,9 +4117,7 @@ it('finds skills installed in a session by repository and counts each usable loc
   expect(
     within(screen.getByRole('navigation', { name: '已安装技能' })).getByText('brainstorming')
   ).toBeTruthy();
-  fireEvent.click(
-    within(screen.getByRole('group', { name: '状态' })).getByRole('button', { name: '已安装' })
-  );
+  // The pill already switched to the installed view; the card lives there.
   const card = directory.getByRole('link', { name: /brainstorming/ });
   expect(card.getAttribute('href')).toContain(encodeURIComponent('skill:' + id(860)));
   expect(within(card).getByText('github.com/obra/superpowers')).toBeTruthy();
@@ -4199,7 +4197,7 @@ it('uninstalls a hub-acquired community skill after confirmation', async () => {
     }
     return readCatalog(path, options);
   });
-  mount('/market/skills');
+  mount('/market/skills?view=installed');
   const directory = within(await screen.findByLabelText('技能'));
   fireEvent.click(await directory.findByRole('link', { name: /brainstorming/ }));
   expect(await screen.findByRole('heading', { level: 1, name: 'brainstorming' })).toBeTruthy();
@@ -4226,7 +4224,7 @@ it('uninstalls a hub-acquired community skill after confirmation', async () => {
   const list = within(await screen.findByLabelText('技能'));
   await waitFor(() => expect(list.queryByText('brainstorming')).toBeNull());
   expect(list.getByText('writing-plans')).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).toBe('/market/skills');
+  expect(screen.getByLabelText('location').textContent).toBe('/market/skills?view=installed');
 });
 
 it.each([

@@ -893,7 +893,7 @@ export function PluginLibraryPage({
       ? installedSkills.length
       : installed.length + installedLocal.length + standaloneInventory.length + registered.length;
   // The installed list is the "已安装" view's content, never a block inside the browse page.
-  const showInstalledSkills = category === 'skills' && !!user && (skillRegistry || installedOnly);
+  const showInstalledSkills = category === 'skills' && !!user && installedOnly;
   const installedSkillRows = showInstalledSkills
     ? installedSkills.filter(
         (row) =>
