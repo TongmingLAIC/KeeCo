@@ -151,7 +151,7 @@ function dedupeKey(kind: string, title: string, evidence: readonly OwnerItemEvid
 /** The owner's tracked items: one ledger for commitments, waits, decisions and follow-ups. */
 export class OwnerItems {
   constructor(
-    private readonly engine: StorageEngine,
+    private readonly engine: Pick<StorageEngine, 'query' | 'transact'>,
     private readonly now: () => Date = () => new Date()
   ) {}
 
@@ -294,6 +294,24 @@ export class OwnerItems {
     };
   }
 
+  async byIds(scope: OwnerItemScope, ids: readonly string[]) {
+    const items = new Map<string, OwnerItem>();
+    for (let i = 0; i < ids.length; i += 400) {
+      const chunk = ids.slice(i, i + 400);
+      const { rows } = await this.engine.query(
+        'SELECT * FROM owner_items WHERE tenant_id=? AND owner_id=? AND id IN (' +
+          chunk.map(() => '?').join(',') +
+          ')',
+        [scope.tenantId, scope.ownerId, ...chunk]
+      );
+      for (const row of rows) {
+        const item = itemOf(row);
+        items.set(item.id, item);
+      }
+    }
+    return items;
+  }
+
   async get(scope: OwnerItemScope, id: string): Promise<OwnerItemDetail | null> {
     const item = await this.read(this.engine, scope, id);
     if (!item) return null;
@@ -326,12 +344,18 @@ export class OwnerItems {
   }
 
   /** Items that ask for attention now, as `ownerItemDue` defines it. */
-  async due(scope: OwnerItemScope, now = this.now()): Promise<OwnerItem[]> {
+  async due(
+    scope: OwnerItemScope,
+    now = this.now(),
+    excluded: readonly string[] = []
+  ): Promise<OwnerItem[]> {
     const rows = (
       await this.engine.query(
         `SELECT * FROM owner_items WHERE tenant_id=? AND owner_id=? AND state IN ('open','waiting')
-           AND (review_at IS NOT NULL OR due_at IS NOT NULL) ORDER BY id LIMIT 500`,
-        [scope.tenantId, scope.ownerId]
+           AND (review_at IS NOT NULL OR due_at IS NOT NULL)
+           ${excluded.length ? 'AND id NOT IN (' + excluded.map(() => '?').join(',') + ')' : ''}
+           ORDER BY id LIMIT 500`,
+        [scope.tenantId, scope.ownerId, ...excluded]
       )
     ).rows;
     return rows
@@ -582,13 +606,16 @@ export class OwnerItems {
 export const ownerItemsDueSignal = 'items.due@1';
 
 /** Items the owner wrote are the owner's word; one built on other people's content says so per record. */
-export function ownerItemSignals(items: OwnerItems): Record<string, OwnerSignalSource> {
+export function ownerItemSignals(
+  items: OwnerItems,
+  managed?: (scope: OwnerItemScope) => Promise<readonly string[]>
+): Record<string, OwnerSignalSource> {
   return {
     [ownerItemsDueSignal]: {
       trust: 'owner',
       read: async ({ tenantId, ownerId }, now) =>
         // A reminder already waiting for the owner's answer is not a change to review again.
-        (await items.due({ tenantId, ownerId }, now))
+        (await items.due({ tenantId, ownerId }, now, await managed?.({ tenantId, ownerId })))
           .filter((item) => !item.remindedAt)
           .map((item) => ({
             id: item.id,

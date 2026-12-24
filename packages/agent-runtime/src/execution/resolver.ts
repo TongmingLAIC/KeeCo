@@ -128,8 +128,10 @@ export interface SubmissionResolver {
     /** Trusted execution lane may forbid discovery from expanding its tool ceiling. */
     readonly includeConnectionTools?: boolean;
     readonly onDemandPluginContext?: boolean;
+    readonly preferLowEffort?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly catalogConsultation?: true;
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
@@ -167,6 +169,13 @@ export interface DispatchRevalidator {
   revalidateForDispatch(claim: DispatchClaim): Promise<DispatchRevalidation>;
 }
 
+/** The exact skill revisions a session catalog entry was admitted with. */
+export interface CatalogSkillSelection {
+  readonly kind: 'skill';
+  readonly id: string;
+  readonly skills: import('@keeco/contracts').CatalogSkillPin[];
+}
+
 /**
  * Verified skill-instruction assembly: the run service asks the
  * binding authority for the pinned skills' verified entry documents right
@@ -178,9 +187,18 @@ export interface DispatchRevalidator {
 export interface ExecutionInstructionProvider {
   catalogInstructionsFor?(
     binding: ExecutionBinding,
-    selection: { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] },
+    selection: CatalogSkillSelection,
     context: { signal?: AbortSignal; runId: string }
   ): ReturnType<ExecutionInstructionProvider['instructionsFor']>;
+
+  /** A reference file of a skill the model found by name in the session catalog. */
+  catalogReferenceFor?(
+    binding: ExecutionBinding,
+    selection: CatalogSkillSelection,
+    revisionId: string,
+    path: string,
+    context: { signal?: AbortSignal; runId: string }
+  ): ReturnType<NonNullable<ExecutionInstructionProvider['referenceFor']>>;
 
   referenceFor?(
     binding: ExecutionBinding,
@@ -194,6 +212,7 @@ export interface ExecutionInstructionProvider {
         readonly text: string;
         readonly contentDigest: string;
         readonly manifestDigest: string;
+        readonly sourceTrust?: 'hub' | 'external';
       }
     | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
   >;
@@ -222,10 +241,11 @@ export interface ExecutionInstructionProvider {
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
   /** Trusted Session delegation, never accepted on the RunSubmit wire. */
-  readonly sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
+  readonly sessionPlan?: import('@keeco/contracts').SessionPlanSubmission;
   /** Host-only admission constraint; never parsed from a user/model request. */
   readonly includeConnectionTools?: boolean;
   readonly onDemandPluginContext?: boolean;
+  readonly preferLowEffort?: boolean;
   /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */
   readonly materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   materialProvenance?: import('@keeco/agent-protocol').MaterialInputProvenance;
@@ -234,6 +254,8 @@ export interface SubmissionContext {
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
   /** Candidates from the host catalog. Unavailable optional products do not block the task. */
   readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+  /** Only set after matching a live model delegate to the parent run's sealed catalog. */
+  readonly catalogConsultation?: true;
   /**
    * T6 connector selections (Session input): references to the submitter's
    * authorized external-service accounts. Server-owned like the plugins list;

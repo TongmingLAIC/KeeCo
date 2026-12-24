@@ -30,7 +30,18 @@ import {
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 
 async function dispatch(
-  mode: 'graph-only' | 'bound' | 'uncertain' | 'disabled' | 'revoked' | 'drift' | 'retry'
+  mode:
+    | 'cancel-before-claim'
+    | 'cancel-after-claim'
+    | 'graph-only'
+    | 'bound'
+    | 'uncertain'
+    | 'disabled'
+    | 'revoked'
+    | 'drift'
+    | 'retry'
+    | 'uninstalled'
+    | 'upgraded'
 ) {
   const source = branching();
   source.graph.schemas.push(
@@ -81,6 +92,12 @@ async function dispatch(
   });
   const host = { role: 'api' as const, ownerId: 'workflow-fixture' };
   const bootstrap = new HarnessBootstrap(host);
+  let installation = mode === 'uninstalled' ? undefined : 'version-1';
+  bootstrap.useSystemOneAdmission(async (actor) =>
+    actor.tenantId === principal.tenantId && actor.subject.id === principal.subject.id
+      ? installation
+      : undefined
+  );
   onTestFinished(async () => {
     await bootstrap.close();
   });
@@ -94,6 +111,7 @@ async function dispatch(
       probabilities: [probability, 1 - probability]
     });
     if (mode === 'drift') active = false;
+    if (mode === 'upgraded') installation = 'version-2';
     return { status: 200, headers: { 'content-type': 'application/json' }, body: response.body! };
   });
   bootstrap.registerDecisionPlugin(
@@ -110,13 +128,21 @@ async function dispatch(
       moduleResolver: fixtureResolver(new Map())
     });
   if (mode === 'disabled') await bootstrap.setSystemOneEnabled(false);
+  let cancelled = false;
   const graph = new NativeGraphExecutionPort({
     agentPins: null,
     interactions: { poll: async () => null },
     workflowDecision: workflowDecisionFor(bootstrap),
     artifacts: {
       execution: async (tenantId, id, runId) =>
-        ({ tenantId, id, agentRunId: runId, input: 'Please confirm.' }) as WorkflowExecutionRecord,
+        ({
+          tenantId,
+          id,
+          agentRunId: runId,
+          input: 'Please confirm.',
+          status: 'running',
+          cancelRequestedAt: cancelled ? new Date().toISOString() : null
+        }) as WorkflowExecutionRecord,
       sealedSpec: async () => plan.definition,
       pluginDigest: async () => undefined,
       agentPluginDigest: async () => undefined,
@@ -139,6 +165,15 @@ async function dispatch(
   );
   if (submitted.outcome !== 'created') throw new Error(JSON.stringify(submitted));
   if (mode === 'revoked') active = false;
+  if (mode === 'cancel-before-claim') cancelled = true;
+  if (mode === 'cancel-after-claim') {
+    const claim = store.claimDispatch.bind(store);
+    vi.spyOn(store, 'claimDispatch').mockImplementation(async (input) => {
+      const attempt = await claim(input);
+      if (attempt) cancelled = true;
+      return attempt;
+    });
+  }
   await service.drain();
   const run = await store.getRun(submitted.run.id);
   return { run, calls: await store.listCalls(submitted.run.id), generate, infer };
@@ -169,7 +204,7 @@ it.each(['bound', 'graph-only'] as const)(
     expect(run?.output).toContain('left');
   }
 );
-it.each(['disabled', 'uncertain', 'retry'] as const)(
+it.each(['disabled', 'uncertain', 'retry', 'uninstalled', 'upgraded'] as const)(
   'keeps the original workflow model for %s',
   async (mode) => {
     const { run, generate, infer, calls } = await dispatch(mode);
@@ -179,9 +214,22 @@ it.each(['disabled', 'uncertain', 'retry'] as const)(
         decision: { point: 'workflow.intent', provider: 'jev', fallback: 'uncertain' }
       });
     else expect(calls[0]?.result?.decision).toBeUndefined();
-    expect(infer).toHaveBeenCalledTimes(mode === 'disabled' ? 0 : 1);
+    expect(infer).toHaveBeenCalledTimes(mode === 'disabled' || mode === 'uninstalled' ? 0 : 1);
     expect(generate).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1);
     expect(run?.output).toContain('right');
+  }
+);
+it.each(['cancel-before-claim', 'cancel-after-claim'] as const)(
+  'stops a queued workflow before either inference path for %s',
+  async (mode) => {
+    const { calls, generate, infer } = await dispatch(mode);
+    expect(generate).not.toHaveBeenCalled();
+    expect(infer).not.toHaveBeenCalled();
+    expect(calls).toMatchObject([
+      mode === 'cancel-before-claim'
+        ? { attemptCount: 0, status: 'intended' }
+        : { attemptCount: 1, status: 'failed', error: { code: 'workflow_execution_unavailable' } }
+    ]);
   }
 );
 it.each(['revoked', 'drift'] as const)(
@@ -206,6 +254,11 @@ it('releases graph-only decisions when disabled and hands the registrations to a
   expect(scope?.get('agentLoop')).toBeUndefined();
   expect(bootstrap.activeGeneration).toBeUndefined();
   const initial = scope!.decision;
+  const admit = vi.fn(async () => 'active');
+  bootstrap.useSystemOneAdmission(admit);
+  expect(await initial.enabled()).toBe(false);
+  expect(await initial.enabled(graphPrincipal)).toBe(false);
+  expect(admit).not.toHaveBeenCalled();
   await bootstrap.setSystemOneEnabled(false);
   expect(await initial.enabled()).toBe(false);
   expect(await bootstrap.decisionContextForDispatch()).toBeUndefined();

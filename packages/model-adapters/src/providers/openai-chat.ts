@@ -10,7 +10,9 @@ import {
   asArray,
   asRecord,
   classifyFinishReason,
+  damagedFrame,
   settleTurn,
+  streamErrorReported,
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
@@ -89,34 +91,37 @@ function parseOpenAiResponse(
       arguments: typeof fn?.arguments === 'string' ? fn.arguments : '{}'
     };
   });
-  const finish = classifyFinishReason(
-    typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
-    toolCalls.length > 0
-  );
+  const finishRaw =
+    typeof choice?.['finish_reason'] === 'string' ? choice['finish_reason'] : undefined;
   const usage = usageFromUnknown(body['usage'], 'openai');
-  return settleTurn({
-    content:
-      typeof content === 'string'
-        ? content
-        : parts
-            .filter((part) => part.type === 'text')
-            .map((part) => part.text)
-            .join('') || null,
-    ...(parts.length
-      ? {
-          contentParts: [
-            ...(typeof content === 'string' && content
-              ? [{ type: 'text' as const, text: content }]
-              : []),
-            ...parts
-          ]
-        }
-      : {}),
-    ...(reasoning ? { reasoning } : {}),
-    toolCalls,
-    finishReason: finish,
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content:
+        typeof content === 'string'
+          ? content
+          : parts
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join('') || null,
+      ...(parts.length
+        ? {
+            contentParts: [
+              ...(typeof content === 'string' && content
+                ? [{ type: 'text' as const, text: content }]
+                : []),
+              ...parts
+            ]
+          }
+        : {}),
+      ...(reasoning ? { reasoning } : {}),
+      toolCalls,
+      finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    true,
+    finishRaw
+  );
 }
 
 async function consumeOpenAiSse(
@@ -135,6 +140,7 @@ async function consumeOpenAiSse(
     Extract<ModelContentPart, { type: 'image' | 'audio' | 'video' | 'file' }> | undefined;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let finishRaw: string | undefined;
+  let damaged = false;
   let done = false;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
@@ -150,7 +156,17 @@ async function consumeOpenAiSse(
       break;
     }
     const { payload } = frame;
-    if (!payload) continue;
+    if (!payload) {
+      damaged ||= damagedFrame(frame.data);
+      continue;
+    }
+    if (streamErrorReported(payload))
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the message',
+        usage
+      );
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
     if (payload['error'])
       throw new ProviderHttpError(
@@ -247,7 +263,8 @@ async function consumeOpenAiSse(
       ...(usage ? { usage } : {})
     },
     undefined,
-    done || finishRaw !== undefined
+    !damaged && (done || finishRaw !== undefined),
+    finishRaw
   );
 }
 

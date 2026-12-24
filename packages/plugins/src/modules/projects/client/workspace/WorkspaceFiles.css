@@ -93,39 +93,6 @@
     border-left: 0;
   }
 }
-.files-workbench {
-  height: 100%;
-  min-height: 0;
-  position: relative;
-  --sess-border: var(--app-border-soft, #e5e9f0);
-  --sess-subtle: var(--app-surface-soft, #f5f7fb);
-  --sess-muted: var(--app-text-secondary, #667085);
-  --sess-text: var(--app-text, #243047);
-  --sess-accent: var(--app-primary, #6250c9);
-}
-.files-workbench-content {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  flex: 1;
-}
-.files-workbench-content > .workspace-tabs-slot .sess-tabs,
-.files-workbench-browser {
-  height: 100%;
-}
-.files-workbench-browser[hidden] {
-  display: none;
-}
-.files-workbench .sess-tab-panel:has(> .office-document-editor) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.files-workbench .sess-tab-panel > .office-document-editor {
-  flex: 1;
-  min-height: 0;
-}
 .workspace-git-commit-files {
   padding-left: 20px;
 }
@@ -192,4 +159,13 @@
 }
 .workspace-git-branch-action > svg {
   flex-shrink: 0;
+}
+
+.workspace-file-save-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

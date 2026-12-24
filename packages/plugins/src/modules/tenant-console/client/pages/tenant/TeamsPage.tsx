@@ -96,7 +96,7 @@ import {
   normalizeUsageInsightTrend,
   usageTotalsToInsightSummary,
   useUsageInsightControls
-} from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
+} from '@keeco/plugins/libraries/console/client/pages/shared/UsageInsightHelpers';
 import { OrgSyncDrawer, PreviewSummary } from './teams/OrgSyncDrawer';
 import { EnterpriseResult } from './EnterpriseResult';
 import { TeamModelsPanel } from './teams/TeamModelsPanel';

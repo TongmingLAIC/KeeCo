@@ -4,8 +4,8 @@ import {
   type DocumentStore,
   type DocumentActor
 } from '@keeco/document';
-import type { SessionActorRef } from '@keeco/plugins/sessions';
-import type { SessionDocumentChangePort } from '@keeco/plugins/interactions';
+import type { SessionActorRef } from '@keeco/session';
+import type { SessionDocumentChangePort } from '@keeco/genui';
 
 /**
  * G4 session.document.change adapter: the narrow SessionDocumentChangePort

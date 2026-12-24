@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { DocumentActor } from '@keeco/document';
-import { readingPositionOf, type SessionStore } from '@keeco/plugins/sessions';
+import { readingPositionOf, type SessionStore } from '@keeco/session';
 
 /** A run counts as the actor's Office Use writer only when the actor started it in a session. */
 export function officeUseRunReader(runs: { getRun(id: string): Promise<RunRecord | null> }) {

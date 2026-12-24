@@ -1,25 +1,4 @@
 {
-  "connector-github": {
-    "examples": [
-      "列出我有权访问的 GitHub 仓库，帮我找到正在维护的项目。",
-      "查看这个 GitHub 合并请求的改动，整理需要关注的问题。",
-      "汇总我最近提交的 GitHub 合并请求及其当前状态。"
-    ]
-  },
-  "connector-gitee": {
-    "examples": [
-      "列出我有权访问的 Gitee 仓库。",
-      "查看这个 Gitee 合并请求，归纳主要改动。",
-      "读取这个 Gitee 仓库的分支，帮我确认要使用的版本。"
-    ]
-  },
-  "connector-tencent-meeting": {
-    "examples": [
-      "查看我已授权的腾讯会议日程。",
-      "整理这周的腾讯会议，按时间列出会议主题。",
-      "查找下一场腾讯会议的详情和加入方式。"
-    ]
-  },
   "connector-http-request": {
     "examples": [
       "读取我已授权的 HTTPS 接口，整理返回的数据。",
@@ -27,16 +6,9 @@
       "准备一份 POST 请求内容，发送前让我确认。"
     ]
   },
-  "github": {
-    "section": "apps"
-  },
-  "gitee": {
-    "section": "apps"
-  },
   "http-request": {
-    "section": "apps"
-  },
-  "tencent-meeting": {
-    "section": "apps"
+    "section": "apps",
+    "shelf": "apps",
+    "order": 90
   }
 }

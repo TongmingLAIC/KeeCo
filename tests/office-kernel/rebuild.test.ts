@@ -3,24 +3,12 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { composeDeck } from '../../packages/plugins/src/modules/office/kernel/src/compose.js';
-import {
-  type DocumentCommand,
-  OfficeError
-} from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
-import {
-  parseZip,
-  readPartBytes,
-  zipFromParts
-} from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
-import {
-  attr,
-  elementsByNs,
-  NS,
-  parseXml
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { composeDeck } from '../../packages/office-kernel/src/compose.js';
+import { type DocumentCommand, OfficeError } from '../../packages/office-kernel/src/protocol.js';
+import { parseZip, readPartBytes, zipFromParts } from '../../packages/office-kernel/src/zip.js';
+import { attr, elementsByNs, NS, parseXml } from '../../packages/office-kernel/src/xml.js';
 import {
   attachTemplateChartWorkbook,
   chartData,
@@ -30,10 +18,10 @@ import {
   relsPath,
   resolveTarget,
   tableCell
-} from '../../packages/plugins/src/modules/office/kernel/src/package-ops.js';
+} from '../../packages/office-kernel/src/package-ops.js';
 import { c1Presentation } from './fixtures.js';
 import { capture, testHost } from './host.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
 
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEUlEQVR4nGJiYGBgAAQAAP//AA8AA/6P688AAAAASUVORK5CYII=';

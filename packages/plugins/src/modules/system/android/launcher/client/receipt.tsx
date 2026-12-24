@@ -1,6 +1,6 @@
 import { type DeviceReceipts, type ReceiptRenderer } from '@keeco/shared/pluginUI/deviceReceipt';
-import { launcherLabel } from '../../../../system-shared/client/launcher';
-import { handoffOutcome } from '../../../../system-shared/client/deviceHandoff';
+import { launcherLabel } from './launcher';
+import { handoffOutcome } from '../../../../../libraries/devices/client/deviceHandoff';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const pin: ReceiptRenderer = ({ action, status, scope }) => {

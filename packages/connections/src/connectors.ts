@@ -6,7 +6,7 @@ import {
   type CredentialStore,
   type CredentialReader
 } from '@keeco/credentials';
-import type { ConnectionCoreStore } from './connection-core-store.js';
+import type { ConnectionCoreStore, ConnectionIndexRecord } from './connection-core-store.js';
 import { readDisabledConnectionModules } from './module-access.js';
 
 /** Connection instances belong to authoritative accounts. Credentials stay in the host store. */
@@ -333,6 +333,23 @@ export function parseLegacyConnectionRecord(payload: unknown, where: string): Co
     );
   return record;
 }
+
+export type ConnectionOperations = Pick<
+  ConnectionsService,
+  | 'adapterOf'
+  | 'authorizationOwner'
+  | 'authorizeUse'
+  | 'catalog'
+  | 'connect'
+  | 'disconnect'
+  | 'grantOperations'
+  | 'invoke'
+  | 'list'
+  | 'listServices'
+  | 'managementPort'
+  | 'refresh'
+  | 'updateCredential'
+>;
 
 export interface ConnectionsOptions {
   readonly captureLegacyUse?: (
@@ -714,7 +731,21 @@ export class ConnectionsService {
     accountId: string
   ): Promise<readonly ConnectionView[]> {
     const views: ConnectionView[] = [];
-    for (const entry of (await this.options.store?.listRecords(tenantId)) ?? []) {
+    for await (const record of this.accountRecords(tenantId)) {
+      if (record.visibility === 'organization' || connectionOwnerId(record) === accountId)
+        views.push(viewOf(record));
+    }
+    return views;
+  }
+
+  private async *accountRecords(tenantId: string, id?: string) {
+    const entries =
+      id === undefined
+        ? ((await this.options.store?.listRecords(tenantId)) ?? [])
+        : CONNECTION_ID.test(id)
+          ? [{ key: this.keyOf(id) }]
+          : [];
+    for (const entry of entries) {
       if (!entry.key.startsWith(`${CONNECTION_SCOPE}/`)) continue;
       const connectionId = entry.key.slice(CONNECTION_SCOPE.length + 1);
       const indexed = CONNECTION_ID.test(connectionId)
@@ -724,10 +755,50 @@ export class ConnectionsService {
       const payload = await this.store.readRecord(tenantId, entry.key);
       if (payload === undefined) continue;
       const record = await this.parseRecord(payload, entry.key);
-      if (record.visibility === 'organization' || connectionOwnerId(record) === accountId)
-        views.push(viewOf(record));
+      if (record.connectionId === connectionId) yield record;
     }
-    return views;
+  }
+
+  /** A Run can reference a personal grant in place. Its credential stays with the owning adapter. */
+  async sessionAccounts(
+    scope: { tenantId: string; userId: string },
+    owner: PersonalDataOwner,
+    adapter: ConnectorAdapter,
+    id?: string
+  ): Promise<ConnectionIndexRecord[]> {
+    const { tenantId, userId } = scope;
+    const actual = await this.authorizationOwner(tenantId, userId);
+    if (actual.accountId !== owner.accountId || actual.ownerId !== owner.ownerId) return [];
+    const accounts: ConnectionIndexRecord[] = [];
+    for await (const record of this.accountRecords(tenantId, id)) {
+      if (
+        record.connectorId !== adapter.id ||
+        record.visibility !== 'personal' ||
+        record.ownerId !== owner.ownerId ||
+        record.ownerAccountId !== owner.accountId ||
+        record.authorizationMethod !== 'oauth' ||
+        record.status === 'revoked'
+      )
+        continue;
+      accounts.push({
+        tenantId,
+        userId,
+        connectionId: record.connectionId,
+        providerId: adapter.id,
+        displayLabel: record.accountLabel,
+        providerAppId: null,
+        externalAccountId: null,
+        authMethod: record.authorizationMethod,
+        grantedScopes: [],
+        enabledOperations: record.grantedOperations,
+        status: effectiveConnectionStatus(record) === 'active' ? 'active' : 'reauth_required',
+        credentialRevision: record.credentialRevision,
+        expiresAt: record.expiresAt ?? null,
+        createdAt: record.connectedAt,
+        updatedAt: record.connectedAt
+      });
+    }
+    return this.adapterOf(adapter.id) === adapter ? accounts : [];
   }
 
   async disconnect(
@@ -1034,7 +1105,7 @@ export class ConnectionsService {
     selection: ConnectorSelection,
     operationId: string,
     input: Record<string, unknown>,
-    context: ConnectorInvokeContext = {},
+    context: ConnectorInvokeContext & { revalidateRun?: () => Promise<void> } = {},
     timeoutMs?: number
   ): Promise<Record<string, unknown>> {
     if (!selection.operations.includes(operationId))
@@ -1099,6 +1170,8 @@ export class ConnectionsService {
         connectionId: selection.connectionId,
         lifetime: registration.controller.signal,
         revalidate: async (reader?: ConnectorAuthorityReader) => {
+          // The Run authority can use the same database. Never re-enter a held host transaction.
+          if (!reader) await context.revalidateRun?.();
           await check?.(reader?.host);
           if (
             registration.controller.signal.aborted ||
@@ -1114,6 +1187,8 @@ export class ConnectionsService {
         }
       };
       const call = async () => {
+        // Nothing has used the credential yet, so one refreshed by another call is taken as is.
+        record = await this.read(tenantId, selection.connectionId);
         await authority.revalidate();
         ensureLive();
         if (operation?.effect === 'external-unknown' && operation.effectBoundary !== 'explicit')
@@ -1125,6 +1200,7 @@ export class ConnectionsService {
             markEffectStarted: () => {
               // A late continuation must not begin a new write after cancellation.
               ensureLive();
+              context.markEffectStarted?.();
               if (operation?.effect === 'external-unknown') {
                 explicitlyMarked = true;
                 effectMayHaveStarted = true;
@@ -1157,6 +1233,7 @@ export class ConnectionsService {
         )
           throw error;
         const observedRevision = record.credentialRevision;
+        await context.revalidateRun?.();
         const updated = await this.modifyLegacyRecord(
           tenantId,
           this.keyOf(selection.connectionId),

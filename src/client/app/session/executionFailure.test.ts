@@ -12,6 +12,12 @@ it('distinguishes Zhipu 1113 from exhausted quota without displaying upstream te
   expect(knownFailureText({ failure: { code, message: 'other 1113' } })).toBe('模型服务额度不足');
 });
 
+it('says when a task has used its model calls and how to go on', () => {
+  const failure = { code: 'bridge_settled_failed', message: 'run_model_calls_exhausted' };
+  expect(modelFailureText({ failure })).toContain('模型调用次数已用完');
+  expect(knownFailureText({ failure })).toContain('继续');
+});
+
 it('shows a model connection failure recorded under the legacy bridge settlement code', () => {
   expect(
     modelFailureText({
@@ -115,6 +121,9 @@ it('uses the typed Office receipt even if the model-facing wording changes', () 
   expect(
     toolFailureText('another provider message', 'office.publication_review_pending')
   ).toContain('草稿已保存');
+  expect(toolFailureText('private provider error', 'office.publication_review_stalled')).toContain(
+    '尚未发布'
+  );
   expect(toolFailureText('office: document or proposal not found')).toContain('未找到文档');
 });
 

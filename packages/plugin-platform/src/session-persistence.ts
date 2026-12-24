@@ -39,6 +39,7 @@ import {
 } from '@keeco/storage/driver';
 import { migrateSessionLogs } from './runtime-session-schema.js';
 import { uncommittedSessionSuffix } from './session-append-replay.js';
+import { encodeSessionEvent } from './session-event-codec.js';
 import { readSessionEvents, sessionAppendKey, type SessionOwnership } from './session-log.js';
 
 export {
@@ -961,7 +962,7 @@ function insertEvents(key: string, events: readonly SessionEvent[]): EngineState
       sql: `INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES ${chunk
         .map(() => '(?, ?, ?)')
         .join(', ')}`,
-      params: chunk.flatMap((event) => [key, Number(event.seq), JSON.stringify(event)])
+      params: chunk.flatMap((event) => [key, Number(event.seq), encodeSessionEvent(event)])
     });
   }
   return statements;

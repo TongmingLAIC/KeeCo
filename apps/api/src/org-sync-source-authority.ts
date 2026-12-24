@@ -1,3 +1,4 @@
+import { webDirectoryFor } from './composition/web/connector-catalog.js';
 import { createHash } from 'node:crypto';
 import {
   OrgSyncError,
@@ -77,17 +78,18 @@ async function readSource(reader: OrgSyncSourceReader, input: SourceInput, lock:
     sealed = e.client_secret_sealed;
   let purpose: 'enterprise-auth-secret' | 'platform-oauth-secret' = 'enterprise-auth-secret';
   let platform: PlatformSource | null = null;
-  if (!clientId && !sealed && input.provider === 'feishu') {
+  const platformLoginEnabled = webDirectoryFor(input.provider)?.directory.platformLoginEnabled;
+  if (!clientId && !sealed && platformLoginEnabled) {
     const host = await reader.query<PlatformSource>(
       `SELECT to_jsonb(h) AS host, to_jsonb(o) AS oauth,
          h.xmin::text AS host_revision, o.xmin::text AS oauth_revision
        FROM platform_login_hosts h JOIN platform_oauth_settings o ON o.host_id=h.id
-       WHERE h.hostname=$1 AND o.provider='feishu' ${lock ? 'FOR SHARE OF h,o' : ''}`,
-      [hostname(input.loginHostname ?? '')]
+       WHERE h.hostname=$1 AND o.provider=$2 ${lock ? 'FOR SHARE OF h,o' : ''}`,
+      [hostname(input.loginHostname ?? ''), input.provider]
     );
     if (host.rows.length !== 1) return unavailable();
     platform = host.rows[0]!;
-    if (platform.host.feishu_enabled !== true || platform.oauth.enabled !== true)
+    if (!platformLoginEnabled(platform.host) || platform.oauth.enabled !== true)
       return unavailable();
     clientId = platform.oauth.client_id;
     sealed = platform.oauth.client_secret_sealed;

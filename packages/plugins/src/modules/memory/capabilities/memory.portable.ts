@@ -1,0 +1,45 @@
+export {
+  CoreMemoryError,
+  CoreMemoryHost,
+  createMemoryContextPlugin,
+  documentMaterials,
+  forgetMemoryRoute,
+  isDocumentPart,
+  memoryDocumentDisabled,
+  memoryDocumentRoute,
+  memoryHistoryIndexRoute,
+  memoryHistoryRoute,
+  memoryHistoryVersionRoute,
+  memoryMaterialDigest,
+  memoryPreferenceInstructions,
+  memoryProjection,
+  memoryRecallPreviewRoute,
+  memoryRoutes,
+  memoryScopesRoute,
+  memoryTools,
+  memoryUnavailable,
+  memoryWriteContributor,
+  openLinkeeMem,
+  parseResourceMemoryMaterials,
+  readAgentMemory,
+  saveMemoryDocumentRoute
+} from '@keeco/plugins/memory/portable';
+export type {
+  AgentMemoryContexts,
+  AgentMemorySource,
+  CoreMemoryPort,
+  MemoryCommandReceipt,
+  MemoryCommands,
+  MemoryMaterial,
+  MemoryResourceWrite,
+  MemoryRouteContext,
+  MemoryScopeAccess,
+  MemoryWritePolicy,
+  MemoryWritePolicySource,
+  MemoryWriteTarget,
+  ResourceMemoryMaterials,
+  ResourceMemoryProvider,
+  ResourceMemoryRequest
+} from '@keeco/plugins/memory/portable';
+export const mobilePackageKey = '@keeco/plugins/memory';
+export type { MemoryToolsHost } from '../tools.js';

@@ -15,7 +15,7 @@ import { apiCommand } from '@keeco/shared/api/client';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { standardPluginActionFailure } from '../../plugins/catalog/standardFailure';
 import { refreshUIPlugins } from '../../plugins/uiPluginRefresh';
-import { mobilePluginApplication } from '@keeco/shared/applications/catalog';
+import { mobilePluginApplication } from '../../plugins/mobileApplications';
 import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';

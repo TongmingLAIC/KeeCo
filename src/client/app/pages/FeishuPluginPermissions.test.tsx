@@ -1,13 +1,16 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
+import { PluginConnectionOverview } from '@keeco/components/advanced/market/PluginAccountRow';
 import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet, apiRequest, apiResponse } from '@keeco/shared/api/client';
-import * as dialogs from '@keeco/plugins/connections/client/GenericConnectionDialog';
+import type * as dialogs from '@keeco/plugins/connections/client/GenericConnectionDialog';
 import {
   pluginPublicActions,
   releasePluginDeclaration,
+  type ConnectionIndexView,
   type FeishuPermissionReport
 } from '@keeco/contracts';
 import { readHostBundle } from '@keeco/plugins/composition/portable';
@@ -34,18 +37,15 @@ vi.mock('@keeco/shared/api/client', () => ({
   apiResponse: vi.fn(),
   apiErrorFromResponse: vi.fn()
 }));
+const connectionDialog = vi.hoisted(() => ({
+  actual: undefined as typeof dialogs.GenericConnectionDialog | undefined
+}));
 vi.mock('@keeco/plugins/connections/client/GenericConnectionDialog', () => ({
-  GenericConnectionDialog: (props: {
-    connectionId?: string;
-    appId?: string;
-    onAppMissing: () => void;
-    onConnected: (row: { connectionId: string }) => void;
-    onClose: () => void;
-    requestedScopes: string[];
-    includeGrantedScopes?: boolean;
-    autoOpenAuthorization?: boolean;
-    allowAppSetup?: boolean;
-  }) => (
+  GenericConnectionDialog: (props: ComponentProps<typeof dialogs.GenericConnectionDialog>) =>
+    connectionDialog.actual ? <connectionDialog.actual {...props} /> : <DialogProbe {...props} />
+}));
+function DialogProbe(props: ComponentProps<typeof dialogs.GenericConnectionDialog>) {
+  return (
     <>
       <output
         data-app={props.appId}
@@ -55,18 +55,23 @@ vi.mock('@keeco/plugins/connections/client/GenericConnectionDialog', () => ({
       >
         {props.connectionId} {props.requestedScopes.join(' ')}
       </output>
-      <button onClick={() => props.onConnected({ connectionId: 'user-1' })}>模拟飞书确认</button>
+      <button
+        onClick={() => props.onConnected?.({ connectionId: 'user-1' } as ConnectionIndexView)}
+      >
+        模拟飞书确认
+      </button>
       {!props.connectionId && !props.appId && (
         <button onClick={props.onAppMissing}>模拟缺少应用登记</button>
       )}
     </>
-  )
-}));
+  );
+}
 beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue(null);
 });
 afterEach(() => {
   cleanup();
+  connectionDialog.actual = undefined;
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -86,22 +91,26 @@ const pkg = {
   declaredCapabilities: declaration.capabilities,
   capabilityGroups: declaration.capabilityGroups
 };
-function show(withSources = false, withCapabilities = false) {
+function show(withSources = false, withCapabilities = false, route?: string) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
-      <MemoryRouter>
-        <QueryClientProvider client={new QueryClient()}>
-          <FeishuPluginPermissions
-            installationId="installed"
-            pkg={pkg}
-            renderCapabilities={withCapabilities ? (groups) => groups?.join(' ') : undefined}
-            resourceControls={
-              withSources
-                ? { Actions: () => <span>选择来源</span>, Settings: () => null }
-                : undefined
-            }
-          />
-        </QueryClientProvider>
+      <MemoryRouter initialEntries={[route ?? '/']}>
+        <PluginConnectionOverview.Provider
+          value={route ? { scope: '飞书账号', permission: '' } : null}
+        >
+          <QueryClientProvider client={new QueryClient()}>
+            <FeishuPluginPermissions
+              installationId="installed"
+              pkg={pkg}
+              renderCapabilities={withCapabilities ? (groups) => groups?.join(' ') : undefined}
+              resourceControls={
+                withSources
+                  ? { Actions: () => <span>选择来源</span>, Settings: () => null }
+                  : undefined
+              }
+            />
+          </QueryClientProvider>
+        </PluginConnectionOverview.Provider>
       </MemoryRouter>
     </ConfigProvider>
   );
@@ -143,15 +152,17 @@ function mcpReport(scopes: string[], disabledModules = mcpGroups.map((group) => 
   };
 }
 
-it('shows the Feishu MCP actions together without requesting credentials or contacting Feishu', async () => {
-  const renderCapabilities = vi.fn((groups?: readonly string[]) => groups?.join(' '));
+function showCatalog(
+  renderCapabilities: (groups?: readonly string[]) => string | undefined,
+  enabledId?: string
+) {
   const detail = feishuCatalogDetail({
     pkg: { ...pkg, hostKey: 'feishu' },
     serverIds: [],
     matchingIds: [],
-    installed: false,
-    enabledId: undefined,
-    active: false,
+    installed: !!enabledId,
+    enabledId,
+    active: !!enabledId,
     localOwner: true,
     management: false,
     manageAccounts: false,
@@ -161,7 +172,33 @@ it('shows the Feishu MCP actions together without requesting credentials or cont
     hostAccountConnection: null,
     renderCapabilities
   });
-  render(<QueryClientProvider client={new QueryClient()}>{detail?.accounts}</QueryClientProvider>);
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>{detail?.accounts}</QueryClientProvider>
+    </MemoryRouter>
+  );
+}
+
+it('keeps the account card focused on permissions and connection management', async () => {
+  vi.mocked(apiGet).mockResolvedValue(mcpReport([]));
+  showCatalog(vi.fn(), 'installed');
+  const manage = await screen.findByRole('button', { name: '管理连接' });
+  expect(screen.getByRole('button', { name: '管理权限' })).toBeTruthy();
+  expect(screen.queryByRole('tab')).toBeNull();
+  fireEvent.click(manage);
+  fireEvent.click(await screen.findByRole('button', { name: '功能设置' }));
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+    '预读与预审',
+    '文档与资料',
+    '日历与待办',
+    '工具权限'
+  ]);
+  expect(screen.queryByRole('button', { name: '管理 MCP 权限' })).toBeNull();
+});
+
+it('shows the Feishu MCP actions together without requesting credentials or contacting Feishu', async () => {
+  const renderCapabilities = vi.fn((groups?: readonly string[]) => groups?.join(' '));
+  showCatalog(renderCapabilities);
   fireEvent.click(screen.getByRole('button', { name: /飞书 MCP/ }));
   const modal = await screen.findByRole('dialog', { name: '飞书 MCP' });
   expect(modal.textContent).toContain('使用前会核对账号授权和可用工具。');
@@ -949,7 +986,7 @@ it('opens the browser from the first switch click and leaves the module off afte
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   const replace = vi.fn();
   vi.mocked(window.open).mockReturnValue({
     location: { replace },
@@ -1008,32 +1045,26 @@ it('keeps a failed browser request compact and retries the same operation on the
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  const dialog = vi
-    .spyOn(dialogs, 'GenericConnectionDialog')
-    .mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   vi.mocked(apiGet).mockResolvedValue(base);
   vi.mocked(apiCommand)
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'))
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'));
-  try {
-    await showManagement();
-    await screen.findByRole('button', { name: '连接另一个账号' });
-    fireEvent.click(screen.getByRole('switch', { name: '电子表格访问权限' }));
-    const card = within(await screen.findByRole('region', { name: '飞书账号' }));
-    await card.findByText('飞书暂时无法连接');
-    expect(card.queryByText('授权范围')).toBeNull();
-    expect(card.queryByText('sheets:spreadsheet:readonly')).toBeNull();
-    fireEvent.click(card.getByRole('button', { name: '重试' }));
-    await waitFor(() => expect(apiCommand).toHaveBeenCalledTimes(2));
-    for (const [, payload] of vi.mocked(apiCommand).mock.calls) {
-      expect(payload).toMatchObject({
-        connectionId: 'user-1',
-        requestedScopes: ['sheets:spreadsheet:readonly', 'offline_access'],
-        includeGrantedScopes: true
-      });
-    }
-  } finally {
-    dialog.mockRestore();
+  await showManagement();
+  await screen.findByRole('button', { name: '连接另一个账号' });
+  fireEvent.click(screen.getByRole('switch', { name: '电子表格访问权限' }));
+  const card = within(await screen.findByRole('region', { name: '飞书账号' }));
+  await card.findByText('飞书暂时无法连接');
+  expect(card.queryByText('授权范围')).toBeNull();
+  expect(card.queryByText('sheets:spreadsheet:readonly')).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(apiCommand).toHaveBeenCalledTimes(2));
+  for (const [, payload] of vi.mocked(apiCommand).mock.calls) {
+    expect(payload).toMatchObject({
+      connectionId: 'user-1',
+      requestedScopes: ['sheets:spreadsheet:readonly', 'offline_access'],
+      includeGrantedScopes: true
+    });
   }
 });
 
@@ -1101,9 +1132,7 @@ it.each(['open-url', 'show-code'] as const)(
     const actual = await vi.importActual<typeof dialogs>(
       '@keeco/plugins/connections/client/GenericConnectionDialog'
     );
-    const dialog = vi
-      .spyOn(dialogs, 'GenericConnectionDialog')
-      .mockImplementation(actual.GenericConnectionDialog);
+    connectionDialog.actual = actual.GenericConnectionDialog;
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
     const userCode = 'test-code-from-response';
@@ -1135,7 +1164,6 @@ it.each(['open-url', 'show-code'] as const)(
       });
       expect(focusWindow).not.toHaveBeenCalled();
     } finally {
-      dialog.mockRestore();
       open.mockRestore();
     }
   }
@@ -1260,9 +1288,7 @@ it('checks an outstanding Feishu browser grant and retries only after an explici
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
   );
-  const dialog = vi
-    .spyOn(dialogs, 'GenericConnectionDialog')
-    .mockImplementation(actual.GenericConnectionDialog);
+  connectionDialog.actual = actual.GenericConnectionDialog;
   const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
   const pending = {
     attemptId: 'grant',
@@ -1282,33 +1308,29 @@ it('checks an outstanding Feishu browser grant and retries only after an explici
     .mockResolvedValueOnce(pending)
     .mockResolvedValue({ ...pending, attemptId: 'retry-grant' });
   vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
-  try {
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
-    await confirmReview();
-    const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
-    expect(
-      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
-    ).toBe(url);
-    expect(waiting.getByRole('status').textContent).toContain('code-from-response');
-    fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
-    const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
-    expect(expired.getByRole('alert').textContent).toContain('授权已过期');
-    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
-    expect(apiCommand).toHaveBeenCalledTimes(1);
-    fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
-    const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
-    await retried.findByRole('button', { name: '检查状态' });
-    expect(apiCommand).toHaveBeenCalledTimes(2);
-    fireEvent.click(retried.getByRole('button', { name: '取消' }));
-    await waitFor(() =>
-      expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
-        method: 'DELETE'
-      })
-    );
-  } finally {
-    dialog.mockRestore();
-  }
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  await confirmReview();
+  const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+  expect(
+    (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+  ).toBe(url);
+  expect(waiting.getByRole('status').textContent).toContain('code-from-response');
+  fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+  const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
+  expect(expired.getByRole('alert').textContent).toContain('授权已过期');
+  expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
+  const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+  await retried.findByRole('button', { name: '检查状态' });
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  fireEvent.click(retried.getByRole('button', { name: '取消' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
+      method: 'DELETE'
+    })
+  );
 });
 
 it('reviews a single account in the plugin detail before opening permissions or disconnecting', async () => {
@@ -1370,7 +1392,7 @@ it.each([true, false])(
     const actual = await vi.importActual<typeof dialogs>(
       '@keeco/plugins/connections/client/GenericConnectionDialog'
     );
-    vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+    connectionDialog.actual = actual.GenericConnectionDialog;
     const url = 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=ABC-123';
     const pending = {
       attemptId: 'phone-attempt',
@@ -1458,4 +1480,327 @@ it('does not launch another tab between mobile app registration and user consent
   );
   expect(screen.getByRole('status').getAttribute('data-web')).toBe('false');
   expect(window.open).not.toHaveBeenCalled();
+});
+
+const approvals = [
+  ['approval.tasks.query', 'approval:task:read'],
+  ['approval.instances.get', 'approval:instance:read']
+].map(([name, scope]) => ({
+  ...catalogTool,
+  id: 'mcp-catalog-' + name,
+  name,
+  risk: 'read',
+  title: name,
+  scopes: [[scope]]
+}));
+it('requests the missing work reads together and enables only reviewed tools after consent', async () => {
+  const enabled = ['mcp-chats', 'mcp-messages', 'mcp-mail', ...approvals.map((tool) => tool.id)];
+  const extra = ['mcp-auto', 'mcp-messages-writing', catalogTool.id];
+  const existing = ['im:chat:read', 'calendar:calendar:read'];
+  const missing = [
+    'im:message.group_msg:get_as_user',
+    'im:message:readonly',
+    'mail:user_mailbox.message:readonly',
+    'mail:user_mailbox.message.subject:read',
+    'mail:user_mailbox.message.body:read',
+    'mail:user_mailbox.message.address:read',
+    'approval:task:read',
+    'approval:instance:read'
+  ];
+  const report = (scopes: string[], disabled: string[]) => ({
+    ...mcpReport(scopes, disabled),
+    mcpCatalog: [...approvals, catalogTool],
+    mcpAuto: false
+  });
+  vi.mocked(apiGet).mockResolvedValue(report(existing, [...enabled, ...extra]));
+  show(false, true);
+  for (const name of [/群消息/, /飞书邮件/, /我的审批/])
+    fireEvent.click(await screen.findByRole('checkbox', { name }));
+  expect(screen.queryByRole('link', { name: '在 KeeBot 设置预读' })).toBeNull();
+  fireEvent.click(screen.getByText(/待补充 8 项读取权限/));
+  expect(screen.getByRole('button', { name: '复制给管理员的权限说明' })).toBeTruthy();
+  expect(window.open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '前往飞书授权' }));
+  const request = await screen.findByRole('status');
+  expect(request.getAttribute('data-retain')).toBe('true');
+  expect(request.textContent?.trim().split(/\s+/).sort()).toEqual(
+    ['user-1', ...missing, 'offline_access'].sort()
+  );
+  const granted = [...existing, ...missing];
+  vi.mocked(apiGet).mockResolvedValue(report(granted, [...enabled, ...extra]));
+  fireEvent.click(screen.getByRole('button', { name: '模拟飞书确认' }));
+  const enable = await screen.findByRole('button', { name: '启用所选只读工具' });
+  await waitFor(() => expect(enable.hasAttribute('disabled')).toBe(false));
+  expect(apiRequest).not.toHaveBeenCalled();
+  vi.mocked(apiRequest).mockImplementation(async () => {
+    vi.mocked(apiGet).mockResolvedValue(report(granted, extra));
+  });
+  fireEvent.click(enable);
+  await screen.findByText(/所选读取权限和工具已就绪/);
+  const setup = await screen.findByRole('link', { name: '在 KeeBot 设置预读' });
+  expect(setup.getAttribute('href')).toBe(
+    '/kee?view=settings&pane=feishu&installationId=installed&connectionId=user-1&sources=chat%2Cmail%2Capproval'
+  );
+  expect(vi.mocked(apiRequest).mock.calls.map(([, options]) => options?.body)).toEqual(
+    enabled.map((module) => ({ connectionId: 'user-1', module, enabled: true }))
+  );
+});
+
+it.each(['personal', 'purchase'])(
+  'selects only an owned personal app and separates %s identity',
+  async (mode) => {
+    const purchase = mode === 'purchase';
+    const providerId = 'feishu';
+    const active = {
+      appId: 'client',
+      clientId: 'cli_selected',
+      tenantId: 'tenant',
+      providerId,
+      clientType: 'confidential',
+      appType: 'personal',
+      status: 'active'
+    };
+    vi.mocked(apiGet).mockImplementation(async (path) => {
+      if (path.endsWith('/feishu-permissions'))
+        return purchase ? mcpReport([]) : { identities: [], selectedId: null };
+      if (path.endsWith('/connections/apps'))
+        return {
+          apps: [
+            active,
+            { ...active, appId: 'other', clientId: 'cli_unrelated' },
+            { ...active, appId: 'company', clientId: 'cli_company', appType: 'enterprise' }
+          ]
+        };
+      if (path.endsWith('/connections/providers'))
+        return {
+          providers: [
+            {
+              providerId,
+              title: '飞书',
+              manifest: { scopes: {} },
+              authMethods: [],
+              personalAppClientTypes: ['confidential']
+            }
+          ]
+        };
+      if (path.endsWith('/connections')) return { connections: [] };
+      if (path.endsWith('/apps/client/auth-methods'))
+        return {
+          appId: 'client',
+          providerId,
+          connectionId: null,
+          methods: [
+            {
+              id: 'device-code',
+              requiredScopes: ['offline_access'],
+              available: true,
+              reason: null
+            },
+            {
+              id: 'client-credentials',
+              requiredScopes: ['tenant:tenant:readonly'],
+              available: true,
+              reason: null
+            }
+          ]
+        };
+      throw Error(path);
+    });
+    show(false, true);
+    fireEvent.click(await screen.findByText('自建应用与采购预审'));
+    fireEvent.click(
+      await screen.findByRole('button', { name: purchase ? '授权采购预审' : '使用自建应用连接' })
+    );
+    const radio = await screen.findByRole('radio', { name: /cli_selected/ });
+    expect(screen.queryByText('cli_company')).toBeNull();
+    if (purchase) expect(screen.queryByText('cli_unrelated')).toBeNull();
+    else expect(screen.getByText('登记个人应用')).toBeTruthy();
+    fireEvent.click(radio);
+    fireEvent.click(screen.getByRole('button', { name: '连接' }));
+    await screen.findByRole('radio', { name: purchase ? '应用身份授权' : '设备码授权' });
+    expect(
+      screen.queryByRole('radio', { name: purchase ? '设备码授权' : '应用身份授权' })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '继续授权' }));
+    const request = await screen.findByRole('status');
+    expect(request.getAttribute('data-app')).toBe('client');
+    expect(request.textContent?.trim().split(/\s+/)).toEqual(
+      purchase
+        ? ['tenant:tenant:readonly', 'approval:approval:readonly', 'sheets:spreadsheet:readonly']
+        : ['offline_access']
+    );
+    expect(apiRequest).not.toHaveBeenCalled();
+  }
+);
+
+it('keeps the selected work sources when inspecting document access, sync or tools in the plugin', async () => {
+  vi.mocked(apiGet).mockResolvedValue(mcpReport(['docx:document']));
+  show(true, true, '/market/plugins?setup=work&connectionId=user-1&sources=mail');
+  const mail = () => screen.getByRole('checkbox', { name: /飞书邮件/ }) as HTMLInputElement;
+  await screen.findByRole('tab', { name: '预读与预审' });
+  expect(mail().checked).toBe(true);
+  expect(screen.queryByRole('button', { name: '使用自建应用连接' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '文档与资料' }));
+  const docs = await screen.findByRole('button', { name: '查看文档访问权限详情' });
+  expect(docs.textContent).toContain('已授权');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: '查看日历访问权限详情' })).toBeNull();
+  fireEvent.click(docs);
+  const details = within(await screen.findByRole('dialog', { name: '文档访问权限' }));
+  expect(details.getByRole('button', { name: '仅在 KeeCo 停用' })).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: /关闭|Close/ }));
+  fireEvent.click(screen.getByRole('tab', { name: '日历与待办' }));
+  expect(await screen.findByRole('button', { name: '授权读取日历和日程' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '工具权限' }));
+  expect(await screen.findByRole('region', { name: 'MCP 权限' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '预读与预审' }));
+  expect(mail().checked).toBe(true);
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('does not preselect a different account when the linked one disappeared', async () => {
+  vi.mocked(apiGet).mockResolvedValue(mcpReport([]));
+  show(false, true, '/market/plugins?setup=work&connectionId=gone&sources=mail');
+  await screen.findByText('原飞书账号已不可用，请重新选择。');
+  expect(screen.getByRole('combobox', { name: '选择飞书账号' })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /飞书邮件/ })).toBeNull();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('separates an expired account from missing work grants', async () => {
+  const report = mcpReport([]);
+  vi.mocked(apiGet).mockResolvedValue({
+    ...report,
+    account: { ...report.account, status: 'expired' }
+  });
+  show(false, true, '/market/plugins');
+  const expired = { ...report, account: { ...report.account, status: 'expired' } };
+  vi.mocked(apiCommand).mockResolvedValueOnce(expired);
+  fireEvent.click(await screen.findByRole('button', { name: '管理权限' }));
+  fireEvent.click(await screen.findByRole('button', { name: '同步权限' }));
+  await screen.findByRole('button', { name: '重新授权' });
+  expect(apiCommand).toHaveBeenCalledWith(expect.stringMatching(/feishu-permissions\/sync$/), {
+    connectionId: identity.id,
+    appId: 'client'
+  });
+  expect(screen.queryByRole('checkbox', { name: /群消息/ })).toBeNull();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('presents partial calendar access as a list of operations without launching consent', async () => {
+  vi.mocked(apiGet).mockResolvedValue(mcpReport(['calendar:calendar:read']));
+  show(true, true, '/market/plugins');
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  fireEvent.click(await screen.findByRole('button', { name: '功能设置' }));
+  fireEvent.click(await screen.findByRole('tab', { name: '日历与待办' }));
+  const calendar = await screen.findByRole('button', { name: '查看日历访问权限详情' });
+  expect(calendar.textContent).toMatch(/已授权 1\/4 项/);
+  fireEvent.click(calendar);
+  const drawer = within(await screen.findByRole('dialog', { name: '日历访问权限' }));
+  expect(drawer.getByRole('button', { name: '授权全部操作' })).toBeTruthy();
+  expect(drawer.getByRole('button', { name: '仅在 KeeCo 停用' })).toBeTruthy();
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('returns a procurement request to the app grant before showing the personal setup link', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    ...mcpReport(['approval:task:read', 'approval:instance:read'], []),
+    mcpCatalog: approvals
+  });
+  show(
+    false,
+    true,
+    '/market/plugins?setup=work&connectionId=user-1&sources=approval&purchase=1&grant=app'
+  );
+  await screen.findByRole('button', { name: '授权采购预审' });
+  expect(screen.queryByRole('link', { name: '在 KeeBot 设置预读' })).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('keeps work permission scope and account in the real browser failure review', async () => {
+  const actual = await vi.importActual<typeof dialogs>(
+    '@keeco/plugins/connections/client/GenericConnectionDialog'
+  );
+  connectionDialog.actual = actual.GenericConnectionDialog;
+  vi.mocked(apiGet).mockResolvedValue(mcpReport(['im:chat:read']));
+  vi.mocked(apiCommand).mockRejectedValueOnce(new Error('无法授予'));
+  show(false, true, '/market/plugins?setup=work&connectionId=user-1&sources=chat');
+  fireEvent.click(await screen.findByRole('button', { name: '前往飞书授权' }));
+  const failure = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
+  expect(failure.getByText('张明')).toBeTruthy();
+  expect(failure.getByText(/待补充 2 项读取权限/)).toBeTruthy();
+  expect(failure.queryByText(/文档|日历|查看群信息/)).toBeNull();
+  fireEvent.click(failure.getByRole('button', { name: '返回' }));
+  await screen.findByRole('checkbox', { name: /群消息/, checked: true });
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the first connection on the account card and cancels without requesting authorization', async () => {
+  vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
+  showCatalog(vi.fn(), 'installed');
+  await screen.findByRole('button', { name: '连接账号' });
+  expect(screen.queryByRole('checkbox', { name: /群消息/ })).toBeNull();
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(screen.queryByRole('button', { name: '管理权限' })).toBeNull();
+  expect(screen.getByText('未授权')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '连接账号' }));
+  const review = within(await screen.findByRole('dialog', { name: '连接飞书' }));
+  fireEvent.click(review.getByRole('button', { name: '取消' }));
+  expect(screen.getByRole('button', { name: '连接账号' })).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('uses the actual user grant after batch consent and keeps the remaining scopes unavailable', async () => {
+  const tools = approvals.map((t) => ({ ...t, service: 'approval' }));
+  const result = (scopes: string[]) => ({
+    ...mcpReport(
+      scopes,
+      tools.map((t) => t.id)
+    ),
+    mcpCatalog: tools
+  });
+  vi.mocked(apiGet).mockResolvedValue(result([]));
+  vi.mocked(apiCommand).mockResolvedValueOnce(result(['approval:instance:read']));
+  showCatalog(vi.fn(), 'installed');
+  const click = async (name: string) =>
+    fireEvent.click(await screen.findByRole('button', { name }));
+  await click('管理权限');
+  await click('按权限');
+  await click('审批');
+  await click('按组授权 · 审批查询');
+  await click('前往飞书授权');
+  await click('模拟飞书确认');
+  const feedback = within(await screen.findByRole('dialog', { name: '权限同步' }));
+  await feedback.findByText('部分权限未获授');
+  expect(feedback.getByText('读取审批任务')).toBeTruthy();
+  await click('查看权限');
+  expect((await screen.findByRole('button', { name: '读取审批实例' })).textContent).toContain(
+    '已授权'
+  );
+  expect(screen.getByRole('button', { name: '读取审批任务' }).textContent).not.toContain('已授权');
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('rejects consent if a different application is bound while reviewing a single permission', async () => {
+  const original = mcpReport([]);
+  const get = vi.mocked(apiGet).mockResolvedValue(original);
+  showCatalog(vi.fn(), 'installed');
+  const click = async (name: string) =>
+    fireEvent.click(await screen.findByRole('button', { name }));
+  await click('管理权限');
+  await click('按权限');
+  await click('查看群信息');
+  get.mockResolvedValue({
+    ...original,
+    userBinding: { ...original.userBinding, appId: 'replacement' }
+  });
+  await click('前往飞书授权');
+  await screen.findByText('授权状态已变化');
+  expect(screen.queryByText('模拟飞书确认')).toBeNull();
+  expect(apiRequest).not.toHaveBeenCalled();
 });

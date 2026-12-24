@@ -10,7 +10,7 @@ import {
 } from '@keeco/contracts';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { GitCall } from './tools.js';
+import type { GitWorkbenchPort } from '@keeco/contracts';
 
 const reviewSchema = z.discriminatedUnion('view', [
   z.strictObject({ view: z.enum(['index', 'commit', 'branches', 'operation']) }),
@@ -22,16 +22,7 @@ const reviewToolSchema = z.strictObject({
 });
 const operationToolSchema = z.strictObject({ operation: projectGitOperationActionSchema });
 
-export interface GitWorkbenchPort {
-  review(input: GitCall & z.infer<typeof reviewSchema>): Promise<object>;
-  updateIndex(input: GitCall & z.infer<typeof projectGitIndexUpdateSchema>): Promise<object>;
-  commitStaged(input: GitCall & z.infer<typeof projectGitCommitSchema>): Promise<object>;
-  changeBranch(input: GitCall & z.infer<typeof projectGitBranchChangeSchema>): Promise<object>;
-  resolveConflict(
-    input: GitCall & z.infer<typeof projectGitConflictResolveSchema>
-  ): Promise<object>;
-  operate(input: GitCall & z.infer<typeof projectGitOperationActionSchema>): Promise<object>;
-}
+export type { GitWorkbenchPort };
 
 /** Model and UI share the same Git owners and observation revisions. No shell fallback. */
 export function gitWorkbenchTools(
@@ -79,6 +70,7 @@ export function gitWorkbenchTools(
     id: `git.${name}`,
     description,
     sideEffect: name === 'review' ? 'none' : 'external-unknown',
+    parallelRead: name === 'review',
     executionTimeoutMs: 120_000,
     schema,
     async run(input, run, signal, dispatch) {

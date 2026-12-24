@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { EnterpriseUsageTrend } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend';
 import {
   chartCurrency,
   costUnit,

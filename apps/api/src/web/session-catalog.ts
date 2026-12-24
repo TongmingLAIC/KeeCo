@@ -1,3 +1,7 @@
+import documentRuntimeEntries, {
+  type DocumentRuntime
+} from '@keeco/plugins/composition/bindings/document.runtime';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
 import {
   AgentSessionDebugAuthority,
@@ -7,8 +11,8 @@ import {
   type SandboxLaneFacts,
   type SandboxLaneResolver
 } from '@keeco/execution-plane';
-import { SessionAgentProviders } from '@keeco/plugins/agents';
-import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { SessionAgentProviders } from '@keeco/plugins/composition/libraries/catalog/agent-providers';
+import { SessionSkillProviders } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import {
   allowedEnterpriseResources,
   enterpriseResourceKey,
@@ -49,14 +53,18 @@ import {
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService
-} from '@keeco/plugins/agents';
-import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
+} from '@keeco/agent-platform';
 import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from '../bundled-plugin-readiness.js';
+import { pureOperations } from '../native-pure-operations.js';
 import { CordisNativeCatalog, nativeTextExecutor } from '../cordis-native-text.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
 import { withSessionExecutions } from '../cordis-plugin-views.js';
 import type { ChannelsAndDocumentsScope } from './channels-documents.js';
+const documentRuntime = optionalProvider<DocumentRuntime>(
+  documentRuntimeEntries,
+  'document.runtime'
+);
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
@@ -319,7 +327,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       readSessionStandardProducts(standardPlugins, actor, {
         workspaceId: config.runtime.workspaceId,
         hostBundles: installedCatalogOptions.hostBundles,
-        nativeBundles: d.nativeBundles
+        web: true
       }),
     skills: (actor) => sessionSkills.list(actor, { includeUnavailableItems: true }),
     models: async (actor) => {
@@ -389,11 +397,10 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     }
   });
   const officePluginCatalog =
-    pluginPlatform && d.officeRuntime
-      ? new FirstPartyOfficeCatalog(
+    pluginPlatform && d.officeRuntime && documentRuntime
+      ? documentRuntime.catalog(
           pluginPlatform,
           d.officeRuntime.executor,
-          null,
           () => d.officeHost !== null && !d.officeHost.released
         )
       : null;
@@ -426,7 +433,9 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
   const agentPluginCatalog = nativeTextOptions
     ? new CordisNativeCatalog(nativeTextOptions, officePluginCatalog, d.bundleSession)
     : officePluginCatalog;
-  if (nativeTextOptions) localTrustedExecutors.push(nativeTextExecutor(nativeTextOptions));
+  if (nativeTextOptions)
+    for (const adapter of pureOperations)
+      localTrustedExecutors.push(nativeTextExecutor(nativeTextOptions, adapter));
   const candidatePluginResolutions = agentPlatformStore
     ? new CandidatePluginResolutionService(agentPlatformStore, {
         packageSources: agentPluginCatalog,

@@ -140,7 +140,7 @@ it.each([true, false])(
       }),
       record('search', 'call', {
         ...run,
-        tool: 'catalog.search',
+        tool: 'plugins.search',
         receipt: {
           parameters: { query: '模板' },
           output: { items: [], unavailableSources: ['catalog'] }
@@ -161,7 +161,7 @@ it.each([true, false])(
     fireEvent.click(screen.getByRole('button', { name: /创建演示文稿.*2 个匹配/ }));
     fireEvent.click(screen.getByRole('button', { name: /模板.*能力目录暂不可用/ }));
     expect(container.textContent).not.toMatch(
-      /internal\.|tools\.load|catalog\.search|rawArguments|读取完整结果/
+      /internal\.|tools\.load|plugins\.search|rawArguments|读取完整结果/
     );
   }
 );
@@ -215,18 +215,20 @@ it.each([true, false])(
 );
 
 it.each([true, false])(
-  'preserves the reading choice as live operations join a group (desktop=%s)',
+  'folds each finished group during a live turn and preserves a manual reopen (desktop=%s)',
   (desktop) => {
-    const calls = ['计划.md', '进度.md', '结论.md'].map((path) =>
+    const read = (path: string, status = 'succeeded') =>
       record(path, 'call', {
         runId: 'run',
         tool: 'files.read',
-        status: 'succeeded',
+        status,
         receipt: { parameters: { path } }
-      })
-    );
-    const timeline = (count: number, settled = false) => {
-      const items = [records('DSH')[0]!, ...calls.slice(0, count)];
+      });
+    const first = read('计划.md');
+    const pair = [first, read('进度.md')];
+    const failed = [...pair, read('结论.md', 'failed')];
+    const timeline = (steps: SessionItemView[], settled = false) => {
+      const items = [records('DSH')[0]!, ...steps];
       if (settled) items.push(...records('DSH').slice(2));
       const state = snapshot(items);
       if (!settled) state.liveRun = { runId: 'run', status: 'running' };
@@ -236,18 +238,26 @@ it.each([true, false])(
         </SessionConversationPane>
       );
     };
-    const view = render(timeline(1));
+    const view = render(timeline([first]));
     expect(hidden('计划.md')).toBe(false);
-    view.rerender(timeline(2));
+    view.rerender(timeline([first, read('进度.md', 'running')]));
     const group = () => view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!;
     expect(group().getAttribute('aria-expanded')).toBe('true');
     expect(hidden('计划.md')).toBe(false);
-    expect(hidden('进度.md')).toBe(false);
-    fireEvent.click(group());
-    view.rerender(timeline(3));
+    view.rerender(timeline(pair));
+    expect(group().getAttribute('aria-expanded')).toBe('false');
+    expect(hidden('进度.md')).toBe(true);
+    view.rerender(timeline([...pair, read('结论.md', 'running')]));
+    expect(group().getAttribute('aria-expanded')).toBe('true');
+    view.rerender(timeline(failed));
+    expect(group().getAttribute('aria-expanded')).toBe('false');
+    expect(group().textContent).toBe('已查阅 2 项，1 项失败');
     expect(hidden('结论.md')).toBe(true);
     fireEvent.click(group());
-    view.rerender(timeline(3, true));
+    const calls = [...failed, read('补充.md')];
+    view.rerender(timeline(calls));
+    expect(hidden('补充.md')).toBe(false);
+    view.rerender(timeline(calls, true));
     expect(hidden('进度.md')).toBe(false);
     expect(turnButton().getAttribute('aria-expanded')).toBe('true');
     view.rerender(

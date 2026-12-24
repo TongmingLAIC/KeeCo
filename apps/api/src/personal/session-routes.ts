@@ -1,4 +1,5 @@
-import { registerLinkeeBriefings } from '../linkee-briefings.js';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
 import { ownerItemReviewTools } from '../owner-item-tools.js';
 import {
@@ -6,7 +7,7 @@ import {
   readRemoteRunContinuationRef,
   remoteRunContinuationReference
 } from '@keeco/agent-runtime';
-import { PeerSessionBindingSchema, isKnowledgeSubscription } from '@keeco/contracts';
+import { PeerSessionBindingSchema } from '@keeco/contracts';
 import {
   createSkillMetadataSource,
   memoryCallPlugin,
@@ -14,9 +15,9 @@ import {
 } from '@keeco/execution-plane';
 import { runtimeManagementEntries } from '@keeco/plugins/composition';
 import { PluginUnavailableError } from '../plugin-errors.js';
-import { NativeRunningAgents } from '@keeco/plugins/external-agents';
-import { GenuiInteractions } from '@keeco/plugins/interactions';
-import { knowledgeAutomationResources } from '@keeco/plugins/knowledge-subscription/host/plans';
+import { externalIntegration } from '@keeco/plugins/composition/libraries/external-integration';
+
+import { GenuiInteractions } from '@keeco/genui';
 import { peerAccessGuard, peerAccessHold } from '@keeco/session';
 import { localPeerSessions } from '../local-peer-sessions.js';
 import { localPeerProjectNavigation } from '../project-navigation.js';
@@ -24,7 +25,7 @@ import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
 import { memoryLibraryUIBindings } from '../memory-library-content.js';
 import { LocalNativeRunningAgents } from '../native-running-agents.js';
 import { RunningAgents } from '../running-agents.js';
-import { catalogActor, readySessionSelections } from '../session-catalog.js';
+import { catalogActor, readySessionSelections, selectedPluginSkills } from '../session-catalog.js';
 import type { Principal } from '@keeco/contracts';
 import { isRegisteredAgent } from '@keeco/contracts';
 import {
@@ -47,16 +48,15 @@ import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@kee
 import { SqlRunToolApprovalPort, StandardPluginError } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
 import { permissionSource } from '@keeco/plugins/catalog';
-import { isDataSelection } from '@keeco/plugins/data';
-import { projectExternalActivity } from '@keeco/plugins/external-agents';
-import { meetingServiceToolScope } from '@keeco/plugins/meeting';
+import { isDataSelection } from '../personal-analysis.js';
+
 import {
   SessionEventReader,
   SessionItemProjection,
   SessionPreviewHub,
   SessionTitles,
   firstInputTextOf
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { SessionContextService, type SessionExecutionPort } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createSessionService, sessionRouteOptions } from '../session-host.js';
@@ -71,6 +71,7 @@ import {
 import { applyResidentBackgroundFence } from '@keeco/local-schema';
 import { openLocalAutomation } from '../local-automation.js';
 import { readFeishuInbox } from './feishu-inbox-review.js';
+import { mountFeishuWork } from './feishu-work-routes.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { createLocalDataHistoryRefresh } from '../local-data-history-refresh.js';
 import { localModelGovernance } from '../local-data-models.js';
@@ -80,9 +81,11 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from '../local-session-compaction.js';
-import { officeUseAuthorizer, createSessionDocumentVerifier } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
+import { createSessionDocumentVerifier } from '@keeco/plugins/composition/libraries/documents/document-reference';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
 import {
+  sessionApplicationFailureOf,
   createSessionTitleDispatchGuard,
   sessionTitlePublicationOf,
   sessionTitleRenameOf,
@@ -113,9 +116,8 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     documentAccess,
     fileInput,
     host,
-    kleinWorkflows,
+    browserWorkflows,
     localExecutionPrincipal,
-    meetingSkillService,
     meta,
     nativeCatalogLinks,
     nativeLibrary,
@@ -137,16 +139,20 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     sessions,
     submissionWake
   } = d;
-  if (d.knowledgePlans && d.sessionApplicationGuard)
-    registerLinkeeBriefings(app, {
+  const application = d.sessionApplicationGuard;
+  if (application) {
+    const routes = {
+      app,
+      actor: (request: import('fastify').FastifyRequest) => request.localActor,
       storage: sqliteEngine(d.database),
       workspaceId: config.runtime.workspaceId,
       resolveActor,
       store: sessions.store,
-      plugin: d.knowledgePlugin,
-      application: d.sessionApplicationGuard,
-      community: config.pluginCommunity
-    });
+      application,
+      failureOf: sessionApplicationFailureOf
+    };
+    for (const producer of d.producers.values()) producer.registerSessionRoutes?.(routes);
+  }
   const senderDevice = localSessionSenderDevice(sqliteEngine(d.database));
   if (runsLedger) {
     const historyStrategy =
@@ -187,7 +193,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     principal: localExecutionPrincipal,
     reader: () => d.localSessionEvidence
   });
-  if (runsLedger)
+  if (runsLedger && d.localMemory)
     await d.runtime.context.plugin({
       ...memoryCallPlugin({
         sessions: sessions.store,
@@ -255,12 +261,14 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             if (error instanceof StandardPluginError) throw new PluginUnavailableError('Monitor');
             throw error;
           };
-          const binding = await d.monitorPanel.resolve(principal).catch(unavailable);
+          if (d.diagnosticPanels.length !== 1) return null;
+          const panel = d.diagnosticPanels[0]!;
+          const binding = await panel.resolve(principal).catch(unavailable);
           if (!binding) return null;
           return async () => {
             if (actor.ownerId !== (await resolveActor())?.ownerId)
               throw new PluginUnavailableError('Monitor');
-            await d.monitorPanel.assert(principal, binding).catch(unavailable);
+            await panel.assert(principal, binding).catch(unavailable);
           };
         }
       }
@@ -297,7 +305,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       ? {
           reconcileMessages: async (scope, sessionId) => {
             await d.sessionMessages!.reconcile(scope, sessionId);
-            if (!d.externalStore || !runsLedger) return;
+            if (!externalIntegration || !d.externalStore || !runsLedger) return;
             const providers = (await import('@keeco/contracts')).externalAgentProviderSchema
               .options;
             for (const activity of (
@@ -308,7 +316,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               )
             ).flat()) {
               if (!activity.externalCallId) {
-                await projectExternalActivity(sessions.store, scope, activity);
+                await externalIntegration.projectExternalActivity(sessions.store, scope, activity);
                 continue;
               }
               if (!activity.runId) continue;
@@ -319,7 +327,12 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                 run.input.sessionContext?.sessionId !== sessionId
               )
                 continue;
-              await projectExternalActivity(sessions.store, scope, activity, run);
+              await externalIntegration.projectExternalActivity(
+                sessions.store,
+                scope,
+                activity,
+                run
+              );
             }
           }
         }
@@ -411,8 +424,8 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         : {}),
       bridgedApprovals: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
       callProgress: ({ run, callId, principal }) =>
-        run.sessionId
-          ? kleinWorkflows.state(
+        run.sessionId && browserWorkflows
+          ? browserWorkflows.state(
               principal.tenantId,
               principal.subject.id,
               run.sessionId,
@@ -514,7 +527,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               },
               workspaceId: config.runtime.workspaceId,
               // Seal exactly the tools provided by the mounted plugin owners.
-              serviceToolScope: meetingServiceToolScope,
+              serviceToolScope,
               documentReferenceTools:
                 d.localTools?.capabilities.filter(
                   (id) => d.localTools?.describeCapability(id)?.sessionDocumentReferences
@@ -533,6 +546,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                       () => d.localDelegates(principal),
                       30_000
                     ),
+              pluginSkills: selectedPluginSkills((actor) => d.sessionSkills.list(actor)),
               onDemandPluginContext: true,
               namedSkill: async (principal, reference) =>
                 (await d.sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
@@ -734,25 +748,19 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           ...(sessionTitlePublication ? { publication: sessionTitlePublication } : {}),
           store: sessions.store,
           admission: sessions.admission,
-          // A saved subscription plan is the person's own name for what the brief covers.
           pluginContext: async (scope, _sessionId, principalUserId, selections) => {
-            const plans: string[] = [];
-            for (const selection of selections) {
-              const planId = isKnowledgeSubscription(selection)
-                ? selection.config?.planId
-                : undefined;
-              if (typeof planId !== 'string' || !d.knowledgePlans) continue;
+            const current = async () => {
               const owner = await d.owners.current();
-              if (!owner || owner.tenantId !== scope.tenantId || owner.userId !== principalUserId)
-                continue;
-              // sessionConfig answers `{}` or `{ plan }`; only the plan matters here.
-              const found = (await d.knowledgePlans
-                .sessionConfig(owner, { planId })
-                .catch(() => undefined)) as { plan?: { name: string; focus: string } } | undefined;
-              if (found?.plan)
-                plans.push([found.plan.name, found.plan.focus].filter(Boolean).join('；'));
+              return owner && owner.tenantId === scope.tenantId && owner.userId === principalUserId
+                ? owner
+                : null;
+            };
+            const labels: string[] = [];
+            for (const producer of d.producers.values()) {
+              const label = await producer.sessionTitle?.(selections, current);
+              if (label) labels.push(label);
             }
-            return plans.length ? `订阅方案：${plans.join('、')}` : null;
+            return labels.length ? labels.join('\n') : null;
           },
           complete: async ({
             tenantId,
@@ -891,7 +899,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   });
   const peerSessionRoutes = sessionRouteOptions(d.host, {
     senderDevice,
-    ...(meetingSkillService ? { scenarioSkills: meetingSkillService } : {}),
     service: sessionService,
     store: sessions.store,
     admission: sessions.admission,
@@ -946,7 +953,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           fileInput(actor, () =>
             projectPolicy.withPermissions(
               actor,
-              ['projects.read', 'projects.files.read'],
+              [resourceOperation('readProject'), resourceOperation('readProjectFiles')],
               async () => {
                 const files = d.runtime.context.get('workspaceFiles');
                 if (!files)
@@ -968,8 +975,8 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     writable: true
   });
   const nativeStatus =
-    d.externalDiscovery && nativeCatalogLinks && d.externalStore
-      ? new NativeRunningAgents({
+    externalIntegration && d.externalDiscovery && nativeCatalogLinks && d.externalStore
+      ? externalIntegration.runningAgents({
           claudeExecutable: async () =>
             (await d.externalDiscovery!.configuration('claude-code'))?.executable,
           ...(nativeLibrary ? { library: (provider) => nativeLibrary.read(provider) } : {})
@@ -1027,6 +1034,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       resourceStore: sessionResources,
       sessions: sessionService,
       execution: lazySessionExecution,
+      runs: () => runsLedger!.store,
       remote: {
         delegate: async (scope, sessionId, input, target, extras) => {
           const resolved = await delegation.initiator?.();
@@ -1200,6 +1208,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   }
   if (runsLedger !== undefined) {
     if (residentAgentStore) await applyResidentBackgroundFence(d.database);
+    let work: Awaited<ReturnType<typeof mountFeishuWork>>;
     const localAutomationSignals = automationSignals(
       sqliteAutomationSignalReader(d.database),
       'sqlite',
@@ -1207,7 +1216,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         const actor = await resolveActor();
         return actor?.tenantId === tenantId && actor.userId === userId ? actor : null;
       },
-      ownerItems ? ownerItemSignals(ownerItems) : {}
+      ownerItems
+        ? ownerItemSignals(ownerItems, async (scope) => (await work?.managedItemIds(scope)) ?? [])
+        : {}
     );
     if (d.localAgents)
       d.localAutomation = await openLocalAutomation({
@@ -1236,11 +1247,16 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         workspaceId: config.runtime.workspaceId,
         kick: sessionKick,
         route: (id) => d.bridge?.router.route(id) ?? Promise.resolve('legacy'),
-        notify: notificationProducer
+        ...(notificationProducer ? { notify: notificationProducer } : {})
       });
-    if (d.localAutomation && d.knowledgePlans)
-      await d.runtime.context.plugin(knowledgeAutomationResources(d.knowledgePlans, resolveActor));
+    if (d.localAutomation) {
+      for (const producer of d.producers.values()) {
+        const resources = producer.automationResources?.(resolveActor);
+        if (resources) await d.runtime.context.plugin(resources);
+      }
+    }
     if (d.localAutomation) await d.runtime.context.plugin(localAutomationSignals.plugin);
+    if (d.localAutomation && residentAgentStore && ownerItems) work = await mountFeishuWork(d);
     if (d.localAutomation && d.localMemory)
       await d.runtime.context.plugin(memoryChangeSourcePlugin(() => d.localMemory!.core));
     let capabilityRevisionWork: Promise<void> | undefined;

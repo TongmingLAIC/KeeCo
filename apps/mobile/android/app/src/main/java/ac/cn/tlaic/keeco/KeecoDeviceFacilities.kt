@@ -116,6 +116,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
             uiOwner?.let { job ->
                 job.alive = false
                 job.export?.let { it.settle(cancelled = true); KeecoFilesExportActivity.release(it) }
+                job.edit?.let(KeecoFilesExportActivity::releaseEdit)
                 job.task?.cancel()
                 job.handoff?.close()
                 job.source?.cancel()
@@ -136,7 +137,11 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         @Volatile var listenerGrant: String? = null
         @Volatile var result = JSONObject().put("status", "pending")
         var bytes = KeecoChunkBuffer(LIMIT)
+        var linkOriginals = false
+        var selected = emptyList<Uri>()
+        var original: String? = null
         var dialog: Dialog? = null
+        var edit: KeecoDeviceFolders? = null
         var stopWaitingForResume: (() -> Unit)? = null
         var presented = false
         @Volatile var task: KeecoSystemTask? = null
@@ -178,6 +183,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
             if (uiOwner === job) uiOwner = null
             synchronized(job) { job.bytes.reset() }
             finish(job, "failed", KeecoFolderGrants.EXPIRED)
+            job.edit?.let(KeecoFilesExportActivity::releaseEdit)
         }
     }
 
@@ -308,6 +314,8 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                 .apply {
                     if (app?.let(KeecoDeviceSignals::communicationSignalsPaused) == true) put("communicationSignalsPaused", true)
                     put("foldersSession", true)
+                    put("directFiles", true)
+                    put("linkOriginals", true)
                     if ("phoneApp.status" in available) put("phoneAppSession", true)
                     if ("messageApp.status" in available) put("messageAppSession", true)
                     if ("installer.status" in available) put("installerSession", true)
@@ -381,6 +389,32 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                 jobs.clear()
                 null
             }
+            "original.open" -> {
+                check(!closed && jobs.size < 4)
+                val account = input.getString("accountScope")
+                val locator = input.getString("locator")
+                val context = checkNotNull(app)
+                val uri = KeecoSelectedDocuments.resolve(context, locator, account)
+                val job = Job("file.pick", JSONObject(), false, false, account, null)
+                job.original = locator
+                val id = register(job)
+                Thread {
+                    val files = KeecoIncomingFiles.read(context, Intent().setData(uri), shared = false,
+                        source = checkNotNull(job.source)) { job.alive }
+                    synchronized(job) {
+                        if (job.alive) {
+                            job.bytes = files.bytes
+                            job.result = files.result
+                        } else files.bytes.reset()
+                    }
+                }.start()
+                id
+            }
+            "original.release" -> {
+                check(!closed)
+                KeecoSelectedDocuments.release(checkNotNull(app), input.getString("locator"))
+                null
+            }
             "start" -> {
                 check(!closed && jobs.size < 4)
                 val action = input.getString("action")
@@ -390,7 +424,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                     action in KeecoPrint.actions || action in KeecoDownloadQueue.actions || action in KeecoAssistant.actions ||
                     action in KeecoCallScreening.actions || action in KeecoPackageInstaller.actions ||
                     action in KeecoCommunicationRoles.actions || action in KeecoDeviceFolders.actions ||
-                    action == "share.receive" || action == "usb.pick" || action == "launcher.status" || action == "access.select" ||
+                    action == "share.receive" || input.has("linkOriginals") || action == "usb.pick" || action == "launcher.status" || action == "access.select" ||
                     action == "access.minimum" || action == "access.expand") {
                     (input.opt("accountScope") as? String)?.takeIf { it.isNotBlank() && it.length <= 256 } ?: error("account")
                 } else ""
@@ -416,6 +450,13 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                 require(action == "file.share" || action == "files.export" || !request.has("additionalAttachmentIds"))
                 val agentRead = input.has("agentRead")
                 require(!request.has("agentRead") && (!agentRead || KeecoDeviceData.agentRead(action, request, input)))
+                if (request.has("preview")) require(request.opt("preview") == true &&
+                    action in setOf("photo.fetch", "folder.fetch", "folder.list") && !agentRead && !input.has("approved"))
+                if (request.has("file")) {
+                    val file = request.getJSONObject("file")
+                    require(action == "folder.fetch" && !agentRead && !input.has("approved") && !request.has("preview") &&
+                        file.length() == 1 && file.getString("mode") in setOf("read", "open"))
+                }
                 val approved = KeecoDeviceData.cardApproved(action, request, input)
                 val export = if (action == "files.export") {
                     val batch = KeecoFilesExportActivity.parse(request, input.opt("expiresAt"))
@@ -423,6 +464,11 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                     batch
                 } else null
                 val job = Job(action, request, approved, agentRead, account, export)
+                if (input.has("linkOriginals")) {
+                    require(input.opt("linkOriginals") == true && input.length() == 4 &&
+                        action == "file.pick" && request.length() == 0)
+                    job.linkOriginals = true
+                }
                 if (nativePlugin != null) {
                     require(input.opt("personal") == true && input.opt("approved") != true &&
                         !request.has("approved") && !request.has("personal") && !request.has("accountScope"))
@@ -451,9 +497,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                 if (action == "provider.publish") job.publicationRef = input.opt("publicationRef") as? String ?: error("publication")
                 val signalTicket = if (action == "signals.pull") KeecoNotificationListener.begin(checkNotNull(app), issuer, input) else null
                 job.signalTicket = signalTicket
-                val id = ++sequence
-                jobs[id] = job
-                main.postDelayed({ synchronized(this) { if (jobs[id] === job) { jobs.remove(id); release(job) } } }, 300000)
+                val id = register(job)
                 // Only the trusted host asks for this, for what the person subscribed to; it shows nothing and needs no screen.
                 if (signalTicket != null) Thread {
                     try {
@@ -495,12 +539,19 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                     throw KeecoDeviceData.Refused("file_export_failed")
                 when (operation) {
                     "poll" -> receipt(job)
+                    "original.retain" -> synchronized(job) {
+                        check(job.linkOriginals && job.action == "file.pick" && job.account == input.getString("accountScope") &&
+                            job.result.optString("status") == "completed" && job.result.opt("linkOriginals") == true)
+                        KeecoSelectedDocuments.retain(checkNotNull(app), input.getString("locator"),
+                            job.account, job.selected[input.getInt("index")])
+                    }
                     "append" -> {
                         check(job.needsBytes && !job.presented)
                         val data = android.util.Base64.decode(input.getString("data"), android.util.Base64.DEFAULT)
                         synchronized(job) { require(input.getInt("offset") == job.bytes.size() && data.size <= 65536 && job.bytes.size() + data.size <= LIMIT); job.bytes.write(data) }; null
                     }
                     "read" -> synchronized(job) {
+                        job.original?.let { KeecoSelectedDocuments.resolve(checkNotNull(app), it, job.account) }
                         if (job.action == "folder.fetch") checkFolder(job, job.result)
                         job.photo?.checkMedia()
                         check(job.action in setOf("media.pick", "file.pick", "photo.fetch", "folder.fetch", "share.receive", "camera.capture", "audio.record", "screen.record") && job.result.optString("status") == "completed")
@@ -552,6 +603,12 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         else "{\"error\":\"device_unavailable\"}"
     }
 
+    private fun register(job: Job): Int {
+        val id = ++sequence
+        jobs[id] = job
+        main.postDelayed({ synchronized(this) { if (jobs[id] === job) { jobs.remove(id); release(job) } } }, 300000)
+        return id
+    }
     private fun release(job: Job) {
         synchronized(job) { job.alive = false }
         job.signalTicket?.let(KeecoNotificationListener::release)
@@ -560,10 +617,13 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         if (job.action == "assistant.take") KeecoAssistant.release(job.task)
         synchronized(job) {
             if (job.action == "share.receive") inbox.release(job)
+            job.selected = emptyList()
+            job.original = null
             job.bytes.reset()
         }
         main.post {
             job.export?.let { KeecoFilesExportActivity.release(it) }
+            job.edit?.let(KeecoFilesExportActivity::releaseEdit)
             job.handoff?.close()
             job.stopWaitingForResume?.invoke()
             job.task?.cancel()
@@ -877,8 +937,20 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                                 if (job.action == "systemNotifications.read") bindListener(host, job)
                                 if (job.action == "photos.read" || job.action == "albums.read")
                                     job.library = photoSelection to KeecoDeviceAccess.visualMedia(host)
-                                val file = data.handover()
-                                if (file != null) deliver(job, file) else completeData(job, data.perform().put("status", "completed"))
+                                if (data is KeecoDeviceFolders && data.openOriginal) {
+                                    val view = data.viewOriginal()
+                                    main.post {
+                                        if (!job.alive) return@post
+                                        try {
+                                            data.checkAccess()
+                                            handoff(host, job, view)
+                                        } catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code) }
+                                        catch (_: Exception) { finish(job, "failed", "handler_unavailable") }
+                                    }
+                                } else {
+                                    val file = data.handover()
+                                    if (file != null) deliver(job, file) else completeData(job, data.perform().put("status", "completed"))
+                                }
                             } catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code) }
                             catch (_: Exception) { finish(job, "failed", if (job.write.started) "write_unverified" else "data_unavailable") }
                         }.start()
@@ -935,7 +1007,9 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                                         if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) finish(job, "failed", "foreground_required")
                                         else try {
                                             if (data is KeecoDeviceFolders) data.checkAccess()
-                                            if (automatic) perform()
+                                            if (data is KeecoDeviceFolders && data.canRequestEdit) {
+                                                confirmOriginal(host, job, data, review, perform)
+                                            } else if (automatic) perform()
                                             else if (data is KeecoEventCreation) {
                                                 job.dialog = KeecoActionSheet(host, job.action, "保存日程").also { sheet ->
                                                     sheet.presentCalendar(data, { finish(job, "cancelled") }, perform)
@@ -1024,7 +1098,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
             return false
         }
         val observer = KeecoHandoff(host, settings) { data ->
-            if (data == null) finish(job, "opened")
+            if (data == null || job.action == "folder.fetch") finish(job, "opened")
             else completeData(job, JSONObject().put("status", "completed").put("data", data))
         }
         return try {
@@ -1046,15 +1120,22 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
             )
         else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        if (job.linkOriginals) intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         val app = host.applicationContext
         systemResult = { code, data ->
             if (code != Activity.RESULT_OK) finish(job, "cancelled")
             else if (data == null) finish(job, "failed", "media_unavailable_or_too_large")
+            else if (job.linkOriginals && !KeecoSelectedDocuments.supports(data.flags))
+                finish(job, "failed", "file_original_unavailable")
             else if (job.alive) Thread {
                 val files = KeecoIncomingFiles.read(app, data, shared = false, mediaOnly = media,
                     source = checkNotNull(job.source)) { job.alive }
+                val selected = if (job.linkOriginals && files.result.optString("status") == "completed")
+                    KeecoIncomingFiles.streams(data, false) else emptyList()
                 synchronized(job) {
                     if (job.alive) {
+                        job.selected = selected
+                        if (job.linkOriginals) files.result.put("linkOriginals", true)
                         job.bytes = files.bytes
                         job.result = files.result
                     } else files.bytes.reset()
@@ -1066,11 +1147,15 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         catch (failure: Exception) { systemResult = null; throw failure }
     }
     private fun deliver(job: Job, file: KeecoDeviceFile) {
-        require(file.bytes.isNotEmpty() && file.bytes.size <= LIMIT)
+        val direct = job.action == "folder.fetch" && job.input.optJSONObject("file")?.optString("mode") == "read"
+        require((direct || file.bytes.isNotEmpty()) && file.bytes.size <= LIMIT)
+        val digest = if (direct) java.security.MessageDigest.getInstance("SHA-256").digest(file.bytes).toHexString() else null
         synchronized(job) {
             if (job.alive) {
                 job.bytes.write(file.bytes)
-                job.result = JSONObject().put("status", "completed").put("mediaType", file.mediaType).put("name", file.name).put("sizeBytes", file.bytes.size)
+                job.result = JSONObject().put("status", "completed").put("mediaType", file.mediaType).put("name", file.name).put("sizeBytes", file.bytes.size).apply {
+                    if (direct) put("digest", digest).put("writable", false).put("canOpen", true)
+                }
             }
         }
         main.post { if (uiOwner === job) uiOwner = null }
@@ -1135,7 +1220,13 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         }
     }
     private fun confirm(host: MainActivity, job: Job, title: String, message: String, view: android.view.View? = null, review: KeecoRecordChange.Review? = null, perform: () -> Unit) {
-        job.dialog = KeecoActionSheet(host, job.action).also { sheet ->
+        val primary = when {
+            job.input.opt("preview") == true -> "在会话中预览"
+            job.input.optJSONObject("file")?.optString("mode") == "open" -> "选择应用"
+            job.input.optJSONObject("file")?.optString("mode") == "read" -> "查看原文件"
+            else -> null
+        }
+        job.dialog = KeecoActionSheet(host, job.action, primary).also { sheet ->
             sheet.present(title, message, view, false, {
                 if (job.export?.expired() == true) finish(job, "failed", "file_export_failed")
                 else finish(job, "cancelled")
@@ -1143,6 +1234,30 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                 if (job.alive && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     try { perform() } catch (_: Exception) { finish(job, "failed", "device_operation_failed") }
                 } else finish(job, "failed", "foreground_required")
+            }
+        }
+    }
+    private fun confirmOriginal(host: MainActivity, job: Job, document: KeecoDeviceFolders, detail: String, view: () -> Unit) {
+        var edit = false
+        job.dialog = KeecoActionSheet(host, job.action, "继续").also { sheet ->
+            sheet.presentChoices(document.title, detail, "打开方式", listOf(
+                "只读查看" to "仅授予所选应用临时读取权限。",
+                "在其他应用编辑原件" to "所选应用将获得这个文件的临时读写权限，可直接修改原件。"
+            ), reject = { finish(job, "cancelled") }, preselect = true, select = { edit = it == 1 }) {
+                if (!job.alive) return@presentChoices
+                if (host !== activity.get() || host.lifecycle.currentState != Lifecycle.State.RESUMED)
+                    return@presentChoices finish(job, "failed", "foreground_required")
+                try {
+                    document.checkAccess()
+                    if (!edit) view()
+                    else {
+                        job.edit = document
+                        KeecoFilesExportActivity.edit(host, document) { status, code ->
+                            if (job.alive && job.result.optString("status") == "pending") finish(job, status, code)
+                        }
+                    }
+                } catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code) }
+                catch (_: Exception) { finish(job, "failed", "picker_unavailable") }
             }
         }
     }

@@ -3,9 +3,15 @@ import type {
   CatalogMcpPresentation
 } from '@keeco/shared/pluginUI/catalogManagement';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { ManagedMcpConnection } from '@keeco/contracts';
 import { MemoryConnectionPanel } from './MemoryConnectionPanel';
 import { MemoryLibraryTools } from './MemoryLibraryTools';
 import { isLinkeeMemRegistration, linkeeMemPluginHref, memoryManagement } from '../public';
+
+function memoryEndpoint(row?: { managedConnection?: ManagedMcpConnection }) {
+  const connection = row?.managedConnection;
+  return connection?.serviceKey === memoryManagement.key ? connection.endpoint : undefined;
+}
 
 export const memoryConnectionPresentation: CatalogConnectionPresentation = {
   key: 'memory',
@@ -30,13 +36,14 @@ export const memoryConnectionPresentation: CatalogConnectionPresentation = {
         (!componentId || c.id === componentId) &&
         isLinkeeMemRegistration(row.revision.packageKey, c.id)
     );
+    const endpoint = memoryEndpoint(row);
     const component =
-      declared && row.memoryEndpoint
+      declared && endpoint
         ? {
             ...declared,
             descriptor: {
               ...declared.descriptor,
-              config: { ...declared.descriptor.config, url: row.memoryEndpoint }
+              config: { ...declared.descriptor.config, url: endpoint }
             }
           }
         : declared;
@@ -92,14 +99,15 @@ export function memoryConnectionManagementHref(
 }
 export function memoryMemberIdentity(
   pkg: { packageKey: string; builtin?: string },
-  installation?: { memoryEndpoint?: string }
+  installation?: { managedConnection?: ManagedMcpConnection }
 ) {
+  const endpoint = memoryEndpoint(installation);
   return {
-    ...(installation?.memoryEndpoint && pkg.packageKey !== 'linkeemem'
+    ...(endpoint && pkg.packageKey !== 'linkeemem'
       ? { alias: { packageKey: 'linkeemem', name: 'LinkeeMem' } }
       : {}),
     ...(pkg.builtin === 'memory'
-      ? { embeddedService: memoryManagement.key, embedded: !installation?.memoryEndpoint }
+      ? { embeddedService: memoryManagement.key, embedded: !endpoint }
       : {})
   };
 }
@@ -108,13 +116,13 @@ export function memoryCatalogSelection(
   panel: string | null,
   installationId: string | null,
   installations: readonly {
-    memoryEndpoint?: string;
+    managedConnection?: ManagedMcpConnection;
     installation: { id: string };
     revision: { packageKey: string };
   }[]
 ) {
   const client = installations.find(
-    (row) => row.memoryEndpoint && row.revision.packageKey !== 'linkeemem'
+    (row) => memoryEndpoint(row) && row.revision.packageKey !== 'linkeemem'
   );
   return panel === 'mcp' &&
     requested === 'linkeemem' &&
@@ -126,10 +134,13 @@ export function memoryCatalogSelection(
       : requested;
 }
 export function memoryHiddenCatalogPackages(
-  installations: readonly { memoryEndpoint?: string; revision: { packageKey: string } }[]
+  installations: readonly {
+    managedConnection?: ManagedMcpConnection;
+    revision: { packageKey: string };
+  }[]
 ) {
   const client = installations.find(
-    (row) => row.memoryEndpoint && row.revision.packageKey !== 'linkeemem'
+    (row) => memoryEndpoint(row) && row.revision.packageKey !== 'linkeemem'
   );
   return client ? [client.revision.packageKey] : [];
 }

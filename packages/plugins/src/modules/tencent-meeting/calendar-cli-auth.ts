@@ -4,7 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import { credentialKey } from '@keeco/credentials';
 import { ConnectorInvokeError, type ConnectorAdapter } from '@keeco/connections';
 import { systemCalendarEvent } from '@keeco/contracts';
-import type { CalendarAuthOptions } from '../feishu/connection/oauth.js';
+import type { CalendarAuthOptions } from '../../libraries/calendar/authorization.js';
 import type { CalendarCliDriver } from './calendar-cli-driver.js';
 
 export type CalendarCliAuthOptions = Omit<CalendarAuthOptions, 'localOrigin'> & {
@@ -143,6 +143,7 @@ export function createCalendarCliAuth(
   }
   return {
     adapter,
+    calendarId: provider.calendarId,
     status,
     assertConnection,
     async begin(ownerId: string) {

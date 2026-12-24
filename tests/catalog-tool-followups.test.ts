@@ -17,7 +17,7 @@ const query = { query: 'weather' };
 
 it('selects the matching host actions and never infers a load from unrelated operations', () => {
   const search = (result: object) =>
-    catalogFollowupNames('catalog.search', query, { ...page, ...result });
+    catalogFollowupNames('mcp.search', query, { ...page, ...result });
   expect(search({ items: [{ ...entry, read }] })).toEqual(['mcp.read']);
   expect(search({ items: [{ ...entry, read, use }] })).toEqual(['forecast', 'mcp.read']);
   expect(
@@ -34,7 +34,8 @@ it('selects the matching host actions and never infers a load from unrelated ope
   expect(search({ items: [{ ...entry, read: { ...read, tool: 'plugins.read' } }] })).toEqual([]);
   expect(search({ items: [entry], operations: use })).toEqual([]);
   expect(
-    search({
+    catalogFollowupNames('skill.search', query, {
+      ...page,
       items: [
         {
           kind: 'skill',
@@ -51,6 +52,23 @@ it('selects the matching host actions and never infers a load from unrelated ope
   expect(catalogFollowupNames('mcp.read', { ...read.arguments, id: 'other' }, page)).toEqual([]);
 });
 
+it('only follows direct uses offered for the matching asset kind and identity', () => {
+  const offered = (kind: string, use: object) =>
+    catalogFollowupNames(kind + '.search', query, {
+      ...page,
+      items: [{ ...entry, kind, use }]
+    });
+  const file = {
+    tool: 'workspace.files.read',
+    arguments: { path: 'SKILL.md', expectedVersion: 1 }
+  };
+  expect(offered('skill', file)).toEqual([file.tool]);
+  expect(offered('agent', file)).toEqual([]);
+  expect(offered('skill', { tool: 'skill.read', name: 'other' })).toEqual([]);
+  expect(offered('skill', { tool: 'workspace.files.write' })).toEqual([]);
+  expect(offered('agent', { tool: 'catalog.consult' })).toEqual(['catalog.consult']);
+});
+
 it.each([{ use }, { read }])(
   'does not auto-load a page that leaves the next step uncertain',
   (action) => {
@@ -61,9 +79,9 @@ it.each([{ use }, { read }])(
       { query: 'MCP' },
       { query: '智能体 模型' },
       { ...query, source: 'market' },
-      { ...query, kind: 'plugin' }
+      { ...query, reviewRequests: true }
     ])
-      expect(catalogFollowupNames('catalog.search', args, result)).toEqual([]);
+      expect(catalogFollowupNames('mcp.search', args, result)).toEqual([]);
     for (const changes of [
       { items: [] },
       { items: [item, item] },
@@ -72,7 +90,7 @@ it.each([{ use }, { read }])(
       { match: 'partial' },
       { unavailableSources: ['plugins'] }
     ])
-      expect(catalogFollowupNames('catalog.search', query, { ...result, ...changes })).toEqual([]);
+      expect(catalogFollowupNames('mcp.search', query, { ...result, ...changes })).toEqual([]);
   }
 );
 
@@ -110,7 +128,7 @@ function bridge(source = 'mcp.search', trusted = true) {
   }));
   const run = {
     id: 'run',
-    input: { sessionContext: {} },
+    input: { sessionContext: { sections: [] } },
     binding: { tools: pins }
   } as unknown as RunRecord;
   const definitions = defineNativeToolDefinitions({
@@ -131,7 +149,10 @@ function bridge(source = 'mcp.search', trusted = true) {
   registerDiscoveryFilter(get('tools.load')!, allowed);
   const agent = {
     id: 'user-session',
-    session: { requestHeader: () => ({ tools: [...held].map((name) => ({ name })) }) },
+    session: {
+      requestHeader: () => ({ tools: [...held].map((name) => ({ name })) }),
+      workingEvents: () => []
+    },
     ctx: {
       tools: {
         get,

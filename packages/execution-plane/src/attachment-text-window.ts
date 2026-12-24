@@ -1,7 +1,7 @@
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import { ATTACHMENT_TURN_BYTES } from '@keeco/agent-runtime/portable';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
-import type { AttachmentUnderstanding } from '@keeco/plugins/documents';
+import type { AttachmentUnderstanding } from '@keeco/document/portable';
 import { shippedSessionToolRole } from './session-tool-roles.js';
 
 export const ATTACHMENT_WINDOW_BYTES = 24 * 1024;

@@ -89,6 +89,10 @@
       "types": "./dist/json-domain.d.ts",
       "import": "./dist/json-domain.js"
     },
+    "./operation-result": {
+      "types": "./dist/operation-result.d.ts",
+      "import": "./dist/operation-result.js"
+    },
     "./utf8": {
       "types": "./dist/utf8.d.ts",
       "import": "./dist/utf8.js"
@@ -120,6 +124,10 @@
     "./session": {
       "types": "./dist/session.d.ts",
       "import": "./dist/session.js"
+    },
+    "./session-catalog": {
+      "types": "./dist/session-catalog.d.ts",
+      "import": "./dist/session-catalog.js"
     },
     "./session-inputs": {
       "types": "./dist/session-inputs.d.ts",
@@ -180,6 +188,10 @@
     "./download-publisher": {
       "types": "./dist/download-publisher.d.ts",
       "import": "./dist/download-publisher.js"
+    },
+    "./meeting-tools": {
+      "types": "./dist/meeting-tools.d.ts",
+      "import": "./dist/meeting-tools.js"
     }
   },
   "files": [

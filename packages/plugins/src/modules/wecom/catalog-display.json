@@ -3,6 +3,8 @@
     "exchange": {
       "outbound": "messages.sendWecomMessage",
       "inbound": "message-ingress.decodeWecomEvent"
-    }
+    },
+    "shelf": "apps",
+    "order": 20
   }
 }

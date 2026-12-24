@@ -1,16 +1,17 @@
-import type { SqliteDatabase } from '@keeco/storage/local';
-import { SessionFolders, initializeCodingRoots } from './session-folders.js';
+import { WORKSPACE_FALLBACK_DIR_NAME, type SqliteDatabase } from '@keeco/storage/local';
+import { initializeCodingRoots } from '@keeco/local-schema';
+import { SessionFolders } from './session-folders.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
 } from './application-policy.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
+import { ProjectError, type ProjectActor, type SqlProjects } from '@keeco/session';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
@@ -23,9 +24,10 @@ import {
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
-import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames } from '../system-shared/local-path-names.js';
-import type { LocalPathQuery } from '../system-shared/local-path-search.js';
+import { gitNullDevice, localGitMetadata } from '../../libraries/workspace/local-git-metadata.js';
+import { stageProjectFiles } from './workspace-transfer.js';
+import { searchLocalPathNames } from './local-path-names.js';
+import type { LocalPathQuery } from '../../libraries/desktop/path-query.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -47,10 +49,13 @@ async function requireNoWorktreeConfig(gitDir: string) {
   );
 }
 
-type Folder = { path: string; device: string; inode: string };
-type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
-type SavedAuxiliary = { id: string; access: 'read' | 'write' };
-export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
+import type {
+  Folder,
+  SelectedAuxiliary,
+  SavedAuxiliary,
+  LocalCloneDirectoryReceipt
+} from '../../libraries/workspace/folders.js';
+export type { LocalCloneDirectoryReceipt } from '../../libraries/workspace/folders.js';
 type Selection = {
   purpose: 'project' | 'session' | 'auxiliary';
   actor: string;
@@ -119,12 +124,16 @@ export class LocalProjectFolders {
     if (!this.active) throw unavailable();
     return `${actor.tenantId}:${actor.userId}`;
   }
-  private async identify(selected: string): Promise<Folder> {
+  private async identify(selected: string, source?: WorkspaceRootSource): Promise<Folder> {
     if (!this.active) throw unavailable();
     if (!isAbsolute(selected)) throw unavailable();
     const path = await realpath(selected);
     const home = await realpath(homedir());
     const data = await realpath(this.dataRoot);
+    const managed =
+      source === 'data-root-fallback' &&
+      dirname(path) === join(data, WORKSPACE_FALLBACK_DIR_NAME) &&
+      repositoryCloneDirectorySchema.safeParse(basename(path)).success;
     const protectedRoots = [
       '/Applications',
       '/System',
@@ -140,9 +149,11 @@ export class LocalProjectFolders {
     if (
       within(path, home) ||
       within(path, data) ||
-      within(data, path) ||
+      (within(data, path) && !managed) ||
       protectedRoots.some((root) => within(root, path)) ||
-      path.split(sep).some((part) => part.startsWith('.') || part.endsWith('.app'))
+      (managed ? [basename(path)] : path.split(sep)).some(
+        (part) => part.startsWith('.') || part.endsWith('.app')
+      )
     )
       throw new ProjectError(
         'project_denied',
@@ -154,7 +165,7 @@ export class LocalProjectFolders {
   }
   private async validate(folder: Folder) {
     try {
-      const current = await this.identify(folder.path);
+      const current = await this.identify(folder.path, folder.workspaceSource);
       if (
         current.path !== folder.path ||
         current.device !== folder.device ||
@@ -308,13 +319,19 @@ export class LocalProjectFolders {
   /** Ensures the root, joins the name, and re-asserts containment. */
   private async materializeWorkspaceFolder(
     resolution: ProjectWorkspaceResolution,
-    folderName: string
+    folderName: string,
+    exclusive = false
   ): Promise<Folder> {
-    repositoryCloneDirectorySchema.parse(folderName);
+    folderName = repositoryCloneDirectorySchema.parse(folderName);
+    if (!isAbsolute(resolution.root)) throw unavailable();
     const root = resolve(resolution.root);
-    if (!isAbsolute(root)) throw unavailable();
     await mkdir(root, { recursive: true, mode: 0o700 });
     const rootReal = await realpath(root);
+    if (
+      resolution.source === 'data-root-fallback' &&
+      rootReal !== join(await realpath(this.dataRoot), WORKSPACE_FALLBACK_DIR_NAME)
+    )
+      throw unavailable();
     const target = join(rootReal, folderName);
     // The schema forbids separators and reserved device names; this assertion
     // is the defense in depth the design requires before any disk write.
@@ -327,6 +344,7 @@ export class LocalProjectFolders {
         return;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (exclusive) throw conflict();
       }
       // EEXIST: an idempotent command retry (or a lost response) lands here
       // with the folder it created itself. Adopting an EMPTY directory keeps
@@ -347,7 +365,72 @@ export class LocalProjectFolders {
     }
     const stat = await lstat(target);
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
-    return { path: target, device: String(stat.dev), inode: String(stat.ino) };
+    return {
+      path: target,
+      device: String(stat.dev),
+      inode: String(stat.ino),
+      workspaceSource: this.toSource(resolution)
+    };
+  }
+  private async freshWorkspace(
+    actor: ProjectActor,
+    name: string,
+    permission: 'projects.create' | 'projects.manage'
+  ) {
+    this.owner(actor);
+    await this.assertApplicationPermission(actor, permission);
+    const resolution = await this.workspaceResolution();
+    const slug = projectWorkspaceFolderSlug(name);
+    const base =
+      repositoryCloneDirectorySchema.safeParse(slug).success &&
+      !slug.toLowerCase().endsWith('.app') &&
+      Buffer.byteLength(slug) <= 240
+        ? slug
+        : 'project';
+    const create = (name: string) => this.materializeWorkspaceFolder(resolution, name, true);
+    const folder = await create(base).catch((error: unknown) => {
+      if (!(error instanceof ProjectError && error.code === 'project_conflict')) throw error;
+      return create(
+        `${projectWorkspaceFolderSlug(base.slice(0, 80))}-${randomBytes(5).toString('hex')}`
+      );
+    });
+    const discard = async () => {
+      try {
+        await this.validate(folder);
+        await rmdir(folder.path);
+      } catch {
+        // Only remove our own, still-empty directory.
+      }
+    };
+    const validate = async () => {
+      this.owner(actor);
+      await this.validate(folder);
+      await this.assertApplicationPermission(actor, permission);
+    };
+    try {
+      await validate();
+      return { folder, workspaceSource: this.toSource(resolution), discard, validate };
+    } catch (error) {
+      await discard();
+      throw error;
+    }
+  }
+  async enableDefaultWorkspaces(actor: ProjectActor) {
+    if (!this.resolveWorkspaceRoot) return 0;
+    this.projects.attachDefaultWorkspace((actor, name) =>
+      this.freshWorkspace(actor, name, 'projects.create')
+    );
+    const pending = await this.projects.unboundWorkspaces(actor);
+    let skipped = 0;
+    for (const { id, revision } of pending) {
+      try {
+        await this.createWorkspaceForProject(actor, id, revision);
+      } catch {
+        // A busy project or unavailable disk must not prevent opening the other projects.
+        skipped++;
+      }
+    }
+    return skipped;
   }
   /** Dialog preview: the ladder's choice plus the slug for the current name. */
   async resolveDefaultWorkspace(actor: ProjectActor, projectName: string) {
@@ -374,33 +457,66 @@ export class LocalProjectFolders {
         await this.assertApplicationPermission(actor, 'projects.create');
       };
       await validate();
-      const project = await this.projects.create(actor, input, folder, undefined, source);
+      const { path, device, inode } = folder;
+      const project = await this.projects.create(
+        actor,
+        input,
+        { path, device, inode },
+        undefined,
+        source
+      );
       await validate();
       return project;
     });
   }
-  /** Empty-state guide: give an unbound project its default workspace now. */
   async createWorkspaceForProject(actor: ProjectActor, id: string, expectedRevision: number) {
-    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+    const bind = async () => {
       this.owner(actor);
       const project = await this.projects.get(actor, id);
       if (project.lifecycle !== 'active')
         throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
-      if (project.localFolder) throw new ProjectError('project_conflict', '此项目已有工作目录。');
-      const resolution = await this.workspaceResolution();
-      const folder = await this.materializeWorkspaceFolder(
-        resolution,
-        projectWorkspaceFolderSlug(project.name)
-      );
-      const source = this.toSource(resolution);
-      const validate = async () => {
-        this.owner(actor);
-        await this.validate(folder);
-        await this.assertApplicationPermission(actor, 'projects.manage');
-      };
-      await validate();
-      return this.projects.setLocalFolder(actor, id, expectedRevision, folder, validate, source);
-    });
+      if (project.localFolder || project.repository || project.revision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目目录已变化，请刷新后重试。');
+      const workspace = await this.freshWorkspace(actor, project.name, 'projects.manage');
+      const transfer = stageProjectFiles(this.projects, actor, id, workspace);
+      try {
+        await transfer.stage();
+        return await this.projects.setLocalFolder(
+          actor,
+          id,
+          expectedRevision,
+          workspace.folder,
+          transfer.validate,
+          workspace.workspaceSource,
+          transfer.publish
+        );
+      } catch (error) {
+        await transfer.discard();
+        throw error;
+      }
+    };
+    return this.application
+      ? this.application.withPermissions(
+          actor,
+          ['projects.manage', 'projects.files.read', 'projects.files.write'],
+          bind
+        )
+      : bind();
+  }
+  private async displacedWorkspace(id: string): Promise<Folder | null> {
+    const prior = (
+      await this.projects.engine.query(
+        'SELECT path,device,inode,source FROM local_project_default_folders WHERE project_id=?',
+        [id]
+      )
+    ).rows[0];
+    if (!prior) return null;
+    return {
+      path: String(prior['path']),
+      device: String(prior['device']),
+      inode: String(prior['inode']),
+      workspaceSource: workspaceRootSourceSchema.exclude(['user-selected']).parse(prior['source'])
+    };
   }
   async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
     return this.withApplicationPermission(actor, 'projects.manage', async () => {
@@ -408,22 +524,46 @@ export class LocalProjectFolders {
       const project = await this.projects.get(actor, id);
       if (project.revision !== expectedRevision)
         throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const current = await this.projects.localFolder(actor, id);
+      if (current && current.projectRevision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const restore =
+        token === null && current?.workspaceSource === 'user-selected' && this.resolveWorkspaceRoot
+          ? await this.displacedWorkspace(id)
+          : null;
       const selection =
         token === null
-          ? null
+          ? restore
           : this.selected(actor, await this.projects.ownerId(actor), token, 'project');
-      if (selection && project.auxiliaryFolders?.length) {
-        const current = await this.projects.localFolder(actor, id);
-        if (!current || current.projectRevision !== expectedRevision)
-          throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      if (token !== null && selection && current?.auxiliaryFolders.length)
         requireSeparateFolders(selection, current.auxiliaryFolders);
-      }
       const validate = async () => {
         this.owner(actor);
         if (selection) await this.validate(selection);
         await this.assertApplicationPermission(actor, 'projects.manage');
       };
-      return this.projects.setLocalFolder(actor, id, expectedRevision, selection, validate);
+      return this.projects.setLocalFolder(
+        actor,
+        id,
+        expectedRevision,
+        selection,
+        validate,
+        restore?.workspaceSource ?? 'user-selected',
+        async (tx) => {
+          // Switching between explicit folders must not replace the original default identity.
+          if (
+            token !== null &&
+            current?.workspaceSource &&
+            current.workspaceSource !== 'user-selected'
+          )
+            await tx.query(
+              'INSERT INTO local_project_default_folders(project_id,path,device,inode,source) VALUES(?,?,?,?,?)',
+              [id, current.path, current.device, current.inode, current.workspaceSource]
+            );
+          if (restore)
+            await tx.query('DELETE FROM local_project_default_folders WHERE project_id=?', [id]);
+        }
+      );
     });
   }
   async updateAuxiliaryFolders(
@@ -671,6 +811,48 @@ export class LocalProjectFolders {
       !!(await this.standalone(actor, id)) || !!(await this.projects.get(actor, id)).localFolder
     );
   }
+  /** Only a trusted native selection or a sealed reference can reach this lookup. */
+  async projectFileRoot(actor: ProjectActor, ownerId: string, path: string, projectId?: string) {
+    this.owner(actor);
+    if (!projectId) {
+      const candidates = (await this.projects.localFolderPaths(actor, ownerId))
+        .filter(({ root }) => within(root, path))
+        .sort((a, b) => b.root.length - a.root.length);
+      projectId = candidates[0]?.projectId;
+      if (!projectId) {
+        if (within(join(await realpath(this.dataRoot), WORKSPACE_FALLBACK_DIR_NAME), path))
+          throw unavailable();
+        if (this.resolveWorkspaceRoot) {
+          const displaced = await this.projects.engine.query(
+            `SELECT f.path FROM local_project_default_folders f JOIN projects p ON p.id=f.project_id
+             WHERE p.tenant_id=? AND p.owner_user_id=? AND p.owner_id=?`,
+            [actor.tenantId, actor.userId, ownerId]
+          );
+          if (displaced.rows.some((row) => within(String(row['path']), path))) throw unavailable();
+        }
+        return null;
+      }
+    }
+    if (!this.application) throw unavailable();
+    const id = projectId;
+    return this.withApplicationPermission(actor, 'projects.files.read', async () => {
+      const main = await this.projects.localFolder(actor, id);
+      if (!main || (await this.projects.ownerId(actor)) !== ownerId) throw unavailable();
+      const auxiliary = main.auxiliaryFolders.find((folder) => within(folder.path, path));
+      if (!auxiliary && !within(main.path, path)) throw unavailable();
+      await this.validate(main);
+      if (auxiliary) await this.validate(auxiliary);
+      const folder = auxiliary ?? main;
+      return {
+        projectId: id,
+        root: folder.path,
+        device: folder.device,
+        inode: folder.inode,
+        folderRevision: main.revision,
+        ...(auxiliary ? { auxiliaryId: auxiliary.id } : {})
+      };
+    });
+  }
   /** A trusted plugin may use this root only while revalidating its authority. */
   async access(
     actor: ProjectActor,
@@ -725,7 +907,7 @@ export class LocalProjectFolders {
   async withGit<T>(
     actor: ProjectActor,
     id: string,
-    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    work: (port: import('@keeco/session').ProjectGitIndexPort) => Promise<T>,
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
@@ -761,7 +943,7 @@ export class LocalProjectFolders {
   private async gitPort<T>(
     actor: ProjectActor,
     id: string,
-    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    work: (port: import('@keeco/session').ProjectGitIndexPort) => Promise<T>,
     signal: AbortSignal | undefined,
     permission: ProjectApplicationPermission,
     purpose: 'operation' | 'inspect' | 'ignore'
@@ -1073,12 +1255,6 @@ export class LocalProjectFolders {
     this.active = false;
     this.lifetime.abort();
     this.selections.clear();
-  }
-}
-
-declare module '@keeco/cordis' {
-  interface Context {
-    localProjectFolders: LocalProjectFolders;
   }
 }
 

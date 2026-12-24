@@ -1,12 +1,20 @@
+import upgradeProviderEntries, {
+  type UpgradeProvider
+} from '@keeco/plugins/composition/bindings/skills.upgrades';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { createGovernedAdHocModelCall } from '@keeco/execution-plane';
-import { skillsRegistration } from '@keeco/plugins';
-import type { SessionStore } from '@keeco/plugins/sessions';
-import { AkoError, SkillsAdmin, sha256Digest, type SkillsHost } from '@keeco/plugins/skills';
+import type { SessionStore } from '@keeco/session/portable';
+import { AkoError, SkillsAdmin, sha256Digest, type SkillsHost } from '@keeco/skills';
+const upgradeProvider = optionalProvider<UpgradeProvider>(
+  upgradeProviderEntries,
+  'skills.upgrades'
+);
+export { upgradeProvider };
 
 type Actor = { tenantId: string; userId: string };
 type AuthorizeSkill = (actor: Actor, permission: string) => Promise<boolean>;
-type Options = Parameters<typeof skillsRegistration>[0];
+type Options = Parameters<UpgradeProvider>[0];
 
 /** Only an active human owner of the session who may manage content decides an upgrade. */
 export function skillUpgradeApproval(
@@ -30,7 +38,8 @@ export function skillUpgradeRegistration(options: {
   skills: Options['skills'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall> | null;
   artifacts: ArtifactService | null;
-  authorizeUpgradeDecision: (actor: Actor, sessionId: string) => Promise<boolean>;
+  /** Without it nobody can decide an upgrade. */
+  authorizeUpgradeDecision?: (actor: Actor, sessionId: string) => Promise<boolean>;
 }) {
   const callModel = async (
     actor: Actor,
@@ -55,7 +64,8 @@ export function skillUpgradeRegistration(options: {
     });
   };
   const artifacts = options.artifacts;
-  return skillsRegistration({
+  if (!upgradeProvider) throw new Error('skills_unavailable');
+  return upgradeProvider({
     store: options.store,
     skills: options.skills,
     executor: {
@@ -93,7 +103,9 @@ export function skillUpgradeRegistration(options: {
         return response.content;
       }
     },
-    authorizeUpgradeDecision: options.authorizeUpgradeDecision,
+    ...(options.authorizeUpgradeDecision
+      ? { authorizeUpgradeDecision: options.authorizeUpgradeDecision }
+      : {}),
     ...(artifacts
       ? {
           assetWriter: {

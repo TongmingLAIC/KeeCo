@@ -162,6 +162,7 @@ export class AgentRunOrchestrator {
   private readonly runOperations = new Map<BridgedAgentRun, Promise<void>>();
   private readonly releasing = new Set<BridgedAgentRun>();
   private readonly releaseRetries = new Map<BridgedAgentRun, ReturnType<typeof setTimeout>>();
+  private readonly releaseAttempts = new WeakMap<BridgedAgentRun, number>();
   /** Terminal settlement failures, by run id — surfaced, never swallowed. */
   private readonly settlementFailures = new Map<string, SettlementFailureRecord>();
 
@@ -603,22 +604,20 @@ export class AgentRunOrchestrator {
         if (this.bridged.get(runId) !== run) return;
         this.settlementCallbacks.delete(runId);
         await run.dispose();
-        const retry = this.releaseRetries.get(run);
-        if (retry) clearTimeout(retry);
-        this.releaseRetries.delete(run);
-        this.bridged.delete(runId);
-        this.slots.get(runId)?.dispose();
-        this.slots.delete(runId);
-        this.releasing.delete(run);
-        this.options.onReleased?.(runId);
+        this.forget(runId, run);
       });
     } catch (error) {
+      const attempts = (this.releaseAttempts.get(run) ?? 0) + 1;
+      this.releaseAttempts.set(run, attempts);
+      // The writer lease still protects the run; the bridge keeps the handle for its own disposal.
+      if (attempts >= MAX_SETTLEMENT_ATTEMPTS && this.bridged.get(runId) === run)
+        this.forget(runId, run);
       // Retry only disposal: no input, model, tool or settlement is replayed.
       if (!this.closing && this.bridged.get(runId) === run && !this.releaseRetries.has(run)) {
         const retry = setTimeout(() => {
           this.releaseRetries.delete(run);
           void this.releaseRun(runId, run).catch((failure: unknown) => {
-            this.recordSettlementFailure(runId, failure, 0);
+            this.recordSettlementFailure(runId, failure, this.releaseAttempts.get(run) ?? 0);
           });
         }, 1000);
         retry.unref?.();
@@ -626,6 +625,17 @@ export class AgentRunOrchestrator {
       }
       throw error;
     }
+  }
+
+  private forget(runId: string, run: BridgedAgentRun): void {
+    const retry = this.releaseRetries.get(run);
+    if (retry) clearTimeout(retry);
+    this.releaseRetries.delete(run);
+    this.bridged.delete(runId);
+    this.slots.get(runId)?.dispose();
+    this.slots.delete(runId);
+    this.releasing.delete(run);
+    this.options.onReleased?.(runId);
   }
 
   /** I-12 audit view: which runs this process advances on the bridge loop. */

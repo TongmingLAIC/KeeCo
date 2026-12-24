@@ -1,3 +1,19 @@
+import { pluginLaunchPrompt } from '../plugins/sessionOrigins';
+import type { SessionPluginDraft } from '@keeco/shared/pluginUI/sessionComposerIntegration';
+
+export function readPluginDraft(value: unknown): SessionPluginDraft | undefined {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('pluginId' in value) ||
+    typeof value.pluginId !== 'string' ||
+    !value.pluginId.trim() ||
+    !('value' in value)
+  )
+    return;
+  return { pluginId: value.pluginId, value: value.value };
+}
+
 /** Entry metadata produces an editable draft, never a second execution path. */
 export function sessionLaunchContext(
   search: string,
@@ -10,12 +26,7 @@ export function sessionLaunchContext(
     (value) => typeof value === 'string' && value.trim()
   );
   const purpose = sessionId ? undefined : (query.get('purpose') ?? state.purpose);
-  const fallback =
-    purpose === 'conversion'
-      ? '我想把已有的经验或工作方法转化为可复用的能力，请帮我梳理并选择合适的创建方式。'
-      : purpose === 'automation'
-        ? '我想创建一个定时任务，请帮我确认要做的事、执行时间和所需权限。'
-        : undefined;
+  const fallback = pluginLaunchPrompt(purpose);
   const agentId = query.get('id')?.trim();
   return {
     ...state,

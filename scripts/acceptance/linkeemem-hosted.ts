@@ -6,11 +6,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
-import { createManagedMemoryEngine } from '@keeco/plugins/memory/host/server';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 import { createMcpHttpClient } from '@keeco/protocol-mcp/sdk';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { readLibraryGraph } from '../../apps/api/src/memory-library-graph.js';
 import { withLibraryOperation } from '../../apps/api/src/memory-library-tools.js';
+
+const { createManagedMemoryEngine } = await pluginTool<{
+  createManagedMemoryEngine(
+    directory: string,
+    root: string
+  ): {
+    start(ownerId: string): Promise<{ url: string; token: string }>;
+    close(): Promise<void>;
+  };
+}>('memory.hosted');
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-hosted-memory-'));
 const key = randomBytes(32);

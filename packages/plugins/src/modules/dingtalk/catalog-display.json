@@ -3,6 +3,8 @@
     "exchange": {
       "outbound": "messages.sendDingtalkMessage",
       "inbound": "message-ingress.decodeDingtalkEvent"
-    }
+    },
+    "shelf": "apps",
+    "order": 30
   }
 }

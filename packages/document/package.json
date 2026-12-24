@@ -12,6 +12,16 @@
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"
+    },
+    "./task-policy": {
+      "types": "./dist/task-policy.d.ts",
+      "import": "./dist/task-policy.js",
+      "browser": "./src/task-policy.ts"
+    },
+    "./formats": {
+      "types": "./dist/format-capabilities.d.ts",
+      "import": "./dist/format-capabilities.js",
+      "browser": "./src/format-capabilities.ts"
     }
   },
   "files": [

@@ -50,6 +50,8 @@ export function workspacePage<Props extends object>(
   };
 }
 
+export const capabilitiesRoute = workspacePage(() => import('../pages/CapabilitiesPage'));
+
 // The route loader keeps the current page visible until the destination can
 // render synchronously, including the nested layouts of the workspace surface.
 export async function preloadSessionRoute(): Promise<null> {

@@ -109,16 +109,20 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
 
         // A photo or video is named to the agent by a reference minted when a confirmed read listed
         // it, so a fetch can never reach one the person was not shown a listing for.
-        private data class Media(val id: Long, val video: Boolean, val size: Long, val modified: Long, val generation: Long)
+        private data class Media(val id: Long, val video: Boolean, val size: Long, val modified: Long, val generation: Long, val added: Long) {
+            fun sameItem(other: Media): Boolean =
+                this == other || id == other.id && video == other.video && added > 0 && added == other.added
+        }
         private val versions get() = listOf("_size", "date_modified") + if (Build.VERSION.SDK_INT >= 30)
-            listOf("generation_modified") else emptyList()
+            listOf("generation_modified", "generation_added") else listOf("date_added")
         private fun Cursor.media(id: Long, video: Boolean) = Media(id, video, getLong(getColumnIndexOrThrow("_size")),
-            getLong(getColumnIndexOrThrow("date_modified")), getColumnIndex("generation_modified").let { if (it < 0) 0L else getLong(it) })
+            getLong(getColumnIndexOrThrow("date_modified")), getColumnIndex("generation_modified").let { if (it < 0) 0L else getLong(it) },
+            getLong(getColumnIndexOrThrow(if (Build.VERSION.SDK_INT >= 30) "generation_added" else "date_added")))
         private val photoRefs = HashMap<Long, String>()
         private val photoIds = HashMap<String, Media>()
         private fun photoRef(item: Media): String = synchronized(photoRefs) {
             val previous = photoRefs[item.id]
-            if (previous != null && photoIds[previous] == item) previous
+            if (previous != null && photoIds[previous]?.sameItem(item) == true) previous.also { photoIds[it] = item }
             else UUID.randomUUID().toString().also {
                 if (previous != null) photoIds.remove(previous)
                 photoRefs[item.id] = it
@@ -221,6 +225,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     } else null
     val emptyCalendarScope = action == "calendar.read" && calendars?.isEmpty() == true
     private val media: Media?
+    private val previewOnly = action == "photo.fetch" && input.opt("preview") == true
     private val writes = action == "contact.create"
 
     init {
@@ -241,6 +246,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             require(at != null && label != null && at > now + 5000 && at <= now + 366L * 86400000)
         }
         media = if (action == "photo.fetch") synchronized(photoRefs) { photoIds[input.getString("ref")] } ?: throw Refused("data_unavailable") else null
+        if (previewOnly && media?.video != false) throw Refused("data_unavailable")
     }
 
     private fun time(key: String): Long? = if (input.has(key)) input.getLong(key).also { require(it in 0..4102444800000L) } else null
@@ -249,7 +255,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         require(list.length() <= 5); (0 until list.length()).map { index -> list.getString(index).also { require(it.isNotEmpty() && it.length <= max) } }
     }
 
-    override val confirms: Boolean get() = action != "status.read" && action != "apps.read"
+    override val confirms: Boolean get() = action != "status.read" && action != "apps.read" && !previewOnly
     override val pictured: Boolean get() = action == "photo.fetch"
     override val title: String
         get() = when (action) {
@@ -259,7 +265,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             "contact.create" -> "新建联系人"
             "photos.read" -> if (countOnly) "统计${mediaLabel}数量" else "读取手机相册"
             "albums.read" -> "读取相簿列表"
-            "photo.fetch" -> if (media!!.video) "取用相册视频" else "取用相册照片"
+            "photo.fetch" -> if (previewOnly) "预览相册照片" else if (media!!.video) "取用相册视频" else "取用相册照片"
             "location.read" -> "读取当前位置"
             "alarms.read" -> "查看旧版 KeeCo 闹钟"
             "alarm.cancel" -> "取消旧版 KeeCo 闹钟"
@@ -292,7 +298,8 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
                     else "${selection}的总数、拍摄时间和尺寸\n$range"
                 }
                 "albums.read" -> "相册里的相簿和各自的数量\n" + range
-                "photo.fetch" -> if (media!!.video) "把这段视频交给当前任务。" else "把这张照片交给当前任务。"
+                "photo.fetch" -> if (previewOnly) "仅在本机显示，不添加为附件，也不发送给模型。"
+                    else if (media!!.video) "把这段视频交给当前任务。" else "把这张照片交给当前任务。"
                 "location.read" -> if (approximate) "手机现在所在的大致位置和地名" else "手机现在所在的位置和地名"
                 "alarms.read" -> "KeeCo 设的闹钟\n" + range
                 "alarm.cancel" -> KeecoDeviceNotifications.alarms(context, account).firstOrNull { it.first == ref }?.let { format.format(Date(it.second)) + "\n" + it.third } ?: "KeeCo 设的一个闹钟"
@@ -422,7 +429,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
                     val count = resolver.query(files, arrayOf("_id"), where, null, null)?.use { it.count } ?: error("provider")
                     return JSONObject().put("records", JSONArray()).put("totalCount", count)
                 }
-                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + versions + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
+                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + (versions - "date_added") + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
                 page(resolver.query(files, columns.toTypedArray(), where, null, "$taken DESC, _id DESC")) {
                     val video = it.getInt(1) == 3
                     val duration = it.getColumnIndex("duration"); val favorite = it.getColumnIndex("is_favorite")
@@ -588,15 +595,17 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     private fun mediaUri(item: Media): Uri = mediaUri(item.id, item.video)
 
     // A selected photo can leave the limited grant or be replaced between listing and confirmation.
-    fun checkMedia() {
+    private var previewVersion: Media? = null
+    @Synchronized fun checkMedia() {
         val item = media ?: return
         if (!granted) throw Refused("permission_denied")
-        val matches = runCatching {
+        val current = runCatching {
             context.contentResolver.query(mediaUri(item), versions.toTypedArray(), null, null, null)?.use {
-                it.count == 1 && it.moveToFirst() && it.media(item.id, item.video) == item
+                if (it.count == 1 && it.moveToFirst()) it.media(item.id, item.video) else null
             }
-        }.getOrNull()
-        if (matches != true) throw Refused("data_unavailable")
+        }.getOrNull() ?: throw Refused("data_unavailable")
+        if (previewOnly && previewVersion == null && item.sameItem(current)) previewVersion = current
+        if (current != (previewVersion ?: item)) throw Refused("data_unavailable")
     }
     /** The photo at no more than `edge` pixels on its longer side, upright. */
     @RequiresApi(28)
@@ -621,6 +630,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     override fun handover(): KeecoDeviceFile? {
         val item = media ?: return null
         if (Build.VERSION.SDK_INT < 28) throw Refused("unsupported_os")
+        if (previewOnly) return fetch(item)
         val review = reviewed ?: throw Refused("data_unavailable")
         reviewed = null
         val file = fetch(item)

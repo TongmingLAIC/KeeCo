@@ -24,7 +24,7 @@ import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { apiGet, ApiError } from '@keeco/shared/api';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
-import { workflowFailurePresentation } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
+import { workflowRuns } from '@keeco/shared/pluginUI/workflowRuns';
 import { rebaseAdminHref, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import dayjs from 'dayjs';
 import './SessionMonitorPage.css';
@@ -182,7 +182,9 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
     else clearTimeout(timerRef.current);
     setPaused(!paused);
   };
-  const failure = run?.failureCode ? workflowFailurePresentation(run.failureCode) : null;
+  const failure = run?.failureCode
+    ? workflowRuns?.workflowFailurePresentation(run.failureCode)
+    : null;
   return (
     <div className="session-monitor">
       <div className="enterprise-detail-grid session-detail-grid">

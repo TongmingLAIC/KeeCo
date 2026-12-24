@@ -20,7 +20,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeWorkspace } from './KnowledgeWorkspace';
 import { LinkeeBrief } from './LinkeeBrief';
-import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
+import { scheduling } from './scheduling';
 import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -905,7 +905,8 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
     ...plans.data,
     ...(feed.isError ? { unavailable: true } : feed.data)
   };
-  const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
+  const useResourceChoices = scheduling?.useResourceChoices ?? (() => undefined);
+  const choices = useResourceChoices(Boolean(plans.data?.plans.length));
   const hostSettings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
@@ -944,7 +945,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
   const planKey = [path, authSubjectId(user), user?.tenantId];
   const refreshDirectory = () => {
     void client.invalidateQueries({ queryKey: planKey });
-    void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+    if (scheduling) void client.invalidateQueries({ queryKey: [scheduling.resourceChoicesKey] });
     // Renaming or removing a source also renames or removes the CDN hosts
     // attributed to it, which the "本机运行配置" panel lists.
     void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
@@ -1033,7 +1034,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
           }
       );
       void client.invalidateQueries({ queryKey: key });
-      void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+      if (scheduling) void client.invalidateQueries({ queryKey: [scheduling.resourceChoicesKey] });
       setDraft(undefined);
       if (workspace) {
         if (draft && scheduleAfterSave) setSchedulePlanId(plan.id);
@@ -1116,7 +1117,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
               sources={() => setManagingSources(true)}
               canSchedule={
                 !!selected &&
-                !!choices.data?.some(
+                !!choices?.data?.some(
                   (choice) =>
                     choice.ref.provider === 'knowledge-subscription' &&
                     choice.ref.id === selected.id
@@ -1231,7 +1232,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                   >
                     {copy('在会话中使用')}
                   </Button>
-                  {choices.data?.some(
+                  {choices?.data?.some(
                     (choice) =>
                       choice.ref.provider === 'knowledge-subscription' && choice.ref.id === plan.id
                   ) && (
@@ -1511,8 +1512,8 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
             footer={
               <>
                 <Button
-                  variant={personal ? 'outlined' : 'text'}
-                  presentation={personal ? 'catalog-footer-secondary' : undefined}
+                  variant={workspace ? 'outlined' : 'text'}
+                  presentation={workspace ? 'catalog-footer-secondary' : undefined}
                   disabled={saving}
                   onClick={() => setDraft(undefined)}
                 >
@@ -1520,7 +1521,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                 </Button>
                 <SaveButton
                   variant="solid"
-                  presentation={personal ? 'catalog-footer-primary' : undefined}
+                  presentation={workspace ? 'catalog-footer-primary' : undefined}
                   icon={null}
                   htmlType="submit"
                   form={formId}
@@ -1617,13 +1618,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
         )}
       </section>
       <KnowledgeBriefHistory />
-      {!workspace && (
-        <>
-          <HostSettings />
-          <KnowledgeNetworkSettings />
-          {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
-        </>
-      )}
+      {!workspace && <KnowledgeSettings />}
     </>
   );
 }

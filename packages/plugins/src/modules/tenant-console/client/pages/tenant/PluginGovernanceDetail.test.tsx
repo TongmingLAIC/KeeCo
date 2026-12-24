@@ -120,6 +120,23 @@ describe('插件配置生效', () => {
     expect(screen.queryByRole('button', { name: '编辑配置' })).toBeNull();
   });
 
+  it('把被拒绝的版本升级写成中文而不是原始结果码', () => {
+    const base = detail(false);
+    renderDetail({
+      ...base,
+      history: [
+        {
+          kind: 'upgrade',
+          at: '2026-11-05T02:13:06.000Z',
+          result: 'rejected',
+          actor: '林晓'
+        }
+      ]
+    });
+    expect(screen.getByText('升级已拒绝 · 林晓')).toBeTruthy();
+    expect(screen.queryByText(/rejected/)).toBeNull();
+  });
+
   it('只读的企业安装不提示可以启停', () => {
     const base = detail(false);
     renderDetail({

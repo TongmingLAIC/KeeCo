@@ -1,3 +1,5 @@
+import { workspaceTools } from './workspaceTabRegistry';
+import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { tabCloseMenu, type TabCloseAction } from './workspaceTabActions';
 import { EditorTabAction, EditorTabMenu } from '@keeco/components/advanced/EditorTabStrip';
@@ -16,7 +18,7 @@ export function WorkspaceNewTabButton({
   showMenu = true
 }: {
   onNew?: (full?: boolean) => void;
-  onNewResource?: (kind: 'browser' | 'computer') => void;
+  onNewResource?: (kind: WorkspaceTool) => void;
   tabs?: { key: string; title: string }[];
   active?: string | null;
   onSelect?: (key: string) => void;
@@ -47,10 +49,10 @@ export function WorkspaceNewTabButton({
           menu={{
             items: [
               ...(onNewResource
-                ? [
-                    { key: 'browser', label: interfaceCopy('打开浏览器') },
-                    { key: 'computer', label: interfaceCopy('电脑操作') }
-                  ]
+                ? [...workspaceTools.values()].map(({ kind, menuLabel }) => ({
+                    key: 'tool:' + kind,
+                    label: interfaceCopy(menuLabel)
+                  }))
                 : []),
               ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
               ...(tabs.length
@@ -75,8 +77,8 @@ export function WorkspaceNewTabButton({
             ],
             selectedKeys: active ? [`tab:${active}`] : [],
             onClick: ({ key }) =>
-              key === 'browser' || key === 'computer'
-                ? onNewResource?.(key)
+              key.startsWith('tool:') && workspaceTools.has(key.slice(5))
+                ? onNewResource?.(key.slice(5) as WorkspaceTool)
                 : key === 'open'
                   ? onOpen?.()
                   : key.startsWith('tab:')

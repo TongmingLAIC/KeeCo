@@ -4,16 +4,17 @@ import {
   type SessionGoalCalendarWatch,
   type LocalOwnerExecutionProof
 } from '@keeco/contracts';
-import type { RunRecord } from '@keeco/agent-runtime';
-import type { AgendaService } from '@keeco/plugins/agenda';
-import { linkedAgendaOverlaps } from '@keeco/plugins/agenda/occurrences';
-import type { PersonalTodos } from '@keeco/plugins/todos';
+import { executionValueDigest, type RunRecord } from '@keeco/agent-runtime';
+import type { AgendaAccess as AgendaService } from '@keeco/plugins/composition/libraries/calendar/agenda';
+import { scheduleProvider } from './meeting-agenda.js';
+import type { PersonalTasks as PersonalTodos } from '@keeco/plugins/composition/libraries/tasks';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
-import type {
-  SessionGoalRecord,
-  GoalCalendarObservation,
-  SessionGoalStore
-} from '@keeco/plugins/sessions';
+import {
+  selectedGoalOperation,
+  type SessionGoalRecord,
+  type GoalCalendarObservation,
+  type SessionGoalStore
+} from '@keeco/session';
 
 type LocalCalendarObserver = <T>(
   goal: SessionGoalRecord,
@@ -28,8 +29,8 @@ export function createLocalGoalCalendarObserver(deps: {
     tenantId: string;
     userId: string;
   }): Promise<{ localOwnerAuthentication: LocalOwnerExecutionProof }>;
-  todos(): PersonalTodos;
-  agenda(): AgendaService;
+  todos(): PersonalTodos | undefined;
+  agenda(): AgendaService | undefined;
 }): LocalCalendarObserver {
   return async (goal, bindings, record, mutatingEventId) => {
     const grant = goal.authorization;
@@ -44,7 +45,8 @@ export function createLocalGoalCalendarObserver(deps: {
           if (!sameLocalOwnerExecutionAuthority(grant.localOwnerAuthentication, proof))
             return { kind: 'unavailable' };
           const invocation = { kind: 'background' as const, principal: { ...proof, scope } };
-          const todos = deps.todos().forInvocation(invocation);
+          const todos = deps.todos()?.forInvocation(invocation);
+          if (!todos) return { kind: 'unavailable' };
           for (const { todoId, eventId } of bindings) {
             const todo = await todos.get(proof.ownerId, todoId);
             guards.push({
@@ -63,11 +65,13 @@ export function createLocalGoalCalendarObserver(deps: {
               return { kind: 'unavailable' };
           }
           const ids: [string, string] = [bindings[0].eventId, bindings[1].eventId];
-          const { events, sources } = await deps
-            .agenda()
+          const agenda = deps.agenda();
+          const schedule = scheduleProvider();
+          if (!agenda || !schedule) return { kind: 'unavailable' };
+          const { events, sources } = await agenda
             .forInvocation(invocation)
             .personalEventPair(proof.ownerId, ids);
-          const { matchedIds, overlaps } = linkedAgendaOverlaps({ events, sources }, ids);
+          const { matchedIds, overlaps } = schedule.overlaps({ events, sources }, ids);
           if (matchedIds.length !== 2) return { kind: 'unavailable' };
           for (const event of events) {
             // The selected event's mutation CAS owns its old revision. Post-write
@@ -121,7 +125,14 @@ export function calendarDecisionGuard(goals: SessionGoalStore, observe: LocalCal
     const goal = await goals.getGoal({ tenantId: run.tenantId }, sessionId, pin.goalId);
     const grant = goal?.authorization,
       decision = grant?.calendarDecision;
-    if (!goal || !grant?.calendarWatch || !decision || decision.revision !== pin.decisionRevision)
+    if (
+      !goal ||
+      !grant?.calendarWatch ||
+      !decision ||
+      decision.revision !== pin.decisionRevision ||
+      selectedGoalOperation(goal)?.capability !== pin.capability ||
+      executionValueDigest(decision.arguments) !== pin.argumentsDigest
+    )
       throw new Error('goal_operation_not_authorized');
     return observe(
       goal,

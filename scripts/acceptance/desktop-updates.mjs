@@ -251,9 +251,12 @@ try {
             throw new Error('Manual flow must not install');
           },
           recoverInstall: async () => undefined,
-          downloadInstaller: async ({ url }) => {
-            opened.push(url);
-          }
+          confirmDownloaded: async () => true,
+          downloadInstaller:
+            async ({ url }) =>
+            async () => {
+              opened.push(url);
+            }
         });
         if (!fixture.live) {
           const check = controller.check.bind(controller);
@@ -326,8 +329,8 @@ try {
         controller.stop();
       }
     });
-    assert.equal(menuAvailable.message, `发现新版本 ${manualState.version}`);
-    assert.deepEqual(menuAvailable.buttons, ['下载更新', '稍后']);
+    assert.equal(menuAvailable.message, `新版本 ${manualState.version} 已下载`);
+    assert.deepEqual(menuAvailable.buttons, ['查看安装包', '稍后']);
     assert.equal(menuAvailable.opened.length, 2);
     assert.equal(menuAvailable.opened[0], menuAvailable.opened[1]);
     report.manualDownloadUrl = menuAvailable.opened[0];

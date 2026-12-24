@@ -94,10 +94,52 @@ it('starts no run before goal creation and reauthorizes the retained selection a
   expect(inputs).toHaveLength(2);
   expect(inputs[1]?.authorityCeiling).toMatchObject({ goalContinuation: { goalId: goal.id } });
 });
+it.each([
+  ['Compare both PDFs page by page', 2, 'all'],
+  ['Compare pages of both PDFs one by one.', 2, 'all'],
+  ['逐页比对甲乙，结果无需发送。', 2, 'all'],
+  ['核对第二页', 1, [2]],
+  ['核对第十一页', 1, [11]],
+  ['Read page 3', 1, [3]],
+  ['Review page 3. The second file is for reference only.', 2, undefined],
+  ['全文翻译第一份，另一份仅供参考', 2, undefined],
+  ['分析两份文件的观点', 2, undefined]
+] as const)('retains only unambiguous scope at launch: %s', async (objective, count, pages) => {
+  const f = await fixture();
+  const attachmentVersionIds = Array.from({ length: count }, () => newEntityId());
+  const goal = await f.engine.launchGoal(
+    f.scope,
+    f.actor,
+    f.context.sessionId,
+    f.request.sourceInput,
+    objective,
+    {
+      ...f.request.execution,
+      attachmentVersionIds
+    }
+  );
+  const expected = pages
+    ? attachmentVersionIds.map((attachmentId) => ({ attachmentId, pages }))
+    : undefined;
+  expect(goal.authorization?.acceptance?.attachments).toEqual(expected);
+  await f.engine.wakeDue();
+  const wake = (await f.admission.listInputs(f.scope, f.context.sessionId))[1]!;
+  expect(wake.attachmentVersionIds).toEqual(attachmentVersionIds);
+  expect(JSON.stringify(wake.content)).toContain(objective);
+  if (expected)
+    for (const id of attachmentVersionIds) expect(JSON.stringify(wake.content)).toContain(id);
+});
+
 it('binds idempotent creation to the exact settings and rejects forged or foreign source references', async () => {
   const f = await fixture();
   const created = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
   expect((await f.engine.createGoal(f.scope, f.context.sessionId, f.request)).id).toBe(created.id);
+  await expect(
+    f.engine.createGoal(f.scope, f.context.sessionId, {
+      ...f.request,
+      acceptance: { purpose: 'observation', attachments: [] }
+    })
+  ).rejects.toMatchObject({ code: 'goal_revision_conflict' });
   await expect(
     f.engine.createGoal(f.scope, f.context.sessionId, {
       ...f.request,

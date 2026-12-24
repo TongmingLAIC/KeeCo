@@ -18,7 +18,7 @@
  */
 
 import type { RunStore } from '@keeco/agent-runtime';
-import type { BrowserPreRunFacts, PreRunCheckResult } from '@keeco/plugins/browser';
+import type { BrowserPreRunFacts, PreRunCheckResult } from '@keeco/browser-use';
 import { ledgerAuthorityFacts, type InteractionIdentityDirectory } from './interaction-compose.js';
 
 /** The notification face this module needs (NotificationService satisfies it). */

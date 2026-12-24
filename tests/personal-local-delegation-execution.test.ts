@@ -9,16 +9,16 @@ import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { ExecutionBindingAuthority } from '@keeco/agent-runtime';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
-import { openSqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationInboxStore } from '../packages/session/src/delegation-inbox-store.js';
 import {
   RemoteDelegationService,
   correlationDigest
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
-import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
+} from '../packages/session/src/delegation-remote.js';
+import { createAgentRunDelegationExecution } from '../packages/session/src/delegation-execution-agentrun.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 // A03's real quota ledger — the sealed budgetReference ('resv-1') must be
 // FUNDED at admit time, exactly as the production composition wires it.
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';

@@ -1,6 +1,6 @@
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -27,7 +27,7 @@ type WireRequest = {
   messages: { role: string; content?: unknown }[];
 };
 
-it('binds coding skills, enforces task modes and offloads recoverable output during a real project run', async () => {
+it('refuses direct coding skill pins, permits model reads and enforces task modes and output recovery', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-coding-skills-'));
   const repository = join(root, 'project');
   await mkdir(repository);
@@ -38,6 +38,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
+  let skillRead: unknown;
   const approvals = expectedToolApprovals(['workspace.files.edit']);
   let compact = false;
   let semantic = false;
@@ -70,6 +71,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   });
   let goalBudget = false;
   let goalCompletion = false;
+  let reviews = 0;
   const completionObjective = '核对 hello.ts 的答案为 42，并报告整个目标完成。';
   let version: number;
   let wireError: unknown;
@@ -114,8 +116,23 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       const names = body.tools?.map((tool) => tool.function.name) ?? [];
       const last = body.messages.filter((message) => message.role === 'tool').at(-1);
       let call: { name: string; arguments: string } | undefined;
-      const readStep = mode === 'execute' ? 1 : 2;
-      if (goalCompletion) {
+      const readStep = mode === 'execute' ? 2 : 3;
+      const reviewing =
+        goalCompletion &&
+        JSON.stringify(body.messages).includes(
+          'Independently verify the entire original objective'
+        ) &&
+        !names.length;
+      let decision;
+      if (reviewing) {
+        expect(JSON.stringify(body.messages)).toContain('answer = 42');
+        expect(JSON.stringify(body.messages)).toContain(reviews ? '答案是 42' : '答案是 41');
+        decision = JSON.stringify(
+          reviews++ === 0
+            ? { choice: 'revise', reason: '报告与文件内容不符。' }
+            : { choice: 'accept', reason: '报告符合文件内容。' }
+        );
+      } else if (goalCompletion) {
         if (step === 0)
           call = {
             name: 'tools_load',
@@ -123,13 +140,15 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           };
         else if (step === 1)
           call = { name: 'workspace_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
-        else if (step === 2) {
-          expect(JSON.stringify(last)).toContain('answer = 42');
+        else if (step === 2 || step === 3) {
+          expect(JSON.stringify(last)).toContain(
+            step === 2 ? 'answer = 42' : 'goal_review_revision_required'
+          );
           call = {
             name: 'agent_finish',
             arguments: JSON.stringify({
               status: 'completed',
-              summary: '已核对文件。',
+              summary: step === 2 ? '答案是 41' : '答案是 42',
               goalCompletion: {
                 objective: completionObjective,
                 summary: '项目文件答案已确认为 42。',
@@ -254,11 +273,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           arguments: JSON.stringify({
             names:
               step === 0
-                ? ['workspace.files.read', 'workspace.files.edit']
-                : ['workspace.files.read']
+                ? ['workspace.files.read', 'workspace.files.edit', 'skill.read']
+                : ['workspace.files.read', 'skill.read']
           })
         };
+      } else if (step === readStep - 1) {
+        call = { name: 'skill_read', arguments: JSON.stringify({ name: 'coding-development' }) };
       } else if (step === readStep) {
+        skillRead = JSON.parse(withoutToolReceipt(String(last?.content)));
         if (mode !== 'execute') expect(names).not.toContain('workspace_files_edit');
         call = { name: 'workspace_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
       } else if (step === readStep + 1) {
@@ -283,14 +305,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       }
       if (call) expect(names, JSON.stringify({ mode, step, last })).toContain(call.name);
       approvals.observe(call);
-      step += 1;
+      if (!reviewing) step += 1;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = call
         ? {
             role: 'assistant',
             tool_calls: [{ index: 0, id: `coding-call-${step}`, type: 'function', function: call }]
           }
-        : { role: 'assistant', content: '已根据实际项目文件完成核验。' };
+        : { role: 'assistant', content: decision ?? '已根据实际项目文件完成核验。' };
       for (const choice of [
         { index: 0, delta, finish_reason: null },
         { index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }
@@ -423,23 +445,35 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     for (const next of ['ask', 'plan', 'execute'] as const) {
       mode = next;
       step = 0;
+      skillRead = undefined;
       approvals.reset();
       seen.length = 0;
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
-      const accepted = await call(
-        'POST',
-        '/api/v1/session-inputs',
-        {
-          submissionToken: draft.submissionToken,
-          ...(next === 'execute' ? { sessionId: plannedSession, reviewedPlan } : {}),
-          kind: 'advance',
-          text: '读取项目并核验答案，执行方式允许时将 41 改成 42。',
-          projectId: project.id,
-          executionOptions: { taskMode: mode },
-          skills: [{ skillId: development.id, revisionId: development.latestRevisionId }]
-        },
-        202
-      );
+      const request = {
+        submissionToken: draft.submissionToken,
+        ...(next === 'execute' ? { sessionId: plannedSession, reviewedPlan } : {}),
+        kind: 'advance',
+        text: '读取项目并核验答案，执行方式允许时将 41 改成 42。',
+        projectId: project.id,
+        executionOptions: { taskMode: mode }
+      };
+      if (next === 'ask') {
+        const rejected = await call(
+          'POST',
+          '/api/v1/session-inputs',
+          {
+            ...request,
+            skills: [{ skillId: development.id, revisionId: development.latestRevisionId }]
+          },
+          422
+        );
+        expect(rejected.error).toMatchObject({
+          code: 'model_admission_refused',
+          message: 'skill_selection_unauthorized'
+        });
+        expect(seen).toHaveLength(0);
+      }
+      const accepted = await call('POST', '/api/v1/session-inputs', request, 202);
       await expect
         .poll(
           async () => {
@@ -452,7 +486,12 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         )
         .toBe('succeeded');
       const firstTools = seen[0]!.tools!.map((tool) => tool.function.name);
-      expect(firstTools).toContain('workspace_files_read');
+      expect(firstTools).toContain('tools_load');
+      const loadedTools = seen[next === 'execute' ? 1 : 2]!.tools!.map(
+        (tool) => tool.function.name
+      );
+      expect(loadedTools).toContain('workspace_files_read');
+      expect(loadedTools.includes('workspace_files_edit')).toBe(next === 'execute');
       expect(firstTools).not.toContain('workspace_files_edit');
       if (next === 'plan') {
         plannedSession = accepted.sessionId;
@@ -490,24 +529,23 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         ).toBeNull();
       }
       expect(wireError).toBeUndefined();
-      expect(seen.length).toBe(4);
+      expect(seen).toHaveLength(next === 'execute' ? 6 : 5);
+      if (next === 'execute')
+        expect(JSON.stringify(seen.at(-1)?.messages.at(-1))).toContain('missing-full');
       expect(
         seen[0]!.messages.some(
-          (message) =>
-            message.role === 'system' &&
-            JSON.stringify(message.content).includes(instruction.replaceAll('\n', '\\n'))
+          (message) => message.role === 'system' && String(message.content).includes(instruction)
         )
-      ).toBe(true);
+      ).toBe(false);
+      expect(skillRead).toMatchObject({
+        name: 'coding-development',
+        instructions: [{ revisionId: development.latestRevisionId, text: instruction }]
+      });
       expect(JSON.stringify(seen)).not.toContain(
         codingSkillDefinitions
           .find((skill) => skill.key.endsWith('coding-review'))!
           .instruction.slice(0, 70)
       );
-      const items = await call('GET', `/api/v1/sessions/${accepted.sessionId}/items`);
-      expect(JSON.stringify(items)).toContain(
-        createHash('sha256').update(instruction).digest('hex')
-      );
-      expect(JSON.stringify(items)).toContain(development.latestRevisionId);
       expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe(
         `export const answer = ${mode === 'execute' ? 42 : 41};\n`
       );
@@ -598,7 +636,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           plugins: [],
           connectors: [],
           attachmentVersionIds: [],
-          skills: [{ skillId: development.id, revisionId: development.latestRevisionId }],
+          skills: [],
           executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
         },
         nextWake: new Date().toISOString(),
@@ -683,6 +721,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       `/api/v1/sessions/${completionSource.sessionId}/goals`,
       {
         creationToken: completionCredential.submissionToken,
+        acceptance: { semanticReview: true },
         objective: completionObjective,
         sourceInput: { inputId: completionSource.inputId, inputSeq: completionSource.inputSeq },
         execution: {
@@ -712,11 +751,13 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         nextWake: null,
         completion: {
           kind: 'agent_reported',
+          reviewDecisionId: expect.any(String),
           report: { objective: completionObjective },
           evidence: [{ tool: 'workspace.files.read' }]
         }
       });
-    expect(seen).toHaveLength(3);
+    expect(reviews).toBe(2);
+    expect(seen).toHaveLength(6);
 
     // Close the owner before reopening its isolated database. Rebuild the native
     // surface from persisted events, including the original hidden tool receipts.

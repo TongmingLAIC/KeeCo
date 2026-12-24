@@ -1,5 +1,5 @@
 import type { ReceiptFact } from '@keeco/shared/pluginUI/deviceReceipt';
-import { deviceOwner } from '../../plugins/devicePresentations';
+import { deviceOwner } from '@keeco/shared/pluginUI/devicePresentations';
 import { findDeviceReceipt } from '../../plugins/deviceReceipts';
 import { DeviceSettingsSurface } from '../../plugins/deviceSettings';
 import { Fragment, useEffect, useState } from 'react';
@@ -10,7 +10,7 @@ import { storedBuiltinPackageName } from '@keeco/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { permissionStatus } from '@keeco/shared/pluginUI/devicePermission';
-import { deviceOutcome } from '../../genui/deviceApproval';
+import { deviceOutcome } from '../../plugins/deviceApproval';
 import {
   mobileAccess,
   mobileMinimumLevel,
@@ -561,7 +561,10 @@ function OperationDetails({
           <>
             <dt>{copy('失败原因')}</dt>
             <dd>
-              {deviceOutcome('device.' + action, { status: 'failed', code: receipt.failureCode }) ??
+              {deviceOutcome?.('device.' + action, {
+                status: 'failed',
+                code: receipt.failureCode
+              }) ??
                 deviceOperationFailure(receipt.failureCode, action) ??
                 copy('操作失败')}{' '}
               · {receipt.failureCode}

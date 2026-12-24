@@ -1,18 +1,18 @@
+import { isSessionMaintenancePurpose } from '@keeco/plugins/composition/libraries/evidence/source-scopes';
 import { shippedSessionToolRole } from './session-tool-roles.js';
-import type { ExecutionPrincipal, RunSessionContext } from '@keeco/agent-runtime/portable';
+import type { RunSessionContext } from '@keeco/agent-runtime/portable';
 
 /** Current Session maintenance access. No Run, execution lease or tool grant is implied. */
-export interface SessionMaintenanceSourceRequest {
-  purpose: 'session-compaction' | 'session-history-refresh';
-  principal: ExecutionPrincipal;
-  sessionId: string;
-  audience: 'members' | 'owner';
-  snapshotDigest: string;
-  sections: RunSessionContext['sections'];
-}
-export function isSessionMaintenancePurpose(value: unknown): boolean {
-  return value === 'session-compaction' || value === 'session-history-refresh';
-}
+import type {
+  SessionMaintenanceSourceRequest,
+  SessionMaintenanceEvidenceScope
+} from '@keeco/plugins/composition/libraries/evidence/source-scopes';
+export {
+  isSessionMaintenancePurpose,
+  type SessionMaintenanceSourceRequest,
+  type SessionMaintenanceEvidenceScope,
+  type SessionMaintenanceSourceAuthorizer
+} from '@keeco/plugins/composition/libraries/evidence/source-scopes';
 export type SessionMaintenanceSourceValidator = (
   request: SessionMaintenanceSourceRequest,
   signal?: AbortSignal
@@ -47,7 +47,7 @@ import {
   derivationSourceAllowed,
   readingPositionOf,
   sessionItemEvidence
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
 import type { SessionEvidenceOptions } from './session-evidence.js';
 import {
   visitSessionSummarySources,
@@ -56,18 +56,6 @@ import {
 } from './session-summary-sources.js';
 
 /** Original Session source proof, active only inside the resource owner's callback. */
-export interface SessionMaintenanceEvidenceScope {
-  readonly kind: 'session-maintenance-evidence-scope';
-  readonly active: boolean;
-  onDispose(callback: () => void): () => void;
-}
-export type SessionMaintenanceSourceAuthorizer = (
-  request: SessionMaintenanceSourceRequest,
-  evidence: readonly SessionToolEvidence[],
-  signal?: AbortSignal,
-  sourceScope?: SessionMaintenanceEvidenceScope,
-  ancestry?: readonly string[]
-) => Promise<readonly (boolean | 'unsupported')[]>;
 const maintenanceScopes = new WeakMap<
   SessionMaintenanceEvidenceScope,
   {

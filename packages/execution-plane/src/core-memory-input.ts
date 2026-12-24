@@ -2,25 +2,24 @@ import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-
 import { toolFailureGuidance } from '@keeco/harness/runtime/tools';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
-  historyContentDigest,
   nativeToolReceiptLocator,
   readRunScope,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime/portable';
-import { parseResourceMemoryMaterials } from '@keeco/plugins/memory/portable';
+import { parseResourceMemoryMaterials } from '@keeco/memory/portable';
 import {
-  evidencePage,
   recordedEvidenceParameters,
-  validateAgentResultIndex,
-  toolFailureReadbackSupported
-} from '@keeco/plugins/sessions';
+  runEvidencePage
+} from '@keeco/plugins/composition/evidence-page';
+import { validateAgentResultIndex } from '@keeco/plugins/composition/libraries/evidence/result-index';
+import { toolFailureReadbackSupported } from '@keeco/plugins/composition/libraries/evidence/failure-readback';
 import {
   readAgentMemory,
   type AgentMemorySource,
   type AgentMemoryContexts
-} from '@keeco/plugins/memory/portable';
+} from '@keeco/plugins/composition/libraries/memory-source';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import { budgetedRunResultView } from './tool-result-preview.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
@@ -36,6 +35,22 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const sameJson = (left: string, right: string) => {
   try {
     return isDeepStrictEqual(JSON.parse(left), JSON.parse(right));
+  } catch {
+    return false;
+  }
+};
+/** The host records unparseable model arguments as the raw string and omitted ones as `{}`. */
+const sameArguments = (recorded: string, declared: string) => {
+  let value: unknown = {};
+  if (declared) {
+    try {
+      value = JSON.parse(declared);
+    } catch {
+      value = declared;
+    }
+  }
+  try {
+    return isDeepStrictEqual(JSON.parse(recorded), value);
   } catch {
     return false;
   }
@@ -378,7 +393,7 @@ export function coreMemoryInputGuard(
           !evidence.arguments ||
           !(evidence.arguments.encoding === 'recorded-json'
             ? evidence.arguments.content === call.arguments
-            : sameJson(evidence.arguments.content, call.arguments)) ||
+            : sameArguments(evidence.arguments.content, call.arguments)) ||
           !(evidence.result.encoding === 'text'
             ? evidence.result.content === receiptContent
             : sameJson(evidence.result.content, receiptContent) ||
@@ -446,7 +461,7 @@ export function coreMemoryInputGuard(
           if (
             failure?.tool === call.name &&
             failure.arguments &&
-            sameJson(failure.arguments.content, call.arguments) &&
+            sameArguments(failure.arguments.content, call.arguments) &&
             (failure.result.content === result.content ||
               (guidance && failure.result.content + guidance === result.content)) &&
             isDeepStrictEqual(await runs.readNativeToolFailure?.(run.id, failure.callId), failure)
@@ -504,32 +519,12 @@ export function coreMemoryInputGuard(
             throw new Error('core_memory_input_copy_unavailable');
           if (part === 'failure' && !toolFailureReadbackSupported(source.tool))
             throw new Error('core_memory_input_copy_unavailable');
-          const original =
-            part === 'result' || part === 'failure'
-              ? source.result
-              : part === 'arguments'
-                ? source.arguments
-                : null;
-          if (!original) throw new Error('core_memory_input_copy_invalid');
-          if (
-            !isDeepStrictEqual(
-              copy,
-              evidencePage(
-                original.content,
-                recordedEvidenceParameters(parameters, copy),
-                'core_memory_input_copy_invalid',
-                {
-                  callId: source.callId,
-                  tool: source.tool,
-                  part,
-                  ...(part === 'failure' ? { outcome: 'failed' } : {}),
-                  contentDigest: historyContentDigest(original.content),
-                  encoding: original.encoding,
-                  rangeUnit: 'utf16-code-units'
-                }
-              )
-            )
-          )
+          const expected = runEvidencePage(source, recordedEvidenceParameters(parameters, copy), {
+            invalidPart: 'core_memory_input_copy_invalid',
+            invalidRange: 'core_memory_input_copy_invalid',
+            digestMismatch: 'core_memory_input_copy_mismatch'
+          });
+          if (!isDeepStrictEqual(copy, expected))
             throw new Error('core_memory_input_copy_mismatch');
           if (
             part === 'failure' &&

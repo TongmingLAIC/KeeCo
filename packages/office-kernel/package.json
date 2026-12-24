@@ -1,0 +1,37 @@
+{
+  "name": "@keeco/office-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./text": {
+      "browser": "./src/text/index.ts",
+      "types": "./dist/text.d.ts",
+      "import": "./dist/text.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node-host": {
+      "types": "./dist/node-host.d.ts",
+      "import": "./dist/node-host.js"
+    },
+    "./drawing-kinds": {
+      "browser": "./src/drawing-kinds.ts",
+      "types": "./dist/drawing-kinds.d.ts",
+      "import": "./dist/drawing-kinds.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "themes",
+    "templates"
+  ],
+  "dependencies": {
+    "unicode-segmenter": "0.17.3",
+    "@keeco/zip": "0.1.0"
+  }
+}

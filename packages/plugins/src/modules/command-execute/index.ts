@@ -1,7 +1,7 @@
 import { assetLocalization } from '@keeco/contracts';
 import type { SessionCommandDefinition } from '@keeco/contracts';
 import type { Plugin } from '@keeco/cordis';
-import type {} from '../session-commands/registry.js';
+import type {} from '../../composition/session-commands/registry.js';
 
 export const executeCommandDefinition: SessionCommandDefinition = {
   id: 'execute',

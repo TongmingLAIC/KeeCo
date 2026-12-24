@@ -70,7 +70,7 @@ npx vitest run tests/office-ppt-text-browser.test.ts
 
 - `tests/office-ppt-text-browser.test.ts`：Chromium 生命周期、Canvas 像素分析、编辑前后截图及交互回归。
 - `tests/fixtures/ppt-text-editor.tsx`：通过本地临时 HTTP 服务加载的实际 PPT 组件夹具。
-- `packages/plugins/src/modules/office/kernel/src/text/text-svg.ts`：客户端草稿与预览共用的 SVG 文字渲染器。
+- `packages/office-kernel/src/text/text-svg.ts`：客户端草稿与预览共用的 SVG 文字渲染器。
 - `packages/plugins/src/modules/office/client/OfficePptScene.tsx`：SVG 清理和页面装配路径。
 
 依赖和浏览器准备遵循 `CONTRIBUTING.md`。使用临时端口、独立浏览器 context 和隔离测试资源，并在 `finally` 或测试 teardown 中关闭 context、浏览器和服务。失败截图、原始 RGBA 和诊断数据放在忽略的临时目录，避免默认提交截图基准或私有内容。

@@ -1,4 +1,3 @@
-import { useWorkspacePluginShortcut } from '../plugins/useWorkspacePluginShortcut';
 import { PluginMarketActions } from './PluginMarketActions';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -18,8 +17,9 @@ import type { AppStoreInstallation } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { pluginResourcesApi, type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { agentMentionNavigationState } from '../agentLaunchNavigation';
+import { agentMentionNavigationState } from '@keeco/shared/pluginUI/agentLaunchNavigation';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { PluginVersionSection } from '@keeco/components/advanced/market/PluginVersionSection';
 import { PluginDocumentation } from './PluginDocumentation';
 import { PluginMemberList } from './PluginMemberList';
 import type { PluginPackage } from './pluginLibraryPresentation';
@@ -62,7 +62,6 @@ export function PublishedPluginResourceRecord({
   const labels = catalogCopy[category];
   const client = useQueryClient();
   const [enabling, setEnabling] = useState(false);
-  const shortcut = useWorkspacePluginShortcut(pkg.packageKey);
   const factsRef = useRef<HTMLElement>(null);
   const owned = useQuery({
     queryKey: [...scope, 'item-installations', detail.item.id],
@@ -133,14 +132,17 @@ export function PublishedPluginResourceRecord({
         });
     }
   }
-  if (controls.length) sections.push({ key: 'installations', children: controls });
-  else if (management) sections.push({ key: 'install', children: install });
+  const pluginPage = category === 'plugins';
+  if (!pluginPage) {
+    if (controls.length) sections.push({ key: 'installations', children: controls });
+    else if (management) sections.push({ key: 'install', children: install });
+  }
   return (
     <div className={management ? 'plugin-settings-record' : 'plugin-record'}>
       <PluginDetailLayout
         resourceKind={detail.item.kind === 'agent' ? 'agent' : 'skill'}
         name={detail.item.name}
-        titleTags={<PluginCatalogStatus state={status} />}
+        titleTags={!pluginPage && <PluginCatalogStatus state={status} />}
         publisher={
           <>
             <CapabilitySourceTag
@@ -186,20 +188,18 @@ export function PublishedPluginResourceRecord({
         more={
           !management &&
           category === 'plugins' &&
-          shortcut &&
           currentInstallations.some((row) => resourceStatus(row) === 'active') && (
             <PluginMarketActions
               name={detail.item.name}
               pkg={pkg}
               busy={enabling}
-              shortcut={shortcut}
               onDetail={() => factsRef.current?.focus()}
               detailLabel={copy('关于插件')}
             />
           )
         }
         factsRef={factsRef}
-        primaryAction={!management && !currentInstallations.length && install}
+        primaryAction={!pluginPage && !management && !currentInstallations.length && install}
         sections={sections}
         factsHeading={copy('关于')}
         facts={[
@@ -209,7 +209,17 @@ export function PublishedPluginResourceRecord({
           },
           { label: copy('版本'), value: detail.version.label }
         ]}
-      />
+      >
+        {pluginPage && (
+          <PluginVersionSection
+            version={detail.version.label}
+            status={!controls.length && <PluginCatalogStatus state={status} />}
+            actions={!controls.length && install}
+          >
+            {controls}
+          </PluginVersionSection>
+        )}
+      </PluginDetailLayout>
     </div>
   );
 }

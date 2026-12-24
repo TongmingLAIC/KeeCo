@@ -5,7 +5,7 @@ import {
   InMemorySessionStore,
   InMemorySessionAdmission
 } from '@keeco/session';
-import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
+import { SessionService } from '../packages/session/src/service.js';
 
 type Options = ConstructorParameters<typeof SessionService>[0];
 

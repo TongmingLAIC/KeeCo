@@ -1,12 +1,9 @@
 import { expect, test } from 'vitest';
 import { designedPresentation } from './fixtures.js';
-import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { openDocument } from '../../packages/office-kernel/src/document.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
 import { testHost } from './host.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 
 const shape = (options: {
   id: number;

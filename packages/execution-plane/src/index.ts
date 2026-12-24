@@ -82,7 +82,7 @@ export * from './session-decisions.js';
 export * from './session-run-facts.js';
 // A04 exit facts (CloudExitService composition, §10): live/declared run counts
 // over RunStore.countActiveRunsBySession — read-only facts, never an authority.
-export type { OfficeCatalogHistoryReader } from '@keeco/plugins/office/host/preference-history';
+export type { OfficeCatalogHistoryReader } from '@keeco/plugins/composition/libraries/documents/host/preference-history';
 export * from './domain-history-evidence.js';
 export * from './harness/run-compaction.js';
 export * from './harness/runtime-diagnostics.js';
@@ -175,9 +175,15 @@ export * from './authoring-interaction.js';
 
 export * from './authoring-plugins.js';
 export * from './memory-call-records.js';
+export * from './delivery-reminder.js';
+export * from './delivery-review.js';
 export * from './memory-query.js';
 export * from './memory-call-route.js';
-export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
+export {
+  hydrateSessionItems,
+  hydrateSessionMessages,
+  type HydrationSources
+} from './session-item-hydration.js';
 
 export * from './harness/workflow-execution-sql.js';
 export * from './harness/workflow-execution-store.js';
@@ -191,6 +197,7 @@ export * from './agent-creation-provenance.js';
 export * from './creator-creation.js';
 export * from './creator-native-provenance.js';
 
+export { observePlanRead } from './session-plan-read.js';
 export { SqliteApplicationInvocation } from './application-invocation.js';
 export {
   SqliteApplicationPermissionDeclarations,
@@ -202,6 +209,7 @@ export {
   applicationCallDependencies,
   applicationDomain,
   applicationDomains,
+  applicationDomainPermissions,
   workspaceProjectPermission,
   applicationPolicyCapability,
   supportsFolderWriteRecovery,

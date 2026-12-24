@@ -37,6 +37,29 @@ export type OpenDesktopManagedFile = (
 
 const fileStatNumber = z.string().regex(/^(0|[1-9]\d{0,19})$/);
 const fileStatTime = z.string().regex(/^-?\d{1,24}$/);
+/** Leave room for base64 and the envelope in the 64 KiB host-control frame. */
+export const desktopOriginalChunkBytes = 32 * 1024;
+/** Private host-control proof. Only the one-use selection token may reach the renderer. */
+export const desktopOriginalFileSchema = z.strictObject({
+  path: z.string().min(1).max(32_767),
+  name: z.string().min(1).max(1024),
+  parent: z.strictObject({ dev: fileStatNumber, ino: fileStatNumber }).optional(),
+  pending: z.literal(true).optional(),
+  scopedGrant: z
+    .base64url()
+    .min(1)
+    .max(32 * 1024)
+    .optional(),
+  original: z.strictObject({
+    dev: fileStatNumber,
+    ino: fileStatNumber,
+    size: fileStatNumber,
+    mtimeNs: fileStatTime,
+    ctimeNs: fileStatTime
+  })
+});
+export type DesktopOriginalFile = z.infer<typeof desktopOriginalFileSchema>;
+
 /** Private host-control proof derived from the authorized session folder and its file. */
 export const desktopWorkspaceFileSchema = z.strictObject({
   root: z.string().min(1).max(32_767),
@@ -85,6 +108,8 @@ export function isPrivateArtifactPathSegment(segment: string): boolean {
 }
 
 export interface DesktopLocalFiles {
+  /** Null only for in-memory data. Cancellation and denied disk access reject. */
+  authorizeOriginal?(file: File): Promise<{ token: string } | null>;
   /** Bounded read from the live chooser handle, never an absolute path or a new document. */
   read?(
     token: string,

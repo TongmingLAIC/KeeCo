@@ -10,7 +10,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { DataTable, ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import { usageMetricIcons } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { QuotaRisk, TenantQuota, UpdateTenantQuotaRequest } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
@@ -21,7 +21,7 @@ import {
   useUpdateTenantQuota
 } from '@keeco/shared/hooks';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { formatMoney, ledgerDate, presetRange } from './cost/costReport';
 import './cost/CostGovernance.css';
 import './TenantListToolbar.css';

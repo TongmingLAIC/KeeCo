@@ -1,5 +1,6 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
-import type { ReadOfficeSnapshot } from './office.js';
+
+export { reserveAuthorizationWindow } from './authorizationWindow.js';
 
 export const CLIENT_UI_API_VERSION = 1;
 /** Host binding. A renderer supplies an occurrence-scoped cancellation signal. */
@@ -80,7 +81,11 @@ export interface ResourceViewerOwner {
   mode: 'preview' | 'source';
   readOnly: true;
   fallback: ReactNode;
-  readOfficeSnapshot: ReadOfficeSnapshot;
+  readSnapshot: (
+    operation: string,
+    target?: Record<string, unknown>,
+    signal?: AbortSignal
+  ) => Promise<unknown>;
 }
 
 /**
@@ -134,6 +139,7 @@ export interface SlotPresentation {
 export interface SlotMap {
   'application.runtime': { kind: 'list'; scope: 'root'; owner: { scopeKey: string } };
   'composer.actions': { kind: 'list'; scope: 'session-maybe'; owner: ComposerActionsOwner };
+  'files.section': { kind: 'keyed'; scope: 'root'; owner: { scopeKey: string } };
   'plugin.settings': { kind: 'keyed'; scope: 'root'; owner: PluginSettingsOwner };
   'plugin.model': { kind: 'keyed'; scope: 'root'; owner: PluginModelOwner };
   'project.panel': { kind: 'list'; scope: 'root'; owner: ProjectPanelOwner };

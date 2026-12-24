@@ -24,7 +24,7 @@ import { FieldGrid } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { EnterpriseResult } from './EnterpriseResult';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
@@ -68,6 +68,12 @@ const selected = <T extends string>(value: T | T[] | undefined, fallback: T[]): 
 /** 撤销原因落审计事实：属主从控制台撤销（服务端要求 1–200 字符）。 */
 const REVOKE_REASON = 'owner-revoked-from-console';
 
+/** 服务端写入的撤销原因码；未知的自由文本原样显示。 */
+const REVOKE_REASON_LABELS: Record<string, string> = {
+  [REVOKE_REASON]: '所有者在控制台撤销',
+  device_blocked: '设备已被禁止访问'
+};
+
 const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
 const displayId = (id: string): string =>
   id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
@@ -75,7 +81,7 @@ const providerLabel = (provider: string): string => PROVIDER_LABELS[provider] ??
 const kindNames = (kinds: string[]) => kinds.map((kind) => KIND_LABELS[kind] ?? kind).join('、');
 const nodeName = (row: PairedNodeRow) => (kindNames(row.kinds) || '交互') + '节点';
 const revocationText = (reason: string | null) =>
-  reason ? (reason === REVOKE_REASON ? '所有者在控制台撤销' : reason) : '';
+  reason ? (REVOKE_REASON_LABELS[reason] ?? reason) : '';
 const compactTime = (value: string): string =>
   formatFullDateTime(value)
     .replace(/^\d{4}-/, '')

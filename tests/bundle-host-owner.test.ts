@@ -11,9 +11,100 @@ import {
 import { PackageStore } from '@keeco/harness';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import { toBundlePackageSupply } from '@keeco/imports';
-import { runtimeHostFamily } from '@keeco/plugins/composition';
+import { Context } from '@keeco/cordis';
+import {
+  HostBundleOwner,
+  initializeHostBundle,
+  openComposition,
+  runtimeHostFamily
+} from '@keeco/plugins/composition';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
+
+it('switches a preinstalled factory to an approved package generation and back on the same host', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-release-'));
+  const host = new HarnessBootstrap({ role: 'api', ownerId: 'upgrade-test' });
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const actor = { tenantId: 'owner', subjectId: 'operator', subjectKind: 'user' as const };
+  const name = '@example/report';
+  const release = (version: string, code: string) =>
+    toBundlePackageSupply(
+      nativeBundleFiles(name, version, code, 'report', []).map(({ path, bytes }) => ({
+        path,
+        content: bytes
+      }))
+    );
+  const seed = {
+    supply: release('1.0.0', 'export function apply() {}'),
+    entries: [{ id: 'report', name }],
+    platforms: ['desktop']
+  };
+  const composition = openComposition(
+    new Context(),
+    [{ id: 'report', name, disabled: true }],
+    [seed]
+  );
+  const runtime: BundleHostOwner = new BundleHostOwner({
+    host,
+    store: new PackageStore(join(root, 'content')),
+    runtimeRoot: join(root, 'runtime'),
+    hostPeers: [],
+    service: () => service,
+    read: async (context, id) => {
+      const { stream } = await artifacts.open(context.actor.tenantId, id);
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks);
+    }
+  });
+  const owner: HostBundleOwner = new HostBundleOwner({
+    bundles: [seed],
+    composition,
+    platform: 'desktop',
+    runtime,
+    service: () => service
+  });
+  const service: StandardPluginService = new StandardPluginService(
+    new InMemoryPluginPlatformStore(),
+    {
+      artifacts,
+      authority: { authorize: async () => true },
+      owners: { 'bundle-host': owner }
+    }
+  );
+  try {
+    await composition.mountAll([{ name, plugin: { apply() {} } }]);
+    const original = await initializeHostBundle(service, actor, seed);
+    expect(owner.lifetime(name, original.id).active).toBe(true);
+    const changed = release('2.0.0', 'export function apply() { return () => {}; }');
+    const target = await service.importPackage(actor, changed, 'new', seed.supply.digest);
+    await service.setCodeApproval(actor, target.packageId, target.digest, true);
+    const active = await service.upgrade(
+      actor,
+      original.id,
+      original.controlVersion,
+      target.packageId
+    );
+    expect(active.observedState).toBe('active');
+    expect(owner.lifetime(name, original.id).active).toBe(false);
+    expect(runtime.isReady(original.id)).toBe(true);
+    expect(await initializeHostBundle(service, actor, seed)).toEqual(active);
+    const restored = await service.upgrade(
+      actor,
+      active.id,
+      active.controlVersion,
+      original.packageId
+    );
+    expect(restored.observedState).toBe('active');
+    expect(runtime.isReady(original.id)).toBe(false);
+    expect(owner.lifetime(name, original.id).active).toBe(true);
+    await service.disable(actor, original.id, restored.controlVersion);
+  } finally {
+    await runtime.close();
+    await composition.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('activates separate exports and replaces one without changing its npm version', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-exports-'));

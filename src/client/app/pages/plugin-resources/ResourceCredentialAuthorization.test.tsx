@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ConnectionIndexView } from '@keeco/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CredentialReferenceField } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { CredentialReferenceField } from './credentialField';
 import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 
 const flow = vi.hoisted(() => ({

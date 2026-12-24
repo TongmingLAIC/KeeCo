@@ -14,14 +14,14 @@ import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js'
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/session/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/session/src/delegation-usage.js';
 import {
   openSqliteDelegationUsageStore,
   type SqlDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
-import { DelegationBudgetRecovery } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/session/src/delegation-usage-store.js';
+import { DelegationBudgetRecovery } from '../packages/session/src/delegation-budget-ledger.js';
 import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entry.js';
 
 const T0 = new Date('2026-10-18T05:00:00.000Z');

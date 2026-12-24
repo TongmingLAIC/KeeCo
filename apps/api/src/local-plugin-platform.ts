@@ -13,18 +13,17 @@ import {
   type TrustedServicePin
 } from '@keeco/plugin-platform';
 import type { Composition } from '@keeco/plugins/composition';
-import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import type { StandardPluginHosts } from '@keeco/plugins/composition/bindings/standard.lifecycle';
+import connections, {
+  type PersonalConnection
+} from '@keeco/plugins/composition/bindings/personal.connection';
+import { standardCatalog } from './standard-catalog.js';
 import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { KeyObject } from 'node:crypto';
 import { join } from 'node:path';
-import {
-  HostBundleOwner,
-  runtimeHostFamily,
-  selectBundleOwner,
-  type HostBundle
-} from './builtin-bundles.js';
+import { HostBundleOwner, runtimeHostFamily, type HostBundle } from './builtin-bundles.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
 import { localPluginOwner } from './local-plugin-owner.js';
@@ -44,7 +43,7 @@ export async function openLocalPluginHost(options: {
   cordisInventory?: NonNullable<StandardPluginRoutesOptions['cordisInventory']>;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
-  memoryServer?: NonNullable<StandardPluginRoutesOptions['memoryServer']>;
+  standardHosts?: StandardPluginHosts;
   managedOffers?: StandardPluginRoutesOptions['builtins'];
   sharedMcpPackages?: readonly string[];
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
@@ -61,12 +60,15 @@ export async function openLocalPluginHost(options: {
   sealedContext?: ConstructorParameters<typeof TrustedServiceOwner>[1]['sealedContext'];
   ports(pin: TrustedServicePin): Record<string, unknown>;
   owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
-  browsableMemoryLibraries?: NonNullable<StandardPluginRoutesOptions['browsableMemoryLibraries']>;
   customMcpPrograms?(): readonly string[];
   prepareLocalBundle?(actor: StandardActor, packageKey: string): Promise<void>;
   onBuiltinInstalled?: StandardPluginRoutesOptions['onBuiltinInstalled'];
   onService?(service: StandardPluginService): void;
-  feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
+  connectionSource?(
+    actor: StandardActor,
+    provider: string,
+    revision: string
+  ): Promise<string | undefined>;
   hostBundles?: {
     bundles: readonly HostBundle[];
     composition: Composition;
@@ -117,6 +119,7 @@ export async function openLocalPluginHost(options: {
       (await pluginReferences.retained(fact)) || (await trustedReferences.retained(fact))
   });
   const clientAssets: PluginClientAssets = new PluginClientAssets({
+    ownsAlias: (revision, control): boolean => !!hostBundles?.ownsAlias(revision, control),
     artifacts,
     service: (): StandardPluginService => service,
     approved: (context) => service.codeApproved(context)
@@ -149,7 +152,8 @@ export async function openLocalPluginHost(options: {
                       (b) => b.supply.packageKey === key && b.supply.digest === digest
                     )
                 })
-              : undefined
+              : undefined,
+            { context, platform: () => service }
           ),
           ...((await options.native?.services?.(
             context,
@@ -174,7 +178,11 @@ export async function openLocalPluginHost(options: {
       })
     : undefined;
   const hostBundles = options.hostBundles
-    ? new HostBundleOwner({ ...options.hostBundles, service: () => service })
+    ? new HostBundleOwner({
+        ...options.hostBundles,
+        ...(bundleHost && { runtime: bundleHost }),
+        service: () => service
+      })
     : undefined;
   const service: StandardPluginService = new StandardPluginService(store, {
     artifacts,
@@ -189,11 +197,7 @@ export async function openLocalPluginHost(options: {
       ...options.owners,
       'trusted-service': owner,
       'client-module': clientAssets,
-      ...(bundleHost
-        ? { 'bundle-host': hostBundles ? selectBundleOwner(hostBundles, bundleHost) : bundleHost }
-        : hostBundles
-          ? { 'bundle-host': hostBundles }
-          : {})
+      ...(hostBundles || bundleHost ? { 'bundle-host': hostBundles ?? bundleHost! } : {})
     }
   });
   options.onService?.(service);
@@ -205,13 +209,20 @@ export async function openLocalPluginHost(options: {
         owner: options.directory.owner,
         service,
         artifacts,
-        shipped: new Set(options.hostBundles?.bundles.map((bundle) => bundle.supply.packageKey))
+        shipped: new Map(
+          options.hostBundles?.bundles.map(({ supply }) => [supply.packageKey, supply.digest])
+        )
       })
     : undefined;
   clientAssets.register(options.app, options.resolveActor);
-  const feishu = options.hostBundles?.bundles.find(
-    (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
-  );
+  const catalog = standardCatalog(options.standardHosts ?? {});
+  const providers: readonly PersonalConnection[] = connections;
+  const presentations = new Map<string, NonNullable<PersonalConnection['presentation']>>();
+  for (const { id, presentation } of providers) {
+    if (!presentation) continue;
+    if (presentations.has(id)) throw Error('Duplicate connection presentation: ' + id);
+    presentations.set(id, presentation);
+  }
   options.product.standardPlugins({
     ...(localFiles ? { localFiles } : {}),
     platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
@@ -219,47 +230,40 @@ export async function openLocalPluginHost(options: {
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
     ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),
-    ...(options.memoryServer ? { memoryServer: options.memoryServer } : {}),
-    ...(options.mcpRegistry ? { mcpRegistry: options.mcpRegistry } : {}),
+    ...catalog.hosts,
+    mcpRegistry: {
+      ...options.mcpRegistry,
+      contributions: [...catalog.registry, ...(options.mcpRegistry?.contributions ?? [])]
+    },
     sharedMcpPackages: options.sharedMcpPackages,
     ...(options.connectedMcp ? { connectedMcp: options.connectedMcp } : {}),
     ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
-    ...(options.browsableMemoryLibraries
-      ? { browsableMemoryLibraries: options.browsableMemoryLibraries }
-      : {}),
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
-    syncShippedRevisions: true,
     ...(options.onBuiltinInstalled ? { onBuiltinInstalled: options.onBuiltinInstalled } : {}),
     builtins: [
-      linkeeMemOffer,
+      ...catalog.offers,
       ...shippedSkillOffers,
       ...(options.managedOffers ?? []),
       ...(options.hostBundles?.bundles ?? [])
-        .filter((bundle) => bundle !== feishu)
         .map((bundle) => {
           const key = bundle.supply.packageKey.slice('@keeco/plugins/'.length);
-          const available = options.hostBundles?.offerProbe?.(key);
+          const present = presentations.get(key);
+          const available = present ? undefined : options.hostBundles?.offerProbe?.(key);
           return {
             key,
             bundle,
             ...(available ? { available } : {}),
-            scope: async () => 'user' as const
+            scope: async () => 'user' as const,
+            ...(present
+              ? {
+                  presentation: (actor: StandardActor) =>
+                    present(async (revision) => options.connectionSource?.(actor, key, revision))
+                }
+              : {})
           };
-        }),
-      ...(feishu
-        ? [
-            {
-              key: 'feishu',
-              bundle: feishu,
-              scope: async () => 'user' as const,
-              presentation: async (actor: StandardActor) => {
-                const calendarSource = await options.feishuCalendarSource?.(actor);
-                return { localAccounts: true, ...(calendarSource ? { calendarSource } : {}) };
-              }
-            }
-          ]
-        : [])
+        })
+        .sort((a, b) => Number(!!a.presentation) - Number(!!b.presentation))
     ],
     service,
     resolveActor: options.resolveActor

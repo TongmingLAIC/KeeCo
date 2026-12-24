@@ -16,7 +16,7 @@ import {
   type VersionRef
 } from '@keeco/plugins/data';
 import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
-import { createDataReaderSweep } from '../apps/api/src/local-data-chat.js';
+import { createDataReaderSweep } from '../packages/plugins/dist/modules/data/host/local-data-chat.js';
 
 let root: string,
   db: SqliteDatabase,

@@ -3,7 +3,7 @@ import { ConfirmationDetails } from './ConfirmationDetails';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './McpRegistry.css';
-import { memorySharingPolicy } from '@keeco/plugins/memory/client/sharingPolicy';
+import { discoverContributions, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { Cable, ListChecks, Plus, QrCode, UserRound } from 'lucide-react';
 import { McpConnectionField, McpGrantReceipt } from './McpGrantReceipt';
 import { mcpFrameworkNames, mcpFrameworkForClient } from '@keeco/contracts';
@@ -18,6 +18,25 @@ import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 type ScopeGrant = { kind: string; id: string; read: boolean; write: boolean };
+type ScopePolicy = {
+  packageKey: string;
+  title: string;
+  description: string;
+  scopeLabel: string;
+  kindLabel(kind: string): string;
+  tools(rights: ScopeGrant[]): string[];
+  selectionLabel(rights: ScopeGrant[]): string;
+};
+const scopePolicies = uniqueEntries(
+  'catalog.mcpScopes',
+  discoverContributions<ScopePolicy>(
+    'catalog.mcpScopes',
+    import.meta.glob(
+      '../../../../packages/plugins/src/modules/**/client/contributions/catalog.mcpScopes.ts',
+      { eager: true, import: 'default' }
+    )
+  ).map((policy) => [policy.packageKey, policy] as const)
+);
 type Access = {
   installedAt?: string;
   lastHandshake?: string | null;
@@ -77,7 +96,8 @@ export function PluginMcpSharing({
       }>(path, { signal, query: { key: packageKey } }),
     retry: false
   });
-  const policy = memorySharingPolicy(packageKey);
+  const policy = scopePolicies.get(packageKey);
+  const missingPolicy = access.data?.scopes !== undefined && !policy;
   const tools = policy ? policy.tools(rights) : selected;
   const changeRight = (kind: string, id: string, right: 'read' | 'write', checked: boolean) =>
     setRights((previous) => {
@@ -94,6 +114,7 @@ export function PluginMcpSharing({
   const create = useMutation({
     gcTime: 0,
     mutationFn: async (install: boolean) => {
+      if (missingPolicy) throw new Error(copy('当前入口不可用。'));
       const grant = await apiCommand<Created>(path, {
         client: name.trim(),
         key: packageKey,
@@ -202,7 +223,7 @@ export function PluginMcpSharing({
     );
   }
   const clientList = drawer && !adding && Boolean(access.data?.clients.length);
-  const showForm = !created && !clientList && Boolean(access.data?.tools.length);
+  const showForm = !missingPolicy && !created && !clientList && Boolean(access.data?.tools.length);
   function hideReceipt() {
     setCreated(null);
     create.reset();
@@ -252,7 +273,7 @@ export function PluginMcpSharing({
                 : copy(policy?.title ?? '授权本机客户端')
               : copy('通过 MCP 共享工具')}
           </h2>
-          {clientList && !!access.data?.tools.length && (
+          {!missingPolicy && clientList && !!access.data?.tools.length && (
             <Button
               size="small"
               variant="outlined"
@@ -270,6 +291,11 @@ export function PluginMcpSharing({
         )}
         {access.data && (
           <div className="mcp-share-form">
+            {missingPolicy && (
+              <StatusNotice as="p" role="alert" tone="error">
+                {copy('当前入口不可用。')}
+              </StatusNotice>
+            )}
             {access.data.listenerError && (
               <StatusNotice as="p" tone="error" role="alert">
                 {access.data.listenerError}

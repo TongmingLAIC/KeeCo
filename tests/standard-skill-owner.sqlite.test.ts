@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { StandardPluginService, openSqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { parseAgentPluginPackage, toStandardPackageSupply, PLUGIN_SCHEMA } from '@keeco/imports';
+import { parseStandaloneSkillPackage, toStandardPackageSupply } from '@keeco/imports';
 import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { openSqliteStandardSkillOwnerStore } from '../apps/api/src/standard-skill-owner-store.js';
 
@@ -43,25 +43,15 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
         }
       );
     let standard = await setup();
-    const parsed = parseAgentPluginPackage({
-      market: 'agent-plugins',
-      files: [
-        {
-          path: 'plugin.json',
-          content: Buffer.from(JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'sqlite-skill' }))
-        },
-        {
-          path: 'skills/hello/SKILL.md',
-          content: Buffer.from(
-            '---\nname: hello\ndescription: Say hello\n---\nHello portable skill.'
-          )
-        }
-      ]
-    });
-    if (!parsed.ok) throw new Error(parsed.error);
+    const parsed = parseStandaloneSkillPackage([
+      {
+        path: 'SKILL.md',
+        content: Buffer.from('---\nname: hello\ndescription: Say hello\n---\nHello portable skill.')
+      }
+    ]);
     const revision = await standard.importPackage(
       actor,
-      toStandardPackageSupply(parsed.pkg),
+      toStandardPackageSupply(parsed),
       'skill-import',
       null
     );

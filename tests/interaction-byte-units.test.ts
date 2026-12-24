@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatInteractionBytes } from '../src/client/app/session/interaction-bytes.js';
+import { formatInteractionBytes } from '../packages/plugins/src/modules/interactions/client/session/interaction-bytes.js';
 
 it('rolls a rounded 1024.0 KB transfer into megabytes', () => {
   expect(formatInteractionBytes(12)).toBe('12 B');

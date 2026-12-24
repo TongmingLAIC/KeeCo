@@ -4,6 +4,7 @@ import {
   catalogDetailKinds,
   catalogReadTool,
   catalogReadTools,
+  catalogSearchTool,
   sessionCatalogRead,
   type SessionCatalogItem,
   type SessionCatalogQuery
@@ -155,7 +156,7 @@ describe('resource detail tools', () => {
           }
         }
       ]);
-      const search = () => tool('catalog.search').run({ kind, query: row.name }, bound);
+      const search = () => tool(catalogSearchTool(kind)).run({ query: row.name }, bound);
       const use = { tool: 'tools.load', names: [operation] };
       await expect(search()).resolves.toMatchObject({
         items: [

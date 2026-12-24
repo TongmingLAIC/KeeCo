@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { SpeechComposerAction } from './SpeechComposerAction';
+import { testCaptureBinding } from './testCaptureBinding';
 
 const capture = vi.hoisted(() => ({
   transcript: (_committed: string, _interim: string) => {},
@@ -15,9 +16,7 @@ const capture = vi.hoisted(() => ({
 vi.mock('@keeco/shared/host/useHostFeature', () => ({
   useHostFeature: () => capture.asrAvailable
 }));
-vi.mock('../../meeting/client/runtime', () => ({
-  useMeetingUIBinding: () => ({ pluginKey: 'keeco.meeting' })
-}));
+const { binding } = testCaptureBinding();
 vi.mock('./useStreamingSpeechInput', () => ({
   useStreamingSpeechInput: ({
     onTranscriptChange
@@ -48,13 +47,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function Draft() {
+function Draft({ microphoneBusy = false }: { microphoneBusy?: boolean }) {
   const [value, setValue] = useState('原始草稿');
   return (
     <>
       <textarea aria-label="草稿" value={value} onChange={(e) => setValue(e.target.value)} />
       <button onClick={() => setValue('')}>发送草稿</button>
       <SpeechComposerAction
+        binding={binding}
+        microphoneBusy={microphoneBusy}
         scopeKey="draft"
         value={value}
         onValueChange={setValue}
@@ -85,6 +86,15 @@ it.each(['Web', 'desktop'])(
     expect(capture.start).not.toHaveBeenCalled();
   }
 );
+it('keeps dictation unavailable while another recording is using the microphone', async () => {
+  render(<Draft microphoneBusy />);
+  fireEvent.click(screen.getByRole('button', { name: '语音与录制' }));
+  const item = await screen.findByRole('menuitem', { name: '语音输入' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(capture.start).not.toHaveBeenCalled();
+});
+
 it('does not overwrite typing with delayed transcription', async () => {
   render(<Draft />);
   await start();
@@ -122,6 +132,8 @@ it('keeps recording and dictation behind one entry, without a mode or settings m
   const record = vi.fn();
   const configure = vi.fn();
   const props = {
+    binding,
+    microphoneBusy: false,
     scopeKey: 'draft',
     value: '',
     onValueChange: vi.fn(),

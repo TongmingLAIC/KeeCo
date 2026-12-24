@@ -4,8 +4,11 @@ import { artifactsSkillAccess } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { FrameworkSkill, SkillFramework } from '@keeco/plugins/external-agents';
-import type { SkillService } from '@keeco/plugins/skills';
+import type {
+  FrameworkSkill,
+  SkillFramework
+} from '@keeco/plugins/composition/libraries/external-protocol';
+import type { SkillService } from '@keeco/skills';
 import { directoryLinkType, linkSetupGuidance } from '@keeco/plugins/platform-links';
 import {
   fingerprint,
@@ -15,7 +18,7 @@ import {
   missing,
   realDirectory,
   skillSnapshot
-} from '@keeco/plugins/skills/host/snapshots';
+} from '@keeco/plugins/composition/libraries/skills/snapshots';
 import type { SqliteDatabase } from '@keeco/storage';
 import { createHash } from 'node:crypto';
 import { lstat, readlink, realpath, symlink, unlink } from 'node:fs/promises';
@@ -42,7 +45,7 @@ export class FrameworkSkills {
     private readonly choose?: (() => Promise<string | null>) | undefined,
     private readonly skills?: () => SkillService | undefined,
     private readonly ensureBuiltin?: (
-      bundle: 'documents' | 'meeting',
+      packageKey: string,
       actor: StandardActor,
       packageId: string
     ) => Promise<void>
@@ -436,7 +439,7 @@ export class FrameworkSkills {
           skills,
           artifacts: artifactsSkillAccess(this.artifacts),
           ...(action === 'install'
-            ? { ensure: (bundle) => this.ensureBuiltin!(bundle, actor, packageId) }
+            ? { ensure: (packageKey) => this.ensureBuiltin!(packageKey, actor, packageId) }
             : {})
         },
         owner,

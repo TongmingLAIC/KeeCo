@@ -7,10 +7,10 @@ import { SqliteDatabase } from '@keeco/storage';
 // SQLite stores below ship from their packages' src until the '@keeco/session'
 // / index exports land; tests then resolve them through dist like every other
 // backend suite.
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/session/src/session-store.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import type { CreateDelegationInput } from '../packages/session/src/delegation.js';
 import { localSessionDelegations, openLocalSessionDelegations } from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 import type { SqlSessionDelegationStore } from '@keeco/session';

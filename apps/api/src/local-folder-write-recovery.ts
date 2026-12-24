@@ -10,7 +10,7 @@ import { LocalRunLedger } from '@keeco/plugin-platform';
 import { sqliteEngine } from '@keeco/storage';
 import { localRunLedgerOptions } from './local-run-ledger.js';
 import type { SqliteDatabase } from '@keeco/storage';
-import { discardLocalWriteStage } from '@keeco/plugins/project-files';
+import { discardLocalWriteStage } from '@keeco/plugins/composition/libraries/workspace/write-stage';
 
 const matchingOperation = `c.provider_or_tool = json_extract(c.intent,'$.executionPin.capability')
   AND json_type(c.intent,'$.resourceCommit') IS NULL

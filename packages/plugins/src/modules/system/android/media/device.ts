@@ -1,5 +1,5 @@
-import { playback } from '../../../system-shared/device/playback.js';
-import { type DevicePlugin, untrusted } from '../../../system-shared/device/index.js';
+import { playback } from '../../../../libraries/devices/playback/actions.js';
+import { type DevicePlugin, untrusted } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'mediaSessions.read': {

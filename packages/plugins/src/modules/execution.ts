@@ -12,7 +12,8 @@ export interface SessionScope {
   revision: number;
   root: string;
   directories: readonly GrantedDirectory[];
-  sourceDigest?(): Promise<string>;
+  /** Content digest by path of every file a test suite can cover. */
+  sourceFiles?(): Promise<Readonly<Record<string, string>>>;
   /** The scope is still the same directory of the same session. */
   validate(): Promise<void>;
   /** The rules its owner places on work inside it. */

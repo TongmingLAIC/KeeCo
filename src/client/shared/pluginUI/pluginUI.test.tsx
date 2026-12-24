@@ -126,3 +126,24 @@ it('rejects unsupported contracts and duplicate ownership without replacing a bi
   );
   expect(registry.snapshot()[0]).toBe(base);
 });
+
+it('binds legacy entries to the host receipt and rejects a different installation or module', async () => {
+  const { registry, install } = fixture();
+  await install();
+  const base = registry.snapshot()[0]!;
+  const prepared = registry.prepare(new Context(), {
+    moduleId: base.pluginKey,
+    version: base.version,
+    installationId: 'one',
+    generation: 'current'
+  });
+  const entry = { ...base, id: 'new' };
+  for (const forged of [{ pluginKey: 'other' }, { installationId: 'two' }, { version: '9.9.9' }])
+    expect(() => registry.register(prepared.context, { ...entry, ...forged })).toThrow(
+      'does not match'
+    );
+  registry.register(prepared.context, entry);
+  prepared.publish();
+  expect(registry.snapshot().find((item) => item.id === entry.id)?.installationId).toBe('one');
+  prepared.dispose();
+});

@@ -15,19 +15,20 @@ import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
-import {
-  externalAgentDisplay,
-  externalAgentStatusLabel
-} from '../../permissions/externalAgentPresentation';
+import { externalAgentProvider } from './externalAgentProvider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSource';
 import { ExternalAgentAccessDialog } from '../../permissions/ExternalAgentAccessDialog';
-import { ProjectPicker } from '../../session/ProjectControls';
+import { sessionProjects } from '../../plugins/sessionProjects';
 
-export function ExternalAgentDetail({
+export function ExternalAgentDetail(props: Omit<Parameters<typeof Details>[0], 'provider'>) {
+  return externalAgentProvider ? <Details {...props} provider={externalAgentProvider} /> : null;
+}
+function Details({
+  provider: { externalAgentDisplay, externalAgentStatusLabel },
   agent,
   management,
   hostControl,
@@ -42,6 +43,7 @@ export function ExternalAgentDetail({
   directoryProject,
   directorySession
 }: {
+  provider: NonNullable<typeof externalAgentProvider>;
   agent: ExternalAgentAvailability;
   management: boolean;
   hostControl?: ReactNode;
@@ -107,10 +109,10 @@ export function ExternalAgentDetail({
               />
             </SettingsSection>
           )}
-          {directoryProvider && agent.installed && (
+          {sessionProjects && directoryProvider && agent.installed && (
             <SettingsSection title={copy('项目目录授权')}>
               <SettingsRow label={copy('项目文件夹')}>
-                <ProjectPicker
+                <sessionProjects.Picker
                   projectId={directoryProject ?? null}
                   allowCreate={false}
                   onSelect={(project) => {

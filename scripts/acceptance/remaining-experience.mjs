@@ -6,7 +6,8 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { SqlNotificationStore } from '@keeco/plugins/notifications';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { SqlNotificationStore } = await pluginTool('notifications.store');
 
 const fixture = JSON.parse(await readFile('.local/control-audit/browser-environment.json', 'utf8'));
 const info = JSON.parse(await readFile(process.env.COMMUNITY_PREVIEW_INFO, 'utf8'));

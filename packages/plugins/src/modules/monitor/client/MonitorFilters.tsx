@@ -101,7 +101,7 @@ export function MonitorFilters({ days, range, close }: FilterProps) {
         {!comparison && <p>{copy('可选近 1 天、7 天或 30 天')}</p>}
         {comparison ? (
           <StatusNotice tone="info">
-            {copy('可以按时段、智能体、模型、工具、执行策略或上下文策略版本分组。')}
+            {copy('可以按时段、智能体、模型、工具、执行策略、上下文策略版本或成果分组。')}
           </StatusNotice>
         ) : (
           <Button

@@ -5,16 +5,18 @@ import type { SqliteDatabase } from '@keeco/storage/local';
 import type { ConnectorInvokeContext } from '@keeco/connections';
 import type {
   RemoteRepositoryView,
-  RepositoryCloneRequest,
   RepositoryCloneRecoveryReview,
   RepositoryCloneView
 } from '@keeco/contracts';
-import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
-import type { LocalProjectFolders, LocalCloneDirectoryReceipt } from '../projects/local-folders.js';
+import { ProjectError, type ProjectActor, type SqlProjects } from '@keeco/session';
+import type {
+  LocalProjectFolders,
+  LocalCloneDirectoryReceipt
+} from '../../libraries/workspace/folders.js';
 import {
   NativeRepositoryCloneRunner,
   type RepositoryCloneRunner
-} from './repository-clone-runner.js';
+} from '../../libraries/repository/repository-clone-runner.js';
 import type { Context, Plugin } from '@keeco/cordis';
 
 type Authority = NonNullable<ConnectorInvokeContext['authority']>;
@@ -22,13 +24,8 @@ function localOwnerId(authority: Authority): string {
   if (!authority.ownerId) throw new ProjectError('project_denied', '本机所有者不可用。');
   return authority.ownerId;
 }
-export interface RepositoryCloneStart {
-  request: RepositoryCloneRequest;
-  repository: RemoteRepositoryView;
-  token: string;
-  login: string;
-  authority: Authority;
-}
+import type { RepositoryCloneStart } from '../../libraries/workspace/repositories.js';
+export type { RepositoryCloneStart } from '../../libraries/workspace/repositories.js';
 /** Durable job ownership; secrets and live cancellation handles are deliberately not persisted. */
 export class LocalRepositoryClones {
   private readonly lifetime = new AbortController();
@@ -466,11 +463,6 @@ export class LocalRepositoryClones {
   }
 }
 
-declare module '@keeco/cordis' {
-  interface Context {
-    localRepositoryClones: LocalRepositoryClones;
-  }
-}
 export function createLocalRepositoryClonesPlugin(options: {
   db: SqliteDatabase;
   projects: SqlProjects;

@@ -1,24 +1,21 @@
 import type { DriverState } from './driver.js';
-import { catalogDiscoveryTools, type SessionToolRole } from '@keeco/contracts';
+import type { SessionToolRole } from '@keeco/contracts';
+import { catalogDiscoveryTools } from '@keeco/contracts/session-catalog';
+import { planEvidenceTools } from './plan-evidence.generated.js';
+
+const planControls = new Set([
+  'agent.plan',
+  'agent.finish',
+  'agent.result',
+  'tools.load',
+  ...catalogDiscoveryTools,
+  'session.evidence.read',
+  ...planEvidenceTools
+]);
 
 /** These tools inspect evidence or control execution; they do not start another work phase. */
 export function isPlanWorkTool(name: string, sessionRole?: SessionToolRole): boolean {
-  if (sessionRole === 'humanInput') return false;
-  return ![
-    'agent.plan',
-    'agent.finish',
-    'agent.result',
-    'tools.load',
-    ...catalogDiscoveryTools,
-    'session.evidence.read',
-    'project.process.review',
-    // Saved authoring results are evidence needed to review the plan. Keep
-    // this explicit: arbitrary read-only tools may still start new work.
-    'agent_creator_read',
-    'skill_creator_read',
-    'agent_optimize_read',
-    'skill_optimize_read'
-  ].includes(name);
+  return sessionRole !== 'humanInput' && !planControls.has(name);
 }
 
 /** Only an explicit, valid update can acknowledge the latest work receipts. A plan read cannot. */

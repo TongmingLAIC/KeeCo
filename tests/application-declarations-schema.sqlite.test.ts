@@ -21,7 +21,11 @@ const LEGACY = [
 const open = (db: SqliteDatabase) =>
   SqliteApplicationPermissionDeclarations.open(
     db,
-    { getRun: async () => null, revalidateSessionRun: async () => ({ ok: true }) },
+    {
+      getRun: async () => null,
+      listCalls: async () => [],
+      revalidateSessionRun: async () => ({ ok: true })
+    },
     async () => null
   );
 
@@ -91,7 +95,11 @@ it('refuses source-fenced work on a host without a lifetime fence', async () => 
     await db.query('CREATE TABLE agent_runs (id TEXT PRIMARY KEY)');
     const declarations = await SqliteApplicationPermissionDeclarations.open(
       Object.assign(Object.create(db) as SqliteDatabase, { withLifecycleCommitGuard: undefined }),
-      { getRun: async () => null, revalidateSessionRun: async () => ({ ok: true }) },
+      {
+        getRun: async () => null,
+        listCalls: async () => [],
+        revalidateSessionRun: async () => ({ ok: true })
+      },
       async () => null
     );
     const fenced = declarations as unknown as {

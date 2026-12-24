@@ -275,7 +275,7 @@ it('ends commands holding a granted folder once it is revoked or narrowed', asyn
     } as never,
     target: async () => ({ projectId: 'p', lifecycle: 'active' }),
     codingRoot: async () => null,
-    sourceDigest: async () => ''
+    sourceFiles: async () => ({})
   });
   const scope = await resolve({ tenantId: 't', userId: 'u' }, 's');
   expect(scope.directories).toEqual([{ path: '/data', access: 'write' }]);
@@ -304,7 +304,7 @@ it('checks inherited project grants independently of explicit session grants', a
     workspaces: {} as never,
     codingRoot: async () => 'project',
     target: async () => ({ projectId: 'project', lifecycle: 'active' }),
-    sourceDigest: async () => ''
+    sourceFiles: async () => ({})
   });
   const first = await resolve(actor, 'session');
   expect(first.directories).toEqual([{ path, access: 'write' }]);

@@ -30,7 +30,6 @@ import {
   startMcpDshToolSync,
   createSessionToolApprovalPolicy
 } from '@keeco/execution-plane';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { knowledgeTools } from '@keeco/plugins/knowledge';
 import { directoryTools, DirectoryService } from '@keeco/plugins/directory';
 import { KnowledgeService, FakeKnowledgeEngine } from '@keeco/knowledge';
@@ -248,8 +247,7 @@ suite('unified capability authorization, isolated database', () => {
       await permissions.assertCall(run, 'knowledge.search', request);
       const legacyPolicy = createSessionToolApprovalPolicy({
         runs: new PgRunStore(pool),
-        officeUse: (invocation) =>
-          authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+        engine: postgresEngine(pool, { detached: true }),
         permissions: new CapabilityPermissions(pool, () => catalogue.capabilities)
       });
       const legacyInput = {

@@ -3,6 +3,8 @@
     "exchange": {
       "outbound": "messages.sendWechatMessage",
       "inbound": "message-ingress.decodeWechatEvent"
-    }
+    },
+    "shelf": "apps",
+    "order": 40
   }
 }

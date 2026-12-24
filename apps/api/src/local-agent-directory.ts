@@ -8,7 +8,7 @@ import {
   isAgentSpecIdentity,
   parseAgentSpec,
   type AgentAuthoringService
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { parseDocument } from 'yaml';
 import type { LocalActor } from './app-core.js';
 import { mountResourceDirectory, resourceFileName } from './local-resource-directory.js';

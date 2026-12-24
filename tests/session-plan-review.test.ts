@@ -9,11 +9,8 @@ import {
   type SessionActorRef,
   type SessionInputRecord
 } from '@keeco/session';
-import { promptOfRecord } from '../packages/plugins/src/modules/sessions/service/src/service.js';
-import {
-  turnRootOf,
-  turnTaskModeOf
-} from '../packages/plugins/src/modules/sessions/service/src/plan-review.js';
+import { promptOfRecord } from '../packages/session/src/service.js';
+import { turnRootOf, turnTaskModeOf } from '../packages/session/src/plan-review.js';
 
 async function planning() {
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };

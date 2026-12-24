@@ -475,6 +475,7 @@ export interface SessionEventMap {
      * allowed only when the message has `isError: true`.
      */
     error?: { name: string; code: string; reason?: string; denialBoundary?: string };
+    observation?: string;
     meta?: JsonValue;
     /** Final policy outcome, outside model content. A continuation is safe only
      * after all listed contexts have also reached the durable inbox/history. */
@@ -2762,6 +2763,10 @@ export class Session {
     if (this.seq) keep.add(this.seq - 1);
     const latestHeader = resident.findLast((event) => event.type === 'request/header');
     if (latestHeader) keep.add(latestHeader.seq);
+    const lastFailedSummary = resident.findLast(
+      (event) => event.type === 'compaction/result' && event.data.failedAttemptDigest
+    );
+    if (lastFailedSummary) keep.add(lastFailedSummary.seq);
     for (const event of resident)
       if (
         keep.has(event.seq) &&

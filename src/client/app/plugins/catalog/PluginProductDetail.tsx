@@ -2,6 +2,7 @@ import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { PluginVersionSection } from '@keeco/components/advanced/market/PluginVersionSection';
 import { Button, ProductTags } from '@keeco/components/basic';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { formatFullDateTime } from '@keeco/shared/domain';
@@ -13,14 +14,26 @@ import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginBundledContents } from './PluginBundledContents';
 import { PluginDocumentation } from './PluginDocumentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
-import { authoringIdentity } from './authoringIdentity';
-import './authoringPlugin.css';
+import { catalogCommand } from './catalogCommands';
+import './commandPlugin.css';
 import { PluginScenarioShowcase } from './PluginScenarioShowcase';
 import type { ProductDetailProps } from './localizedProductProps';
 import { pluginScenarios } from './pluginScenarios';
 import { displayProductTags } from './pluginProductTags';
 import { usePluginProductDisplay } from './productPresentation';
 
+const versionActionCodes = new Set([
+  'install',
+  'preview-install',
+  'install-and-import',
+  'import',
+  'enable',
+  'activate',
+  'deactivate',
+  'update',
+  'upgrade',
+  'uninstall'
+]);
 const actionLabels: Record<string, string> = {
   get install() {
     return interfaceCopy('安装');
@@ -67,10 +80,10 @@ const actionLabels: Record<string, string> = {
 };
 const blockerLabels: Record<string, string> = {
   get already_installed() {
-    return interfaceCopy('已安装，可在下方管理。');
+    return interfaceCopy('已安装');
   },
   get explicit_upgrade_required() {
-    return interfaceCopy('已安装其他版本，可在下方切换版本。');
+    return interfaceCopy('已安装其他版本');
   },
   get permission_denied() {
     return interfaceCopy('没有安装此插件的权限。');
@@ -108,7 +121,7 @@ export function PluginProductDetail({
   const { release } = document;
   const product = usePluginProductDisplay(document.product);
   const detail = catalogProductDisplay(product);
-  const authoring = authoringIdentity(product);
+  const commandIdentity = catalogCommand(product);
   const examples = pluginScenarios(product);
   const usage = product.publisherOrigin === 'third-party' ? product.documentation : undefined;
   const actions = document.actions.filter(
@@ -123,13 +136,46 @@ export function PluginProductDetail({
         )
       )
   );
+  const version =
+    release?.version &&
+    /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(release.version)
+      ? release.version.replace(/^v/, '')
+      : undefined;
+  const versionActions = actions.filter((action) => versionActionCodes.has(action.code));
+  const productActions = actions.filter((action) => !versionActionCodes.has(action.code));
+  const actionButton = (action: (typeof actions)[number]) => (
+    <Button
+      key={action.code}
+      autoInsertSpace={false}
+      {...(action.code === 'install' || action.code === 'import'
+        ? { type: 'primary' as const }
+        : { variant: 'outlined' as const })}
+      danger={action.code === 'uninstall'}
+      disabled={!action.executable || pendingAction}
+      loading={pendingAction && action.code === 'install'}
+      onClick={() => onAction?.(action.code)}
+    >
+      {actionLabels[action.code] ?? action.code}
+    </Button>
+  );
+  const actionBlockers = (action: (typeof actions)[number]) =>
+    action.blockers.length > 0 && (
+      <p key={`blocker-${action.code}`}>
+        {action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}
+      </p>
+    );
+  const trial = onTry && examples[0] && (
+    <Button type="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
+      {interfaceCopy('立即试用')}
+    </Button>
+  );
   return (
     <PluginDetailLayout
       name={product.name}
       titleTags={
         <>
           <ProductTags tags={displayProductTags(document)} />
-          {authoring && <code className="authoring-plugin-command">{authoring.command}</code>}
+          {commandIdentity && <code className="catalog-command">{commandIdentity.command}</code>}
         </>
       }
       publisher={product.publisher}
@@ -151,43 +197,23 @@ export function PluginProductDetail({
         ...(product.publisher
           ? [{ label: interfaceCopy('发布者'), value: product.publisher }]
           : []),
-        ...(release?.version &&
-        /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(release.version)
-          ? [{ label: interfaceCopy('版本'), value: release.version.replace(/^v/, '') }]
-          : []),
         ...(release?.publishedAt && Number.isFinite(Date.parse(release.publishedAt))
           ? [{ label: interfaceCopy('发布日期'), value: formatFullDateTime(release.publishedAt) }]
           : [])
       ]}
       showcase={<PluginScenarioShowcase product={product} examples={examples} onTry={onTry} />}
       actions={
-        <>
-          {lifecycleActions}
-          {onTry && examples[0] && (
-            <Button type="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
-              {interfaceCopy('立即试用')}
-            </Button>
-          )}
-          {actions.map((action) => (
-            <div key={action.code}>
-              <Button
-                autoInsertSpace={false}
-                {...(action.code === 'install' || action.code === 'import'
-                  ? { type: 'primary' as const }
-                  : { variant: 'outlined' as const })}
-                danger={action.code === 'uninstall'}
-                disabled={!action.executable || pendingAction}
-                loading={pendingAction && action.code === 'install'}
-                onClick={() => onAction?.(action.code)}
-              >
-                {actionLabels[action.code] ?? action.code}
-              </Button>
-              {action.blockers.length > 0 && (
-                <p>{action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}</p>
-              )}
-            </div>
-          ))}
-        </>
+        (trial || productActions.length > 0) && (
+          <>
+            {trial}
+            {productActions.map((action) => (
+              <div key={action.code}>
+                {actionButton(action)}
+                {actionBlockers(action)}
+              </div>
+            ))}
+          </>
+        )
       }
       management={installationContent}
       sections={
@@ -241,6 +267,21 @@ export function PluginProductDetail({
         ]
       }
     >
+      {(version || lifecycleActions || versionActions.length > 0) && (
+        <PluginVersionSection
+          version={version}
+          actions={
+            (lifecycleActions || versionActions.length > 0) && (
+              <>
+                {lifecycleActions}
+                {versionActions.map(actionButton)}
+              </>
+            )
+          }
+        >
+          {versionActions.map(actionBlockers)}
+        </PluginVersionSection>
+      )}
       {statusContent}
       {children}
     </PluginDetailLayout>

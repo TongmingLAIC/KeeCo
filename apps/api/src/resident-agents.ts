@@ -13,8 +13,8 @@ import {
   type AgentLifecycleService,
   type AgentSpec,
   type NativeAgentBuildService
-} from '@keeco/plugins/agents';
-import { SessionError, type SessionStore } from '@keeco/plugins/sessions';
+} from '@keeco/agent-platform';
+import { SessionError, type SessionStore } from '@keeco/session';
 import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
 import type {
   ResidentAgent,

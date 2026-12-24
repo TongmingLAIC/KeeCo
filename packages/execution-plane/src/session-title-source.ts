@@ -1,9 +1,9 @@
-import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/sessions';
+import { derivationSourceAllowed, readingPositionOf } from '@keeco/session/portable';
 import type { SqliteStatement } from '@keeco/storage';
 import type { SessionTitleSourceFact } from './session-title-generation.js';
 
 export type SessionSourceAccessStore = Pick<
-  import('@keeco/plugins/sessions').SessionStore,
+  import('@keeco/session/portable').SessionStore,
   'getSession' | 'listMemberships'
 >;
 

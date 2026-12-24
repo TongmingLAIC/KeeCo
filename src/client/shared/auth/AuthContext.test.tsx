@@ -596,8 +596,13 @@ describe('AuthProvider', () => {
       };
       const bootstrap = vi.spyOn(authApi, 'localHost').mockResolvedValue(view);
       const legacyBootstrap = vi.spyOn(authApi, 'localDefault');
+      const preset = {
+        defaultEnterpriseOrigin: 'https://enterprise.example.test',
+        defaultEnterpriseName: '示例企业'
+      };
       vi.spyOn(authApi, 'meCenter').mockResolvedValue({
         ...view,
+        ...preset,
         scope: { tenantId: 'local-scope', userId: 'internal-user' },
         productSurface: 'application',
         unavailableFeatures: []
@@ -620,6 +625,7 @@ describe('AuthProvider', () => {
       );
       const user = JSON.parse(screen.getByLabelText('主体').textContent!);
       expect(user).toMatchObject({
+        ...preset,
         kind: 'local-owner',
         ownerId: view.ownerId,
         id: 'internal-user',

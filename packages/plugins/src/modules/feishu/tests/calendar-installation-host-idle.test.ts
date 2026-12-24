@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FeishuCalendarInstallationHost,
   feishuAppDescription,
-  feishuInstalledDescriptions,
+  feishuInstalledDescriptions
+} from '@keeco/plugins/composition/bindings/calendar.installation';
+import {
   openComposition,
   pluginResourceRegistration,
   sqliteOwnerRegistration
@@ -623,6 +625,7 @@ it('wakes idle discovery after management commits, retries, and controls durable
     vi.useFakeTimers();
     // Keep the worker idle between writes. The operations themselves use the real SQLite ledger.
     const list = vi.spyOn(installations, 'list').mockResolvedValue([]);
+    if (!attachFeishuHost) throw new Error('Missing Feishu installation provider');
     const host = attachFeishuHost({
       owner,
       target,

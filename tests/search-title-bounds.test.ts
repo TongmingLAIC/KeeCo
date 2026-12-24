@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundedSearchTitle } from '../packages/plugins/src/modules/websearch/service/src/search-title.js';
+import { boundedSearchTitle } from '../packages/websearch/src/search-title.js';
 
 describe('boundedSearchTitle', () => {
   it('keeps a short title', () => {

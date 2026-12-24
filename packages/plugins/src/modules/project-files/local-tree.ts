@@ -3,8 +3,8 @@ import { lstat, mkdir, open, readdir, rename, rm, rmdir } from 'node:fs/promises
 import { dirname, sep } from 'node:path';
 import type { ProjectFileMoveResult, ProjectFileNodeObservation } from '@keeco/contracts';
 import { ProjectEffectUnconfirmedError } from '@keeco/session/portable';
-import { validateProjectTreeTransfer, type ProjectTreeTransfer } from '../sessions/index.js';
-import { ProjectError } from '../sessions/index.js';
+import { validateProjectTreeTransfer, type ProjectTreeTransfer } from '@keeco/session';
+import { ProjectError } from '@keeco/session';
 
 export interface LocalTreeAccess {
   path: string;
@@ -177,7 +177,14 @@ export class LocalCodeTree {
       this.applied = true;
       await this.port.removed([node]);
     }
-    return { path: input.path, kind: captured.observation.kind };
+    const files = captured.nodes.filter((node) => node.kind === 'file').map((node) => node.path);
+    return {
+      path: input.path,
+      kind: captured.observation.kind,
+      // The finish check reads which source a removed directory held. Too long a list is left
+      // out, and the removal then counts as unattributed.
+      ...(captured.observation.kind === 'directory' && files.length <= 64 ? { files } : {})
+    };
   }
   async exportTree(input: {
     path: string;

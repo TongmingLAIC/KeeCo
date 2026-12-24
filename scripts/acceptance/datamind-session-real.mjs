@@ -14,6 +14,7 @@ import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 
 const evidence = resolve(process.argv[2] ?? '.local/datamind-session-real');
 const documentScenario = process.argv.includes('--documents');
@@ -196,7 +197,7 @@ try {
   if (lifecycleScenario) filenames.push('relationships.md');
   let workbook;
   if (structuredScenario) {
-    const { zipFromParts } = await import('@keeco/office-kernel');
+    const { zipFromParts } = await pluginTool('office.kernel');
     const bytes = (s) => new TextEncoder().encode(s);
     const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
       rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

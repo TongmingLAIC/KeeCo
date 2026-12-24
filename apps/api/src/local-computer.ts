@@ -5,15 +5,10 @@ import { isTerminalRun } from '@keeco/agent-runtime';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { ClientPortError } from '@keeco/interaction-view';
 import {
-  CuaProvider,
-  NativeComputerClient,
-  verifyDriverInstallation
-} from '@keeco/computer-use-cua';
-import {
-  createComputerUseCordisPlugin,
-  defineComputerProviderPlugin,
-  ProviderRegistry
-} from '@keeco/plugins/computer-use';
+  computerIntegration,
+  type NativeComputerClient
+} from '@keeco/plugins/composition/libraries/computer-integration';
+import { ProviderRegistry } from '@keeco/computer-use';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { Composition } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
@@ -59,7 +54,9 @@ export async function mountLocalComputer(
   }
 ) {
   const { binary, ownerId, gate, permissions, store, directory, runs, attachments } = input;
-  const verified = await verifyDriverInstallation({
+  const integration = computerIntegration;
+  if (!integration) return null;
+  const verified = await integration.verify({
     binaryPath: binary.binaryPath,
     expectedSha256: binary.sha256
   });
@@ -192,9 +189,9 @@ export async function mountLocalComputer(
           lease.holder.runId === envelope.runId)
     );
   };
-  let client = new NativeComputerClient(binary, os, authorizeDriver);
+  let client = integration.nativeClient(binary, os, authorizeDriver);
   const currentClient = () => pending.getStore()?.client ?? client;
-  const provider = new CuaProvider({
+  const provider = integration.driver({
     get client() {
       return currentClient();
     },
@@ -205,7 +202,7 @@ export async function mountLocalComputer(
       runAction: (envelope, signal, dispatch) => inputs.run({ envelope, signal }, dispatch)
     }
   });
-  const plugin = defineComputerProviderPlugin(
+  const plugin = integration.createProvider(
     {
       store,
       provider,
@@ -376,6 +373,7 @@ export async function mountLocalComputer(
   const tools = computerNativeToolSpecs().map((spec): BuiltinToolContribution => ({
     id: spec.id,
     sideEffect: spec.sideEffect,
+    parallelRead: false,
     schema: z.fromJSONSchema(spec.schema) as z.ZodObject,
     description:
       provider.windows && spec.id === 'computer.open'
@@ -411,10 +409,7 @@ export async function mountLocalComputer(
       return result;
     }
   }));
-  const fiber = await input.composition.mount({
-    name: '@keeco/plugins/computer-use',
-    plugin: createComputerUseCordisPlugin(plugin, tools)
-  });
+  const fiber = await input.composition.mount(plugin.registration(tools));
   fiber.ctx.effect(() =>
     gate.onStop(async () => {
       stopping = true;
@@ -423,7 +418,7 @@ export async function mountLocalComputer(
       } finally {
         // No native handles or staged captures may cross an activation boundary.
         await provider.dispose();
-        client = new NativeComputerClient(binary, os, authorizeDriver);
+        client = integration.nativeClient(binary, os, authorizeDriver);
         stopping = false;
       }
     })
@@ -464,7 +459,7 @@ export async function mountLocalComputer(
       return () => revocations.delete(notify);
     },
     binary,
-    tools: fiber.ctx.computerUse.contributions,
+    tools: plugin.contributions(fiber),
     releaseRun: async (runId: string) => {
       if (runUses.has(runId)) {
         const run = await runs.getRun(runId);

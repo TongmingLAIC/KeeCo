@@ -53,29 +53,8 @@ function matchingBlocks(keyword: string, matchedBlock = false) {
   };
 }
 
-export interface MemoryDocumentBlocks<Draft extends { remove?: boolean }> {
-  render(
-    text: string,
-    keyword: string,
-    active: boolean,
-    edit: (draft: Draft) => void
-  ): {
-    body: string;
-    matched: boolean;
-    content: ReactNode;
-  };
-  patch(text: string, draft: Draft): string | undefined;
-  rebase(draft: Draft, text: string, latest: string): Draft | undefined;
-  title(draft: Draft): string;
-  fields(
-    value: Draft,
-    disabled: boolean,
-    invalid: boolean,
-    change: (draft: Draft) => void
-  ): ReactNode;
-  conflict(rebased: boolean): string;
-}
-
+import type { MemoryDocumentBlocks } from '@keeco/shared/pluginUI/memoryDocument';
+export type { MemoryDocumentBlocks };
 /** Shared editor for the existing five Markdown memory scopes. */
 export function MemoryDocument<Draft extends { remove?: boolean }>({
   blocks,

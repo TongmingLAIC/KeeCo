@@ -20,7 +20,8 @@ COPY package.json package-lock.json .npmrc ./
 COPY tsconfig.json tsconfig.base.json ./
 COPY vendor vendor
 COPY --from=manifests /manifests/ ./
-COPY scripts/prepare-terminal-runtime.mjs scripts/prepare-terminal-runtime.mjs
+COPY scripts/prepare-terminal-runtime.mjs scripts/plugin-capabilities.mjs scripts/
+COPY scripts/lib/ast-imports.mjs scripts/lib/plugin-dependencies.mjs scripts/lib/
 # Native add-ons compile against the headers shipped in this pinned Node image.
 ENV npm_package_config_node_gyp_nodedir=/usr/local
 RUN npm ci
@@ -34,12 +35,13 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/system-plugin-registry.mjs scripts/
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/plugin-build.mjs scripts/system-plugin-registry.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
 COPY scripts/console-plugins.mjs scripts/console-menu.mjs scripts/build-console-client.mjs scripts/
+COPY scripts/lib/plugin-tools.mjs scripts/lib/
 RUN node scripts/console-plugins.mjs builtin
 RUN for name in platform-console tenant-console console-ui; do \
       for base in packages/plugins/src/modules packages/plugins/dist/modules packages/plugins/dist/releases dist/plugins; do \

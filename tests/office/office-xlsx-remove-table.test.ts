@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 const engine = new XlsxFormatEngine();
 test('converts one table to ordinary cells while preserving values, direct styles, other tables and charts', () => {
   const source = engine.apply(engine.create('Tables', 'briefing').document, [

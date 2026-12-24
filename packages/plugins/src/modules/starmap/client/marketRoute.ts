@@ -1,7 +1,7 @@
 import { useMarketDetailBack } from '@keeco/components/advanced/market/MarketDetailBack';
 import { storedBuiltinPackageName } from '@keeco/contracts';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { ConnectionSection } from '@keeco/plugins/connections/client/catalogDetail';
+import type { ConnectionSection } from '@keeco/shared/pluginUI/workspaceConnections';
 import { marketPluginsPath, marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import { starmapPackage } from '../identity';
 

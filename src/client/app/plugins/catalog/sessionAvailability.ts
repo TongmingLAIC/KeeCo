@@ -1,5 +1,19 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api/types';
+import { isCommandSelection } from './catalogCommands';
 import type { PluginDisplayDocument } from './display';
+
+export function isSessionPluginVisible(item: ExecutionPluginCatalogItemView) {
+  return (
+    item.selectable &&
+    !!item.selection &&
+    (item.at === true || item.defaultForSession === true || isCommandSelection(item.selection))
+  );
+}
+
+export function isSessionPluginChoice(item: ExecutionPluginCatalogItemView) {
+  return !item.defaultForSession && isSessionPluginVisible(item);
+}
 
 /** Admission is computed by the same server catalog as the session chooser. */
 export function pluginAvailability(document: PluginDisplayDocument): {

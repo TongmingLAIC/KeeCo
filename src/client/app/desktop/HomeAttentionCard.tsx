@@ -11,7 +11,8 @@ import {
   decideRunApproval,
   respondConnectionRequest
 } from '../session/sessionApi';
-import { SessionConnectionRequiredCard } from '@keeco/plugins/connections/client/SessionConnectionRequiredCard';
+import { SessionConnectionRequiredCard } from '@keeco/shared/pluginUI/workspaceConnections';
+import { ConnectionPluginSetup } from '../session/SessionPluginSetup';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import InteractionDock from '../genui/InteractionDock';
 import type { HomeTodo } from './homeDashboardData';
@@ -85,7 +86,7 @@ export function HomeAttentionCard({
     <p key={fact.label} className="home-approval-destination">
       {interfaceCopy(fact.label)}{' '}
       {'text' in fact ? (
-        interfaceCopy(fact.text)
+        fact.text
       ) : (
         <>
           {new Date(fact.from).toLocaleString(interfaceLocale())} —{' '}
@@ -248,43 +249,50 @@ function HomeConnectionAttention({
   }, [request.id, request.requestDigest]);
   return (
     <article className="home-attention-card home-attention-approval" aria-label={todo.title}>
-      <SessionConnectionRequiredCard
-        request={request}
-        selectedConnectionId={selected}
-        selectedConnected={connected}
-        busy={busy}
-        error={error}
-        onSelect={(id, fresh) => {
-          setSelected(id);
-          setConnected(fresh === true);
-        }}
-        onRespond={async (response) => {
-          if (pending.current) return;
-          pending.current = true;
-          setBusy(true);
-          setError('');
-          try {
-            const result = await respondConnectionRequest(request.runId, request.id, {
-              requestDigest: request.requestDigest,
-              expectedRevision: request.revision,
-              response
-            });
-            if (!result.ok) throw new Error(result.reason);
-            if (
-              result.interaction.id !== request.id ||
-              result.interaction.runId !== request.runId ||
-              result.interaction.requestDigest !== request.requestDigest
-            )
-              throw new Error(interfaceCopy('连接答复无效，请刷新后重试'));
-            await onChanged();
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试'));
-          } finally {
-            pending.current = false;
-            setBusy(false);
-          }
-        }}
-      />
+      <ConnectionPluginSetup request={request}>
+        {(pluginStep) => (
+          <SessionConnectionRequiredCard
+            pluginStep={pluginStep}
+            request={request}
+            selectedConnectionId={selected}
+            selectedConnected={connected}
+            busy={busy}
+            error={error}
+            onSelect={(id, fresh) => {
+              setSelected(id);
+              setConnected(fresh === true);
+            }}
+            onRespond={async (response) => {
+              if (pending.current) return;
+              pending.current = true;
+              setBusy(true);
+              setError('');
+              try {
+                const result = await respondConnectionRequest(request.runId, request.id, {
+                  requestDigest: request.requestDigest,
+                  expectedRevision: request.revision,
+                  response
+                });
+                if (!result.ok) throw new Error(result.reason);
+                if (
+                  result.interaction.id !== request.id ||
+                  result.interaction.runId !== request.runId ||
+                  result.interaction.requestDigest !== request.requestDigest
+                )
+                  throw new Error(interfaceCopy('连接答复无效，请刷新后重试'));
+                await onChanged();
+              } catch (cause) {
+                setError(
+                  cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试')
+                );
+              } finally {
+                pending.current = false;
+                setBusy(false);
+              }
+            }}
+          />
+        )}
+      </ConnectionPluginSetup>
       <Link className="home-pending-source" to={source}>
         {interfaceCopy('来源')}：{todo.sessionTitle || interfaceCopy('未命名会话')}{' '}
         <ArrowUpRight size={13} aria-hidden />

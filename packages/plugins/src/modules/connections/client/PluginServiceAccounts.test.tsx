@@ -1,5 +1,6 @@
 import { tencentMeetingAccountPresentation } from '../../tencent-meeting/client/accounts';
 import { giteeAccountPresentation } from '../../gitee/client/accounts';
+import { githubAccountPresentation } from '../../github/client/accounts';
 import { ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -57,7 +58,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function setup(readOnly = false, compact = false, header?: HTMLElement | null) {
+function setup(readOnly = false, compact = false, overview = false) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -65,11 +66,7 @@ function setup(readOnly = false, compact = false, header?: HTMLElement | null) {
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
           <PluginConnectionOverview.Provider
-            value={
-              header === undefined
-                ? null
-                : { header, scope: 'Gitee 账号', permission: '写入需逐项确认。' }
-            }
+            value={overview ? { scope: 'Gitee 账号', permission: '写入需逐项确认。' } : null}
           >
             <PluginServiceAccounts
               provider="gitee"
@@ -84,16 +81,24 @@ function setup(readOnly = false, compact = false, header?: HTMLElement | null) {
   );
 }
 
-it('keeps the connection action in the account card when there is no header slot', async () => {
+async function accountAction(name: string, status: string) {
+  setup(false, true, true);
+  const section = within(await screen.findByRole('region', { name: '已连接的账号' }));
+  const button = await section.findByRole('button', { name });
+  expect(screen.getByRole('button', { name })).toBe(button);
+  expect(section.getByRole('heading', { name: '连接与授权' })).toBeTruthy();
+  expect(section.getByText(status)).toBeTruthy();
+  return button;
+}
+
+it('keeps the only connect action and disconnected state in the account section', async () => {
   rows = [];
-  setup(false, true, null);
-  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  fireEvent.click(await accountAction('连接账号', '未连接'));
   expect(await screen.findByRole('dialog')).toBeTruthy();
   expect(request.mock.calls.every(([, body]) => !body?.action)).toBe(true);
 });
 
 it('uses one management action when multiple accounts share the permissions dialog', async () => {
-  const header = document.createElement('header');
   rows = [
     connection,
     {
@@ -103,10 +108,10 @@ it('uses one management action when multiple accounts share the permissions dial
       accountLabel: 'Gitee · second'
     }
   ];
-  setup(false, true, header);
-  await screen.findByText('2 个账号');
-  expect(screen.queryByRole('button', { name: /管理连接|管理权限/ })).toBeNull();
-  fireEvent.click(within(header).getByRole('button', { name: '管理连接' }));
+  const manage = await accountAction('管理连接', '已连接');
+  expect(screen.getByText('2 个账号')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /管理权限/ })).toBeNull();
+  fireEvent.click(manage);
   const panel = within(await screen.findByRole('dialog'));
   expect(panel.getByText('second')).toBeTruthy();
   expect(panel.getByText('owner')).toBeTruthy();
@@ -114,14 +119,11 @@ it('uses one management action when multiple accounts share the permissions dial
 });
 
 it('keeps an expired account out of the connected state and preserves its review and permission actions', async () => {
-  const header = document.createElement('header');
-  setup(false, true, header);
-  await screen.findByText('Gitee 账号');
+  const manage = await accountAction('管理连接', '授权已过期');
+  expect(screen.getByText('Gitee 账号')).toBeTruthy();
   expect(screen.getByText('owner')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '管理连接' })).toBeNull();
-  expect(within(header).getByText('授权已过期')).toBeTruthy();
   expect(screen.queryByText('已连接')).toBeNull();
-  fireEvent.click(within(header).getByRole('button', { name: '管理连接' }));
+  fireEvent.click(manage);
   const review = within(await screen.findByRole('dialog'));
   expect(review.getByText('owner')).toBeTruthy();
   expect(review.getByRole('button', { name: '重新授权' })).toBeTruthy();
@@ -166,53 +168,65 @@ it('persists an active owner’s operation choice and reloads the account grant'
     { operations: ['repositories'], allowed: true }
   );
 });
-it('reauthorizes an indexed grant with its original supported method and disables unknown methods', async () => {
-  const indexed = {
-    connectionId: connection.connectionId,
-    providerId: 'gitee',
-    appId: 'original-app',
-    displayLabel: 'Known grant',
-    externalAccountId: null,
-    authMethod: 'oauth-pkce',
-    status: 'reauth_required',
-    credentialRevision: 1,
-    grantedScopes: ['read'],
-    enabledOperations: [],
-    expiresAt: null
-  };
-  rows = [
-    indexed,
-    {
-      ...indexed,
-      connectionId: 'other-grant',
-      displayLabel: 'Unknown grant',
-      authMethod: 'future-method'
-    }
-  ];
-  const other = request.getMockImplementation()!;
-  request.mockImplementation(async (path: string) => {
-    if (path === '/api/v1/connections/providers')
-      return { providers: [{ providerId: 'gitee', title: 'Gitee', manifest: {}, connectors: [] }] };
-    return other(path);
-  });
-  setup();
-  const buttonFor = (name: string) =>
-    within(screen.getByText(name).closest('li')!).getByRole('button', { name: '重新授权' });
-  await screen.findByText('Known grant');
-  await waitFor(() => expect(buttonFor('Known grant').hasAttribute('disabled')).toBe(false));
-  expect(buttonFor('Unknown grant').hasAttribute('disabled')).toBe(true);
-  fireEvent.click(buttonFor('Known grant'));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith(
-      '/api/v1/connections/attempts',
-      expect.objectContaining({
-        authMethod: 'oauth-pkce',
-        appId: indexed.appId,
-        connectionId: indexed.connectionId
-      })
-    )
-  );
-});
+it.each(['oauth-pkce', 'secret-input'])(
+  'renews a %s grant through the same Gitee app and disables unknown methods',
+  async (authMethod) => {
+    const indexed = {
+      connectionId: connection.connectionId,
+      providerId: 'gitee',
+      appId: 'original-app',
+      displayLabel: 'Known grant',
+      externalAccountId: null,
+      authMethod,
+      status: 'reauth_required',
+      credentialRevision: 1,
+      grantedScopes: ['read'],
+      enabledOperations: [],
+      expiresAt: null
+    };
+    rows = [
+      indexed,
+      {
+        ...indexed,
+        connectionId: 'other-grant',
+        displayLabel: 'Unknown grant',
+        authMethod: 'future-method'
+      }
+    ];
+    const other = request.getMockImplementation()!;
+    request.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/connections/providers')
+        return {
+          providers: [
+            {
+              providerId: 'gitee',
+              title: 'Gitee',
+              manifest: { authMethods: ['oauth-pkce'] },
+              connectors: []
+            }
+          ]
+        };
+      return other(path);
+    });
+    setup();
+    const buttonFor = (name: string) =>
+      within(screen.getByText(name).closest('li')!).getByRole('button', { name: '重新授权' });
+    await screen.findByText('Known grant');
+    await waitFor(() => expect(buttonFor('Known grant').hasAttribute('disabled')).toBe(false));
+    expect(buttonFor('Unknown grant').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(buttonFor('Known grant'));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        '/api/v1/connections/attempts',
+        expect.objectContaining({
+          authMethod: 'oauth-pkce',
+          appId: indexed.appId,
+          connectionId: indexed.connectionId
+        })
+      )
+    );
+  }
+);
 it('isolates providers and leaves shared accounts read-only', async () => {
   rows = [
     {
@@ -419,6 +433,61 @@ it('keeps a connected account manageable when service discovery fails and restor
   unavailable = false;
   fireEvent.click(section.getByRole('button', { name: '重试' }));
   expect(await section.findByRole('button', { name: '连接另一个账号' })).toBeTruthy();
+});
+
+it('opens GitHub web authorization once from the compact account button', async ({
+  onTestFinished
+}) => {
+  const replace = vi.fn();
+  const popup = { closed: false, close: vi.fn(), location: { replace } };
+  const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+  onTestFinished(() => open.mockRestore());
+  const path = '/api/v1/connectors/github/authorization';
+  const authorizationEndpoint = 'https://github.com/login/oauth/authorize';
+  const grant = { authorizeUrl: authorizationEndpoint + '?state=fixture', attemptId: 'fixture' };
+  let started = false;
+  request.mockImplementation(async (url, body) => {
+    if (url === '/api/v1/connections') return { connections: [] };
+    if (url === '/api/v1/connectors')
+      return { connectors: [{ connectorId: 'github', kind: 'service', operations: [] }] };
+    if (url !== path) throw Error('unexpected request');
+    if (body?.action === 'start') {
+      started = true;
+      return grant;
+    }
+    return {
+      available: true,
+      title: 'GitHub',
+      authorizationEndpoint,
+      phase: started ? 'pending' : 'idle',
+      ...(started && grant)
+    };
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <PluginServiceAccounts provider="github" presentation={githubAccountPresentation} compact />
+      </MemoryRouter>
+    </QueryClientProvider>,
+    { reactStrictMode: true }
+  );
+  const connect = await screen.findByRole('button', { name: '连接账号' });
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(connect);
+  expect(open).toHaveBeenCalledExactlyOnceWith('about:blank', '_blank');
+  expect(replace).not.toHaveBeenCalled();
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByText('等待 GitHub 授权');
+  expect(dialog.queryByRole('button', { name: /检查/ })).toBeNull();
+  expect(dialog.getByRole('link', { name: '重新打开' }).getAttribute('href')).toBe(
+    grant.authorizeUrl
+  );
+  expect(request.mock.calls.filter(([, body]) => body?.action)).toEqual([
+    [path, { action: 'start' }]
+  ]);
+  expect(replace).toHaveBeenCalledExactlyOnceWith(grant.authorizeUrl);
+  expect(open).toHaveBeenCalledOnce();
+  expect(popup.close).not.toHaveBeenCalled();
 });
 
 it('shows catalog consent before starting Gitee authorization and cancels without sending credentials', async () => {

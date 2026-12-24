@@ -23,7 +23,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Plug, Settings2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { catalogConnectionManagementHref } from '../plugins/catalog/managementContributions';
+import {
+  catalogConnectionManagementHref,
+  catalogEmbeddedPackage
+} from '../plugins/catalog/managementContributions';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import './McpRegistry.css';
@@ -55,8 +58,10 @@ export function useMcpRegistry(enabled: boolean) {
 }
 
 function pluginServiceHref(entry: ManagedService) {
-  if (entry.kind === 'embedded')
-    return entry.serviceKey === 'keeco.memory' ? pluginMemberHref('linkeemem', 'sharing') : null;
+  if (entry.kind === 'embedded') {
+    const packageKey = catalogEmbeddedPackage(entry.serviceKey);
+    return packageKey ? pluginMemberHref(packageKey, 'sharing') : null;
+  }
   if (entry.kind === 'connection') {
     const href = catalogConnectionManagementHref(
       entry.packageKey,
@@ -120,13 +125,15 @@ export function McpRegistry({
     <LoadFailure title={copy('无法刷新注册中心。')} onRetry={registry.refetch} />
   );
   if (view === 'discover') {
+    const showClients = !group || group === 'frameworks';
     return (
       <>
         {refreshError}
         {registry.data.local && (
-          <div hidden={!!group && group !== 'frameworks'}>
+          <div hidden={!showClients}>
             <McpFrameworkDiscovery
               key={ownerKey}
+              active={showClients}
               ownerKey={ownerKey}
               search={search}
               pluginClientNames={registry.data.local.pluginClientNames}
@@ -181,11 +188,8 @@ export function McpRegistry({
   );
   const catalogEntries = registry.data.entries.filter((entry) =>
     entry.kind === 'discovered'
-      ? !entry.managedByMemory
-      : entry.kind === 'connection' &&
-        entry.standaloneMcp &&
-        !entry.coreMemoryClient &&
-        !importedIds.has(entry.installationId)
+      ? !entry.managedBy
+      : entry.kind === 'connection' && entry.standaloneMcp && !importedIds.has(entry.installationId)
   );
   const entries = catalogEntries.filter(
     (entry) =>
@@ -212,7 +216,7 @@ export function McpRegistry({
           const connection = source.installationId
             ? externalConnections.get(source.installationId)
             : undefined;
-          if (connection && (!connection.standaloneMcp || connection.coreMemoryClient)) return [];
+          if (connection && !connection.standaloneMcp) return [];
           if (connectedOnly && (!source.enabled || !connection?.connected)) return [];
           return [source.name, mcpFrameworkNames[source.framework], source.transport, source.origin]
             .join(' ')
@@ -229,12 +233,12 @@ export function McpRegistry({
         (entry.kind !== 'embedded' || !!registry.data.local) &&
         serviceIdentifier(entry) === managedKey
     ) ??
-    (managedKey === 'keeco.memory'
-      ? registry.data.entries.find(
-          (entry): entry is Extract<ManagedService, { kind: 'connection' }> =>
-            entry.kind === 'connection' && !!entry.coreMemoryClient
-        )
-      : undefined);
+    registry.data.entries.find(
+      (entry): entry is Extract<ManagedService, { kind: 'connection' }> =>
+        entry.kind === 'connection' &&
+        entry.management?.primary === true &&
+        entry.management.serviceKey === managedKey
+    );
   const redirect = managed && pluginServiceHref(managed);
   if (redirect) return <Navigate replace to={redirect} state={location.state} />;
   const manageAction = (entry: Extract<ManagedService, { kind: 'connection' }>) => {

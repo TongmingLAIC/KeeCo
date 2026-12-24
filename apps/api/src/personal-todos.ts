@@ -6,17 +6,19 @@ import {
   internalTodoCreateSchema
 } from '@keeco/contracts';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
-import {
-  PersonalTodos,
-  personalTodoInvalid,
-  personalTodoRefusal,
-  personalTodoRoutes,
-  type PersonalTodoRouteContext,
-  type PersonalTodoRoutePort
-} from '@keeco/plugins/todos';
+import type {
+  PersonalTasks as PersonalTodos,
+  PersonalTodoRouteContext,
+  PersonalTodoRoutePort,
+  SharedTasks
+} from '@keeco/plugins/composition/libraries/tasks';
+import taskProviders, {
+  type TaskProvider
+} from '@keeco/plugins/composition/bindings/personal.tasks';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { z } from 'zod';
 import { mountHostRoutes, type HostRouteMount } from './host-routes.js';
-export { PersonalTodos } from '@keeco/plugins/todos';
+export const taskProvider = () => optionalProvider<TaskProvider>(taskProviders, 'personal.tasks');
 
 type TodoOperation = z.infer<typeof accountTodoCommandSchema>['action'];
 
@@ -59,8 +61,6 @@ interface TodoRouteContext extends PersonalTodoRouteContext {
   ): Promise<T>;
 }
 
-const invalid = personalTodoInvalid;
-
 const todoAccess = Symbol('personalTodoAccess');
 
 /** Internal adapters enter the very same human policy and invocation as the HTTP routes. */
@@ -88,17 +88,11 @@ export async function personalTodoAccess(request: FastifyRequest, subjectId: str
   };
 }
 
-function failure(error: unknown): RouteError {
-  const refusal = personalTodoRefusal(error);
-  if (!refusal) throw error;
-  return refusal;
-}
-
 export function registerPersonalTodoRoutes(
   app: FastifyInstance,
   options: {
     service: PersonalTodos;
-    shared?: import('@keeco/plugins/todos').InternalTodos;
+    shared?: SharedTasks;
     reminders?: boolean;
     withMeetingAction?: import('./session-meetings.js').SessionMeetings['withAction'];
     withPolicy?: <T>(
@@ -108,10 +102,18 @@ export function registerPersonalTodoRoutes(
     ) => Promise<T>;
     invocation?: (
       request: FastifyRequest
-    ) => import('@keeco/plugins/todos').ApplicationInvocation | null;
+    ) => import('@keeco/contracts').ApplicationInvocation | null;
     subjectId: (request: FastifyRequest) => string | undefined;
   }
 ) {
+  const tasks = taskProvider();
+  if (!tasks) return;
+  const { routes: personalTodoRoutes, invalid, refusal } = tasks;
+  function failure(error: unknown): RouteError {
+    const response = refusal(error);
+    if (!response) throw error;
+    return response;
+  }
   const service = (request: FastifyRequest) =>
     options.shared ??
     (options.invocation

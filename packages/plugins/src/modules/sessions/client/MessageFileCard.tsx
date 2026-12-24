@@ -23,7 +23,7 @@ import {
   attachmentTypeBadge,
   formatAttachmentSize
 } from '@keeco/components/advanced/composerAttachments';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useOpenSessionDocument } from '@keeco/shared/pluginUI/sessionDocuments';
 import './MessageFileCard.css';
 
 /** Reader position pinned to the content+parse version it was opened with. */
@@ -121,7 +121,7 @@ export function MessageFileCard({
   const [versionStale, setVersionStale] = useState<'content' | 'parse' | null>(null);
   const reading = useRef(false);
   const readerEpoch = useRef(0);
-  const { openOfficePreview } = useOfficePreview();
+  const openDocument = useOpenSessionDocument();
   const pending = useRef(false);
   useEffect(() => {
     let active = true;
@@ -236,7 +236,7 @@ export function MessageFileCard({
     }
   };
   const open = () => {
-    if (previewable) openOfficePreview({ attachmentId, name });
+    if (previewable) openDocument({ attachmentId, name });
     else void download();
   };
   // ---- Full-text reader (G5 recovery: same content digest + same parse

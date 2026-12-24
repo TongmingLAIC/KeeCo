@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildSymlinkFixture,
@@ -60,6 +60,8 @@ function makeContextFixture(): string {
   write('scripts/build-plugin-bundles.mjs');
   write('scripts/check-plugin-platforms.mjs');
   write('scripts/reconcile-plugin-releases.mjs');
+  write('scripts/plugin-capabilities.mjs');
+  write('scripts/lib/ast-imports.mjs');
   // Markers that must never enter the context:
   write('.env'); // root env
   write('config/custom.yaml'); // custom-named operator configuration
@@ -77,6 +79,7 @@ function makeContextFixture(): string {
   write('apps/desktop/release/product.dmg');
   write('public/ui/index.html');
   write('scripts/maintenance/operator.mjs');
+  write('scripts/lib/unlisted.mjs');
   write('deploy/unlisted/override.yaml');
   write('deploy/compose.yaml'); // orchestration, not an image input
   write('deploy/edge/Caddyfile');
@@ -106,6 +109,8 @@ describe('build context whitelist (.dockerignore)', () => {
           'scripts/build-model-services.mjs',
           'scripts/build-plugin-bundles.mjs',
           'scripts/check-plugin-platforms.mjs',
+          'scripts/lib/ast-imports.mjs',
+          'scripts/plugin-capabilities.mjs',
           'scripts/reconcile-plugin-releases.mjs',
           'src/client/package.json',
           'src/client/src/main.ts',
@@ -189,6 +194,23 @@ describe('build context whitelist (.dockerignore)', () => {
       );
       expect(copyIndex, source).toBeGreaterThanOrEqual(0);
       expect(copyIndex, source).toBeLessThan(buildIndex);
+    }
+  });
+
+  it('ships every script that a script in the build stage imports', () => {
+    const patterns = dockerignore()
+      .split('\n')
+      .filter((line) => line && !line.startsWith('#'));
+    const build = parseDockerfile(dockerfile()).find((stage) => stage.name === 'build');
+    const copied = build!.copies.flatMap(({ sources }) => sources);
+    for (const file of copied.filter((source) => source.startsWith('scripts/'))) {
+      const text = readFileSync(join(repoRoot, file), 'utf8');
+      for (const [, specifier] of text.matchAll(/^(?:import|export|\}) .*from '(\.[^']+)'/gm)) {
+        const target = posix.join(posix.dirname(file), specifier!);
+        if (!target.startsWith('scripts/')) continue;
+        expect(copied, file).toContain(target);
+        expect(isContextDenied(patterns, target), target).toBe(false);
+      }
     }
   });
 

@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react';
 import { parsePath, useLocation, useNavigate } from 'react-router-dom';
 import { MobileWordmark } from '@keeco/components/mobile/MobileWordmark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
+import { useOptionalAgentCatalog } from '../plugins/agentCatalog';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import sparkles from '@keeco/shared/assets/mobile/settings/sparkles.svg';
@@ -15,13 +16,14 @@ import skill from '@keeco/shared/assets/mobile/settings/skill.svg';
 import mcp from '@keeco/shared/assets/mobile/settings/mcp.svg';
 import shield from '@keeco/shared/assets/mobile/settings/shield.svg';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
-import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
+import { homeDeviceParams, isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { usePluginCatalog } from '../pages/usePluginCatalog';
 import { pluginInventory } from '../pages/capabilityInventory';
 import { pluginAuthorizationRows } from '../pages/pluginAuthorizationRows';
 import { pluginInstallActive } from '../pages/pluginEnablement';
 import { pluginMembers } from '../pages/pluginLibraryPresentation';
+import { useMobileAppUpdate } from './MobileAppUpdate';
 
 const artwork: Record<string, string> = {
   models: model,
@@ -48,19 +50,26 @@ export function useMobileSettingDetails(enabled: boolean) {
   const language = useInterfaceLanguage();
   const native = hostCapability('mobileRuntime');
   const agentDirectory = native && enabled && !user?.unavailableFeatures?.includes('agentCatalog');
-  const agents = useAgentCatalog(undefined, { enabled: agentDirectory, retry: false });
+  const agents = useOptionalAgentCatalog(undefined, { enabled: agentDirectory, retry: false });
   const defaults = useUserDefaultModel({ enabled });
   const catalog = usePluginCatalog(null, false, enabled);
-  const details: Record<string, string | undefined> = {
+  const update = useMobileAppUpdate();
+  const details: Record<string, ReactNode> = {
     general: interfaceCopy('外观与语言'),
-    about: import.meta.env.VITE_APP_VERSION?.trim()
+    about: update?.noticeVersion ? (
+      <span className="mobile-update-available">
+        {interfaceCopy('新版本 {{v0}}', { v0: update.noticeVersion })}
+      </span>
+    ) : (
+      (update?.state?.currentVersion ?? import.meta.env.VITE_APP_VERSION?.trim())
+    )
   };
   if (!enabled) return details;
   if (defaults.isSuccess)
     details.models = defaults.data.available
       ? (defaults.data.displayName ?? interfaceCopy('默认模型'))
       : interfaceCopy(defaults.data.defaultModelId === 'auto' ? '未配置' : '默认模型暂不可用');
-  if (agentDirectory && agents.isSuccess && defaults.isSuccess)
+  if (agentDirectory && agents?.isSuccess && defaults.isSuccess)
     details['capability-agents'] = interfaceCopy('{{count}} 个可用助手', {
       count: defaults.data.available
         ? agents.data.filter((agent) => agent.executionAvailable).length

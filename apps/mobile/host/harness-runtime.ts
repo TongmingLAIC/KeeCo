@@ -1,11 +1,7 @@
 import type { ContextPolicyService } from '@keeco/harness';
-import { configureMobileMemoryRuntime } from './harness-memory.js';
+import { installRuntimeServices } from './harness-services.js';
 import { mobileDeviceDiscovery } from './mobile-device-discovery.js';
-import type {
-  ResourceMemoryProvider,
-  MemoryCommands,
-  MemoryWritePolicySource
-} from '@keeco/plugins/memory/portable';
+import type { MobileRuntimeService } from '@keeco/plugins/composition/bindings/mobile.runtime';
 import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
 import type { SessionModelMessages } from '@keeco/execution-plane/portable';
 import { newEntityId } from '@keeco/ids';
@@ -16,7 +12,7 @@ import { agentContextPlugin, type AgentContextService } from '@keeco/agent-conte
 import { z } from 'zod';
 import type { ModelClient, ExecutionInstructionProvider } from '@keeco/agent-runtime/portable';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
-import { permissionControl } from '@keeco/plugins/permission-control';
+import { mobileToolPolicy } from './trusted-runtime.js';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence,
@@ -80,7 +76,7 @@ export async function openMobileHarness(input: {
   permissions: CapabilityPermissions;
   capabilityCatalog: SystemCapabilityCatalog;
   messages: SessionModelMessages;
-  memory?: (ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource) | undefined;
+  services: readonly MobileRuntimeService[];
   onUnhandledRejection?: (() => void) | undefined;
 }): Promise<MobileHarnessRuntime> {
   installPortableRuntimePlatform(
@@ -146,17 +142,15 @@ export async function openMobileHarness(input: {
         ),
       'mobile-read-history'
     );
-  const memoryRuntime = input.memory
-    ? await configureMobileMemoryRuntime({
-        context: ctx,
-        composer,
-        provider: input.memory,
-        stores: input.stores,
-        messages: input.messages,
-        ledger: input.ledger,
-        driver: input.driver
-      })
-    : undefined;
+  const runtimeServices = await installRuntimeServices({
+    context: ctx,
+    composer,
+    services: input.services,
+    stores: input.stores,
+    messages: input.messages,
+    ledger: input.ledger,
+    driver: input.driver
+  });
   const invocation = catalogInvocationResolver({
     ledger: input.ledger,
     runs: { loadRunBinding: (id) => input.stores.runs.getRun(id) }
@@ -298,7 +292,7 @@ export async function openMobileHarness(input: {
         },
         input.permissions,
         undefined,
-        permissionControl
+        mobileToolPolicy
       )
     },
     preview: createPersonalLocalSessionPreviewPort({
@@ -354,7 +348,7 @@ export async function openMobileHarness(input: {
     orchestrator,
     router,
     approvals,
-    memoryCalls: memoryRuntime?.calls,
+    memoryCalls: runtimeServices.calls,
     memorySelection: ctx.get('contextPolicy'),
     close(): Promise<void> {
       return (closing ??= (async () => {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveSessionActivity } from '../../../../packages/plugins/src/modules/sessions/service/src/activity';
+import { deriveSessionActivity } from '../../../../packages/session/src/activity';
 import { readKleinSessionActivity } from '../../../../packages/plugins/src/modules/klein/session-activity';
 
 it.each(['running', 'succeeded', 'failed'] as const)(
@@ -35,12 +35,8 @@ it('presents a nonzero command exit without claiming success or an execution exc
     }).status
   ).toBe('failed');
 });
-import {
-  callPresentationRole,
-  officeDocumentName,
-  parallelDelegations,
-  presentCall
-} from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
+import { callPresentationRole, parallelDelegations, presentCall } from './callPresentation';
 
 it('restricts the expanded download call to the public origin and destination name', () => {
   const tool = 'device.downloads.start';
@@ -285,6 +281,15 @@ it('uses saved MCP display metadata or the recorded operation for an opaque mode
   expect(presentCall({ tool: `linkeemem_memory_save_${'a'.repeat(20)}` }, 'en-US').label).toBe(
     'Save memory'
   );
+  expect(
+    presentCall(
+      {
+        tool: `linkeemem_memory_save_${'a'.repeat(20)}`,
+        receipt: { capability: { operation: 'memory_recall' } }
+      },
+      'zh-CN'
+    ).label
+  ).toBe('读取记忆');
 });
 
 it('preserves business identifiers and the canonical MCP receipt when presenting a structured result', () => {
@@ -488,6 +493,7 @@ it('shows an unsent superseded model call without implying a result or pending e
 it('leaves plan updates to the plan card and names other agent tools', () => {
   expect(callPresentationRole({ tool: 'agent.plan', status: 'succeeded' })).toBe('internal');
   expect(callPresentationRole({ tool: 'agent.finish', status: 'succeeded' })).toBe('internal');
+  expect(callPresentationRole({ tool: 'agent.finish', status: 'cancelled' })).toBe('internal');
   expect(callPresentationRole({ tool: 'agent.finish', status: 'failed' })).toBe('call');
   expect(presentCall({ tool: 'tools.load', status: 'running' }).label).toBe('查看可用能力');
   expect(presentCall({ tool: 'agent.result', status: 'running' }).label).toBe('读取完整结果');
@@ -511,8 +517,12 @@ it('resolves an Office document id to its file name from this session only', () 
       }
     }
   });
-  expect(officeDocumentName('doc-1', 's1', [office('s1', '行程.html')])).toBe('行程.html');
-  expect(officeDocumentName('doc-1', 's1', [office('s2', '别处.html')])).toBeUndefined();
+  const edit = {
+    ...office('s1', '行程.html'),
+    payload: { tool: 'office.transact', receipt: { parameters: { documentId: 'doc-1' } } }
+  };
+  expect(recordedTools.targetName(edit, [office('s1', '行程.html')])).toBe('行程.html');
+  expect(recordedTools.targetName(edit, [office('s2', '别处.html')])).toBeUndefined();
 });
 
 const delegation = (
@@ -3168,17 +3178,17 @@ it.each([
     },
     '5 个工具'
   ],
-  ['catalog.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
+  ['plugins.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
   ['workflow.search', { items: [{ id: 'internal.id' }] }, '1 个匹配'],
   ['model.read', { items: [{ name: 'Atlas', detail: { pricing: { currency: 'USD' } } }] }, 'Atlas'],
   ['workflow.read', { items: [], revisionChanged: true }, '资源版本已变更'],
-  ['catalog.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
+  ['plugins.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
   [
-    'catalog.search',
+    'plugins.search',
     { items: [{ admissionReason: 'enterprise_grant_required' }, { status: 'ready' }] },
     '2 个匹配'
   ],
-  ['catalog.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
+  ['plugins.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
 ] as const)('summarizes %s results from structured receipts', (tool, result, expected) => {
   const view = presentCall({
     tool,

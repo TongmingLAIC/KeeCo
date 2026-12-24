@@ -1,108 +1,129 @@
-import { describe, expect, it } from 'vitest';
-import type { OfficeHost } from '@keeco/plugins/documents';
+import { describe, expect, it, vi } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { createDocumentPlugin, InMemoryDocumentStore } from '@keeco/document';
+import { apiProfile, openComposition } from '@keeco/plugins';
 import type { createPool } from '@keeco/storage';
-import { assembleOffice } from '../apps/api/src/composition/web/office-assembly.js';
-import type { DocumentHostAttachments } from '../apps/api/src/document-attachments.js';
-import type { MonitorService } from '@keeco/monitor';
-import type { PluginOperationExecutor } from '../apps/api/src/plugin-execution.js';
-import type { PlatformRuntime } from '../apps/api/src/runtime.js';
+import {
+  assembleOffice,
+  type OfficeAssemblyDeps
+} from '../apps/api/src/composition/web/office-assembly.js';
 
-type Pool = ReturnType<typeof createPool>;
-
-function fakePool() {
-  const run = async () => ({ rows: [] });
-  return {
-    query: run,
-    connect: async () => ({ query: run, release: () => {} })
-  } as unknown as Pool;
-}
-
-function harness(overrides: { document: boolean; pool?: Pool | null; controls?: boolean }) {
-  const mounted: Array<{ name: string }> = [];
-  const registrations: string[] = [];
-  const executors: PluginOperationExecutor[] = [];
-  const context: Record<string, unknown> = {};
-  const liveOfficeHost = { released: false };
-  const runtime = {
-    composition: {
-      mount: async (entry: { name: string }) => {
-        mounted.push(entry);
-        context.office = liveOfficeHost;
-        return { dispose: async () => {} };
-      }
-    },
-    context
-  } as unknown as PlatformRuntime;
-  let propagationCalls = 0;
-  const documentStore = { marker: 'document-store' };
-  const assemble = () =>
-    assembleOffice({
-      pool: overrides.pool ?? null,
-      runtime,
-      monitor: { record: () => {} } as unknown as MonitorService,
-      documentStore: overrides.document ? (documentStore as never) : null,
-      documentAttachments: overrides.document ? ({} as unknown as DocumentHostAttachments) : null,
-      skills: null,
-      artifacts: null,
-      runtimePluginControls: overrides.controls
-        ? ({
-            registration: (key: string, entry: unknown) => {
-              registrations.push(key);
-              return entry;
-            }
-          } as never)
-        : null,
-      localTrustedExecutors: executors,
-      officeVersionPropagation: () => {
-        propagationCalls += 1;
-        return null;
-      }
+async function harness(documents: boolean) {
+  const context = new Context();
+  const composition = openComposition(context, apiProfile);
+  const documentStore = documents ? new InMemoryDocumentStore() : null;
+  if (documentStore) {
+    await composition.mount({
+      name: '@keeco/document',
+      plugin: createDocumentPlugin(documentStore)
     });
-  return {
-    assemble,
-    mounted,
-    registrations,
-    executors,
+  }
+  const deps: OfficeAssemblyDeps = {
+    pool: null,
+    runtime: { context, composition },
+    monitor: { record: vi.fn() },
     documentStore,
-    liveOfficeHost,
-    propagationCalls: () => propagationCalls
+    documentAttachments: documents ? { read: vi.fn(), publish: vi.fn() } : null,
+    skills: null,
+    artifacts: null,
+    runtimePluginControls: null,
+    localTrustedExecutors: [],
+    officeVersionPropagation: vi.fn(() => null)
   };
+  return { composition, deps };
 }
 
 describe('assembleOffice', () => {
-  it('stays unmounted without the document plane', async () => {
-    const h = harness({ document: false });
-    const assembly = await h.assemble();
-    expect(assembly).toEqual({
-      officePluginOptions: null,
-      officeRuntime: null,
-      officeFiber: null,
-      officeHost: null
-    });
-    expect(h.mounted).toEqual([]);
-    expect(h.executors).toEqual([]);
+  it.each([false, true])(
+    'leaves no service, target, executor or write feed when a dependency is absent (documents %s)',
+    async (documents) => {
+      const { composition, deps } = await harness(documents);
+      try {
+        const assembly = await assembleOffice(deps, documents ? [] : undefined);
+        expect(assembly).toEqual({
+          officeRuntime: null,
+          officeFiber: null,
+          officeHost: null,
+          officeUseWrites: null,
+          collaborationOfficeTarget: null
+        });
+        expect(deps.localTrustedExecutors).toEqual([]);
+      } finally {
+        await composition.dispose();
+      }
+    }
+  );
+
+  it('fences untrusted installations and follows release of the live document provider', async () => {
+    const { composition, deps } = await harness(true);
+    const registration = vi.fn((_: string, entry: unknown) => entry);
+    try {
+      const assembly = await assembleOffice({
+        ...deps,
+        pool: { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as ReturnType<
+          typeof createPool
+        >,
+        runtimePluginControls: { registration } as never,
+        readRun: async () => null
+      });
+      expect(registration).toHaveBeenCalledWith('keeco.office', expect.anything());
+      expect(assembly.officeHost?.released).toBe(false);
+      expect(deps.localTrustedExecutors).toEqual([assembly.officeRuntime!.executor]);
+      expect(assembly.collaborationOfficeTarget).not.toBeNull();
+      expect(assembly.officeUseWrites).not.toBeNull();
+      const invoke = (installationId: string) =>
+        assembly.officeRuntime!.service.invokeWithContext(
+          {
+            actor: { tenantId: 'tenant', userId: 'person' },
+            installationId,
+            source: 'human',
+            callId: 'call',
+            turnId: 'turn'
+          },
+          'capabilities',
+          '{}',
+          ''
+        );
+      await expect(invoke('unknown-installation')).rejects.toMatchObject({
+        code: 'permission_denied'
+      });
+      await expect(invoke('session:live')).resolves.toBeDefined();
+      expect(deps.officeVersionPropagation).not.toHaveBeenCalled();
+      await assembly.officeFiber!.dispose();
+      expect(assembly.officeHost?.released).toBe(true);
+      expect(() => invoke('session:live')).toThrow();
+    } finally {
+      await composition.dispose();
+    }
   });
 
-  it('mounts the office plugin and binds the executor when documents exist', async () => {
-    const h = harness({ document: true });
-    const assembly = await h.assemble();
-    expect(h.mounted.map((entry) => entry.name)).toEqual(['@keeco/plugins/documents']);
-    expect(h.registrations).toEqual([]);
-    expect(assembly.officePluginOptions?.store).toBe(h.documentStore);
-    expect(assembly.officeFiber).not.toBeNull();
-    expect(assembly.officeRuntime).not.toBeNull();
-    expect(h.executors).toHaveLength(1);
-    expect(assembly.officeHost).not.toBeNull();
-    expect((assembly.officeHost as OfficeHost).released).toBe(false);
-    expect(h.propagationCalls()).toBe(0);
-  });
-
-  it('registers through runtime controls and keeps version propagation lazy with a pool', async () => {
-    const h = harness({ document: true, pool: fakePool(), controls: true });
-    const assembly = await h.assemble();
-    expect(h.registrations).toEqual(['keeco.office']);
-    expect(assembly.officePluginOptions?.installationAuthorizer).toBeDefined();
-    expect(assembly.officeRuntime).not.toBeNull();
-    expect(h.propagationCalls()).toBe(0);
+  it('uses a replacement implementation and rejects ambiguous ownership before mounting', async () => {
+    const { composition, deps } = await harness(true);
+    try {
+      const executor = { pluginKey: 'other', version: '1', operations: [] };
+      const service = {
+        released: false,
+        invokeWithContext: vi.fn(async () => 'replacement'),
+        extractAttachmentText: vi.fn(),
+        understandAttachment: vi.fn(),
+        renderAttachmentPages: vi.fn()
+      };
+      const install = vi.fn(async () => ({
+        executor,
+        service,
+        fiber: { dispose: vi.fn() } as never,
+        writes: null,
+        target: null
+      }));
+      await expect(assembleOffice(deps, [install, install])).rejects.toThrow(
+        'Multiple web document providers'
+      );
+      expect(install).not.toHaveBeenCalled();
+      const assembly = await assembleOffice(deps, [install]);
+      expect(assembly.officeRuntime?.service).toBe(service);
+      expect(deps.localTrustedExecutors).toEqual([executor]);
+    } finally {
+      await composition.dispose();
+    }
   });
 });

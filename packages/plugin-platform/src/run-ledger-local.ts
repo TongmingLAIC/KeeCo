@@ -105,7 +105,7 @@ export class LocalRunLedger extends SqlRunLedger {
       expiredLeaseRefuses: false,
       ...(options.now ? { now: options.now } : {}),
       ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
-      ...(options.prepare ? { prepare: options.prepare } : {})
+      ...(options.prepare ? { prepare: options.prepare, modelInputParts: true } : {})
     });
   }
 }

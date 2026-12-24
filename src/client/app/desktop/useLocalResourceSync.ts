@@ -8,7 +8,7 @@ import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 
 type Kind = 'templates' | 'plugins' | 'skills' | 'agents';
 const queries = {
-  plugins: [['plugin-installations'], ['creator-works-plugins']],
+  plugins: [['plugin-installations'], ['ui-plugin-state']],
   skills: [queryKeys.selfSkills.skills, installedSkillCatalogKey, ['authored-skill-registry']],
   agents: [['authored-agent-directory']]
 } as const;

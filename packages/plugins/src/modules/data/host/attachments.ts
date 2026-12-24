@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DocumentActor, DocumentAttachments } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
+import type { AttachmentTextExtraction } from '@keeco/document/portable';
 import {
   dataSheetSnapshot,
   textDigest,

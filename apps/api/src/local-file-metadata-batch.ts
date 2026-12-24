@@ -7,6 +7,8 @@ export type LocalAttachmentMetadata = {
   artifactId: string;
   digest: string;
   mediaType: string;
+  originalFile?: true;
+  sizeBytes?: number;
 };
 export type LocalFileMetadataBatch = (
   actor: Actor,
@@ -37,26 +39,67 @@ export function localFileMetadataBatch(options: {
           scope,
           async () => {},
           async () => {
+            // For an original, the stored digest authenticates the grant. The attachment
+            // owner calculates the digest of the live bytes separately on every pass.
+            const grants = new Map(
+              (
+                await options.db.query(
+                  `SELECT id,name,digest,size_bytes,blob_key FROM artifacts
+                 WHERE tenant_id=? AND created_by=? AND status='available'
+                   AND id IN (SELECT value FROM json_each(?)) AND blob_key LIKE 'originals/%'`,
+                  [scope.tenantId, scope.userId, JSON.stringify(requested)]
+                )
+              ).rows.map((row) => [row['id'], row])
+            );
             const result: LocalAttachmentMetadata[] = [];
             for (const id of requested)
               result.push(structuredClone(await options.metadata(scope, id)));
             // Preserve the consumed artifact facts through all source-policy
             // finalizers, including an earlier item changing while later ones load.
             await options.db.withCommitGuard(
-              result.map((item) => ({
-                sql: `SELECT 1 FROM artifacts WHERE tenant_id=? AND id=?
-                AND created_by=? AND status='available' AND media_type=? AND digest IN (?,?)`,
-                params: [
-                  scope.tenantId,
-                  item.artifactId,
-                  scope.userId,
-                  item.mediaType,
-                  item.digest,
-                  item.digest.replace(/^sha256:/, '')
-                ],
-                expectRows: 1,
-                repeatableRead: true
-              })),
+              result.map((item) => {
+                if (item.originalFile === true) {
+                  const grant = grants.get(item.artifactId);
+                  if (
+                    !grant ||
+                    item.id !== item.artifactId ||
+                    !/^sha256:[a-f0-9]{64}$/.test(item.digest)
+                  )
+                    throw new Error('file_model_attachment_provenance_invalid');
+                  return {
+                    sql: `SELECT 1 FROM artifacts WHERE tenant_id=? AND id=?
+                      AND created_by=? AND status='available' AND media_type=? AND name=?
+                      AND digest=? AND size_bytes=? AND blob_key=?`,
+                    params: [
+                      scope.tenantId,
+                      item.artifactId,
+                      scope.userId,
+                      item.mediaType,
+                      grant['name']!,
+                      grant['digest']!,
+                      grant['size_bytes']!,
+                      grant['blob_key']!
+                    ],
+                    expectRows: 1,
+                    repeatableRead: true as const
+                  };
+                }
+                return {
+                  sql: `SELECT 1 FROM artifacts WHERE tenant_id=? AND id=?
+                AND created_by=? AND status='available' AND media_type=? AND digest IN (?,?)
+                AND (blob_key IS NULL OR blob_key NOT LIKE 'originals/%')`,
+                  params: [
+                    scope.tenantId,
+                    item.artifactId,
+                    scope.userId,
+                    item.mediaType,
+                    item.digest,
+                    item.digest.replace(/^sha256:/, '')
+                  ],
+                  expectRows: 1,
+                  repeatableRead: true as const
+                };
+              }),
               () => options.db.query('SELECT 1')
             );
             return result;

@@ -1,10 +1,10 @@
 import type { ExecutionPrincipal, InMemoryRunStore } from '@keeco/agent-runtime';
 import { PgRunStore, executionCapacity } from '@keeco/agent-runtime';
 import type { AppConfig } from '@keeco/config';
-import type { CreatorRegistry } from '@keeco/creator-runtime';
 import {
   CapabilityPermissions,
   ConnectorToolPreparation,
+  DeliveryReminder,
   adoptBridgeRecoverableRuns,
   boundRunModelOptions,
   createConnectorRunAuthorityPlugin,
@@ -14,22 +14,21 @@ import {
   createSessionPreviewPort,
   createSkillMetadataSource,
   nativeSessionHistoryContext,
+  sessionDeliveryChecks,
   scanBridgeRecoverableRuns,
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
-  type createPersonalOptimizationServices,
   sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import type { Composition } from '@keeco/plugins';
 import type { RuntimePluginControls } from '@keeco/plugins/composition';
-import { systemOneProjection } from '@keeco/plugins/system-one';
-import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
-import { pgSessionStore } from '@keeco/plugins/sessions';
+import { decisionProvider } from '../../system-one-admission.js';
+import { pgSessionStore } from '@keeco/session';
 import { postgresEngine, type createPool } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
 import type { BundleSession } from '../../bundle-session.js';
@@ -67,8 +66,7 @@ export interface RunOrchestrationAssemblyDeps {
   readonly bundleSession: () => BundleSession | null;
   readonly targets: () => Parameters<typeof sessionPluginComposition>[1];
   readonly nativeRunResolver: () => Parameters<typeof sessionPluginComposition>[2];
-  readonly creatorRegistry: () => CreatorRegistry;
-  readonly optimizationServices: () => ReturnType<typeof createPersonalOptimizationServices> | null;
+  readonly sessionOwnedTools: () => readonly string[];
 }
 
 /**
@@ -85,7 +83,9 @@ export interface RunOrchestrationAssemblyDeps {
 export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   const { pool, config, runStore, composition, startupCleanup, runtime, installationLifecycle } =
     deps;
-  const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
+  const apiRunLedger = pool
+    ? new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 })
+    : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
   // gate); the run routes read/decide the same rows.
@@ -117,6 +117,14 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   const preparedConnectorAuthority: {
     current?: ReturnType<typeof createConnectorRunAuthorityPlugin>;
   } = {};
+  const deliveryReminder =
+    pool && runStore
+      ? new DeliveryReminder(
+          runStore,
+          sessionDeliveryChecks(() => runStore, postgresEngine(pool, { detached: true })),
+          (err, runId) => deps.app.log.warn({ err, runId }, 'Delivery check failed')
+        )
+      : null;
   const runs: HostRuns = {
     runs: runStore,
     catalog: (actor) => deps.readCordisCatalog()(actor),
@@ -171,17 +179,8 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
                     ? {
                         port: apiToolApprovals,
                         runs: new PgRunStore(pool),
-                        officeUse: (invocation) =>
-                          authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
-                        sessionOwnedTools: () => {
-                          const optimizationServices = deps.optimizationServices();
-                          return [
-                            ...creatorSessionOwnedTools(deps.creatorRegistry()),
-                            ...(optimizationServices
-                              ? optimizationSessionOwnedTools(optimizationServices)
-                              : [])
-                          ];
-                        },
+                        engine: postgresEngine(pool, { detached: true }),
+                        sessionOwnedTools: deps.sessionOwnedTools,
                         permissions: (
                           (permissions) => () =>
                             permissions
@@ -189,6 +188,9 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
                       }
                     : null,
                   own: {
+                    ...(deliveryReminder
+                      ? { plainReplyContinuation: (runId) => deliveryReminder.next(runId) }
+                      : {}),
                     preparation: new ConnectorToolPreparation({
                       store: runStore,
                       invocation: () => preparedConnectorAuthority.current?.invocationOf() ?? null,
@@ -210,6 +212,7 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
     apiRunLedger,
     apiToolApprovals,
     sessionPreviewHub,
+    deliveryReminder,
     apiRunBindingReader,
     runActorActive,
     preparedConnectorAuthority,
@@ -298,15 +301,16 @@ export function assembleRunRouting(
    */
   const apiRouteRun = router
     ? async (run: { readonly id: string; readonly tenantId: string }) => {
-        await deps.runtimePluginControls?.view(systemOneProjection.key).catch(() => {
-          monitor.record({
-            layer: 'L4',
-            level: 'warn',
-            component: 'agent-runs',
-            name: 'system_one.sync_failed',
-            message: 'Unable to refresh System One. Decisions still require a live control check.'
+        if (decisionProvider)
+          await deps.runtimePluginControls?.view(decisionProvider.key).catch(() => {
+            monitor.record({
+              layer: 'L4',
+              level: 'warn',
+              component: 'agent-runs',
+              name: 'system_one.sync_failed',
+              message: 'Unable to refresh System One. Decisions still require a live control check.'
+            });
           });
-        });
         return router.route(run.id);
       }
     : undefined;

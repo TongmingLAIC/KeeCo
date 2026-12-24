@@ -112,6 +112,9 @@ export class StandardMcpSession {
           : undefined;
         return {
           ...display,
+          at:
+            row.revision.manifestIndex?.at === true &&
+            !row.revision.components.some((component) => component.kind === 'bundle-host'),
           ...(name && {
             product: {
               ...display.product,

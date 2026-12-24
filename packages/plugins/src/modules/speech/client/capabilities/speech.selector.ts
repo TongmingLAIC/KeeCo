@@ -1,0 +1,1 @@
+export { SpeechModelSlot } from '../SpeechModelSlot';

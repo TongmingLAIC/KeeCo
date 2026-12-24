@@ -1,0 +1,14 @@
+{
+  "github": {
+    "section": "apps",
+    "shelf": "apps",
+    "order": 60
+  },
+  "connector-github": {
+    "examples": [
+      "列出我有权访问的 GitHub 仓库，帮我找到正在维护的项目。",
+      "查看这个 GitHub 合并请求的改动，整理需要关注的问题。",
+      "汇总我最近提交的 GitHub 合并请求及其当前状态。"
+    ]
+  }
+}

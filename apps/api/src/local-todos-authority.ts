@@ -1,6 +1,6 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
-import type { TodoAdmission } from '@keeco/plugins/todos';
+import type { TodoAdmission } from '@keeco/plugins/composition/libraries/tasks';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { SqliteOwnerError } from '@keeco/storage';

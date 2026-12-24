@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/office-kernel/src/render.js';
 import { testHost } from './host.js';
 
 function titleOf(opened: ReturnType<typeof openDocument>) {

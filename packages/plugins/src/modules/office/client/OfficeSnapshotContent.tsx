@@ -35,6 +35,7 @@ import {
   officeSheetTabs,
   sheetCellTextAlign,
   sheetColumnName,
+  sheetCellBorder,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -798,20 +799,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                           // An explicit cell border overrides the generic grid
                           // line with its weight and style, matching the grid
                           // and print preview.
-                          border:
-                            format?.border === 'thin'
-                              ? '1px solid currentColor'
-                              : format?.border === 'medium'
-                                ? '2px solid currentColor'
-                                : format?.border === 'thick'
-                                  ? '3px solid currentColor'
-                                  : format?.border === 'double'
-                                    ? '3px double currentColor'
-                                    : format?.border === 'dashed'
-                                      ? '1px dashed currentColor'
-                                      : format?.border === 'dotted'
-                                        ? '1px dotted currentColor'
-                                        : undefined
+                          ...sheetCellBorder(format)
                         }}
                       >
                         {format?.textRotation ? (

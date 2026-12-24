@@ -1,5 +1,5 @@
-import { type DevicePlugin } from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/phone-settings.js';
+import { type DevicePlugin } from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/phone-settings/actions.js';
 export default {
   ...shared,
   actions: {

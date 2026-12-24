@@ -181,7 +181,7 @@ async function openHistory(page: Page, alignPages = true, rows = transcript()) {
   };
 }
 
-it('keeps mobile reply actions close to the answer without overlapping tap targets', async () => {
+it('opens mobile reply actions on a long press without overlapping tap targets', async () => {
   const { rows, append } = historyRows();
   const run = { runId: 'run:1', inputSeq: 1, status: 'succeeded' };
   append('input:1', 'user_message', { inputSeq: 1, text: '整理记录' });
@@ -199,17 +199,28 @@ it('keeps mobile reply actions close to the answer without overlapping tap targe
   try {
     await openHistory(page, true, projectSessionFixture(rows));
     const actions = page.getByRole('group', { name: '回复操作' });
-    await actions.waitFor();
+    const copyButton = actions.getByRole('button', { name: '复制回复' });
+    const bubble = page.locator('.sess-turn .sess-message-bubble');
+    await bubble.waitFor();
     await page.evaluate(() => document.fonts.ready);
-    const answer = (await page.locator('.sess-turn .sess-message-bubble').boundingBox())!;
-    const copy = (await actions.getByRole('button', { name: '复制回复' }).boundingBox())!;
+    expect(await copyButton.isVisible()).toBe(false);
+    const answer = (await bubble.boundingBox())!;
+    await page.mouse.move(answer.x + answer.width / 2, answer.y + answer.height / 2);
+    await page.mouse.down();
+    await copyButton.waitFor();
+    await page.mouse.up();
+    // The buttons grow from nothing when they open.
+    await expect
+      .poll(async () => (await copyButton.boundingBox())!.width)
+      .toBeGreaterThanOrEqual(40);
+    const copy = (await copyButton.boundingBox())!;
     const like = (await actions.getByRole('button', { name: '点赞' }).boundingBox())!;
-    const gap = copy.y - (answer.y + answer.height);
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThanOrEqual(4);
-    expect(Math.min(copy.width, copy.height, like.width, like.height)).toBeGreaterThanOrEqual(40);
+    expect(Math.min(copy.height, like.width, like.height)).toBeGreaterThanOrEqual(40);
     expect(like.x).toBeGreaterThanOrEqual(copy.x + copy.width);
-    expect(like.x - copy.x).toBeLessThanOrEqual(40);
+    expect(copy.x).toBeGreaterThanOrEqual(0);
+    expect(like.x + like.width).toBeLessThanOrEqual(390);
+    await page.waitForTimeout(300);
+    expect(await copyButton.isVisible()).toBe(true);
   } finally {
     await page.close();
   }
@@ -385,8 +396,11 @@ it.each([false, true])(
       const tools = latest.locator('[data-process-item-id^="tool:90:"]');
       expect(await tools.count()).toBe(0);
       await latest.locator('[data-turn-process]').first().click();
-      await expect.poll(() => tools.count()).toBe(95);
       const group = latest.locator('[data-process-activity]').first();
+      expect(await group.getAttribute('aria-expanded')).toBe('false');
+      expect(await tools.count()).toBe(0);
+      await group.click();
+      await expect.poll(() => tools.count()).toBe(95);
       expect(await group.getAttribute('aria-expanded')).toBe('true');
       await group.click();
       expect(await tools.first().isVisible()).toBe(false);

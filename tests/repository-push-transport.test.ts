@@ -25,7 +25,7 @@ import {
 import type { NativeRepositoryPushInput } from '@keeco/plugins/project-files';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import { runRepositoryGit } from '../packages/plugins/dist/modules/project-files/repository-git-process-client.js';
+import { runRepositoryGit } from '../packages/plugins/dist/libraries/repository/repository-git-process-client.js';
 const execute = promisify(execFile);
 const dns = vi.hoisted(() => ({ address: '8.8.8.8', blocked: false, started: false }));
 vi.mock('node:dns/promises', () => ({
@@ -303,7 +303,7 @@ it('stops transport helpers when the owning host disconnects', async () => {
   const f = await fixture();
   const worker = fork(
     new URL(
-      '../packages/plugins/dist/modules/project-files/repository-clone-process.js',
+      '../packages/plugins/dist/libraries/repository/repository-clone-process.js',
       import.meta.url
     ),
     ['--keeco-git-worker'],

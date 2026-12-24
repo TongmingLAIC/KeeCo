@@ -5,6 +5,7 @@ import {
   InMemoryRunStore,
   MODEL_CAPABILITY_ID,
   buildExecutionBinding,
+  executionValueDigest,
   isBindingIntact,
   modelSemanticDigest,
   type ExecutionPrincipal,
@@ -797,6 +798,44 @@ describe('local owner execution evidence', () => {
       channel: 'trusted-host' as const,
       verifiedAt: new Date().toISOString()
     }
+  });
+  it('seals only the chosen goal operation, its version and exact arguments', () => {
+    const principal = { ...PRINCIPAL, source: 'automation', localOwnerAuthentication: local() };
+    const capability = 'agenda.events.update';
+    const tool = { capability, capabilityVersion: '1.0.0', plugin: null, operations: [] };
+    const args = {
+      sourceId: newEntityId(),
+      eventId: newEntityId(),
+      expectedRevisionAt: '2026-11-01T00:00:00.000Z',
+      changes: {
+        time: {
+          kind: 'timed',
+          startsAt: '2026-12-01T06:00:00.000Z',
+          endsAt: '2026-12-01T07:00:00.000Z',
+          timeZone: 'Asia/Shanghai'
+        }
+      }
+    };
+    const pin = {
+      capability,
+      goalId: newEntityId(),
+      decisionRevision: 1,
+      argumentsDigest: executionValueDigest(args)
+    };
+    const goalOperation = { ...pin, arguments: args };
+    const bind = (changes: Record<string, unknown>) =>
+      buildExecutionBinding(bindingInput({ principal, tools: [tool], goalOperation, ...changes }));
+    expect(isBindingIntact(bind({}))).toBe(true);
+    expect(isBindingIntact(bind({ goalOperation: pin }))).toBe(true);
+    const other = { ...tool, capability: 'agenda.events.delete' };
+    for (const change of [
+      { tools: [other], goalOperation: { ...goalOperation, capability: other.capability } },
+      { tools: [{ ...tool, capabilityVersion: '2.0.0' }] },
+      { tools: [tool, other] },
+      { goalOperation: { ...goalOperation, decisionRevision: 0 } },
+      { goalOperation: { ...goalOperation, arguments: { ...args, eventId: newEntityId() } } }
+    ])
+      expect(() => bind(change)).toThrow('invalid_goal_operation_binding');
   });
   it('seals a private copy of the owner and device proof', () => {
     const proof = local();

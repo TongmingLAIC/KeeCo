@@ -1,0 +1,37 @@
+{
+  "applicationDomain": true,
+  "aliases": {
+    "projects.read": [
+      "project.search",
+      "project.read",
+      "project.materials.list",
+      "project.material.read",
+      "project.sessions.search"
+    ],
+    "projects.create": ["project.create"],
+    "projects.manage": [
+      "project.update",
+      "project.archive",
+      "project.restore",
+      "project.materials.add",
+      "project.materials.remove"
+    ],
+    "projects.files.read": [
+      "project.process.review",
+      "project.environment.review",
+      "project.git.status",
+      "project.git.diff",
+      "project.git.log",
+      "project.git.review"
+    ],
+    "projects.execute": ["project.process.run", "project.environment.prepare"],
+    "projects.git": [
+      "project.git.commit",
+      "project.git.index_update",
+      "project.git.commit_staged",
+      "project.git.branch_change",
+      "project.git.conflict_resolve",
+      "project.git.operation"
+    ]
+  }
+}

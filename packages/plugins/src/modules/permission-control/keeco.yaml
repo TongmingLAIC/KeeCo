@@ -1,6 +1,9 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/desktop-mobile-catalog: visible
+    keeco.dev/web-installation: shared
   name: permission-control
   version: 0.1.0
   icon: icon.svg
@@ -31,4 +34,4 @@ spec:
     insert:
       - id: keeco-permission-control
         name: '@keeco/plugins/permission-control'
-  platforms: [windows, macos, linux, web]
+  platforms: [windows, macos, linux, web, ios, android]

@@ -6,7 +6,7 @@ import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useId, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
 import type { CollaborationRunInputRequestView } from '@keeco/shared/api';
-import { AgentMessageContent, messageContainsAskHumanHelp } from '@keeco/plugins/sessions/client';
+import { sessionMessages, MessageContent } from '../plugins/sessionMessages';
 import './AgentInputRequestCard.css';
 
 export function AgentInputRequestCard({
@@ -50,7 +50,13 @@ export function AgentInputRequestCard({
   const lastOption = request.options[request.options.length - 1];
   const lastSelected = Boolean(lastOption && selected.has(lastOption));
   const showProgress = Boolean(step && total && total > 1);
-  const structuredHumanHelp = messageContainsAskHumanHelp(request.prompt);
+  if (!sessionMessages)
+    return (
+      <StatusNotice tone="warning" role="alert">
+        {interfaceCopy('当前入口不可用。')}
+      </StatusNotice>
+    );
+  const structuredHumanHelp = sessionMessages.messageContainsAskHumanHelp(request.prompt);
 
   function toggleOption(option: string) {
     if (!multiple) {
@@ -118,7 +124,7 @@ export function AgentInputRequestCard({
       ) : null}
       {structuredHumanHelp ? (
         <fieldset className="agent-input-request-structured-help" disabled={pending}>
-          <AgentMessageContent
+          <MessageContent
             content={request.prompt}
             keepHumanHelpUntilResolved
             onHumanHelpSubmit={(answer) => onSubmitAnswer?.(answer)}

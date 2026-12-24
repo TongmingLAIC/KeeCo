@@ -320,6 +320,68 @@ const parsedPart = (id: string) => ({
     processing: 'document-parse-v1' as const
   }
 });
+it('accepts current original media only for the admitted attachment and rechecks its live bytes', async () => {
+  const id = 'original-version';
+  const digest = (key: string) => 'sha256:' + key.repeat(64);
+  const source = {
+    kind: 'attachment' as const,
+    attachmentId: id,
+    mediaType: 'image/png',
+    digest: digest('a')
+  };
+  let current = digest('b');
+  let original = true;
+  const f = fixture(true, false, {
+    metadataMany: async () => [
+      {
+        id,
+        artifactId: id,
+        mediaType: source.mediaType,
+        digest: current,
+        ...(original ? { originalFile: true as const } : {})
+      }
+    ]
+  });
+  f.run.input.sessionContext!.sections[0]!.contentParts = [{ type: 'image', source }];
+  await f.validate(actor, f.invocation);
+  await f.validate.media(actor, f.invocation, source);
+  await f.validate.media(actor, f.invocation, { ...source, digest: current });
+  await expect(
+    f.validate.media(actor, f.invocation, { ...source, digest: digest('c') })
+  ).rejects.toThrow('provenance_invalid');
+  await expect(
+    f.validate.media(actor, f.invocation, { ...source, attachmentId: 'other' })
+  ).rejects.toThrow('provenance_invalid');
+  original = false;
+  await expect(f.validate(actor, f.invocation)).rejects.toThrow('provenance_invalid');
+  original = true;
+  f.during(() => {
+    current = digest('c');
+  });
+  await expect(f.validate(actor, f.invocation)).rejects.toThrow('file_model_input_changed');
+});
+
+it.each(['plain-text-v1', 'document-parse-v1'] as const)(
+  'keeps prepared %s content pinned to the original bytes used to produce it',
+  async (processing) => {
+    const id = 'original-version';
+    const part = parsedPart(id);
+    const mediaType = processing === 'plain-text-v1' ? 'text/plain' : part.source.mediaType;
+    let digest = part.source.digest;
+    const f = fixture(true, false, {
+      metadataMany: async () => [
+        { id, artifactId: id, mediaType, digest, originalFile: true as const }
+      ]
+    });
+    f.run.input.sessionContext!.sections[0]!.contentParts = [
+      { ...part, source: { ...part.source, mediaType, processing } }
+    ];
+    await f.validate(actor, f.invocation);
+    digest = 'sha256:' + 'b'.repeat(64);
+    await expect(f.validate(actor, f.invocation)).rejects.toThrow('provenance_invalid');
+  }
+);
+
 it('reuses parsed evidence for the same immutable attachment referenced by two admitted inputs', async () => {
   const f = fixture(true);
   f.getInput.mockImplementation(async (_run, id) => ({

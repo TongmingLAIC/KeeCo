@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { openDocument } from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/office-kernel/src/render.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 import { testHost } from './host.js';
 
 /** A line shape whose a:ln carries the given attributes and child elements. */

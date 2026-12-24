@@ -26,6 +26,7 @@ metadata:
     - label: video-agent-content · Gitee
       url: https://gitee.com/WEB-05/video-agent-content
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-knowledge-subscription

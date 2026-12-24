@@ -3,7 +3,7 @@ import {
   paged,
   confirmed,
   untrusted
-} from '../../../system-shared/device/index.js';
+} from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'reminder.location': {

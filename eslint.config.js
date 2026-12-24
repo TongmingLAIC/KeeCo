@@ -54,6 +54,7 @@ export default tseslint.config(
       'src/client/**',
       // Plugin browser code uses the client lint command and React toolchain.
       'packages/plugins/src/modules/**/client/**',
+      'packages/plugins/src/libraries/**/client/**',
       // Hand-written browser UX prototypes: no build step, browser globals.
       'docs/ux/**',
       // Same prototype category (desktop-layout design proof): a standalone
@@ -140,8 +141,8 @@ export default tseslint.config(
   {
     // Office template generators use the Node 24 UTF-8 encoder.
     files: [
-      'packages/plugins/src/modules/office/kernel/templates/report-presentation.mjs',
-      'packages/plugins/src/modules/office/kernel/templates/word-templates.mjs'
+      'packages/office-kernel/templates/report-presentation.mjs',
+      'packages/office-kernel/templates/word-templates.mjs'
     ],
     languageOptions: { globals: { TextEncoder: 'readonly' } }
   },

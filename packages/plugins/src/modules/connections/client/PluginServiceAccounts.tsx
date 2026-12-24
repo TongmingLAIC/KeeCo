@@ -15,18 +15,19 @@ import {
 } from '@keeco/components/basic/ConnectionDialogTitle';
 import { FormActions } from '@keeco/components/basic/FormLayout';
 import { apiCommand, apiGet } from '@keeco/shared/api';
+import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { managedConnectionSchema, type ManagedConnection } from '@keeco/contracts';
 import { BookMarked, Link2, Plus, RefreshCw, UserRound } from 'lucide-react';
 import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
 import { isIndexedConnection } from './connectionRows';
 import { listConnections } from './connectionAttempt';
 import { ServiceAccountReview } from './ServiceAccountReview';
-import { ConnectionReviewDialog } from './ConnectionReview';
+import { ServiceAuthorizationDialog } from './ServiceAuthorizationDialog';
 import { PluginAccountGrant } from './PluginAccountGrant';
 export { PluginAccountGrant };
 export type PluginAccountProvider = string;
@@ -74,7 +75,6 @@ export function PluginServiceAccounts({
 }) {
   useInterfaceLanguage();
   const ui: AccountPresentation = presentation ?? { title: provider, connectorIds: [provider] };
-  const ConnectForm = ui.ConnectForm ?? ConnectServiceForm;
   const ConnectionDialog = ui.ConnectionDialog;
   const SecondaryConnectionDialog = ui.SecondaryConnectionDialog;
   const ConnectionMethods = ui.ConnectionMethods;
@@ -113,6 +113,21 @@ export function PluginServiceAccounts({
   const [busy, setBusy] = useState(false);
   const [repositoryAccount, setRepositoryAccount] = useState<string>();
   const hasResourceBrowser = !!ResourceDialog;
+  const [authorizationWindow, setAuthorizationWindow] =
+    useState<ReturnType<typeof reserveAuthorizationWindow>>();
+  useEffect(() => () => authorizationWindow?.cancel(), [authorizationWindow]);
+  function openConnection(authorize: boolean) {
+    setAuthorizationWindow(
+      authorize && compact && !ConnectionDialog && ui.authorization?.autoOpenAuthorization
+        ? reserveAuthorizationWindow()
+        : undefined
+    );
+    setOpen(true);
+  }
+  function closeConnection() {
+    setAuthorizationWindow(undefined);
+    setOpen(false);
+  }
   const hasConnectionMethods = !!ConnectionMethods;
   const accountPanel = hasResourceBrowser || hasConnectionMethods;
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -223,7 +238,7 @@ export function PluginServiceAccounts({
       accountLabel: connection.accountLabel
     });
     setDetailsId(undefined);
-    setOpen(true);
+    openConnection(connection.status !== 'active');
   }
   function accountRows(id?: string) {
     return (
@@ -390,7 +405,7 @@ export function PluginServiceAccounts({
     setManaging(false);
     setTarget(undefined);
     if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
-    else setOpen(true);
+    else openConnection(true);
   };
   const permissions = compact && accounts.isSuccess && (!!service || summaryRows.length > 0) && (
     <PluginAccessPanel
@@ -522,7 +537,7 @@ export function PluginServiceAccounts({
           <PluginConnectionSection
             label={interfaceCopy('已连接的账号')}
             title={interfaceCopy(
-              hasConnectionMethods && !primaryAvailable && secondaryAvailable
+              !overview && hasConnectionMethods && !primaryAvailable && secondaryAvailable
                 ? '日历同步'
                 : ui.domain
                   ? '连接与授权'
@@ -712,27 +727,21 @@ export function PluginServiceAccounts({
         !accounts.isPending &&
         !compact &&
         connectionMethods}
-      {!ConnectionDialog && compact && hasResourceBrowser && open ? (
-        <ConnectionReviewDialog
-          title={interfaceCopy(target ? '管理仓库访问' : '连接账号') + ' · ' + ui.title}
-          busy={busy}
-          onCancel={() => setOpen(false)}
-        >
-          <ConnectForm
-            showTitle={false}
-            fixedProvider={provider}
-            connection={target}
-            review={{ logo: ui.icon, onClose: () => setOpen(false) }}
-            onBusyChange={setBusy}
-            onConnected={async () => {
-              setOpen(false);
-              await refreshAccounts();
-            }}
-          />
-        </ConnectionReviewDialog>
+      {!ConnectionDialog && compact && ui.authorization && open ? (
+        <ServiceAuthorizationDialog
+          service={ui.authorization}
+          dialogTitle={interfaceCopy(target ? '管理仓库访问' : '连接账号') + ' · ' + ui.title}
+          connectionId={target?.connectionId}
+          authorizationWindow={authorizationWindow}
+          onClose={closeConnection}
+          onConnected={async () => {
+            closeConnection();
+            await refreshAccounts();
+          }}
+        />
       ) : (
         !ConnectionDialog &&
-        !(compact && hasResourceBrowser) && (
+        !(compact && ui.authorization) && (
           <Modal
             title={
               <ConnectionDialogTitle mark={ui.icon}>
@@ -759,7 +768,8 @@ export function PluginServiceAccounts({
             overlaySize="compact"
             destroyOnHidden
           >
-            <ConnectForm
+            <ConnectServiceForm
+              {...(ui.authorization && { authorization: ui.authorization.Authorization })}
               showTitle={false}
               fixedProvider={provider}
               connection={target}

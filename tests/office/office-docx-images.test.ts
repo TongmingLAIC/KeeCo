@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { PNG } from 'pngjs';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
-import { WordImageReader } from '../../packages/plugins/src/modules/office/service/src/docx-images.js';
-import { scopeAuthorizeCommand } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
-import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
+import { WordImageReader } from '../../packages/office/src/docx-images.js';
+import { scopeAuthorizeCommand } from '../../packages/office/src/review-scope.js';
+import { ComputeHost } from '../../packages/office/src/worker-host.js';
 
 const engine = new DocxFormatEngine();
 const encode = (value: string) => new TextEncoder().encode(value);

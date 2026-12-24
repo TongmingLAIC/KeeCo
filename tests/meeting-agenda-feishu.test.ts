@@ -20,7 +20,7 @@ import {
   createFeishuCalendarConnector,
   FEISHU_CALLBACK_PATH
 } from '@keeco/plugins/feishu';
-import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
+import { mountFeishuConnection } from '../packages/plugins/src/modules/feishu/host/connection-routes.js';
 import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];

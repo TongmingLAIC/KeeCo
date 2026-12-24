@@ -1,38 +1,27 @@
+import { recoveryScope } from './recovery-scope.js';
+import { fitLoadedTools, registerNextTools } from './tool-visibility.js';
 import {
   deferredSessionPlugins,
   loadDiscoveredSessionPlugins
 } from './deferred-session-plugins.js';
-import { nativeToolParameters } from './tool-parameters.js';
+import { declaresField, nativeToolOutput, nativeToolParameters } from './tool-parameters.js';
 import { loadCatalogFollowups } from './catalog-followups.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
-import { catalogDiscoveryTools, currentCapabilityId, localizedAssetField } from '@keeco/contracts';
+import { catalogDiscoveryTools, localizedAssetField } from '@keeco/contracts';
+import { assertSessionToolNamespace } from '@keeco/plugins/composition/tool-namespace';
 import {
-  assertSessionToolNamespace,
   evidencePageDescription,
-  extendEvidencePageSchema,
-  sessionFinishView
-} from '@keeco/plugins/sessions';
-import {
-  canPreviewOfficeResult,
-  isOfficeHistoryTool
-} from '@keeco/plugins/office/host/history-tools';
+  extendEvidencePageSchema
+} from '@keeco/plugins/composition/evidence-page';
+import { sessionFinishView } from '@keeco/plugins/composition/finish-policy';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import { initialRunResultView } from '../tool-result-preview.js';
-import { localSourcePage } from './local-source-page.js';
+import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { ownedToolMediaBlocks } from './tool-media.js';
-import { rethrowNativeToolError } from './tools.js';
+import { readObservation, rethrowNativeToolError } from './tools.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
-/**
- * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
- *
- * Every existing native tool — the native-agent-tools rows and the Office
- * operations behind them — projects onto a DSH ToolDefinition whose execute
- * path: acquires a harness lease (folding any per-call Office scope into
- * that lease's release), resolves the RunRecord through the run ledger,
- * invokes the SAME ledger-owned handler the KeeCo loop uses, and releases
- * the lease in finally. File/workspace permissions, artifact ownership and
- * the Office host boundary never move: they live in the handlers and run
- * facts this bridge resolves, never in model arguments.
- */
+import { sessionPolicyFor } from '@keeco/plugins/composition/session-policy';
 
 import type { Context } from '@keeco/cordis';
 import type { Agent } from '@keeco/harness/runtime/agent';
@@ -45,6 +34,7 @@ import {
   capabilityDisplay
 } from '../capability-presentation.js';
 import {
+  executionValueDigest,
   invocationOf,
   nativeToolReceiptLocator,
   describeToolForModel,
@@ -55,12 +45,18 @@ import {
   type RunStore,
   type ExecutionTarget
 } from '@keeco/agent-runtime';
-import type { ExecutionLease } from '@keeco/harness';
-import type { ContentBlock } from '@keeco/harness/runtime/types';
+import { reviewGoalCompletion, type ExecutionLease } from '@keeco/harness';
+import { decisionScope } from './decision-principal.js';
+import { deliveryCorrections, type DeliveredDocuments } from '../delivery-review.js';
+import { HarnessError, type ContentBlock } from '@keeco/harness/runtime/types';
 import type { StorageEngine } from '@keeco/storage/driver';
 
 // Scope by Agent object, never by provider arguments or a reusable session id.
 const continuousSessions = new WeakSet<object>();
+const guidedPreviewSessions = new WeakSet<object>();
+export function enableGuidedResultPreviews(agent: Agent) {
+  guidedPreviewSessions.add(agent);
+}
 export function enableSessionContinuity(agent: Agent) {
   continuousSessions.add(agent);
 }
@@ -71,13 +67,13 @@ function canReadBackResult({ agent, parent }: ToolExecution) {
   );
 }
 
-/** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
   readonly sessionRole?: ToolDefinition['sessionRole'];
   readonly effects?: ToolDefinition['effects'];
   /** Only set by the owner of a non-interactive, read-only native implementation. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly parallelRead?: true;
+  readonly isIsolatedRead?: (args: unknown) => boolean;
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly activity?: NonNullable<ToolDefinition['activity']>;
@@ -86,6 +82,14 @@ export interface NativeToolSpec {
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
   readonly schema: Record<string, unknown>;
+  readonly preparedSchema?: Record<string, unknown>;
+  /** Structure every result must have; without it a result is only known to be an object. */
+  readonly outputSchema?: Record<string, unknown>;
+  readonly readResult?: import('@keeco/contracts').ReadResultPolicy;
+  readonly verify?: Readonly<Record<string, string>>;
+  readonly settles?: (args: unknown, value: unknown) => boolean;
+  /** The owner turns each request into the exact call to authorize, through `NativeToolBridgeInput.prepare`. */
+  readonly prepares?: true;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
 }
 
@@ -98,9 +102,19 @@ export type NativeToolInvoker = (
   dispatch?: {
     readonly callId: string;
     readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+    readonly ownerSnapshot?: unknown;
     readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
     readonly toolCatalog?: readonly ModelToolSpec[];
   }
+) => Promise<Record<string, unknown>>;
+
+/** Prepares one call for a resolved run (NativeAgentTools.prepareTool). */
+export type NativeToolPreparer = (
+  id: string,
+  input: Record<string, unknown>,
+  run: RunRecord,
+  callId: string,
+  signal: AbortSignal
 ) => Promise<Record<string, unknown>>;
 
 /**
@@ -118,12 +132,7 @@ export type NativeRunResolver = (input: {
   readonly callId: string;
 }) => Promise<RunRecord>;
 
-/**
- * Lease provider per native call: returns the acquired lease whose release
- * must fold in the call's per-call resources — an Office scope acquired for
- * this call is released by the LEASE, not by an inline finally that could
- * claim release before the owner confirms (B05, I-09).
- */
+/** The lease owns per-call resources until release completes. */
 export type NativeCallLeaseProvider = (input: {
   readonly toolName: string;
   readonly run: RunRecord;
@@ -133,11 +142,14 @@ export type NativeCallLeaseProvider = (input: {
 export interface NativeToolBridgeInput {
   readonly specs: readonly NativeToolSpec[];
   readonly invoke: NativeToolInvoker;
+  readonly prepare?: NativeToolPreparer;
   readonly runFor: NativeRunResolver;
   readonly leaseFor?: NativeCallLeaseProvider;
   /** The dispatching host owns the reference even when this definition came from a pinned archive. */
   readonly dispatchOf?: typeof nativeToolDispatchOf;
   readonly childWaitOf?: typeof nativeChildWaitOf;
+  /** What the Run saved for its user, checked once before it finishes. */
+  readonly deliveredDocuments?: DeliveredDocuments;
   /** Name prefix for registration; tools register under `<prefix>.<id>` when set. */
   readonly namePrefix?: string;
 }
@@ -202,17 +214,33 @@ export function defineNativeTargetToolDefinitions(input: {
         ...(capability.sessionRole ? { sessionRole: capability.sessionRole } : {}),
         ...(capability.display ? { display: capability.display } : {}),
         ...(capability.activity ? { activity: capability.activity } : {}),
+        ...(input.target.trusted && capability.isIsolatedRead && !capability.sideEffectForInput
+          ? { isIsolatedRead: capability.isIsolatedRead }
+          : {}),
         ...(input.target.trusted &&
         capability.parallelRead === true &&
         !capability.sideEffectForInput
-          ? { parallelRead: true }
+          ? {
+              parallelRead: true,
+              ...(capability.streamingRead ? { streamingRead: true } : {})
+            }
           : {}),
         description: capability.description ?? capability.id,
         schema: capability.inputSchema,
+        ...(capability.preparedSchema ? { preparedSchema: capability.preparedSchema } : {}),
+        ...(capability.outputSchema ? { outputSchema: capability.outputSchema } : {}),
+        ...(capability.verify ? { verify: capability.verify } : {}),
+        ...(capability.settles ? { settles: capability.settles } : {}),
+        ...(capability.prepares ? { prepares: true } : {}),
         sideEffect: capability.sideEffect
       }
     ],
     runFor: input.runFor,
+    prepare: (id, args, run, callId, signal) => {
+      const { prepareTool } = input.target as { prepareTool?: NativeToolPreparer };
+      if (!prepareTool) throw new Error('native_target_preparation_required');
+      return prepareTool.call(input.target, id, args, run, callId, signal);
+    },
     invoke: async (id, args, run, signal, dispatch) => {
       const pinned = run.binding?.tools.find(
         (tool) => tool.capability === id && tool.capabilityVersion === capability.version
@@ -301,7 +329,13 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
     if (group) group.push(tool);
     else bindings.set(tool.capability, [tool]);
   }
+  const scope = recoveryScope(
+    run.input.sessionContext,
+    agent.session.workingEvents(),
+    (name) => agent.ctx.tools.get(name, agent) ?? deferred?.definitions.get(name)
+  );
   return entries.flatMap(({ schema, definition }) => {
+    if (scope && !scope(definition)) return [];
     const pin = definition.executionPin;
     if (!pin) return [];
     const bound = bindings
@@ -338,24 +372,50 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
 }
 
 /**
- * Project the tool inventory onto native ToolDefinitions. The output
- * contract is a plain object value; render keeps the model-facing text in
- * sync with the structured result (§17.2).
+ * Project the tool inventory onto native ToolDefinitions. Render keeps the
+ * model-facing text in sync with the structured result (§17.2).
  */
 export function defineNativeToolDefinitions(
   input: NativeToolBridgeInput
 ): readonly ToolDefinition[] {
   return input.specs.map((spec) => {
     assertSessionToolNamespace(spec.id);
+    const policy = toolResultPolicy(spec.id);
+    const snapshot = sessionPolicyFor(spec.id)?.snapshot;
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
     if (name !== spec.id) assertSessionToolNamespace(name);
     const copy = capabilityPresentation(spec.id, spec.display);
     const display = capabilityDisplay(spec.id, spec.display, spec.description);
     const localized = capabilityLocalization(spec.id, spec.display, spec.description);
+    for (const [argument, field] of Object.entries(spec.verify ?? {}))
+      if (
+        !declaresField(spec.preparedSchema ?? spec.schema, argument) ||
+        !declaresField(spec.outputSchema, field)
+      )
+        throw new Error(`native_tool_verify_undeclared:${spec.id}:${argument}:${field}`);
     const concurrent =
       spec.sideEffect === 'none' &&
       spec.sessionRole !== 'humanInput' &&
       (spec.parallelRead === true || spec.streamingRead === true);
+    const declared = spec.outputSchema !== undefined;
+    const read = spec.sideEffect === 'none' && spec.sessionRole !== 'humanInput';
+    const identity = spec.readResult?.observation;
+    const list = spec.readResult?.list;
+    if (
+      list &&
+      (!read ||
+        !list.field ||
+        /[.*]/.test(list.field) ||
+        !list.columns.length ||
+        list.indexBy?.some((name) => !list.columns.includes(name)) ||
+        list.columns.some(
+          (field) =>
+            !field ||
+            /[.*]/.test(field) ||
+            !declaresField(spec.outputSchema, `${list.field}.*.${field}`)
+        ))
+    )
+      throw new Error(`native_tool_read_fields_undeclared:${spec.id}`);
     const definition: ToolDefinition = {
       name,
       ...(spec.sessionRole ? { sessionRole: spec.sessionRole } : {}),
@@ -368,7 +428,11 @@ export function defineNativeToolDefinitions(
       ...(spec.taskReadScope && spec.sideEffect === 'none'
         ? { taskReadScope: spec.taskReadScope }
         : {}),
-      ...(concurrent ? { isConcurrencySafe: () => true } : {}),
+      ...(concurrent
+        ? { isConcurrencySafe: () => true }
+        : spec.isIsolatedRead && spec.sessionRole !== 'humanInput'
+          ? { isConcurrencySafe: spec.isIsolatedRead }
+          : {}),
       ...(concurrent && spec.streamingRead === true ? { streamingRead: true } : {}),
       // Discovery searches this same registry description. Include the owned
       // product vocabulary so Chinese queries can find English-described tools.
@@ -394,8 +458,11 @@ export function defineNativeToolDefinitions(
       ),
       parameters: nativeToolParameters(spec.schema),
       output: {
+        ...(read ? readObservation(spec.id, identity) : {}),
         ...(spec.presentationMeta ? { presentationMeta: spec.presentationMeta } : {}),
-        schema: { type: 'object' } as ToolDefinition['output']['schema'],
+        ...(spec.verify ? { verify: spec.verify } : {}),
+        ...(spec.verify && spec.settles ? { settles: spec.settles } : {}),
+        schema: spec.outputSchema ? nativeToolOutput(spec.outputSchema) : { type: 'object' },
         render: (_args: unknown, value: unknown): ContentBlock[] => [
           { type: 'text', text: safeText(value) },
           ...ownedToolMediaBlocks(value)
@@ -419,6 +486,10 @@ export function defineNativeToolDefinitions(
           ].includes(spec.id)
         )
           return;
+        // The bridge must not shorten away what an executed write failed to prove.
+        const proven = !result.verification || result.verification.outcome === 'verified';
+        const notice = proven ? [] : result.content.slice(0, 1);
+        const resultContent = result.content.slice(notice.length);
         const receiptContent: ContentBlock[] = [
           ...result.content,
           {
@@ -426,67 +497,49 @@ export function defineNativeToolDefinitions(
             text: nativeToolReceiptLocator(exec.callId)
           }
         ];
-        if (exec.agent && continuousSessions.has(exec.agent)) {
-          const [body] = result.content;
-          if (
-            canReadBackResult(exec) &&
-            result.content.length === 1 &&
-            body?.type === 'text' &&
-            (!isOfficeHistoryTool(spec.id) ||
-              canPreviewOfficeResult(spec.id, exec.arguments, result.value))
-          ) {
-            const view = initialRunResultView(spec.id, exec.callId, result.value, body.text);
-            if (view) return [{ type: 'text', text: view }];
+        const guided =
+          !!exec.agent &&
+          guidedPreviewSessions.has(exec.agent) &&
+          !!policy?.guided?.(exec.arguments);
+        const continuity = !!exec.agent && (guided || continuousSessions.has(exec.agent));
+        if (continuity) {
+          const [body] = resultContent;
+          if (!canReadBackResult(exec) || body?.type !== 'text') return receiptContent;
+          if (resultContent.length === 1) {
+            const view = initialRunResultView(
+              spec.id,
+              exec.callId,
+              result.value,
+              body.text,
+              guided,
+              declared && proven ? definition.output.schema : undefined,
+              read ? spec.readResult?.list : undefined,
+              { args: exec.arguments }
+            );
+            if (view) return [...notice, { type: 'text', text: view }];
           }
-          return receiptContent;
+          if (utf8ByteLength(body.text) <= SESSION_TOOL_RESULT_BYTES) return receiptContent;
         }
-        const operation =
-          spec.id === 'office.use'
-            ? (exec.arguments as Record<string, unknown>)?.operation
-            : spec.id.slice('office.'.length);
-        if (
-          !['office.listthemes', 'office.listtemplates', 'office.use'].includes(spec.id) ||
-          !['listthemes', 'listtemplates'].includes(String(operation))
-        )
-          return receiptContent;
-        const value = result.value;
-        if (
-          !value ||
-          typeof value !== 'object' ||
-          !('templates' in value) ||
-          !Array.isArray(value.templates)
-        )
-          return receiptContent;
-        const rows = value.templates;
-        // The canonical ledger retains every row and its versioned manifest.
-        // Only the model view is bounded. Details are read from the same
-        // authorized receipt using the provider call ID (also after replay).
-        const templates = [];
-        let rowCharacters = 0;
-        for (const row of rows.slice(0, 20)) {
-          if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
-          const { templateId, revisionId, key, name, format, kind, origin } = row;
-          const entry = { templateId, revisionId, key, name, format, kind, origin };
-          rowCharacters += JSON.stringify(entry).length + 1;
-          if (rowCharacters > 3200) break;
-          templates.push(entry);
-        }
-        return [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              templates,
-              totalTemplates: rows.length,
-              readback: {
-                tool: 'agent.result',
-                arguments: { callId: exec.callId, part: 'result', maxCharacters: 768 }
-              },
-              detail:
-                'Full authorized rows, manifests and remaining entries are available from this receipt. Use nextOffset to continue.'
-            })
-          }
-        ];
+        const compact = policy?.compact?.(exec.arguments, result.value, exec.callId, continuity);
+        if (!compact || utf8ByteLength(compact) > SESSION_TOOL_RESULT_BYTES) return receiptContent;
+        return [...notice, { type: 'text', text: compact }];
       },
+      ...(spec.prepares
+        ? {
+            async prepare(args: unknown, exec: ToolExecution) {
+              if (!input.prepare) throw new Error('native_tool_preparation_unavailable');
+              const record = (args ?? {}) as Record<string, unknown>;
+              const run = await input.runFor({
+                toolName: name,
+                args: record,
+                signal: exec.signal,
+                runtimeSessionId: exec.agent?.id ?? null,
+                callId: exec.callId
+              });
+              return input.prepare(spec.id, record, run, exec.callId, exec.signal);
+            }
+          }
+        : {}),
       // Conservative concurrency: only the registry's explicit classifier
       // may admit overlap; undeclared stays exclusive (C07.11).
       async execute(args: unknown, exec) {
@@ -517,20 +570,32 @@ export function defineNativeToolDefinitions(
               ? (input.childWaitOf ?? nativeChildWaitOf)(exec)
               : undefined;
           const result = await input.invoke(spec.id, record, run, signal, {
+            ...(snapshot?.tool === spec.id && snapshot.required(record) && agent
+              ? {
+                  ownerSnapshot: snapshot.capture(
+                    agent.session.deriveMessages(),
+                    run,
+                    exec.callId,
+                    name
+                  )
+                }
+              : {}),
             ...(waitForChild ? { waitForChild } : {}),
             callId: exec.callId,
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
-          if (
-            currentCapabilityId(spec.id) === 'workspace.files.read' &&
-            agent &&
-            continuousSessions.has(agent) &&
-            canReadBackResult(exec)
-          )
-            return localSourcePage(result, exec.callId);
-          if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
-            return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
+          if (policy?.page && agent && continuousSessions.has(agent) && canReadBackResult(exec))
+            return policy.page(result, exec.callId);
+          if (spec.id === 'tools.load' && agent && toolCatalog && run.binding) {
+            const loaded = await loadDiscoveredSessionPlugins(
+              agent,
+              run.binding,
+              toolCatalog,
+              result
+            );
+            return exec.parent ? loaded : fitLoadedTools(agent, loaded);
+          }
           if (catalog) {
             // Only the host can attest that the definitions were actually loaded.
             const {
@@ -565,11 +630,63 @@ export function defineNativeToolDefinitions(
             ['completed', 'blocked'].includes(String(result['status'])) &&
             typeof result['summary'] === 'string' &&
             result['summary'].trim()
-          )
+          ) {
+            const completion = result.goalCompletion as
+              | {
+                  reviewRequired?: boolean;
+                  report: unknown;
+                  evidence: { callId: string; resultDigest: string }[];
+                }
+              | undefined;
+            if (completion?.reviewRequired) {
+              if (!agent || !native || !run.input.sessionContext?.goalContinuation)
+                throw new HarnessError('goal_review_unavailable', 'goal_review_unavailable');
+              const review = await reviewGoalCompletion(
+                agent,
+                {
+                  runId: run.id,
+                  callId: exec.callId,
+                  summary: result.summary,
+                  report: completion.report,
+                  evidence: completion.evidence
+                },
+                signal,
+                decisionScope(run.input.principal ?? undefined)
+              );
+              exec.concludeTurn();
+              const reviewDigest = executionValueDigest({
+                ...review,
+                runId: run.id,
+                callId: native.callId,
+                summary: result.summary,
+                report: completion.report,
+                evidence: completion.evidence
+              });
+              return {
+                ...result,
+                goalCompletion: {
+                  report: completion.report,
+                  evidence: completion.evidence,
+                  review,
+                  reviewDigest
+                }
+              };
+            }
+            if (agent && result['status'] === 'completed' && input.deliveredDocuments) {
+              const corrections = await deliveryCorrections(
+                agent,
+                run,
+                { callId: exec.callId, summary: result['summary'] },
+                input.deliveredDocuments,
+                signal
+              );
+              if (corrections) throw new HarnessError(corrections, 'delivery_revision_required');
+            }
             exec.concludeTurn();
+          }
           return result;
         } catch (error) {
-          rethrowNativeToolError(error);
+          rethrowNativeToolError(error, spec.id);
         } finally {
           if (lease)
             await lease.release().catch(() => {
@@ -579,6 +696,8 @@ export function defineNativeToolDefinitions(
         }
       }
     };
+    const next = policy?.nextTools ?? (read ? spec.readResult?.nextTools : undefined);
+    if (next && name === spec.id) registerNextTools(definition, next);
     if (spec.id === 'agent.result' || spec.id === 'session.evidence.read')
       return {
         ...definition,

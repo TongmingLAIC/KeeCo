@@ -1,4 +1,4 @@
-import { sessionTitle } from '../session/sessionTitle';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 import type { SessionSummary } from '../session/types';
 import { homeExcerpt } from './homeOverviewData';
 

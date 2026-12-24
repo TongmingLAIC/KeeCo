@@ -73,24 +73,9 @@ export class BundleHostOwner implements StandardResourceOwner {
   ) {}
 
   private async current(context: StandardResourceContext) {
-    if (
-      this.closed ||
-      this.fenced.has(context.acquisitionKey) ||
-      !(await this.options.service().codeApproved(context))
-    )
-      throw new StandardPluginError('unauthorized', 'Native code approval is absent or withdrawn');
-    const state = await this.options.service().inspect(context.actor, context.installationId);
-    const acquisition = state.control.acquisitions.find(
-      (row) => row.key === context.acquisitionKey && !row.released
-    );
-    if (
-      !acquisition ||
-      state.installation.desiredState !== 'enabled' ||
-      !['activating', 'active', 'partially_active'].includes(state.installation.observedState) ||
-      state.revision.digest !== context.revisionDigest ||
-      state.revision.packageId !== context.packageId
-    )
-      throw new StandardPluginError('cas_conflict', 'Native activation was superseded');
+    await this.options.service().admitBundle(context);
+    if (this.closed || this.fenced.has(context.acquisitionKey))
+      throw new StandardPluginError('cas_conflict', 'Bundle activation was superseded');
   }
 
   async acquire(context: StandardResourceContext) {
@@ -228,6 +213,13 @@ export class BundleHostOwner implements StandardResourceOwner {
       if (metadata.runtime?.bundle?.entry) await this.options.store.forBundleEntry(key).sweep();
       else if (metadata.name) await this.options.store.sweep(metadata.name);
     }
+  }
+
+  capabilityReady(installationId: string, resourceId: string): boolean {
+    return (
+      this.options.host.installationGeneration(installationId)?.id === resourceId &&
+      this.isReady(installationId)
+    );
   }
 
   isReady(installationId: string): boolean {

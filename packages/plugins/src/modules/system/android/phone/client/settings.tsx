@@ -1,6 +1,6 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { DefaultCommunication } from '../../../../system-shared/client/DefaultCommunication';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { DefaultCommunication } from '../../../../../libraries/devices/communication/client/DefaultCommunication';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 
 export default deviceSettings({
   title: '默认电话',

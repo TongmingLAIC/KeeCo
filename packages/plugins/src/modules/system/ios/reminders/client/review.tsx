@@ -7,7 +7,7 @@ import {
   chosen,
   plain,
   chooseOnDevice
-} from '../../../../system-shared/client/reviews/core';
+} from '../../../../../libraries/devices/client/core';
 
 const locationReminder: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('新建地点提醒');

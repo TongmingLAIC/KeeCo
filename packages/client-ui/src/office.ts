@@ -645,6 +645,8 @@ export interface XlsxCellFormat {
   locked?: boolean;
   formulaHidden?: boolean;
   border?: string;
+  /** Each drawn edge as `style #color`; absent when `border` frames all four sides in the text colour. */
+  borderEdges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', string>>;
   /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
   diagonalBorder?: 'up' | 'down' | 'both';
   numberFormat?: string;
@@ -840,6 +842,8 @@ export interface OfficeDocument {
   digest: string;
   format?: DocumentFormat;
   result?: {
+    replaySafeAfter?: number;
+    collaborationVersions?: { first: number; last: number; author: 'human' | 'agent' }[];
     inspect?: OfficeInspectResult;
     svg?: string;
     themePreview?: { theme?: string; commands?: OfficeCommand[]; sourceVersion: number };

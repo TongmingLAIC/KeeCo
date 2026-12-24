@@ -7,17 +7,11 @@ import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import type { AutomationRun, AutomationTask } from '@keeco/plugins/automation/client/api';
-import { useSetAutomationTaskEnabled } from '@keeco/plugins/automation/client/hooks';
-import {
-  formatScheduleCondition,
-  fromAutomationTaskWire,
-  runStatusLabels
-} from '@keeco/plugins/automation/client/automationTaskModel';
+import { scheduling, type Scheduling, type AutomationTask, type AutomationRun } from './scheduling';
 import './KnowledgeSchedule.css';
 
-function scheduleLabel(task: AutomationTask) {
-  const frequency = formatScheduleCondition(fromAutomationTaskWire(task).frequency);
+function scheduleLabel(task: AutomationTask, scheduling: Scheduling) {
+  const frequency = scheduling.frequency(task);
   const { timezone } = task.schedule;
   const due = task.enabled && task.nextDueAt ? new Date(task.nextDueAt) : undefined;
   if (!due || !Number.isFinite(due.getTime())) return { title: frequency, description: timezone };
@@ -45,7 +39,9 @@ function scheduleLabel(task: AutomationTask) {
 }
 
 function PauseTask({ task }: { task: AutomationTask }) {
-  const pause = useSetAutomationTaskEnabled();
+  const useSetEnabled = scheduling?.useSetEnabled ?? (() => undefined);
+  const pause = useSetEnabled();
+  if (!pause) return null;
   return (
     <>
       <Button
@@ -94,8 +90,10 @@ export function ScheduleDetails({
   sources(): void;
   children: ReactNode;
 }) {
-  const label = scheduleLabel(task);
-  const settings = '/automations/' + encodeURIComponent(task.id);
+  if (!scheduling) return null;
+  const { runLabel } = scheduling;
+  const label = scheduleLabel(task, scheduling);
+  const settings = scheduling.settingsHref(task.id);
   const delivered = runs.find((run) => run.status === 'succeeded' && run.sessionId);
   const toSession = (id: string) => '/session/' + encodeURIComponent(id);
   return (
@@ -140,7 +138,7 @@ export function ScheduleDetails({
         <dd>
           <Button type="text" onClick={sources}>
             {copy('{{v0}} 个公开来源', { v0: plan.sources.length })}
-            <ChevronRight size={16} aria-hidden />
+            <Glyph name="chevron" />
           </Button>
         </dd>
         <dt>
@@ -195,11 +193,7 @@ export function ScheduleDetails({
                 </time>
               </span>
               <span data-enabled={run.status === 'succeeded'}>
-                {copy(
-                  run.status === 'succeeded' && run.sessionId
-                    ? '已交付'
-                    : runStatusLabels[run.status]
-                )}
+                {copy(run.status === 'succeeded' && run.sessionId ? '已交付' : runLabel(run))}
               </span>
               <Glyph name="chevron" />
             </Link>

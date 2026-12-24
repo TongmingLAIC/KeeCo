@@ -1,1 +1,0 @@
-DROP TABLE enterprise_resource_requests;

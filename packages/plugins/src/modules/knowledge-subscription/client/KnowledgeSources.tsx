@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { scheduling } from './scheduling';
 import { Circle } from 'lucide-react';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import checked from './video/checked.svg';
@@ -36,7 +37,7 @@ export function KnowledgeSources({
     await Promise.all(
       [
         '/api/v1/knowledge-subscription/plans',
-        'automation-resource-choices',
+        ...(scheduling ? [scheduling.resourceChoicesKey] : []),
         '/api/v1/knowledge-subscription/host-settings'
       ].map((key) => client.invalidateQueries({ queryKey: [key] }))
     );

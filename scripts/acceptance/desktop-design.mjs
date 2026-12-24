@@ -317,10 +317,6 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     .getByRole('combobox', { name: '消息追加方式', exact: true })
     .waitFor({ state: 'visible' });
   report.design.checks.push('legacy_advanced_settings_route');
-  await navigate(page, origin, '/settings#settings-home-layout');
-  await page.getByRole('combobox', { name: '首页布局', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(new URL(page.url()).hash, '#settings-home-layout');
-  report.design.checks.push('legacy_settings_anchor_route');
   await navigate(page, origin, '/settings?section=appearance');
   await page.getByRole('button', { name: '暗色', exact: true }).click();
   await capture(page, evidence, report, 'appearance-dark-zh');

@@ -242,8 +242,9 @@ function EnvironmentView({ projectId }: { projectId: string }) {
               npm · {review.packageCount} {interfaceCopy(' 个软件包')}
             </span>
           </div>
-          {review.record?.status !== 'cleared' &&
-            (preparingCurrentRoot || review.record?.completedAt) && (
+          {review.record &&
+            review.record.status !== 'cleared' &&
+            (preparingCurrentRoot || review.record.completedAt) && (
               <p className="project-environment-prepared">
                 {interfaceCopy('开始于 ')}
                 <time dateTime={review.record.startedAt}>

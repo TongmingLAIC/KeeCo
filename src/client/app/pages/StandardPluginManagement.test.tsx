@@ -1,12 +1,22 @@
 import { App, ConfigProvider } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
 import { catalogConnectionPresentation } from '../plugins/catalog/managementContributions';
-import { StandardPluginManagement } from './StandardPluginManagement';
+import { StandardPluginManagement, useManagedInstallation } from './StandardPluginManagement';
+import { useStandardPluginPackages } from './standardPluginPackages';
+import { usePluginCatalog } from './usePluginCatalog';
 
 vi.mock('../../shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'account', tenantId: 'tenant' } })
@@ -109,6 +119,79 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it.each([true, false])(
+  'shares in-flight package reads and keeps MCP inventory separate (combined: %s)',
+  async (combined) => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read = vi
+      .mocked(apiGet)
+      .mockClear()
+      .mockImplementation(async (path) => {
+        if (path.endsWith('/packages')) {
+          await pending;
+          return {
+            packages: [snapshot.revision],
+            ...(combined && { installations: [snapshot] })
+          } as never;
+        }
+        return [snapshot] as never;
+      });
+    const directory = renderHook(() => useStandardPluginPackages(true), { wrapper });
+    expect(directory.result.current.isLoading).toBe(true);
+    directory.unmount();
+    const catalog = renderHook(() => usePluginCatalog(null, false), { wrapper });
+    release();
+    await waitFor(() => expect(catalog.result.current.isSuccess).toBe(true));
+    const detail = renderHook(() => useManagedInstallation('calendar', 'installation', 'digest'), {
+      wrapper
+    });
+    expect(detail.result.current.data?.installations).toEqual([snapshot]);
+    const mcp = renderHook(() => usePluginCatalog('mcp', false), { wrapper });
+    await waitFor(() => expect(mcp.result.current.isSuccess).toBe(true));
+    expect(read).toHaveBeenCalledTimes(combined ? 2 : 3);
+    expect(read).toHaveBeenCalledWith('/api/v1/standard-plugins/packages', {
+      query: { include: 'installations' }
+    });
+    expect(read).toHaveBeenCalledWith(
+      '/api/v1/standard-plugins/installations',
+      expect.objectContaining({ query: { inventory: 'mcp' } })
+    );
+  }
+);
+
+it('switches a disabled native connection to the selected builtin without enabling it', async () => {
+  const packageKey = '@keeco/plugins/github';
+  vi.mocked(apiGet).mockResolvedValue([
+    {
+      ...snapshot,
+      revision: { ...snapshot.revision, packageKey, components: [{ kind: 'bundle-host' }] }
+    }
+  ] as never);
+  const digest = 'sha256:' + '1'.repeat(64);
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <StandardPluginManagement
+          packageKey={packageKey}
+          builtinTarget={{ key: 'github', digest }}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '切换到此版本' }));
+  await waitFor(() => expect(apiCommand).toHaveBeenCalledTimes(1));
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/builtins/github/install', {
+    upgrade: { installationId: 'installation', expectedControlVersion: 3, targetDigest: digest }
+  });
+});
 
 it('clears historical activation errors from the disabled view after resources have been released', async () => {
   vi.mocked(apiGet).mockImplementation(async (path) =>
@@ -332,6 +415,19 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
       })
     )
   );
+});
+
+it('shows one loading status for several MCP components awaiting the same approvals', async () => {
+  const [first] = snapshot.revision.components;
+  const components = [first, { ...first, id: 'mcp:second' }];
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path === approvalPath
+      ? new Promise<never>(() => {})
+      : ([{ ...snapshot, revision: { ...snapshot.revision, components } }] as never)
+  );
+  show();
+  await screen.findByRole('status', { name: '正在读取连接配置…' });
+  expect(screen.getByRole('switch', { name: '启用插件' })).toBeTruthy();
 });
 
 it('keeps installation controls accessible when approval reads fail', async () => {
@@ -638,4 +734,72 @@ it('only requests deletion of local package files after the user selects it', as
       }
     )
   );
+});
+
+it('scopes runtime dependency status to the managed installation and refreshes after activation', async () => {
+  const installationId = '01960d4d-6400-7000-8000-000000000001';
+  const report = { kind: 'tool', id: 'report', version: '^1.0.0' };
+  const preview = { kind: 'service', id: 'preview', version: '^2.0.0', optional: true };
+  const provider = {
+    kind: 'service',
+    id: 'preview',
+    version: '2.1.0',
+    packageKey: 'calendar-preview',
+    installationId: '01960d4d-6400-7000-8000-000000000002',
+    controlVersion: 1,
+    digest: 'sha256:' + 'a'.repeat(64)
+  };
+  const reportProvider = { ...provider, ...report, version: '1.1.0' };
+  let available = false;
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path.endsWith('/runtime-capabilities')) {
+      return {
+        providers: available ? [provider, reportProvider] : [],
+        dependencies: [
+          {
+            installationId,
+            requires: report,
+            ...(available ? { provider: reportProvider } : { provider: null, issue: 'inactive' })
+          },
+          {
+            installationId,
+            requires: preview,
+            ...(available ? { provider } : { provider: null, issue: 'incompatible' })
+          },
+          {
+            installationId: '01960d4d-6400-7000-8000-000000000003',
+            requires: { ...report, id: 'unrelated' },
+            provider: null,
+            issue: 'missing'
+          }
+        ]
+      } as never;
+    }
+    return [
+      {
+        ...snapshot,
+        installation: { ...snapshot.installation, id: installationId },
+        revision: {
+          ...snapshot.revision,
+          components: [
+            {
+              id: 'host',
+              name: 'Calendar',
+              kind: 'bundle-host',
+              descriptor: { declaration: { requires: [report, preview] } }
+            }
+          ]
+        }
+      }
+    ] as never;
+  });
+  show();
+  const dependencies = within(await screen.findByLabelText('插件依赖'));
+  expect(dependencies.getByText('report ^1.0.0')).toBeTruthy();
+  expect(dependencies.queryByText(/unrelated/)).toBeNull();
+  expect(dependencies.getByText(/已安装的版本不匹配/)).toBeTruthy();
+  available = true;
+  fireEvent.click(screen.getByRole('switch', { name: '启用插件' }));
+  await screen.findByText('由 calendar-preview 2.1.0 提供');
+  expect(screen.queryByText('report ^1.0.0')).toBeNull();
 });

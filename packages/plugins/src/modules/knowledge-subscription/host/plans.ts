@@ -700,7 +700,7 @@ export class KnowledgeSubscriptionPlans {
     });
   }
 
-  async sessionConfig(actor: LocalActor, config: unknown) {
+  async sessionConfig(actor: LocalActor, config: unknown): Promise<{ plan?: SubscriptionPlan }> {
     const choice = subscriptionPlanChoice.safeParse(config);
     if (!choice.success) throw Error('请选择有效的订阅方案。');
     if (!choice.data.planId) return {};

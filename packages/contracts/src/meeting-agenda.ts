@@ -47,6 +47,8 @@ export interface AgendaSource {
 export interface AgendaEvent {
   /** Original slot date, even when an individual occurrence moves. */
   recurrence?: { seriesId: string; occurrenceDate: string; rule: AgendaRepeatRule | null };
+  /** One occurrence of a series that an external calendar keeps. */
+  recurring?: true;
   personalMutation?: { commandKey: string; digest: string };
   location?: { name: string; address?: string };
   description?: string;

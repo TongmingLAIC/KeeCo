@@ -9,9 +9,10 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { pgSessionStore, SqlSessionResourceStore } from '@keeco/session';
-import { createPresentation } from '@keeco/office-kernel';
-import { docxEngine } from '../../packages/plugins/src/modules/office/service/dist/formats.js';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { createPresentation } = await pluginTool('office.kernel');
+const { docxEngine } = await pluginTool('office.formats');
 
 const loaded = await loadConfig('.local/test-database.yaml');
 assert.ok(loaded.database, 'Independent TEST database required');

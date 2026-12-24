@@ -5,10 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import {
-  renderText,
-  type DisplayParagraph
-} from '../packages/plugins/src/modules/office/kernel/src/text.js';
+import { renderText, type DisplayParagraph } from '../packages/office-kernel/src/text.js';
 import { draftParagraphs } from '../packages/plugins/src/modules/office/client/officePptTextLayout.js';
 
 const documentStart = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';

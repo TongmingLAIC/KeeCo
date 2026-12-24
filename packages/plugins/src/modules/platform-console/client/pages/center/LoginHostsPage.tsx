@@ -259,7 +259,12 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
   function actions(host: LoginHost) {
     const oauthFirst = host.feishuEnabled && (!host.passwordEnabled || !host.feishuOAuthReady);
     const basic = (
-      <Button presentation={oauthFirst ? 'control-reveal' : undefined} type="link" inline onClick={() => editHost(host)}>
+      <Button
+        presentation={oauthFirst ? 'control-reveal' : undefined}
+        type="link"
+        inline
+        onClick={() => editHost(host)}
+      >
         {t('loginHostsPage.basicInfoAction')}
       </Button>
     );

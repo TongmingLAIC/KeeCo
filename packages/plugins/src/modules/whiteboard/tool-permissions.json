@@ -1,0 +1,7 @@
+{
+  "applicationDomain": true,
+  "operations": ["whiteboard.scopes", "whiteboard.apply", "whiteboard.note"],
+  "aliases": {
+    "whiteboard.read": ["whiteboard.inspect"]
+  }
+}

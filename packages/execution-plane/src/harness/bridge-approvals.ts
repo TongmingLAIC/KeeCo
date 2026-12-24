@@ -1,4 +1,9 @@
-import { automationCreatorTools } from '@keeco/automation/creator';
+import { decisionScope } from './decision-principal.js';
+import {
+  toolApproval,
+  toolCancellation,
+  type ToolCancellationPolicy
+} from '@keeco/plugins/composition/tool-approval';
 import { toolReviewApprovalPrefix, type NativeToolPreparationReference } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
@@ -6,11 +11,14 @@ import {
   sealModelDispatchInput,
   type CallCorrelationRecord,
   type RunToolApprovalPort,
+  type RunLedgerPort,
+  type RunInputRecord,
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import {
   validateJsonSchemaValue,
+  toolInputChanged,
   type ApprovalOutcome,
   type ApprovalService,
   type PreToolDecision
@@ -36,6 +44,7 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
 /** A live view of the original claim. A later holder cannot authorize this call. */
 interface ApprovalHold {
+  readonly decisionPrincipal?: import('@keeco/agent-runtime').ExecutionPrincipal;
   readonly ownership: Pick<
     SessionOwnershipRecord,
     'runId' | 'tenantId' | 'runtimeSessionId' | 'writerFence'
@@ -43,9 +52,31 @@ interface ApprovalHold {
   readonly abort: Pick<AbortController, 'signal'>;
   readonly lost: { readonly reason: string } | null;
   readonly singleApprovalCapability?: string;
+  readonly steerChanged?: AbortController;
+  readonly steerPending?: boolean;
   readonly executionSeal?: Pick<NativeToolPreparationReference, 'generation' | 'bindingDigest'>;
   readonly toolRecovery?:
     { readonly call?: Pick<CallCorrelationRecord, 'callId' | 'receipt'> } | undefined;
+}
+
+export function toolProposalSeq(agent: Agent, rootCallId: string) {
+  return agent.session
+    .workingEvents()
+    .findLast(
+      (event) =>
+        event.type === 'assistant/message' &&
+        event.data.message.content.some(
+          (block) => block.type === 'tool-call' && block.id === rootCallId
+        )
+    )?.seq;
+}
+
+export function hasLaterSteer(inputs: readonly RunInputRecord[], seq: number) {
+  return inputs.some(
+    (row) =>
+      row.deliveryBoundary === 'tool' &&
+      (row.sessionEventSeq === undefined || row.sessionEventSeq > seq)
+  );
 }
 
 export class BridgeApprovalService implements ApprovalService {
@@ -55,7 +86,8 @@ export class BridgeApprovalService implements ApprovalService {
 
   constructor(
     private readonly holds: Pick<ReadonlyMap<string, ApprovalHold>, 'get'>,
-    private readonly approvals: BridgeApprovals
+    private readonly approvals: BridgeApprovals,
+    private readonly ledger?: Pick<RunLedgerPort, 'loadRunInputs'>
   ) {}
 
   async check(
@@ -71,63 +103,41 @@ export class BridgeApprovalService implements ApprovalService {
     const recovered = hold.toolRecovery?.call;
     if (recovered?.callId === `tool:${exec.callId}` && recovered.receipt) return { kind: 'allow' };
     if (!this.approvals.policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
+    const proposal =
+      this.ledger && exec.agent && exec.name !== 'agent.finish'
+        ? toolProposalSeq(exec.agent, exec.rootCallId)
+        : undefined;
+    const changed = proposal === undefined ? undefined : hold.steerChanged?.signal;
+    if (changed && hold.steerPending) return toolInputChanged();
     const args = exec.arguments;
     if (!args || typeof args !== 'object' || Array.isArray(args))
       return { kind: 'deny', reason: 'approval_arguments_invalid' };
-    if (exec.name.startsWith('automation.')) {
-      // A person must never be asked to approve arguments that the pinned
-      // contract or the actual Creator will reject after approval.
-      const declaration = automationCreatorTools.find((tool) => tool.id === exec.name);
-      const schemaErrors = validateJsonSchemaValue(facts.parameters, args, '');
-      const parsed = declaration?.schema.safeParse(args);
-      const semanticErrors =
-        parsed && !parsed.success
-          ? parsed.error.issues.map(
-              (issue) => `${issue.path.join('.') || '参数'}: ${issue.message}`
-            )
-          : [];
-      const errors = [...new Set([...schemaErrors, ...semanticErrors])];
-      if (errors.length)
-        return {
-          kind: 'deny',
-          reason: `自动化参数不完整或无效，请修改后重试：${errors.slice(0, 8).join('；')}`,
-          info: { name: 'AutomationInputError', code: 'AUTOMATION_INPUT_INVALID' }
-        };
+    const policy = toolApproval(exec.name);
+    if (policy) {
+      const invalid = policy.validate(
+        exec.name,
+        args,
+        validateJsonSchemaValue(facts.parameters, args, '')
+      );
+      if (invalid) return invalid;
     }
-    const device = exec.name.startsWith('device.') && facts.executionPin?.capability === exec.name;
-    if ((exec.name === 'automation.create' || device) && exec.agent) {
+    const preventRepeat = policy?.preventRepeat(exec.name);
+    const cancellation = toolCancellation(exec.name, facts.executionPin?.capability);
+    if ((preventRepeat || cancellation) && exec.agent) {
       const prior = matchingOutcomeSinceUserInput(
         exec.agent,
         exec.name,
         exec.callId,
         args,
-        device ? 'device-cancelled' : 'succeeded'
+        cancellation ?? 'succeeded'
       );
-      if (prior === 'match' || (!device && prior === 'unreadable')) {
+      if (prior === 'match' || (!cancellation && prior === 'unreadable')) {
         const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
         if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
           return { kind: 'cancel' };
         if (!existing.some((record) => record.callId === String(exec.callId))) {
-          if (device)
-            return {
-              kind: 'deny',
-              reason: '本次请求中这项手机操作已取消或未获批准。请勿重复申请，等待用户重新提出。',
-              info: { name: 'DeviceOperationError', code: 'DEVICE_ACTION_CANCELLED' }
-            };
-          return prior === 'match'
-            ? {
-                kind: 'deny',
-                reason: '该自动化已创建；如需再次创建，请明确提出。',
-                info: { name: 'AutomationDuplicateError', code: 'AUTOMATION_DUPLICATE_CREATE' }
-              }
-            : {
-                kind: 'deny',
-                reason: '无法核验此前的创建记录，请检查任务列表后重新提出。',
-                info: {
-                  name: 'AutomationHistoryError',
-                  code: 'AUTOMATION_CREATE_HISTORY_UNREADABLE'
-                }
-              };
+          if (cancellation) return cancellation.deny();
+          if (preventRepeat) return preventRepeat(prior);
         }
       }
     }
@@ -167,17 +177,30 @@ export class BridgeApprovalService implements ApprovalService {
     const agent = exec.agent;
     if (agent?.ctx.get('decision')) {
       policyInput.review = async ({ facts: evidence, authorityDigest, approvalRevision }) => {
+        const obsolete = { choice: 'deny' as const, reason: toolInputChanged().reason };
+        const inputs = await this.ledger?.loadRunInputs(hold.ownership.runId);
+        if (
+          changed?.aborted ||
+          (inputs && proposal !== undefined && hasLaterSteer(inputs, proposal))
+        )
+          return obsolete;
         const reviewed = await reviewToolExecution(
           agent,
           {
             callId: String(exec.callId),
             authorityDigest,
             approvalRevision,
-            facts: evidence
+            facts: evidence,
+            ...(inputs ? { userInputs: inputs.filter((row) => row.role === 'user') } : {})
           },
-          signal
-        );
+          changed ? AbortSignal.any([signal, changed]) : signal,
+          decisionScope(hold.decisionPrincipal)
+        ).catch((error) => {
+          if (changed?.aborted && !signal.aborted) return obsolete;
+          throw error;
+        });
         signal.throwIfAborted();
+        if (changed?.aborted) return obsolete;
         if (hold.lost) return { choice: 'deny', reason: '执行权已失效。' };
         if (reviewed.choice !== 'allow' || !reviewed.decisionId) return reviewed;
         const argumentsJson = JSON.stringify(args);
@@ -209,6 +232,7 @@ export class BridgeApprovalService implements ApprovalService {
       };
     }
     const decision = await this.approvals.policy(policyInput);
+    if (changed?.aborted) return toolInputChanged();
     const declaration = preparation && applicationDeclarationOf(preparation);
     if (declaration) rememberApplicationDeclaration(exec, declaration);
     if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
@@ -321,13 +345,12 @@ export class BridgeApprovalService implements ApprovalService {
     const hold = this.holds.get(String(input.agent.id));
     if (!hold || hold.lost) return 'unavailable';
     if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
-    if (
-      input.toolName.startsWith('automation.') &&
-      !automationApprovalIdentity(input.toolName, input.arguments)
-    )
+    const changed = hold.steerChanged?.signal;
+    if (hold.steerPending) return 'input-changed';
+    if (toolApproval(input.toolName) && !approvalIdentity(input.toolName, input.arguments))
       return 'unavailable';
     // A model can issue a new call ID after a person rejected the same
-    // automation request. Do not show the same approval again until a new
+    // request. Do not show the same approval again until a new
     // user message arrives. Existing call IDs still replay their own durable
     // decision, including the crash-recovery and stale-digest paths below.
     if (
@@ -388,12 +411,11 @@ export class BridgeApprovalService implements ApprovalService {
     // lost hold hands the ask to the next holder's re-execution (its row is
     // still decidable — that IS the continue semantic); a cancelled turn
     // settles the ask as cancelled.
-    const waiter = new AbortController();
-    const abortFromCaller = (): void => waiter.abort();
-    const abortFromHold = (): void => waiter.abort();
-    input.signal.addEventListener('abort', abortFromCaller, { once: true });
-    hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
-    if (input.signal.aborted || hold.abort.signal.aborted) waiter.abort();
+    const waiting = AbortSignal.any([
+      input.signal,
+      hold.abort.signal,
+      ...(changed ? [changed] : [])
+    ]);
     let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
     // Re-evaluate the host authority, including delegation gaps, while waiting.
     // This also observes grants saved from another window/process. Mandatory
@@ -401,11 +423,11 @@ export class BridgeApprovalService implements ApprovalService {
     let refreshing = false;
     let policyRejected = false;
     const refresh = async () => {
-      if (!input.recheck || refreshing || waiter.signal.aborted) return;
+      if (!input.recheck || refreshing || waiting.aborted) return;
       refreshing = true;
       try {
         const current = await input.recheck();
-        if (current?.kind === 'deny' && !waiter.signal.aborted) {
+        if (current?.kind === 'deny' && !waiting.aborted) {
           const rejected = await this.approvals.port.decideApproval({
             runId: hold.ownership.runId,
             callId: input.callId,
@@ -416,7 +438,7 @@ export class BridgeApprovalService implements ApprovalService {
           });
           policyRejected = rejected.outcome === 'decided';
         }
-        if (current?.kind === 'allow' && !waiter.signal.aborted)
+        if (current?.kind === 'allow' && !waiting.aborted)
           await this.approvals.port.decideApproval({
             runId: hold.ownership.runId,
             callId: input.callId,
@@ -440,14 +462,23 @@ export class BridgeApprovalService implements ApprovalService {
       decision = await this.approvals.port.awaitApproval(
         hold.ownership.runId,
         input.callId,
-        waiter.signal
+        waiting
       );
     } finally {
       if (refreshTimer) clearInterval(refreshTimer);
-      input.signal.removeEventListener('abort', abortFromCaller);
-      hold.abort.signal.removeEventListener('abort', abortFromHold);
     }
     if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+    if (changed?.aborted) {
+      await this.approvals.port.decideApproval({
+        runId: hold.ownership.runId,
+        callId: input.callId,
+        decision: 'rejected',
+        requestDigest: argumentsDigest,
+        decidedBy: 'policy:denied:TOOL_INPUT_CHANGED',
+        now: new Date()
+      });
+      return 'input-changed';
+    }
     if (decision === 'approved-by-policy') return 'allowed-by-policy';
     if (decision === 'approved') return 'allowed-once';
     if (decision === 'rejected') return policyRejected ? 'unavailable' : 'rejected';
@@ -457,23 +488,11 @@ export class BridgeApprovalService implements ApprovalService {
   }
 }
 
-/** A stable comparison, scoped to automation and the defaults of its create contract. */
-function automationApprovalIdentity(tool: string, args: unknown): string | null {
-  if (!tool.startsWith('automation.') || !args || typeof args !== 'object' || Array.isArray(args))
-    return null;
-  let normalized = args as Record<string, unknown>;
-  const task = normalized['task'];
-  if (
-    tool === 'automation.create' &&
-    task &&
-    typeof task === 'object' &&
-    !Array.isArray(task) &&
-    (task as Record<string, unknown>)['unattendedResearch'] === false
-  ) {
-    const { unattendedResearch: _default, ...rest } = task as Record<string, unknown>;
-    normalized = { ...normalized, task: rest };
-  }
+function approvalIdentity(tool: string, args: unknown): string | null {
+  const policy = toolApproval(tool);
+  if (!policy || !args || typeof args !== 'object' || Array.isArray(args)) return null;
   try {
+    const normalized = policy.normalize(tool, args as Record<string, unknown>);
     return sealModelDispatchInput({ tool, arguments: normalized }).requestDigest;
   } catch {
     return null;
@@ -485,12 +504,12 @@ function matchingOutcomeSinceUserInput(
   tool: string,
   currentCallId: string,
   args: unknown,
-  outcome: 'rejected' | 'succeeded' | 'device-cancelled'
+  outcome: 'rejected' | 'succeeded' | ToolCancellationPolicy
 ): 'match' | 'unreadable' | null {
   const identify = (input: unknown) =>
-    outcome === 'device-cancelled'
+    typeof outcome === 'object'
       ? sealModelDispatchInput({ tool, arguments: input }).requestDigest
-      : automationApprovalIdentity(tool, input);
+      : approvalIdentity(tool, input);
   const identity = identify(args);
   if (!identity || !agent.session) return null;
   const events = agent.session.workingEvents();
@@ -513,16 +532,10 @@ function matchingOutcomeSinceUserInput(
     ) {
       const prior = calls.get(String(event.data.message.toolCallId));
       const rejected = event.data.error?.code === 'TOOL_APPROVAL_REJECTED';
-      if (outcome === 'device-cancelled') {
-        const meta = event.data.meta;
+      if (typeof outcome === 'object') {
         if (
           prior === identity &&
-          (rejected ||
-            (!event.data.message.isError &&
-              meta &&
-              typeof meta === 'object' &&
-              'deviceCancelled' in meta &&
-              meta.deviceCancelled === true))
+          (rejected || (!event.data.message.isError && outcome.cancelled(event.data.meta)))
         )
           return 'match';
       } else if (outcome === 'rejected' ? rejected : !event.data.message.isError) {

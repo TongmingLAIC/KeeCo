@@ -1,3 +1,10 @@
+import type { HarnessObservation } from './harness-observation.js';
+import type {
+  goalReviewChoices,
+  toolReviewChoices,
+  GOAL_COMPLETION_DECISION,
+  TOOL_EXECUTION_DECISION
+} from './review-protocol.js';
 import type { RunStatus } from './index.js';
 import type { SessionConversationEvent } from './session-process.js';
 
@@ -21,7 +28,37 @@ interface MonitorCounters {
   partial: boolean;
 }
 
+/** What one task took, its subtasks included. Null means nobody reported it, never zero. */
+export interface MonitorEffort {
+  /** Sent by the model loop itself. */
+  requests: number;
+  /** Reviews, compaction and models called by tools. Without usage access, reviews only. */
+  assistRequests: number;
+  /** Repeated transmissions of a request already counted. */
+  resends: number | null;
+  /** Requests without a usage report; the token counts leave them out. */
+  unmetered: number | null;
+  /** Omitted without usage access. Totals exclude requests missing usage or prices. */
+  costs?: MonitorCost[];
+  unpricedRequests?: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedTokens: number | null;
+  toolBytes: { first: number; peak: number } | null;
+  result: { kind: 'change'; name: string } | { kind: 'reply' } | null;
+  requestsToResult: number | null;
+  /** Whether every lasting change was read back; null without a change. */
+  verified: boolean | null;
+  /** Sent after the last working call of a task that changed something and succeeded. */
+  closingRequests: number | null;
+  confirmations: number;
+  answers: number;
+  followUps: number;
+  redone: boolean;
+}
+
 export interface MonitorRunMetrics extends MonitorCounters {
+  effort?: MonitorEffort;
   decisions?: MonitorDecisionCount[];
   runId: string;
   sessionId: string;
@@ -111,7 +148,8 @@ export interface MonitorDecision {
     | 'session.context'
     | 'session.delegation'
     | 'workflow.intent'
-    | 'tool.execution.admit'
+    | typeof TOOL_EXECUTION_DECISION
+    | typeof GOAL_COMPLETION_DECISION
     | 'other';
   provider: 'jev' | 'llm' | 'specialized' | 'human' | 'rule' | 'learned' | 'other';
   disposition:
@@ -120,7 +158,8 @@ export interface MonitorDecision {
   suggested?: number;
   selected?: number;
   reason?: 'timeout' | 'unavailable' | 'invalid' | 'cooldown' | 'uncertain';
-  review?: 'allow' | 'ask' | 'deny';
+  review?: (typeof toolReviewChoices)[number];
+  verdict?: (typeof goalReviewChoices)[number];
 }
 
 export interface MonitorDecisionCount extends Pick<MonitorDecision, 'point' | 'disposition'> {
@@ -128,6 +167,7 @@ export interface MonitorDecisionCount extends Pick<MonitorDecision, 'point' | 'd
 }
 
 export interface MonitorStep {
+  harness?: HarnessObservation;
   id: string;
   runId: string;
   event?: SessionConversationEvent;

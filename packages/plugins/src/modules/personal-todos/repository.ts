@@ -5,7 +5,9 @@ import {
   todoDate,
   personalTodoCreateSchema,
   personalTodoUpdateSchema,
+  todoDetailsSchema,
   type PersonalTodo,
+  type PersonalTodoChange,
   type TodoMeetingAction,
   type PersonalTodoPage,
   type TodoDetails,
@@ -28,6 +30,7 @@ export type TodoRow = {
   comment_receipts: string;
   series: string;
   deleted: number;
+  total?: number | string;
 };
 export type TodoQuery = (sql: string, values: (string | number)[]) => Promise<TodoRow[]>;
 export type TodoStatement = { sql: string; params: (string | number)[]; expectRows?: number };
@@ -40,6 +43,7 @@ export class TodoError extends Error {
     super(message);
   }
 }
+
 export const todoDetailsMigration = [
   "ALTER TABLE personal_todos ADD COLUMN details TEXT NOT NULL DEFAULT '{}'",
   "ALTER TABLE personal_todos ADD COLUMN initial_payload TEXT NOT NULL DEFAULT ''",
@@ -98,6 +102,30 @@ const normalize = (input: TodoDetails, previous?: TodoDetails): TodoDetails => (
   })
 });
 
+/** The whole update a partial change stands for, over the todo it was read from. */
+function completeChange(change: PersonalTodoChange, current: PersonalTodo, commandKey: string) {
+  const completed =
+    change.completed ??
+    (change.details?.status ? change.details.status === 'completed' : current.completed);
+  const status =
+    completed === current.completed
+      ? current.details!.status
+      : completed
+        ? ('completed' as const)
+        : ('pending' as const);
+  const details = todoDetailsSchema.safeParse({ ...current.details!, status, ...change.details });
+  if (!details.success)
+    throw new TodoError(400, details.error.issues.map(({ message }) => message).join(' '));
+  return {
+    title: change.title,
+    completed,
+    expectedRevision: change.expectedRevision,
+    details: details.data,
+    ...(change.comment ? { comment: { text: change.comment, commandKey } } : {}),
+    ...(change.repeatScope ? { repeatScope: change.repeatScope } : {})
+  };
+}
+
 const sqlitePendingRemindersFilter = " AND json_array_length(details,'$.reminders')>0";
 export const todoPendingRemindersIndexMigration =
   "CREATE INDEX IF NOT EXISTS personal_todos_pending_reminders ON personal_todos(owner_id, id DESC) WHERE deleted=0 AND completed=0 AND json_array_length(details,'$.reminders')>0";
@@ -112,19 +140,22 @@ export class TodoRepository {
   private async listPage(
     whereSql: string,
     owner: string,
-    cursor?: string
+    cursor?: string,
+    counted = false
   ): Promise<PersonalTodoPage> {
     const rows = await this.query(
-      `SELECT * FROM personal_todos WHERE ${whereSql}${cursor ? ' AND id<?' : ''} ORDER BY id DESC LIMIT 51`,
-      [owner, ...(cursor ? [cursor] : [])]
+      `SELECT *${counted ? `,(SELECT COUNT(*) FROM personal_todos WHERE ${whereSql}) AS total` : ''} FROM personal_todos WHERE ${whereSql}${cursor ? ' AND id<?' : ''} ORDER BY id DESC LIMIT 51`,
+      [...(counted ? [owner] : []), owner, ...(cursor ? [cursor] : [])]
     );
+    const total = rows[0]?.total ?? (counted && !cursor ? 0 : undefined);
     return {
       todos: rows.slice(0, 50).map(view),
-      ...(rows.length > 50 ? { nextCursor: rows[49]!.id } : {})
+      ...(rows.length > 50 ? { nextCursor: rows[49]!.id } : {}),
+      ...(total === undefined ? {} : { total: Number(total) })
     };
   }
   async list(owner: string, cursor?: string): Promise<PersonalTodoPage> {
-    return this.listPage('subject_id=? AND deleted=0', owner, cursor);
+    return this.listPage('subject_id=? AND deleted=0', owner, cursor, true);
   }
   /** Reminder pump candidate scan: skips completed/deleted rows and (on SQLite) reminderless rows via partial index. */
   async listReminderCandidates(owner: string, cursor?: string): Promise<PersonalTodoPage> {
@@ -216,13 +247,58 @@ export class TodoRepository {
   }
   async update(owner: string, id: string, raw: z.infer<typeof personalTodoUpdateSchema>) {
     const body = personalTodoUpdateSchema.parse(raw);
-    const row = await this.row(owner, id),
-      current = view(row);
+    const { statements } = await this.plan(owner, await this.row(owner, id), body);
+    if (statements.length) await this.batch(statements);
+    return this.get(owner, id);
+  }
+  /** Writes every change or none, then reads each todo back beside what was asked of it. */
+  async updateMany(owner: string, changes: PersonalTodoChange[], commandKey: string) {
+    const planned: { id: string; before: PersonalTodo; expected: TodoDetails }[] = [];
+    const statements: TodoStatement[] = [];
+    const written = new Set<string>();
+    const refused: string[] = [];
+    let status = 409;
+    for (const change of changes) {
+      try {
+        const row = await this.row(owner, change.id);
+        const before = view(row);
+        const body = completeChange(change, before, commandKey);
+        const plan = await this.plan(owner, row, body, JSON.stringify(change));
+        if (plan.written.some((id) => written.has(id)))
+          throw new TodoError(409, '与同一批里的另一条属于同一重复待办，请分开修改。');
+        for (const id of plan.written) written.add(id);
+        statements.push(...plan.statements);
+        planned.push({ id: change.id, before, expected: body.details });
+      } catch (error) {
+        if (!(error instanceof TodoError)) throw error;
+        if (!refused.length) status = error.status;
+        refused.push(`${change.title}（${change.id}）：${error.message}`);
+      }
+    }
+    if (refused.length)
+      throw new TodoError(status, `这一批没有写入任何修改。${refused.join('；')}`);
+    if (statements.length) await this.batch(statements);
+    const results = [];
+    for (const { id, ...plan } of planned)
+      results.push({ ...plan, after: await this.get(owner, id) });
+    return results;
+  }
+  /** What one update writes, for the caller to commit; nothing when it is already in place. */
+  private async plan(
+    owner: string,
+    row: TodoRow,
+    body: z.infer<typeof personalTodoUpdateSchema>,
+    request = JSON.stringify(body)
+  ): Promise<{ statements: TodoStatement[]; written: string[] }> {
+    const { id } = row;
+    const current = view(row);
+    const unchanged = { statements: [], written: [] };
+    const written = [id];
     const receipts = JSON.parse(row.comment_receipts || '{}') as Record<string, string>;
     if (body.comment && receipts[body.comment.commandKey] !== undefined) {
       if (receipts[body.comment.commandKey] !== body.comment.text)
         throw new TodoError(409, '评论请求已变化。');
-      return current;
+      return unchanged;
     }
     // Compare user intent before assigning identities to new child entries.
     const requested = body.details ?? {
@@ -237,19 +313,15 @@ export class TodoRepository {
       throw new TodoError(400, '待办状态与完成状态不一致。');
     if (row.revision !== body.expectedRevision) {
       const receipt = JSON.parse(row.series || '{}').lastUpdate;
-      if (
-        !body.comment &&
-        row.revision === body.expectedRevision + 1 &&
-        receipt === JSON.stringify(body)
-      )
-        return current;
+      if (!body.comment && row.revision === body.expectedRevision + 1 && receipt === request)
+        return unchanged;
       if (
         !body.comment &&
         row.title === body.title &&
         current.completed === body.completed &&
         JSON.stringify(requested) === JSON.stringify(current.details)
       )
-        return current;
+        return unchanged;
       throw new TodoError(409, '待办已发生变化。已保留本次输入，请读取最新版本后核对。');
     }
     const details = normalize(requested, current.details);
@@ -290,7 +362,7 @@ export class TodoRepository {
       delete series.template;
       delete series.templateTitle;
     }
-    if (!body.comment) series.lastUpdate = JSON.stringify(body);
+    if (!body.comment) series.lastUpdate = request;
     const nextTitle = series.templateTitle ?? body.title;
     const next =
       body.completed && !current.completed && !series.nextId
@@ -366,6 +438,7 @@ export class TodoRepository {
             delete futureSeries.lastUpdate;
             if (changed.includes('due') && updated.due)
               futureSeries.anchorDay = Number(todoDate(details.due!, details.timeZone).slice(-2));
+            written.push(nextId);
             statements.push({
               sql: 'UPDATE personal_todos SET title=?,details=?,series=?,activity=?,revision=revision+1,updated_at=? WHERE subject_id=? AND id=? AND revision=? AND deleted=0',
               params: [
@@ -403,8 +476,7 @@ export class TodoRepository {
       ],
       expectRows: 1
     });
-    await this.batch(statements);
-    return this.get(owner, id);
+    return { statements, written };
   }
 
   async remove(owner: string, id: string, revision: number) {
@@ -417,6 +489,8 @@ export class TodoRepository {
         expectRows: 1
       }
     ]);
+    if (!(await this.row(owner, id, true)).deleted)
+      throw new TodoError(409, '待办没有删除，请重新读取。');
     return { deleted: true as const, id };
   }
 }

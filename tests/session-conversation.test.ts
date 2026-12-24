@@ -1,6 +1,6 @@
 import { withSessionProcess } from '@keeco/session/process-projection';
 import { describe, expect, it, vi } from 'vitest';
-import { ConversationAssembler, ConversationRegistry } from '@keeco/session/conversation';
+import { ConversationAssembler, ConversationRegistry } from '@keeco/interaction-view/conversation';
 import {
   appendProcessCheckpoint,
   createMemorySessionCore,

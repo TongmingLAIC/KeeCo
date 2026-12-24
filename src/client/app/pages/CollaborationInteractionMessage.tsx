@@ -10,11 +10,7 @@ import type {
   CollaborationRunInputResultView,
   HumanInputResult
 } from '@keeco/shared/api';
-import {
-  AskHumanHelpCollectedCard,
-  collectedHumanInputResult,
-  parseAskHumanHelpReply
-} from '@keeco/plugins/sessions/client';
+import { sessionMessages } from '../plugins/sessionMessages';
 import { AgentApprovalCard } from './AgentApprovalCard';
 import { AgentInputRequestCard } from './AgentInputRequestCard';
 import { CollaborationMessageTime } from './CollaborationMessageTime';
@@ -176,7 +172,7 @@ function InputHistoryCard({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const answered = history.state === 'submitted';
-  const parsed = parseAskHumanHelpReply(history.answer);
+  const parsed = sessionMessages?.parseAskHumanHelpReply(history.answer);
   return (
     <section
       className="collaboration-interaction-history"
@@ -193,8 +189,8 @@ function InputHistoryCard({
         time={answered ? history.answeredAt : history.requestedAt}
       />
       <div className="collaboration-interaction-history-body">
-        {parsed ? (
-          <AskHumanHelpCollectedCard title={parsed.title} items={parsed.items} />
+        {parsed && sessionMessages ? (
+          <sessionMessages.AskHumanHelpCollectedCard title={parsed.title} items={parsed.items} />
         ) : (
           <>
             {history.prompt ? (
@@ -250,10 +246,10 @@ function InputResultCard({
       <div className="collaboration-interaction-history-body">
         {(() => {
           const parsed =
-            collectedHumanInputResult(result.prompt, result.result) ??
-            parseAskHumanHelpReply(result.answer);
-          return parsed ? (
-            <AskHumanHelpCollectedCard title={parsed.title} items={parsed.items} />
+            sessionMessages?.collectedHumanInputResult(result.prompt, result.result) ??
+            sessionMessages?.parseAskHumanHelpReply(result.answer);
+          return parsed && sessionMessages ? (
+            <sessionMessages.AskHumanHelpCollectedCard title={parsed.title} items={parsed.items} />
           ) : (
             <>
               {result.prompt ? (

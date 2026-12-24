@@ -1,7 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ProjectRecoveryReview,

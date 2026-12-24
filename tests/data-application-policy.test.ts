@@ -8,7 +8,7 @@ import {
   dataApplicationAccess,
   dataApplicationDatabase,
   withDataApplicationPolicy
-} from '../apps/api/src/data-application-policy.js';
+} from '../packages/plugins/dist/modules/data/host/data-application-policy.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 function deferred() {

@@ -5,9 +5,17 @@ import {
   type CatalogCopy
 } from '@keeco/plugins/composition/catalog-metadata';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
-import { bundledPluginTagEnglish } from '@keeco/plugins/catalog/tag-translations';
+import tags, { type CatalogTags } from '@keeco/plugins/composition/bindings/catalog.tags';
 import { bundledProductKey } from './bundled-plugin-metadata.js';
-export { bundledPluginTagEnglish } from '@keeco/plugins/catalog/tag-translations';
+const vocabulary: Record<string, string> = Object.create(null);
+for (const terms of tags as readonly CatalogTags[]) {
+  for (const [tag, translation] of Object.entries(terms)) {
+    if (Object.hasOwn(vocabulary, tag) && vocabulary[tag] !== translation)
+      throw new Error('Conflicting catalog tag translation: ' + tag);
+    vocabulary[tag] = translation;
+  }
+}
+export const bundledPluginTagEnglish = Object.freeze(vocabulary);
 const tagLists = new Map<string, readonly string[]>([
   ...declared(moduleCatalog).map(([id, copy]) => [id, copy.englishTags!] as const),
   ...declared(bundleEntryCatalog, bundledProductKey).map(

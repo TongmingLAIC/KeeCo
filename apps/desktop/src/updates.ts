@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppUpdater } from 'electron-updater';
+import type { MessageBoxOptions } from 'electron';
+import { desktopText, type DesktopLanguage } from './localization.js';
 import { DesktopUpdateController } from './update-controller.js';
 import { parseUpdateConfig } from './update-feed.js';
 import type { DesktopUpdateSnapshot } from './protocol.js';
@@ -12,6 +14,30 @@ import {
   type MacStoreUpdatePort
 } from './manual-update.js';
 
+export function downloadedUpdateDialog(
+  { mode, version }: Pick<DesktopUpdateSnapshot, 'mode' | 'version'>,
+  language: DesktopLanguage
+): MessageBoxOptions {
+  const manual = mode === 'manual';
+  return {
+    type: 'info',
+    title: desktopText('KeeCo 更新', language),
+    message: desktopText('新版本 {{v0}} 已下载', language, { v0: version }),
+    detail: desktopText(
+      manual
+        ? '安装包已保存到下载文件夹，请打开安装包完成更新。'
+        : '安装更新需要重启 KeeCo。请先保存当前工作。',
+      language
+    ),
+    buttons: [
+      desktopText(manual ? '查看安装包' : '重启更新', language),
+      desktopText('稍后', language)
+    ],
+    defaultId: 1,
+    cancelId: 1
+  };
+}
+
 export async function createDesktopUpdates(options: {
   currentVersion: string;
   packaged: boolean;
@@ -20,6 +46,7 @@ export async function createDesktopUpdates(options: {
   openAppleStore?: (url: string) => Promise<void>;
   resources: string;
   changed: (state: DesktopUpdateSnapshot) => void;
+  confirmDownloaded: (state: DesktopUpdateSnapshot) => Promise<boolean>;
   prepareInstall: () => Promise<void>;
   recoverInstall: () => Promise<void>;
   downloadInstaller: ManualUpdatePort['download'];
@@ -79,6 +106,7 @@ export async function createDesktopUpdates(options: {
     options.currentVersion,
     updater,
     options.changed,
+    options.confirmDownloaded,
     options.prepareInstall,
     options.recoverInstall,
     reason,

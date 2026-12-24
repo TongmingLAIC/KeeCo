@@ -22,10 +22,7 @@ import {
 
 export interface EnterpriseAuthRouteOptions {
   enterpriseAuth: EnterpriseAuthStore;
-  orgSyncProvider?: (
-    tenantId: string,
-    provider: string
-  ) => Promise<'feishu' | 'dingtalk' | undefined>;
+  orgSyncProvider?: (tenantId: string, provider: string) => Promise<string | undefined>;
   loginHosts: LoginHostStore;
   secrets: SecretsBox | (() => Promise<SecretsBox>);
   authorizePlatform: LoginHostRouteOptions['authorizePlatform'];

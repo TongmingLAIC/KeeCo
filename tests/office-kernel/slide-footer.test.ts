@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { buildRenderTree } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+} from '../../packages/office-kernel/src/document.js';
+import { buildRenderTree } from '../../packages/office-kernel/src/render-tree.js';
 import { testHost } from './host.js';
 
 function slideView(opened: ReturnType<typeof openDocument>) {

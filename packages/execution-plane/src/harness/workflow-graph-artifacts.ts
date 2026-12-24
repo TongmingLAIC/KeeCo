@@ -1,4 +1,4 @@
-import type { AgentPlatformStore } from '@keeco/plugins/agents';
+import type { AgentPlatformStore } from '@keeco/agent-platform';
 import type {
   WorkflowExecutionRecord,
   WorkflowExecutionStore

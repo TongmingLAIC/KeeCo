@@ -6,7 +6,10 @@ import {
   type AccountResourceCatalog,
   type AccountResourceCatalogEntry
 } from '@keeco/contracts';
-import { starmapTenantScope, type StarmapAgentGroups } from '@keeco/plugins/starmap/store';
+import {
+  starmapTenantScope,
+  type AgentGroupStore
+} from '@keeco/plugins/composition/libraries/agent-groups';
 import { registerAsrStreamRouteAt, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
 import type { AsrService } from '@keeco/asr';
@@ -33,7 +36,7 @@ import type {
   AgentAuthoringService,
   AgentLifecycleService,
   AgentSpec
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import {
   approvalDigest,
   toolUserArguments,
@@ -68,6 +71,7 @@ export const DEVICE_RESOURCE_PATHS = [
   '/api/v1/device-resources/cancel',
   '/api/v1/device-resources/approval'
 ] as const;
+const MODEL_STREAM_HEARTBEAT_MS = 10_000;
 const reference = z.string().min(1).max(200);
 const deviceCapabilityKinds = enterpriseCapabilityKinds.filter((kind) => kind !== 'agents');
 const resourceInput = z.strictObject({ tenantId: reference, resourceId: reference });
@@ -99,7 +103,7 @@ export interface DeviceResourceOptions {
   modelCall: ReturnType<typeof createAdHocModelCall>;
   agents: AgentAuthoringService;
   lifecycle: AgentLifecycleService;
-  agentGroups?: Pick<StarmapAgentGroups, 'list'>;
+  agentGroups?: Pick<AgentGroupStore, 'list'>;
   sessions: AgentRuntimeSessionStore;
   trigger: AgentRuntimeTrigger;
   ledger: RunStore;
@@ -544,6 +548,13 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         });
         reply.raw.flushHeaders();
       }
+      // Readers skip blank lines but count them as activity while the model is still thinking.
+      const heartbeat = streaming
+        ? setInterval(() => {
+            if (!reply.raw.destroyed && !reply.raw.writableEnded && !reply.raw.writableNeedDrain)
+              reply.raw.write('\n');
+          }, MODEL_STREAM_HEARTBEAT_MS)
+        : undefined;
       try {
         let dispatched = false;
         const response = await deps.modelCall({
@@ -645,6 +656,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         }
         if (!controller.signal.aborted && !reply.raw.destroyed) write({ type: 'error', code });
       } finally {
+        clearInterval(heartbeat);
         reply.raw.off('close', disconnect);
         if (streaming && !reply.raw.destroyed) reply.raw.end();
       }

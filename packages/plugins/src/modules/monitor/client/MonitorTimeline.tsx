@@ -1,5 +1,10 @@
 import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
-import type { MonitorAgentProfile, MonitorRunMetrics } from '@keeco/contracts';
+import {
+  harnessDomains,
+  type HarnessDomain,
+  type MonitorAgentProfile,
+  type MonitorRunMetrics
+} from '@keeco/contracts';
 import {
   Button,
   Dropdown,
@@ -25,6 +30,7 @@ import type { useMonitorTimeline } from './monitorApi';
 import { agentName, duration, finished } from './monitorFormat';
 import { LoadMore, RunBadge } from './MonitorControls';
 import {
+  domainLabels,
   matchesSearch,
   sequence,
   StepDetail,
@@ -317,6 +323,15 @@ function TimelineView({
   target: Entry | undefined;
 }) {
   const [filter, setFilter] = useState<Filter>(target?.reply ? 'all' : (initialFilter ?? 'all'));
+  const [domain, setDomain] = useState<HarnessDomain>();
+  const counts = useMemo(() => {
+    const totals = new Map<HarnessDomain, number>();
+    for (const { step } of entries) {
+      const key = step.harness?.domain;
+      if (key) totals.set(key, (totals.get(key) ?? 0) + 1);
+    }
+    return totals;
+  }, [entries]);
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<{ key: string; targetKey?: string }>();
   const [replyKey, setReplyKey] = useState<string>();
@@ -328,7 +343,13 @@ function TimelineView({
   const replies = entries.filter((e) => e.reply);
   const anchor = target?.reply ? target : replies.find((e) => e.key === replyKey);
   const term = search.trim().toLowerCase();
-  const matches = entries.filter((e) => matchesFilter(e, filter) && matchesSearch(e, term));
+  const filtered = !!term || filter !== 'all' || !!domain;
+  const matches = entries.filter(
+    (e) =>
+      (!domain || e.step.harness?.domain === domain) &&
+      matchesFilter(e, filter) &&
+      matchesSearch(e, term)
+  );
   const selectedKey =
     selection && selection.targetKey === target?.key ? selection.key : target?.key;
   const current = matches.find((e) => e.key === selectedKey) ?? matches[0];
@@ -346,6 +367,7 @@ function TimelineView({
   function show(entry: Entry, open = false) {
     if (!open) {
       setFilter('all');
+      setDomain(undefined);
       setSearch('');
     }
     setSelection({ key: entry.key, targetKey: target?.key });
@@ -420,7 +442,11 @@ function TimelineView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [filter, term, entries]);
+  }, [filter, domain, term, entries]);
+  function selectDomain(value?: HarnessDomain) {
+    setDomain(value);
+    setDetail(false);
+  }
   function choose(key: Filter) {
     setFilter(key);
     setDetail(false);
@@ -470,6 +496,35 @@ function TimelineView({
                   {copy(secondary.includes(filter) ? filters[filter] : '更多')}
                 </DataViewButton>
               </Dropdown>
+              {(!!counts.size || domain) && (
+                <Dropdown
+                  trigger={['click']}
+                  menu={{
+                    items: [
+                      { key: 'all', label: copy('全部模块'), onClick: () => selectDomain() },
+                      ...harnessDomains
+                        .filter((key) => counts.has(key))
+                        .map((key) => ({
+                          key,
+                          label: copy('{{name}} · {{count}} 步', {
+                            name: copy(domainLabels[key]),
+                            count: counts.get(key)!
+                          }),
+                          onClick: () => selectDomain(key)
+                        }))
+                    ],
+                    selectedKeys: [domain ?? 'all']
+                  }}
+                >
+                  <DataViewButton
+                    kind="filter"
+                    aria-pressed={!!domain}
+                    icon={<ChevronDown size={14} />}
+                  >
+                    {copy(domain ? domainLabels[domain] : '全部模块')}
+                  </DataViewButton>
+                </Dropdown>
+              )}
             </div>
             <div className="mon-trace-search">
               <SearchInput
@@ -489,11 +544,12 @@ function TimelineView({
           {!matches.length && (
             <div className="mon-trace-empty" role="status">
               {entries.length ? copy('已加载的步骤中没有匹配项。') : copy('暂时没有时间线记录。')}
-              {(term || filter !== 'all') && (
+              {filtered && (
                 <Button
                   type="text"
                   onClick={() => {
                     setSearch('');
+                    setDomain(undefined);
                     choose('all');
                   }}
                 >
@@ -566,7 +622,7 @@ function TimelineView({
           </ol>
           <div className="mon-trace-bottom">
             <span role="status">
-              {term || filter !== 'all'
+              {filtered
                 ? copy('匹配 {{count}} / 已加载 {{total}} 步', {
                     count: matches.length,
                     total: entries.length

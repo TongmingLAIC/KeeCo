@@ -5,6 +5,8 @@ import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionInputRecord } from '@keeco/session';
 import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
+import { hydrateSessionMessages } from '../packages/execution-plane/src/session-item-hydration.js';
+import { readWorkMessages } from '../packages/plugins/src/modules/work-management/work-content.js';
 import {
   hydrateSessionItems,
   localSessionAgentProfile
@@ -58,6 +60,90 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('reads only human text and the delivered reply across timeline pages', async () => {
+    const input: SessionItemView = {
+      ...item('unused'),
+      kind: 'user_message',
+      itemId: 'input:question',
+      throughCursor: '3',
+      payload: { inputId: 'question', excerpt: '摘要', attachmentVersionIds: ['private'] }
+    };
+    const timelineAt = '2026-12-21T09:00:00.000Z';
+    const answer = {
+      ...item('answer'),
+      payload: { runId: 'run', callId: 'answer', timelineAt, reasoning: '私有推理' }
+    };
+    const end: SessionItemView = {
+      ...answer,
+      kind: 'notice',
+      itemId: 'run:run',
+      payload: {
+        lastEventType: 'run.settled',
+        status: 'succeeded',
+        sourceInputSeq: 3,
+        resultItemId: answer.itemId
+      }
+    };
+    const reads = sources();
+    const loadProgressCorrelations = vi.fn(async () => [call('answer', '正式回复')]);
+    const listItems = vi.fn(async () => [end]);
+    const read = (limit = 50) =>
+      readWorkMessages(
+        scope,
+        'session',
+        { audience: 'members', historyFromInputSeq: 3 },
+        [
+          input,
+          { ...input, itemId: 'input:service', payload: { text: '非用户消息' } },
+          item('progress'),
+          { ...answer, kind: 'call', payload: { text: '工具原文' } },
+          answer
+        ],
+        { listItems },
+        limit,
+        (scope, items) =>
+          hydrateSessionMessages(scope, items, {
+            runs: { getSessionItemRun: async () => run(), listCalls: reads.runs.listCalls },
+            ledger: { ...reads.ledger, loadProgressCorrelations },
+            admission: {
+              getSessionItemInput: async (scope, sessionId, id) =>
+                ({
+                  ...scope,
+                  sessionId,
+                  id,
+                  actorType: id === 'question' ? 'human' : 'service',
+                  status: 'processed',
+                  content: { text: '问题全文', path: '/private' }
+                }) as SessionInputRecord
+            }
+          })
+      );
+    const question = {
+      itemId: input.itemId,
+      kind: 'user_message',
+      throughCursor: '3',
+      content: '问题全文',
+      truncated: false
+    };
+    expect(await read(1)).toEqual({ items: [question], resumeAfter: 3 });
+    expect((await read()).items).toEqual([
+      question,
+      {
+        ...question,
+        itemId: answer.itemId,
+        throughCursor: answer.throughCursor,
+        kind: 'agent_message',
+        content: '正式回复',
+        timelineAt
+      }
+    ]);
+    expect(listItems).toHaveBeenCalledWith(scope, 'session', { itemIds: ['run:run'], limit: 1 });
+    expect(loadProgressCorrelations).toHaveBeenCalledWith('run', ['answer']);
+    listItems.mockResolvedValue([{ ...end, audience: 'owner' }]);
+    expect((await read()).items).toEqual([question]);
+    expect(loadProgressCorrelations).toHaveBeenCalledTimes(1);
+  });
+
   it('hydrates only the linked native text continuation across pages', async () => {
     const reads = sources();
     const prefix = call('first', '第一段，\n');

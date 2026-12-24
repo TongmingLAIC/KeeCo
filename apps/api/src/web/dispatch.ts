@@ -14,7 +14,7 @@ import { DebugSnapshotSweep } from '../debug-snapshot-sweep.js';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
 import { PersonalSpaceCleanup } from '../personal-space-cleanup.js';
 import { automationRunNotifier, createAutomationAccess } from '@keeco/automation';
-import { automationRegistration } from '@keeco/plugins';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
 import { archiveDueTraceTenants } from '@keeco/traces';
 import {
   automationSignals,
@@ -255,7 +255,8 @@ export async function composeDispatch(d: ExecutionScope) {
   });
   let automation: AutomationHost | null = null;
   let automationFiber: Fiber | null = null;
-  if (pool && d.executionBinding && agentLifecycle) {
+  if (automationProvider && pool && d.executionBinding && agentLifecycle) {
+    if (!runtimePluginControls) throw new Error('automation_controls_unavailable');
     const signalReader = pgAutomationSignalReader(pool);
     const signals = automationSignals(signalReader, 'pg', (actor) =>
       pgAutomationOwner(pool, actor.tenantId, actor.userId)
@@ -263,9 +264,8 @@ export async function composeDispatch(d: ExecutionScope) {
     const ownerReview = ownerReviewAutomation(signalReader, signals);
     const notify = notifications ? automationRunNotifier(notifications) : null;
     automationFiber = await composition.mount(
-      runtimePluginControls!.registration(
-        'keeco.automation',
-        automationRegistration({
+      automationProvider.registration(
+        {
           authorize: createAutomationAccess({
             lifecycle: agentLifecycle,
             resolver: d.executionBinding,
@@ -302,7 +302,8 @@ export async function composeDispatch(d: ExecutionScope) {
               { err: error },
               'Automation pass failed; durable work remains recoverable'
             )
-        })
+        },
+        runtimePluginControls
       )
     );
     automation = runtime.context.automation;
@@ -529,8 +530,8 @@ export async function composeDispatch(d: ExecutionScope) {
           orgSyncProvider: async (tenantId, provider) => {
             if (!secretsBox || !d.directoryReader(provider)) return;
             try {
-              await d.captureFeishu(tenantId);
-              return 'feishu';
+              await d.captureDirectory(tenantId, provider);
+              return provider;
             } catch (error) {
               if (!(error instanceof PluginUnavailableError)) throw error;
             }

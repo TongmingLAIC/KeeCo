@@ -10,7 +10,7 @@ import {
   type PluginBinder,
   type PluginBinding,
   type PluginCatalog
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { PluginPlatformService } from '@keeco/plugin-platform';
 import {
   OFFICE_COMPONENT_KEY,

@@ -7,9 +7,10 @@ import {
   ConnectionInvokeError,
   ConnectionManagementError,
   ConnectionMigrationError,
+  EgressError,
   type ConnectionManagementGate,
   type ConnectionsHost
-} from '@keeco/plugins/connections';
+} from '@keeco/connections';
 import {
   providerAppAuthMethodsQuerySchema,
   type ConnectionIndexView,
@@ -360,6 +361,18 @@ export function registerConnectionsV1Routes(
       if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof EgressError) {
+        if (error.code === 'egress_request_failed')
+          return sendError(
+            reply,
+            502,
+            error.code,
+            '无法连接授权服务，请检查网络和系统代理后重试。'
+          );
+        if (error.code === 'egress_audit_failed')
+          return sendError(reply, 503, error.code, '授权审计暂不可用，请稍后重试。');
+        return sendError(reply, 403, 'authorization_egress_refused', '出站策略拒绝了授权请求。');
+      }
       throw error;
     }
   });

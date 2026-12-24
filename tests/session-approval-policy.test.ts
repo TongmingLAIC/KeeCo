@@ -99,6 +99,27 @@ describe('session approval policy', () => {
     expect(lookups).toEqual([]);
   });
 
+  it('decides a single-operation Office tool by its operation, except for a selected edit', async () => {
+    const subject = createSessionApprovalPolicy({ selectedEditAuthorized: async () => true });
+    const call = (operation: string) =>
+      ask(`office.${operation}`, {
+        arguments: { documentId: 'doc-x', baseVersion: 1, baseDigest: 'digest' }
+      });
+    for (const operation of ['create', 'open', 'inspect'])
+      expect(await subject.waiver(call(operation)), operation).toBe('session-owned');
+    for (const operation of ['transact', 'startgeneration', 'export', 'savetemplate', 'unknown'])
+      expect(await subject.waiver(call(operation)), operation).toBeNull();
+    for (const operation of ['confirm', 'confirmtemplate', 'revokebrand'])
+      expect(await subject.waiver({ ...call(operation), mode: 'full_access' }), operation).toBe(
+        'confirmation-required'
+      );
+    for (const operation of ['create', 'open', 'inspect'])
+      expect(
+        await subject.waiver({ ...call(operation), mode: 'always_ask' }),
+        operation
+      ).toBeNull();
+  });
+
   it('does not treat same-session creation or latest-write provenance as task consent', async () => {
     const { policy: subject, lookups } = policy(['ai-doc']);
     const edit = (documentId: string) =>

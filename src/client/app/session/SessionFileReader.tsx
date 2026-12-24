@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSessionDeliveries } from './useSessionDeliveries';
 import { isTransientSessionReadError } from './sessionReadRecovery';
 import { ContentState, Drawer, Button, ListItemButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
-import { FileVisualPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
+import { sessionProjects } from '../plugins/sessionProjects';
 import { deliveryProjectFile } from './sessionTimelineFiles';
 import type { ArtifactReference } from './ArtifactPane';
 import { ArtifactIcon, ReadOnlyArtifactPreview, useResourceDescription } from './ArtifactPreview';
@@ -100,29 +99,9 @@ function latestDeliveries(links: SessionResourceLink[], sessionId: string) {
   return [...files.values()].reverse();
 }
 
-export interface ProjectFileRevision {
-  projectId: string;
-  path: string;
-  version: number;
-  digest: string;
-}
-
-function ProjectRevisionBody({ file }: { file: ProjectFileRevision }) {
-  const { projectId, path, version, digest } = file;
-  const load = useCallback(
-    (signal: AbortSignal) => readProjectFileBlob(projectId, path, version, signal, digest),
-    [projectId, path, version, digest]
-  );
-  return (
-    <FileVisualPreview
-      sourceKey={JSON.stringify([projectId, path, version, digest])}
-      name={path.split('/').at(-1) || path}
-      mediaType=""
-      controls={false}
-      loadBlob={load}
-    />
-  );
-}
+export type ProjectFileRevision = ComponentProps<
+  NonNullable<typeof sessionProjects>['RevisionBody']
+>['file'];
 
 export function SessionFileReader({
   sessionId,
@@ -207,7 +186,11 @@ export function SessionFileReader({
       )}
       {projectFile && (
         <section className="sess-remote-document" aria-label={title}>
-          <ProjectRevisionBody file={projectFile} />
+          {sessionProjects ? (
+            <sessionProjects.RevisionBody file={projectFile} />
+          ) : (
+            <div role="status">{interfaceCopy('当前入口不可用。')}</div>
+          )}
         </section>
       )}
       {file && (

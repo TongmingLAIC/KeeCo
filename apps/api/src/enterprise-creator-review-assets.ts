@@ -17,7 +17,7 @@ import {
   type AgentAuthoringService,
   fingerprintSpec,
   validateAgentSpec
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import {
   canonicalSkillManifest,
   MAX_SKILL_ASSET_BYTES,
@@ -25,7 +25,7 @@ import {
   type SkillManifest,
   type SkillService,
   SkillError
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
 import { z } from 'zod';
 

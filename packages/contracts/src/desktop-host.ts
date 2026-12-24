@@ -5,11 +5,14 @@ export {
   readDesktopConnectionLink
 } from './connection-code.js';
 export {
+  desktopOriginalChunkBytes,
+  desktopOriginalFileSchema,
   desktopWorkspaceFileSchema,
   isPrivateArtifactPathSegment,
   type DeliverDesktopManagedFile,
   type DesktopFileDelivery,
   type DesktopFileReceipt,
+  type DesktopOriginalFile,
   type DesktopWorkspaceFile,
   type DesktopLocalEntry,
   type DesktopLocalFilePage,

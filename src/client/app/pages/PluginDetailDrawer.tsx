@@ -5,7 +5,7 @@ import { PluginProductDetail, executionItemToDisplay } from '../plugins/catalog'
 import { ArrowLeft, Check, ExternalLink, Plug } from 'lucide-react';
 import { type ComponentProps, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authoringIdentity } from '../plugins/catalog/authoringIdentity';
+import { catalogCommand } from '../plugins/catalog/catalogCommands';
 import './CollaborationPluginModal.css';
 import {
   pluginAvailabilityLabel,
@@ -51,13 +51,13 @@ export function PluginDetailPanel({
     back.current?.focus();
   }, [plugin.id]);
   const document = executionItemToDisplay(plugin);
-  const canTryAuthoring =
+  const canTryCommand =
     !executionRecord &&
     plugin.selectable &&
     plugin.availability === 'ready' &&
-    Boolean(authoringIdentity(document.product));
+    Boolean(catalogCommand(document.product));
   const hasConfiguration = pluginSupportsConfiguration(plugin);
-  const Detail = canTryAuthoring ? SessionAuthoringDetail : PluginProductDetail;
+  const Detail = canTryCommand ? SessionCommandDetail : PluginProductDetail;
 
   return (
     <section
@@ -73,7 +73,7 @@ export function PluginDetailPanel({
         />
       </div>
       <Detail document={document} documentationFiles={plugin.documentationFiles}>
-        {(!canTryAuthoring || hasConfiguration) && (
+        {(!canTryCommand || hasConfiguration) && (
           <div className="plugin-detail-settings">
             {!executionRecord && pluginAvailabilityLabel(plugin) ? (
               <Alert
@@ -129,9 +129,9 @@ export function PluginDetailPanel({
   );
 }
 
-function SessionAuthoringDetail(props: ComponentProps<typeof PluginProductDetail>) {
+function SessionCommandDetail(props: ComponentProps<typeof PluginProductDetail>) {
   const navigate = useNavigate();
-  const command = authoringIdentity(props.document.product)!.command;
+  const command = catalogCommand(props.document.product)!.command;
   return (
     <PluginProductDetail
       {...props}

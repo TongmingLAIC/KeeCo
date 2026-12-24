@@ -329,8 +329,13 @@ function readOwnerView(raw: unknown): NativeOwnerView | null {
 }
 
 function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
+  const defaultEnterpriseOrigin = import.meta.env.KEECO_DEFAULT_ENTERPRISE_ORIGIN;
   return jsonResponse(200, {
     productSurface: 'application' as const,
+    defaultEnterpriseOrigin,
+    defaultEnterpriseName: defaultEnterpriseOrigin
+      ? import.meta.env.KEECO_DEFAULT_ENTERPRISE_NAME
+      : undefined,
     kind: view.kind,
     ownerId: view.ownerId,
     deviceId: view.deviceId,
@@ -1010,6 +1015,8 @@ async function dispatchMobileNativeRequest(
       };
       if (route === 'GET /api/v1/standard-plugins/cordis')
         return await answered('plugin.packages.list', { inventory: 'cordis' });
+      if (route === 'GET /api/v1/standard-plugins/runtime-capabilities')
+        return await answered('plugin.packages.list', { inventory: 'runtime-capabilities' });
       if (route === 'GET /api/v1/standard-plugins/capabilities')
         return jsonResponse(200, { import: false, catalog: true });
       if (route === 'GET /api/v1/standard-plugins/packages')
@@ -1028,7 +1035,7 @@ async function dispatchMobileNativeRequest(
           PREPARATION_DEADLINE_MS
         );
       const control =
-        /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke)$/u.exec(
+        /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke|upgrade)$/u.exec(
           barePath
         );
       const inspect = /^\/api\/v1\/standard-plugins\/installations\/([^/]+)$/u.exec(barePath);

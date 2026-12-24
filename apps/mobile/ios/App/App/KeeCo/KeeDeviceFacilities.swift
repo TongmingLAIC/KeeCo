@@ -53,6 +53,9 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     var transfer: Task<Void, Never>?
     var musicHandoff = KeeMusicPlayback.Handoff()
     var fileParts = [KeeIncomingFiles.File]()
+    var linkOriginals = false
+    var bookmarks = [Data]()
+    var originalKey: String?
     var authentication: LAContext?
     var reviewedTarget: String?
     var takesFile: Bool {
@@ -68,6 +71,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
       exportDirectory = nil
       batchExport = nil
       fileParts.removeAll()
+      bookmarks.removeAll()
       bytes = Data()
     }
     weak var controller: UIViewController?
@@ -78,6 +82,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
   }
   private let lock = NSRecursiveLock()
+  private let originalStore = KeeKeychainStore(service: "co.keeco.mobile.originals")
   private var jobs: [Int: Job] = [:]
   private var sequence = 0
   private var closed = false
@@ -490,7 +495,8 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         }
         if operation == "describe" {
           var described: [String: Any] = ["actions": actions, "photoBreakdown": true, "multiShare": true,
-            "multiMail": true, "multiPrint": true, "foldersSession": true]
+            "multiMail": true, "multiPrint": true, "foldersSession": true, "directFiles": true,
+            "linkOriginals": true]
           if dialer != nil { described["dialerSession"] = true }
           if Self.supportsCarrier { described["carrierSession"] = true }
           described["wifiNetworkSession"] = true
@@ -514,11 +520,54 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           if dialerOwner != nil { try bindDialer([:]) }
           return NSNull()
         }
+        if operation == "original.release" || operation == "original.open" || operation == "original.retain" {
+          try require(!closed)
+          guard let key = input["locator"] as? String,
+            key.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { throw Failure.invalid }
+          if operation == "original.release" {
+            try originalStore.delete(key)
+            for job in jobs.values where job.originalKey == key {
+              job.transfer?.cancel()
+              job.bytes = Data()
+              job.result = ["status": "failed", "code": "permission_denied"]
+            }
+            return NSNull()
+          }
+          guard let owner = KeeDeviceSchedule.scope(input["accountScope"]) else { throw Failure.invalid }
+          if operation == "original.retain" {
+            guard let id = input["id"] as? Int, let job = jobs[id], current(job), job.linkOriginals,
+              job.action == "file.pick", job.accountScope == owner, job.result["status"] as? String == "completed",
+              let index = input["index"] as? Int, job.bookmarks.indices.contains(index) else { throw Failure.invalid }
+            let bookmark = job.bookmarks[index]
+            let sealed = owner + ":" + bookmark.base64EncodedString()
+            guard sealed.utf8.count <= 8192 else { return false }
+            guard case .value(let stored) = try originalStore.addIfAbsent(sealed, for: key), stored == sealed
+            else { throw Failure.invalid }
+            return true
+          }
+          guard jobs.count < 4, case .value(let stored) = try originalStore.get(key),
+            stored.hasPrefix(owner + ":"), let bookmark = Data(base64Encoded: String(stored.dropFirst(owner.count + 1)))
+          else { throw Failure.invalid }
+          let job = Job("file.pick", [:], owner)
+          job.originalKey = key
+          let id = register(job)
+          receiveDocuments(job, bookmark: bookmark)
+          return id
+        }
         if operation == "start" {
           try require(!closed && jobs.count < 4)
           guard let action = input["action"] as? String, let payload = input["input"] as? [String: Any] else { throw Failure.invalid }
           let agentRead = input["agentRead"] != nil
           try require(payload["agentRead"] == nil && (!agentRead || Self.agentRead(action, payload: payload, envelope: input)))
+          if let preview = payload["preview"] {
+            guard ["photo.fetch", "folder.fetch", "folder.list"].contains(action), !agentRead, input["approved"] == nil,
+              let flag = preview as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue
+            else { throw Failure.invalid }
+          }
+          if payload["file"] != nil {
+            try require(action == "folder.fetch" && !agentRead && input["approved"] == nil &&
+              input["continuation"] == nil && payload["preview"] == nil)
+          }
           // A previous capability snapshot may outlive a change to Messages availability.
           try require(action == "sms.compose" || actions.contains(action))
           // Account ownership only comes from the trusted envelope, never from a tool argument.
@@ -563,7 +612,14 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
             || KeeDeviceCarrier.actions.contains(action) { try require(scope != nil) }
           let publication = input["publicationRef"] as? String
           if action == "provider.publish" { try require(KeePublishedCopies.validRef(publication ?? "")) }
-          sequence += 1; let id = sequence; let job = Job(action, payload, scope); jobs[id] = job
+          let job = Job(action, payload, scope)
+          if input["linkOriginals"] != nil {
+            guard action == "file.pick", payload.isEmpty, scope != nil, input.count == 4,
+              let flag = input["linkOriginals"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(),
+              flag.boolValue else { throw Failure.invalid }
+            job.linkOriginals = true
+          }
+          _ = register(job)
           if action == "files.export" {
             job.exportDeadline = exportDeadline
             let remaining = exportDeadline - KeeBatchExport.now
@@ -599,10 +655,6 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           job.publicationRef = publication
           job.agentRead = agentRead
           job.approved = Self.hasApproval(for: action, payload: payload, envelope: input)
-          DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self, weak job] in
-            guard let self, let job else { return }
-            self.locked { if self.jobs[id] === job { self.jobs.removeValue(forKey: id); self.release(job) } }
-          }
           if !job.takesFile && job.result["status"] as? String == "pending" { DispatchQueue.main.async { self.present(job) } }
           return sequence
         }
@@ -612,6 +664,10 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           let exportOutcome = job.action == "files.export"
             ? KeeBatchExport.releaseResult(job.result, started: job.transfer != nil) : nil
           release(job)
+          if (job.data as? KeeDeviceLibrary)?.replacesFile == true,
+            job.result["code"] as? String == "write_unverified" || (job.saving && job.result["status"] as? String == "pending") {
+            return "write_unverified"
+          }
           if job.action == "access.select", job.result["status"] as? String == "pending" {
             return job.selectionOpened ? "opened" : "cancelled"
           }
@@ -688,6 +744,16 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
       let data = try JSONSerialization.data(withJSONObject: ["value": value])
       return String(data: data, encoding: .utf8)!
     } catch { return "{\"error\":\"device_unavailable\"}" }
+  }
+  private func register(_ job: Job) -> Int {
+    sequence += 1
+    let id = sequence
+    jobs[id] = job
+    DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self, weak job] in
+      guard let self, let job else { return }
+      self.locked { if self.jobs[id] === job { self.jobs.removeValue(forKey: id); self.release(job) } }
+    }
+    return id
   }
   private func release(_ job: Job) {
     job.alive = false
@@ -770,9 +836,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         let picker = PHPickerViewController(configuration: configuration); picker.delegate = self
         show(picker, job, host)
       case "file.pick":
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .content], asCopy: true)
-        picker.allowsMultipleSelection = true; picker.delegate = self
-        show(picker, job, host)
+        pickDocuments(job, host)
       case "file.share", "file.export", "files.export":
         presentFiles(job, host)
       case "contact.pick":
@@ -944,9 +1008,14 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
               if job.action == "photo.fetch" || job.action == "folder.fetch" {
                 let file: (Data, String, String)
                 if let library { file = try library.file(self.limit) }
-                else if let photos { file = try photos.media(self.limit) }
+                else if let photos {
+                  file = try photos.media(self.limit, previewOnly: job.input["preview"] as? Bool == true)
+                }
                 else { throw Failure.invalid }
-                try self.require(!file.0.isEmpty && file.0.count <= self.limit)
+                if let library, let digest = library.fileDigest {
+                  result["digest"] = digest; result["writable"] = library.writable; result["canOpen"] = false
+                } else { try self.require(!file.0.isEmpty) }
+                try self.require(file.0.count <= self.limit)
                 self.locked { if self.current(job) { job.bytes = file.0 } }
                 result["sizeBytes"] = file.0.count; result["mediaType"] = file.1; result["name"] = file.2
               } else if let home, action == "home.set" {
@@ -975,6 +1044,16 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
           picker.allowsMultipleSelection = false; picker.delegate = self
           show(picker, job, host)
+          return
+        }
+        if let library, library.replacesFile {
+          guard library.available else { finish(job, "failed", "folder_unavailable"); return }
+          confirm(job, host, library.title, library.review) {
+            guard self.locked({ self.current(job) }) else { return }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+            picker.allowsMultipleSelection = false; picker.delegate = self
+            self.show(picker, job, host)
+          }
           return
         }
         data.prepare { refusal in
@@ -1031,7 +1110,13 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
     if job.agentRead || job.approved { authorize(read) }
     else if job.action == "photo.fetch" {
-      guard let photos = data as? KeeDeviceData, let asset = photos.asset else { finish(job, "failed", "data_unavailable"); return }
+      guard let photos = data as? KeeDeviceData, let asset = photos.asset
+      else { finish(job, "failed", "data_unavailable"); return }
+      if job.input["preview"] as? Bool == true {
+        guard asset.mediaType == .image else { finish(job, "failed", "data_unavailable"); return }
+        read()
+        return
+      }
       show(KeePhotoConfirm(asset) { preview in
         guard let preview else { self.finish(job, "cancelled"); return }
         guard self.locked({ job.alive }), UIApplication.shared.applicationState == .active else { self.finish(job, "failed", "foreground_required"); return }
@@ -1105,11 +1190,98 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
     return status == "pending" ? "cancelled" : status
   }
+  private func pickDocuments(_ job: Job, _ host: UIViewController) {
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .content], asCopy: !job.linkOriginals)
+    picker.allowsMultipleSelection = true
+    picker.delegate = self
+    show(picker, job, host)
+  }
+
+  private func receiveDocuments(_ job: Job, urls: [URL] = [], bookmark: Data? = nil) {
+    locked {
+      guard current(job), job.transfer == nil else { return }
+      job.transfer = Task.detached(priority: .userInitiated) {
+        do {
+          var selected = urls
+          var stale = false
+          if let bookmark {
+            selected = [try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)]
+          }
+          guard selected.count <= KeeIncomingFiles.maxFiles else { throw KeeIncomingFiles.Failure.limit }
+          var batch = KeeIncomingFiles()
+          var marks = [Data]()
+          for url in selected {
+            try Task.checkCancellation()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard url.isFileURL else { throw Failure.invalid }
+            if !scoped {
+              await self.finish(job, "failed", "file_original_unavailable")
+              return
+            }
+            var error: NSError?, received = false
+            NSFileCoordinator().coordinate(readingItemAt: url, error: &error) { target in
+              guard target.standardizedFileURL == url.standardizedFileURL else { return }
+              do {
+                try batch.append(file: target)
+                received = true
+                if job.linkOriginals || stale {
+                  marks.append(try url.bookmarkData(options: .minimalBookmark,
+                    includingResourceValuesForKeys: nil, relativeTo: nil))
+                }
+              } catch { return }
+            }
+            guard error == nil, received else { throw Failure.invalid }
+          }
+          if job.linkOriginals, marks.count != selected.count {
+            await self.finish(job, "failed", "file_original_unavailable")
+            return
+          }
+          try batch.validate()
+          await MainActor.run { [batch, marks] in
+            self.locked {
+              guard self.current(job), job.result["status"] as? String == "pending" else { return }
+              if let bookmark, let refreshed = marks.first, let key = job.originalKey, let owner = job.accountScope,
+                case .value(let stored) = try? self.originalStore.get(key), stored == owner + ":" + bookmark.base64EncodedString() {
+                let sealed = owner + ":" + refreshed.base64EncodedString()
+                if sealed.utf8.count <= 8192 { try? self.originalStore.set(sealed, for: key) }
+              }
+              job.bytes = batch.bytes
+              job.bookmarks = marks
+              var result = batch.result
+              if job.linkOriginals { result["linkOriginals"] = true }
+              self.completeData(job, result)
+            }
+          }
+        } catch { await self.finish(job, "failed", "file_unavailable_or_too_large") }
+      }
+    }
+  }
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     if let job = active, job.controller === controller { finish(job, "cancelled") }
   }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard let job = active, job.controller === controller else { return }
+    if let library = job.data as? KeeDeviceLibrary, library.replacesFile {
+      guard urls.count == 1, let selected = urls.first, selected.isFileURL else { finish(job, "failed", "folder_unavailable"); return }
+      job.controller = nil
+      DispatchQueue.global(qos: .userInitiated).async {
+        guard self.locked({ self.current(job) }) else { return }
+        guard selected.startAccessingSecurityScopedResource() else { self.finish(job, "failed", "permission_denied"); return }
+        defer { selected.stopAccessingSecurityScopedResource() }
+        do {
+          let digest = try library.replace(in: selected) { change in
+            try self.locked {
+              guard self.beginWrite(job) else { throw KeeDeviceData.Failure.refused("folder_session_expired") }
+              try change()
+            }
+          }
+          self.completeData(job, ["status": "completed", "digest": digest])
+        } catch KeeDeviceData.Failure.refused(let code) { self.finish(job, "failed", code) }
+        catch { self.finish(job, "failed", self.locked { job.saving } ? "write_unverified" : "folder_unavailable") }
+      }
+      return
+    }
     if job.action == "files.export" {
       locked {
         guard current(job), job.result["status"] as? String == "pending", job.selectingExportFolder,
@@ -1141,6 +1313,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
       return
     }
     guard job.action == "file.pick" else { finish(job, "failed", "invalid_request"); return }
+    if job.linkOriginals { receiveDocuments(job, urls: urls); return }
     receive(job, failure: "file_unavailable_or_too_large") {
       guard urls.count <= KeeIncomingFiles.maxFiles else { throw KeeIncomingFiles.Failure.limit }
       var batch = KeeIncomingFiles()

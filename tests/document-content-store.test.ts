@@ -1,7 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, rename, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
+import { SqliteFileCatalog } from '@keeco/files';
+import { LocalManagedDocuments } from '../apps/api/src/local-managed-documents.js';
 import { newEntityId } from '@keeco/ids';
 import { FsObjectStore, SqliteDatabase } from '@keeco/storage';
 import { DocumentContentStore, SqliteDocumentStore, documentDigest } from '@keeco/document';
@@ -64,6 +67,38 @@ describe('document files outside SQLite', () => {
         ).rows[0]!.content_ref
       )
     );
+
+  it('reads a bound document from its system file and reserves the object reader for pinned versions', async () => {
+    await openSqliteArtifactMetaStore(db);
+    const catalog = await SqliteFileCatalog.open(db, store);
+    store.bindWorkingFiles(await LocalManagedDocuments.open(db, catalog, join(root, 'files')));
+    await write(1);
+    const history = vi.spyOn(objects, 'get');
+    expect(Buffer.from((await store.readDocument(actor, id, 0)).content).equals(bytes(1))).toBe(
+      true
+    );
+    expect(history).not.toHaveBeenCalled();
+    const path = join(root, 'files', 'large.txt');
+    await writeFile(path, 'external edit');
+    const current = await store.readDocument(actor, id, 0);
+    expect(current.version).toBe(2);
+    expect(Buffer.from(current.content).toString()).toBe('external edit');
+    expect(history).not.toHaveBeenCalledWith((await reference(1)).key);
+    history.mockClear();
+    expect((await store.readDocument(actor, id, 1)).version).toBe(1);
+    expect(history).toHaveBeenCalledOnce();
+    await write(3);
+    expect(history).not.toHaveBeenCalledWith((await reference(2)).key);
+    expect((await readFile(path)).equals(bytes(3))).toBe(true);
+    await writeFile(path + '.new', 'replacement');
+    await rename(path + '.new', path);
+    history.mockClear();
+    await expect(store.readDocument(actor, id, 0)).rejects.toMatchObject({
+      code: 'document_version_conflict'
+    });
+    expect(history).not.toHaveBeenCalled();
+    expect(await readFile(path, 'utf8')).toBe('replacement');
+  });
 
   it('keeps multi-megabyte history outside SQL and reads only the requested version after restart', async () => {
     for (let v = 1; v <= 8; v++) await write(v);

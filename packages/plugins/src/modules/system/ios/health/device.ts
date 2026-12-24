@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/health.js';
+export { default } from '../../../../libraries/devices/health/actions.js';

@@ -1,16 +1,7 @@
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 
-/** Owned input shared by the meeting recorder and streaming recognizer. */
-export interface SpeechAudioSource {
-  stream: MediaStream;
-  tracks: MediaStreamTrack[];
-  context?: AudioContext;
-  readonly revoked?: AbortSignal;
-  /** Who was heard since the last call. Only a source with separate inputs can tell. */
-  takeSpeaker?(): 'me' | 'others' | undefined;
-  dispose(): void;
-}
-
+import type { SpeechAudioSource } from '@keeco/shared/pluginUI/speechCapture';
+export type { SpeechAudioSource };
 /**
  * Attributes a sentence to the input that was active while it was spoken, at no
  * recognition cost. System audio wins: loudspeakers echo into the microphone, while

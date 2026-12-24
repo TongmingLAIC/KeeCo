@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { describeMobileDevice, performMobileDeviceAction } from '../../shared/api/mobileDevice';
+import {
+  describeMobileDevice,
+  importMobileFileCopy,
+  performMobileDeviceAction
+} from '../../shared/api/mobileDevice';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
@@ -7,9 +11,8 @@ import {
   MOBILE_SELECTION_MAX_FILES,
   type MobileDeviceAction
 } from '@keeco/contracts/mobile-device';
-import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import type { AttachmentSource, AttachmentNotice } from '@keeco/shared/pluginUI/deviceAttachments';
-import { deviceAttachments, type AttachmentRequest } from '../plugins/deviceAttachments';
+import { currentDeviceAttachments, type AttachmentRequest } from '../plugins/deviceAttachments';
 import { getSessionGeneration, isSessionAttemptPending } from '../../shared/api/session';
 import type { SessionAttachmentRef } from './types';
 
@@ -21,6 +24,7 @@ type ImportFailure = {
   onImported?: () => void;
   remaining?: Selection;
   unclaimed?: boolean;
+  canImportCopy?: boolean;
 };
 
 // Two composers can briefly coexist during navigation. A description acquired before a
@@ -47,9 +51,7 @@ export function useMobileMediaPicker(
     onShareError?: (message?: string) => void;
   } = {}
 ) {
-  const { inbox, sources, batches } = androidPresentation()
-    ? deviceAttachments.android
-    : deviceAttachments.ios;
+  const { inbox, sources, batches } = currentDeviceAttachments();
   const granted = useRef<{ actions: MobileDeviceAction[]; multiShare: boolean } | undefined>(
     undefined
   );
@@ -139,7 +141,12 @@ export function useMobileMediaPicker(
     };
   }, [disabled, draft, remote, inbox]);
 
-  const select = (request: AttachmentRequest, onImported?: () => void, remaining?: Selection) => {
+  const select = (
+    request: AttachmentRequest,
+    onImported?: () => void,
+    remaining?: Selection,
+    copy = false
+  ) => {
     const { action } = request;
     if (
       pending.current ||
@@ -171,11 +178,10 @@ export function useMobileMediaPicker(
     const consuming = request.kind === 'inbox' && !remaining;
     const run = async () => {
       if (!remaining) {
-        const result = await performMobileDeviceAction(
-          action,
-          request.input ?? {},
-          controller.signal
-        );
+        const result =
+          copy && request.kind === 'picker' && request.canImportCopy
+            ? await importMobileFileCopy(controller.signal)
+            : await performMobileDeviceAction(action, request.input ?? {}, controller.signal);
         if (expired()) return;
         if (request.kind === 'batch') {
           if (current.current !== draft) return;
@@ -230,6 +236,8 @@ export function useMobileMediaPicker(
             request,
             scope: draft,
             remaining,
+            canImportCopy:
+              !copy && !remaining && request.kind === 'picker' && request.canImportCopy?.(error),
             unclaimed: request.kind === 'inbox' && !remaining && request.unclaimed(error),
             onImported,
             message: error instanceof Error ? error.message : interfaceCopy('文件选择失败。')
@@ -326,6 +334,10 @@ export function useMobileMediaPicker(
     error: failed?.message ?? '',
     unfinished: Boolean(failed?.remaining || failed?.unclaimed),
     dismiss: () => setFailure(undefined),
+    importCopy:
+      failed?.canImportCopy && !disabled && !busy && available.includes(failed.request.action)
+        ? () => select(failed.request, failed.onImported, undefined, true)
+        : undefined,
     retry:
       failed &&
       !disabled &&

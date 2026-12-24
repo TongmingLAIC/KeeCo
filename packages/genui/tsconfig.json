@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../session"
+    },
+    {
+      "path": "../agent-runtime"
+    }
+  ]
+}

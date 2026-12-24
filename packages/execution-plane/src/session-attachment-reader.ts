@@ -1,6 +1,6 @@
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import type { DocumentAttachmentsPort } from '@keeco/document';
-import type { OfficeHost } from '@keeco/plugins/documents';
+import type { AttachmentReader } from '@keeco/document/portable';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { decodeUtf8Bytes, utf8ByteLength } from '@keeco/contracts/utf8';
 import {
@@ -61,7 +61,7 @@ function readTextRange(
 
 export function createSessionAttachmentReader(
   attachments: Pick<DocumentAttachmentsPort, 'read'>,
-  office: Partial<Pick<OfficeHost, 'understandAttachment' | 'renderAttachmentPages'>>
+  office: Partial<AttachmentReader>
 ) {
   return async (
     run: RunRecord,
@@ -82,7 +82,8 @@ export function createSessionAttachmentReader(
     const original = await attachments.read(actor, input.attachmentId);
     signal?.throwIfAborted();
     const digest = `sha256:${sha256BytesHex(original.content)}`;
-    if (digest !== input.digest) throw new Error('attachment_version_changed');
+    if (!original.originalFile && digest !== input.digest)
+      throw new Error('attachment_version_changed');
     if (input.mode === 'structure') {
       const mime = original.mediaType.split(';')[0]!.trim().toLowerCase();
       if (mime.startsWith('text/') || mime === 'application/json') {
@@ -113,7 +114,7 @@ export function createSessionAttachmentReader(
         range ? undefined : input.target,
         signal
       );
-      if (result.contentDigest !== input.digest) throw new Error('attachment_version_changed');
+      if (result.contentDigest !== digest) throw new Error('attachment_version_changed');
       if (range) return readTextRange(run, result, range);
       if (utf8ByteLength(JSON.stringify(result)) > ATTACHMENT_WINDOW_BYTES)
         throw new Error(
@@ -131,7 +132,7 @@ export function createSessionAttachmentReader(
       },
       signal
     );
-    if (visual.contentDigest !== input.digest) throw new Error('attachment_version_changed');
+    if (visual.contentDigest !== digest) throw new Error('attachment_version_changed');
     return {
       ...visual,
       modelContentParts: visual.pages.map((page) => ({

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { configSchema } from '@keeco/config';
 import { expect, it } from 'vitest';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
+import { creationPackage } from '../apps/api/src/keeco-creation-materials.js';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { emptyGraphWorkflow } from '@keeco/plugins/agents';
 import { creatorAgentSpec } from '@keeco/agent-creator';
@@ -101,18 +102,17 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
 
     const legacy = ['agent-creator', 'skill-creator', 'agent-optimizer', 'skill-optimizer'];
     const catalogPath = '/api/v1/standard-plugins/packages';
-    const controlsPath = '/api/v1/runtime-plugins/controls';
+    const installationsPath = '/api/v1/standard-plugins/installations';
     const prefix = '/api/v1/keeco-creation';
     const catalog = await api(catalogPath);
-    const platform = catalog.platformPlugins as {
+    const platform = catalog.builtins as {
       key: string;
       components: { kind: string; id: string }[];
     }[];
     expect(platform).toContainEqual(
       expect.objectContaining({
         key: 'keeco-creation',
-        platformState: 'active',
-        runtimeControl: { key: 'keeco.creation', revision: 0, active: true, status: 'enabled' },
+        packageKey: creationPackage.packageKey,
         name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
       })
     );
@@ -146,24 +146,49 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     );
     const hasCreationTool = () =>
       host!.runtime.harness.capabilityCatalog.list().some(({ id }) => id === 'creation.catalog');
-    const changeCreation = (enabled: boolean, expectedRevision: number) =>
-      api(controlsPath, {
-        key: 'keeco.creation',
-        enabled,
-        expectedRevision,
-        idempotencyKey: 'creation-control-' + expectedRevision
+    const current = async () =>
+      (await api(installationsPath)).find(
+        (row: { revision: { packageKey: string } }) =>
+          row.revision.packageKey === creationPackage.packageKey
+      ).installation;
+    const changeCreation = async (
+      action: 'enable' | 'disable' | 'upgrade' | 'revoke',
+      targetPackageId?: string
+    ) => {
+      const row = await current();
+      return api(installationsPath + '/' + row.id + '/' + action, {
+        expectedControlVersion: row.controlVersion,
+        targetPackageId
       });
+    };
     expect(hasCreationTool()).toBe(true);
-    expect(await changeCreation(false, 0)).toMatchObject({ status: 'disabled', active: false });
+    const original = await current();
+    expect(original.observedState).toBe('active');
+    expect(await changeCreation('disable')).toMatchObject({ observedState: 'installed_disabled' });
     expect(hasCreationTool()).toBe(false);
-    expect((await api(catalogPath)).platformPlugins).toContainEqual(
-      expect.objectContaining({ key: 'keeco-creation', platformState: 'installed_disabled' })
-    );
     expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
       expect.objectContaining({ pluginKey: 'keeco.creation', active: false })
     );
     await api(`${prefix}/sessions`, undefined, 503);
-    expect(await changeCreation(true, 1)).toMatchObject({ status: 'enabled', active: true });
+    const imported = await api('/api/v1/standard-plugins/imports', {
+      format: 'keeco-manifest',
+      idempotencyKey: 'guidance-update',
+      expectedHeadDigest: creationPackage.digest,
+      files: creationPackage.files
+        .filter((file) => file.path !== 'plugin.json')
+        .map(({ path, content }) => ({
+          path,
+          contentBase64: (path === 'skills/create-skill/SKILL.md'
+            ? Buffer.concat([content, Buffer.from('\n独立安装的新版技能正文。\n')])
+            : Buffer.from(content)
+          ).toString('base64')
+        }))
+    });
+    expect(await changeCreation('upgrade', imported.revision.packageId)).toMatchObject({
+      id: original.id,
+      packageId: imported.revision.packageId
+    });
+    expect(await changeCreation('enable')).toMatchObject({ observedState: 'active' });
     expect(hasCreationTool()).toBe(true);
 
     const provider = await api(
@@ -236,6 +261,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     });
     expect(messages).toHaveLength(2);
     expect(messages[1]).toContain('diagnostic');
+    expect(messages[1]).toContain('独立安装的新版技能正文。');
     expect(messages[1]).toContain('Skill/create-skill');
     expect(messages[1]).toContain('收到诊断时只修正指出的问题');
     expect((await api(`${prefix}/releases`)).releases).toEqual([]);
@@ -539,14 +565,21 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       version: recovered.candidate.version
     });
     expect(responses).toEqual([]);
-    expect(await changeCreation(false, 2)).toMatchObject({ status: 'disabled' });
+    expect(await changeCreation('disable')).toMatchObject({ observedState: 'installed_disabled' });
     await host.close();
     host = await start();
     expect(hasCreationTool()).toBe(false);
     await api(`${prefix}/sessions`, undefined, 503);
-    expect(await changeCreation(true, 3)).toMatchObject({ status: 'enabled' });
+    expect(await changeCreation('enable')).toMatchObject({ observedState: 'active' });
+    expect((await current()).packageId).toBe(imported.revision.packageId);
     expect(hasCreationTool()).toBe(true);
     expect((await api(`${memberSession}/candidate`)).candidate.id).toBe(recovered.candidate.id);
+    expect(await changeCreation('revoke')).toMatchObject({ observedState: 'tombstoned' });
+    expect(hasCreationTool()).toBe(false);
+    await host.close();
+    host = await start();
+    expect(hasCreationTool()).toBe(false);
+    await api(`${prefix}/sessions`, undefined, 503);
   } finally {
     try {
       await host?.close();

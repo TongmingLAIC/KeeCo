@@ -1,4 +1,4 @@
-import type { ControlEdge, NodeSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { ControlEdge, NodeSpec } from '@keeco/contracts/graph-definition';
 
 export interface WorkflowCatalogInsertionIntent {
   connectToFlow?: boolean;

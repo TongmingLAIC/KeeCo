@@ -1,3 +1,4 @@
+import { decisionScope } from './decision-principal.js';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { ExecutionPrincipal, WorkflowIntentDecision } from '@keeco/agent-runtime';
 import type { ModelRoutingSettings } from '@keeco/contracts';
@@ -62,6 +63,7 @@ interface Choice {
 }
 
 interface Active {
+  scope: object;
   choice: Choice;
   payload: string;
   request: DecisionRequest;
@@ -198,7 +200,7 @@ class StrategyDecisions extends Service {
     if (
       principal.subject.kind !== 'user' ||
       principal.delegatedBy ||
-      !(await this.ctx.decision.enabled())
+      !(await this.ctx.decision.enabled(decisionScope(principal)))
     )
       return;
     return (await this.options.resolve(principal))?.strategyModels;
@@ -212,7 +214,7 @@ class StrategyDecisions extends Service {
     const { choice, request } = current;
     signal.throwIfAborted();
     if (
-      !(await this.ctx.decision.enabled()) ||
+      !(await this.ctx.decision.enabled(current.scope)) ||
       (await this.options.resolve(choice.principal))?.strategyModels?.[choice.purpose] !==
         request.modelBinding
     )
@@ -245,7 +247,8 @@ class StrategyDecisions extends Service {
       return;
     try {
       const service = this.ctx.get('decision');
-      if (!service || !(await service.enabled())) return;
+      const scope = decisionScope(principal);
+      if (!service || !(await service.enabled(scope))) return;
       const modelBinding = (await this.options.resolve(principal))?.strategyModels?.[purpose];
       if (!modelBinding) return;
       const keys = slots.slice(0, candidates.length);
@@ -265,7 +268,7 @@ class StrategyDecisions extends Service {
       };
       const key = this.key('runId' in source ? source.runId : source.agent.session.id, request);
       if (this.active.has(key)) return;
-      const current = { request, choice, payload };
+      const current = { request, choice, payload, scope };
       this.active.set(key, current);
       try {
         if ('runId' in source) {
@@ -273,7 +276,8 @@ class StrategyDecisions extends Service {
             source.runId,
             source.callId,
             request,
-            signal
+            signal,
+            scope
           );
           if (!evaluation) return;
           const { protocol, suggestions, reason } = evaluation;
@@ -284,10 +288,17 @@ class StrategyDecisions extends Service {
           return { provider, selected: candidates[keys.indexOf(suggestions[0]!)]! };
         }
         const session = source.agent.session;
-        const proposal = await service.ask(session, request, signal);
+        const proposal = await service.ask(session, request, signal, scope);
         if (!proposal) return;
         await this.check(current, signal);
-        await service.consume(session, proposal.id, proposal.suggestions, source.seq, signal);
+        await service.consume(
+          session,
+          proposal.id,
+          proposal.suggestions,
+          source.seq,
+          signal,
+          scope
+        );
         if (proposal.suggestions.length) return keys.indexOf(proposal.suggestions[0]!);
       } finally {
         this.active.delete(key);

@@ -5,7 +5,8 @@ import {
   type CatalogActor,
   type ModelDescriptorRevisionService
 } from '@keeco/model-gateway';
-import type { PluginResourceServices, ModelPublicationSource } from '@keeco/plugins/composition';
+import type { PluginResourceServices } from '@keeco/plugins/composition';
+import type { ModelPublicationSource } from '@keeco/plugins/composition/libraries/publication/model';
 import type { ModelRootSourceAuthority } from './model-store-authority.js';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';

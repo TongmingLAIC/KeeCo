@@ -15,9 +15,11 @@ import {
   type OwnerSignalSource
 } from '@keeco/contracts';
 import { highlightAutomationSignals } from '@keeco/highlights';
-import { agendaAutomationSignals } from '@keeco/plugins/agenda/automation-signals';
-import { sessionAutomationSignals } from '@keeco/plugins/sessions';
-import { todoAutomationSignals } from '@keeco/plugins/todos/automation-signals';
+import providers, {
+  type SignalProvider
+} from '@keeco/plugins/composition/bindings/automation.signals';
+import { sessionAutomationSignals } from '@keeco/session';
+
 import type { Pool } from 'pg';
 import type { SqliteDatabase } from '@keeco/storage';
 
@@ -69,8 +71,7 @@ export function automationSignals(
   const groups = [
     sessionAutomationSignals(read, dialect),
     highlightAutomationSignals(read, dialect),
-    todoAutomationSignals(read, dialect),
-    agendaAutomationSignals(read),
+    ...(providers as readonly SignalProvider[]).map((open) => open(read, dialect)),
     extra
   ];
   const signals: Record<string, OwnerSignalSource> = {};

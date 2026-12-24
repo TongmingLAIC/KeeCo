@@ -29,10 +29,6 @@ export interface RepositoryProviderDescriptor {
   readonly consentOrigin: string;
   /** 官方授权端点的路径，用于跳转前校验。 */
   readonly authorizePath: string;
-  /** 网页授权会获得的权限范围，作为 `interfaceCopy` 的源键。 */
-  readonly scopeSummary: string;
-  /** 如何创建个人访问令牌，作为 `interfaceCopy` 的源键。 */
-  readonly tokenHint: string;
 }
 
 const DESCRIPTORS: Readonly<Record<BuiltinRepositoryProvider, RepositoryProviderDescriptor>> = {
@@ -40,18 +36,13 @@ const DESCRIPTORS: Readonly<Record<BuiltinRepositoryProvider, RepositoryProvider
     id: 'github',
     title: 'GitHub',
     consentOrigin: 'https://github.com',
-    authorizePath: '/login/oauth/authorize',
-    scopeSummary: '读取个人资料，读写公开和私有仓库。',
-    tokenHint:
-      '在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。'
+    authorizePath: '/login/oauth/authorize'
   },
   gitee: {
     id: 'gitee',
     title: 'Gitee',
     consentOrigin: 'https://gitee.com',
-    authorizePath: '/oauth/authorize',
-    scopeSummary: '读取个人资料，查看、创建和更新项目。',
-    tokenHint: '在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。'
+    authorizePath: '/oauth/authorize'
   }
 };
 

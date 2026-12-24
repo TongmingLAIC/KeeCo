@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UsageSummary, UsageTotals } from '@keeco/shared/api';
-import { getRecentDays } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisTimeRange';
+import { getRecentDays } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisTimeRange';
 import { TenantHomeAnalysis } from './TenantHomeAnalysis';
 
 const access = vi.hoisted(() => ({ roles: [] as string[] }));

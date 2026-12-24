@@ -3,7 +3,7 @@ import {
   xlsxCellPosition,
   xlsxRangeBounds,
   xlsxScopeContainsCell
-} from '../packages/plugins/src/modules/office/service/src/review-scope.js';
+} from '../packages/office/src/review-scope.js';
 
 it('accepts a lowercase spreadsheet cell the same way the sheet window does', () => {
   expect(xlsxCellPosition('a1')).toEqual({ row: 1, column: 1 });

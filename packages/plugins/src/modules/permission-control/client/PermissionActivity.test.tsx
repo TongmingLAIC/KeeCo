@@ -268,6 +268,29 @@ it('offers operation records when all task authorizations have lapsed', async ()
   expect(await screen.findByText('浏览器 · 读取网页')).toBeTruthy();
 });
 
+it('names the format of a PDF document task grant instead of dropping it', async () => {
+  const resolveQuery = query.getMockImplementation()!;
+  query.mockImplementation(async (path: string, options?: unknown) =>
+    path.endsWith('/permission-activity')
+      ? {
+          ...access,
+          taskConfirmations: [
+            {
+              id: 'pdf-grant',
+              title: '季度报告.pdf',
+              format: 'pdf',
+              expiresAt: '2999-01-01T00:00:00.000Z',
+              revokedAt: null
+            }
+          ]
+        }
+      : resolveQuery(path, options)
+  );
+  mount('/permission-control');
+  await screen.findByRole('heading', { name: '文档任务授权' });
+  expect(screen.getByText('PDF')).toBeTruthy();
+});
+
 it('releases one held operation only after the reader confirms it', async () => {
   const resolveQuery = query.getMockImplementation()!;
   command.mockImplementationOnce(async () => {

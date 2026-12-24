@@ -1,5 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { apiRequest } from '../api/client';
+import { AuthContext } from '../auth/AuthContext';
+import { isLocalOwner } from '../auth/subject';
+
+export function useDefaultEnterprise() {
+  const user = useContext(AuthContext)?.user;
+  if (!isLocalOwner(user) || !user.defaultEnterpriseOrigin) return undefined;
+  return { origin: user.defaultEnterpriseOrigin, name: user.defaultEnterpriseName };
+}
 
 export const accountConnectionQueryKey = ['account-connection'];
 export interface AccountConnectionView {

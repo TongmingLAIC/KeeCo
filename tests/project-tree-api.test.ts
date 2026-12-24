@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { sqliteProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('uses the same conditional tree API for real directories and persisted project files, including restart', async () => {
@@ -18,7 +19,7 @@ it('uses the same conditional tree API for real directories and persisted projec
       localOrigin: 'http://127.0.0.1',
       cookieName: 'isolated_tree_api'
     },
-    personal: { dataRoot: join(root, 'data') },
+    personal: { dataRoot: join(root, 'data'), workspaceRoot: join(root, 'workspaces') },
     artifacts: { directory: join(root, 'attachments') },
     logging: { level: 'silent' }
   });
@@ -54,12 +55,12 @@ it('uses the same conditional tree API for real directories and persisted projec
       selectionToken: selection.token
     });
     expect(local.statusCode, local.body).toBe(200);
-    const persisted = await post('/api/v1/projects', {
-      name: 'Tree',
-      commandKey: 'tree-persisted'
-    });
-    expect(persisted.statusCode, persisted.body).toBe(200);
-    for (const project of [persisted.json().project, local.json().project]) {
+    const persisted = await sqliteProjects(runtime.runtime.context.sqliteDatabase).create(
+      { tenantId: bootstrap.owner.tenantId, userId: bootstrap.owner.userId },
+      { name: 'Tree', description: '', commandKey: 'tree-persisted' }
+    );
+    expect(persisted.localFolder).toBeUndefined();
+    for (const project of [persisted, local.json().project]) {
       const base = `/api/v1/projects/${project.id}/files`;
       const anonymous = await runtime.app.inject({
         url: base + '/changes',
@@ -149,7 +150,7 @@ it('uses the same conditional tree API for real directories and persisted projec
       expect((await get(base + '/entry?path=duplicate/a.ts')).json().text).toBe('original');
       expect((await get(base + '?prefix=duplicate/empty')).json().entries).toEqual([]);
       expect(await observe('lib')).toBe(copyRevision);
-      if (project.id === persisted.json().project.id) {
+      if (project.id === persisted.id) {
         const db = runtime.runtime.context.sqliteDatabase;
         const rows = (
           await db.query(
@@ -268,16 +269,16 @@ it('uses the same conditional tree API for real directories and persisted projec
     await runtime.close();
     runtime = await startPersonalLocal(config, options);
     await expect.poll(() => hostPluginBinding(runtime!, 'projects')).toBeTruthy();
-    const again = await get(
-      `/api/v1/projects/${persisted.json().project.id}/files/entry?path=src/a.ts`
+    const base = `/api/v1/projects/${persisted.id}`;
+    const migrated = (await get(base)).json().project;
+    expect(migrated.localFolder).toBeDefined();
+    expect(await readFile(join(migrated.localFolder.path, 'src/a.ts'), 'utf8')).toBe(
+      'new resource'
     );
+    const again = await get(`${base}/files/entry?path=src/a.ts`);
     expect(again.statusCode, again.body).toBe(200);
     expect(again.json().text).toBe('new resource');
-    expect(
-      (
-        await get(`/api/v1/projects/${persisted.json().project.id}/files/entry?path=duplicate/a.ts`)
-      ).json().text
-    ).toBe('original');
+    expect((await get(`${base}/files/entry?path=duplicate/a.ts`)).json().text).toBe('original');
   } finally {
     await runtime.close();
     await rm(root, { recursive: true, force: true });

@@ -802,21 +802,9 @@ export class InMemoryRunStore implements RunStore {
     });
   }
 
-  async claimDispatch(input: {
-    workerId: string;
-    leaseTtlMs: number;
-    now: Date;
-    skipUnserviceable?: boolean;
-    canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (
-      run: RunRecord,
-      call: CallRecord
-    ) => Promise<import('../domain/approval.js').CallVerdict | null>;
-    selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
-      id: string;
-      kind: 'local-trusted' | 'sandbox' | 'remote-device';
-    } | null;
-  }): Promise<DispatchClaim | null> {
+  async claimDispatch(
+    input: Parameters<RunStore['claimDispatch']>[0]
+  ): Promise<DispatchClaim | null> {
     return this.transaction(async () => {
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
@@ -834,6 +822,19 @@ export class InMemoryRunStore implements RunStore {
             (!input.canServeRun || input.canServeRun(this.runs.get(row.runId)!))
         );
         if (!entry) return null;
+        const candidate = this.runs.get(entry.runId)!;
+        if (
+          input.canAdvance &&
+          candidate.status === 'running' &&
+          !(await input.canAdvance({
+            id: candidate.id,
+            tenantId: candidate.tenantId,
+            idempotencyKey: candidate.idempotencyKey
+          }))
+        ) {
+          skipped.add(entry.id);
+          continue;
+        }
         entry.claimed = true;
         entry.claimedBy = input.workerId;
         entry.claimedAt = input.now;
@@ -1271,7 +1272,10 @@ export class InMemoryRunStore implements RunStore {
     });
   }
 
-  async listActiveRunIds(limit: number): Promise<string[]> {
+  async listActiveRunIds(
+    limit: number,
+    page?: { beforeId: string | undefined }
+  ): Promise<string[]> {
     return (
       [...this.runs.values()]
         .filter(
@@ -1282,7 +1286,16 @@ export class InMemoryRunStore implements RunStore {
         // restart scan — the bridge's own adoption path owns them; unknown
         // kinds belong to neither loop (isolated).
         .filter((run) => (run.executionKind ?? 'legacy') === 'legacy')
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+        .filter((run) => !page?.beforeId || run.id < page.beforeId)
+        .sort((a, b) =>
+          page
+            ? a.id < b.id
+              ? 1
+              : a.id === b.id
+                ? 0
+                : -1
+            : a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)
+        )
         .slice(0, limit)
         .map((run) => run.id)
     );

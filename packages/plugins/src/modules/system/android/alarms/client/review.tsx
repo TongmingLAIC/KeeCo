@@ -1,8 +1,9 @@
-import { clockSummary } from '../../../../system-shared/client/DeviceClockResult';
+import clockIcon from '../icon.svg';
+import { clockSummary } from '../../../../../libraries/devices/clock/client/DeviceClockResult';
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { type Review, type Reviews, plain } from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/alarms';
+import { type Review, type Reviews, plain } from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/alarms/client/review';
 const cancelAlarm: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('取消闹钟或倒计时');
   const result = mobileDeviceActions['alarm.cancel'].safeParse(input);
@@ -62,7 +63,7 @@ export default {
   },
   'timer.start': {
     permission: { title: '计时器', confirm: '打开系统时钟' },
-    summary: clockSummary,
+    summary: clockSummary(clockIcon),
     describe: timer,
     opened: '已交给系统时钟',
     completed: '已交给系统时钟'

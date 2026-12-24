@@ -5,7 +5,7 @@ import {
 } from './web-application-call.js';
 import { AccountParticipationService } from '@keeco/identity';
 import { enterpriseToolAccess } from './enterprise-tool-access.js';
-import { ownedSessionProjectFile, pgProjects } from '@keeco/plugins/sessions';
+import { ownedSessionProjectFile, pgProjects } from '@keeco/session';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgSessionOwnershipPolicy } from './session-tool-waivers-pg.js';
 import { pgExecutor, postgresEngine, postgresTransactionEngine } from '@keeco/storage';

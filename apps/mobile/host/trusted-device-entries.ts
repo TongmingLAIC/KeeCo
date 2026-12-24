@@ -56,7 +56,6 @@ import {
   mobileFileOperationScopes,
   mobileTrackedActions,
   type MobileDeviceAction,
-  type MobileDeviceTarget,
   type MobileDeviceSignalSource,
   type MobileDeviceResult,
   type MobileOperationReceipt
@@ -68,6 +67,8 @@ import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import {
   importDeviceSelection,
+  directDeviceResult,
+  type DirectDeviceState,
   type NativeDeviceReply,
   type SelectionStorage
 } from './device-selection.js';
@@ -94,6 +95,9 @@ const signalReads = {
 const signalSources = Object.keys(mobileDeviceSignalSources) as MobileDeviceSignalSource[];
 type Job = {
   native?: number;
+  pickerLease?: symbol;
+  linkOriginals?: boolean;
+  direct?: DirectDeviceState & { lease: symbol };
   personalLease?: { ownerId: string };
   folderLease?: symbol;
   publicationRef?: string;
@@ -154,7 +158,14 @@ function readCount(result: MobileDeviceResult) {
     result.attachmentIds?.length ??
     result.events?.length ??
     result.records?.length ??
-    (result.data || result.contact || result.attachmentId ? 1 : undefined)
+    (result.data ||
+    result.contact ||
+    result.attachmentId ||
+    result.preview ||
+    result.file ||
+    result.digest
+      ? 1
+      : undefined)
   );
 }
 
@@ -460,6 +471,13 @@ export function openTrustedDevice(
     }
     const status = releaseNative(job);
     jobs.delete(id);
+    if (job.direct?.mode === 'replace' && job.operation && !job.operation.saved) {
+      if (status === 'completed') job.operation.releasedStatus = 'completed';
+      if (status === 'write_unverified') {
+        job.operation.releasedStatus = 'failed';
+        job.operation.releasedFailure = 'write_unverified';
+      }
+    }
     if (
       !job.result &&
       job.operation &&
@@ -600,10 +618,24 @@ export function openTrustedDevice(
     approved = false,
     run?: RunRecord,
     callId?: string,
-    target?: MobileDeviceTarget
+    manual?: ReturnType<(typeof mobileDevicePayloads)['device.start']['parse']>
   ) => {
+    const { target, preview, file } = manual ?? {};
+    const local = !!manual && !run && !expected && !approved;
     const rule = ruleFor(action);
     const input = schemaFor(action).parse(raw);
+    const mode = preview ? 'preview' : file?.mode;
+    const directLease = mode ? directGeneration : undefined;
+    if (mode && (run || approved || expected)) throw new Error('device_personal_only');
+    if (
+      file &&
+      (!capabilities.directFiles ||
+        action !== 'folder.fetch' ||
+        preview ||
+        (mode === 'replace' && stores?.platform !== 'ios') ||
+        (mode === 'open' && stores?.platform !== 'android'))
+    )
+      throw new Error('device_unavailable');
     if (
       isGrant(action) ||
       action === 'access.select' ||
@@ -623,6 +655,7 @@ export function openTrustedDevice(
       throw new Error('device_unavailable');
     const nativeInput: Record<string, unknown> = {
       ...input,
+      ...(preview || (local && action === 'folder.list') ? { preview: true } : {}),
       // The native side takes instants as epoch milliseconds: startAt becomes startMs, at becomes atMs.
       ...Object.fromEntries(
         Object.entries(input)
@@ -633,6 +666,15 @@ export function openTrustedDevice(
         ? { limit: (input as { limit?: number }).limit ?? mobileDevicePageSize }
         : {})
     };
+    if (file)
+      nativeInput.file =
+        file.mode === 'replace'
+          ? {
+              mode: file.mode,
+              expectedDigest: file.expectedDigest,
+              data: encodeBase64Text(new TextEncoder().encode(file.text))
+            }
+          : file;
     if (rule?.nativeTimeWindow) {
       delete nativeInput.startAt;
       delete nativeInput.endAt;
@@ -640,6 +682,9 @@ export function openTrustedDevice(
     }
     await prune();
     const owner = await actor();
+    const manualPicker = local && action === 'file.pick';
+    const pickerLease = manualPicker ? directGeneration : undefined;
+    const linkOriginals = manualPicker && !manual.importCopy;
     if (!admitPlugin) throw new Error('device_plugin_unavailable');
     if (target && target.ownerId !== owner.ownerId) throw new Error('device_account_changed');
     const personal = personalKind(action);
@@ -768,6 +813,11 @@ export function openTrustedDevice(
       return { id };
     };
     if (outsideScope) return settled({ status: 'failed', code: 'outside_scope' });
+    if (
+      manualPicker &&
+      ((linkOriginals && capabilities.linkOriginals !== true) || !boundSession(owner))
+    )
+      return settled({ status: 'failed', code: 'file_original_unavailable' });
     if (action === 'scope.read' || action === 'scope.write') {
       if (!stores) throw new Error('device_scope_unavailable');
       const request = mobileDeviceActions['scope.write'].parse({ scope: {}, ...input });
@@ -959,6 +1009,8 @@ export function openTrustedDevice(
         ? input.ref
         : undefined;
     const job: Job = {
+      ...(pickerLease ? { pickerLease, linkOriginals } : {}),
+      ...(directLease && mode ? { direct: { mode, offset: 0, lease: directLease } } : {}),
       ...(jobRef ? { jobRef } : {}),
       ...(rule?.expect && { checkResult: rule.expect(input) }),
       ...(rule?.media && { media: rule.media(input) }),
@@ -975,12 +1027,23 @@ export function openTrustedDevice(
     };
     if (mobileTrackedActions.includes(action))
       job.operation = operationFor(id, operationScope(action, input, limits, !!continuation, rule));
+    if (file && job.operation) job.operation.scope.fileMode = file.mode;
     if (agentRead && job.operation?.receipt.source.kind === 'run')
       job.operation.receipt.source.agentRead = true;
     if (requestedLevel && job.operation) job.operation.scope.requestedLevel = requestedLevel;
     if (selection && run && job.operation) job.operation.scope.selectionId = version;
     jobs.set(id, job);
     try {
+      if (job.direct || pickerLease) {
+        await check(owner);
+        await job.plugin();
+        if (
+          jobs.get(id) !== job ||
+          (pickerLease ?? directLease) !== directGeneration ||
+          !boundSession(owner)
+        )
+          throw new Error('device_expired');
+      }
       let exportDeadline: number | undefined;
       if (exportLease) {
         // The web view may stop polling while the system picker is open.
@@ -1038,7 +1101,13 @@ export function openTrustedDevice(
         ...(exportDeadline !== undefined ? { expiresAt: exportDeadline } : {}),
         ...(job.publicationRef ? { publicationRef: job.publicationRef } : {}),
         ...(submitJob ? { jobRef: id } : {}),
-        ...(accountBound.has(action) || submitJob || personal || localControl || folderLease
+        ...(linkOriginals ? { linkOriginals: true } : {}),
+        ...(accountBound.has(action) ||
+        submitJob ||
+        personal ||
+        localControl ||
+        folderLease ||
+        linkOriginals
           ? { accountScope: owner.ownerId }
           : {}),
         ...(continuation ? { continuation: true } : {}),
@@ -1204,8 +1273,15 @@ export function openTrustedDevice(
           async () => {
             await check(job.actor);
             await job.plugin();
-            if (jobs.get(id) !== job || folderExpired(job)) throw new Error('device_expired');
-          }
+            if (
+              jobs.get(id) !== job ||
+              folderExpired(job) ||
+              (job.pickerLease &&
+                (job.pickerLease !== directGeneration || !boundSession(job.actor)))
+            )
+              throw new Error('device_expired');
+          },
+          job.linkOriginals ? job.native : undefined
         );
       } else {
         if (!['completed', 'opened', 'cancelled', 'failed'].includes(result.status))
@@ -1372,17 +1448,18 @@ export function openTrustedDevice(
         (outcome === 'write_unverified' ||
           outcome === 'completed' ||
           job.result?.status === 'completed');
-      const folderFailure =
-        job.action === 'folder.fetch' &&
+      const fileFailure =
         error instanceof Error &&
-        (error.message === 'folder_unavailable' || error.message === 'folder_session_expired');
+        ((job.action === 'folder.fetch' &&
+          (error.message === 'folder_unavailable' || error.message === 'folder_session_expired')) ||
+          (job.action === 'file.pick' && error.message === 'file_original_unavailable'));
       job.result = {
         status: 'failed',
         code: writeUnverified
           ? 'write_unverified'
           : job.action === 'files.export'
             ? 'file_export_incomplete'
-            : folderFailure
+            : fileFailure
               ? error.message
               : job.action === 'nfcTag.write'
                 ? 'nfc_unverified'
@@ -1395,8 +1472,70 @@ export function openTrustedDevice(
       job.busy = false;
     }
   };
-  const poll = async (id: string): Promise<MobileDeviceResult> => {
+  const pollDirect = async (
+    id: string,
+    job: Job,
+    state: NonNullable<Job['direct']>,
+    offset = 0
+  ): Promise<MobileDeviceResult> => {
+    if (job.busy) return { status: 'pending' };
+    const current = () =>
+      jobs.get(id) === job &&
+      state.lease === directGeneration &&
+      boundSession(job.actor) &&
+      !folderExpired(job) &&
+      now() - job.created <= TTL;
+    job.busy = true;
+    let keep = false;
+    try {
+      if (job.result) return job.result;
+      if (offset !== state.offset || !current()) throw new Error('device_expired');
+      const reply = native<NativeDeviceReply>('poll', { id: job.native });
+      if (reply.status === 'pending') {
+        keep = true;
+        return { status: 'pending' };
+      }
+      if (reply.status !== 'completed' && reply.status !== 'opened') {
+        const code = mobileFailureCode.safeParse(reply.code);
+        const result: MobileDeviceResult =
+          reply.status === 'cancelled'
+            ? { status: 'cancelled' }
+            : { status: 'failed', code: code.success ? code.data : 'device_operation_failed' };
+        await finish(job, result);
+        return result;
+      }
+      const result = directDeviceResult(
+        state,
+        reply,
+        (type) => validMedia(job, type),
+        (offset) => native<string>('read', { id: job.native, offset })
+      );
+      await finish(job, result);
+      await check(job.actor);
+      await job.plugin();
+      if (!current()) throw new Error('device_expired');
+      keep = (result.preview ?? result.file)?.done === false;
+      return result;
+    } catch {
+      const result = {
+        status: 'failed' as const,
+        code: folderExpired(job)
+          ? 'folder_session_expired'
+          : state.mode === 'replace'
+            ? 'write_unverified'
+            : 'device_operation_failed'
+      };
+      await finish(job, result);
+      return result;
+    } finally {
+      job.busy = false;
+      if (!keep && jobs.get(id) === job) release(id, job);
+    }
+  };
+  const poll = async (id: string, offset?: number): Promise<MobileDeviceResult> => {
     const job = await owned(id);
+    if (job.direct) return pollDirect(id, job, job.direct, offset);
+    if (offset !== undefined) throw new Error('device_invalid_request');
     const kind = personalKind(job.action);
     // A later login by the same owner cannot authorize replay of a previous session's data.
     const expired = () =>
@@ -1438,7 +1577,7 @@ export function openTrustedDevice(
   };
   const cancel = async (id: string) => {
     const job = await owned(id, true);
-    if (job.busy) throw new Error('device_busy');
+    if (job.busy && !job.direct) throw new Error('device_busy');
     release(id, job);
     if (!job.result || job.action === 'signals.read') await finish(job, { status: 'cancelled' });
     if (job.operation)
@@ -1683,7 +1822,7 @@ export function openTrustedDevice(
     entries.set(operation, async (raw) => {
       try {
         const payload = mobileDevicePayloads[operation].parse(raw ?? {});
-        await actor();
+        if (operation === 'device.describe' || operation === 'device.start') await actor();
         if (operation === 'device.describe') {
           const reply = described();
           void collect(reply);
@@ -1698,6 +1837,11 @@ export function openTrustedDevice(
           return {
             ...reply,
             actions,
+            ...(capabilities.directFiles &&
+            stores?.platform === 'android' &&
+            actions.includes('folder.fetch')
+              ? { canOpenFiles: true }
+              : {}),
             ...(declared.has('signals.read') && available
               ? { signalInboxActive: signalPluginActive(available) }
               : {}),
@@ -1716,11 +1860,11 @@ export function openTrustedDevice(
             false,
             undefined,
             undefined,
-            value.target
+            value
           );
         }
-        const { id } = mobileDevicePayloads['device.poll'].parse(payload);
-        return await (operation === 'device.poll' ? poll(id) : cancel(id));
+        const { id, offset } = mobileDevicePayloads['device.poll'].parse(payload);
+        return await (operation === 'device.poll' ? poll(id, offset) : cancel(id));
       } catch {
         return {
           ok: false,
@@ -1738,6 +1882,8 @@ export function openTrustedDevice(
     signalsSession?: boolean;
     jobsSession?: boolean;
     foldersSession?: boolean;
+    directFiles?: boolean;
+    linkOriginals?: boolean;
     assistantSession?: boolean;
     nfcTagSession?: boolean;
     wifiSetupSession?: boolean;
@@ -1826,39 +1972,6 @@ export function openTrustedDevice(
     }
     return recipientsUnchanged() ? { current, component, sensitivity, recipientsUnchanged } : null;
   };
-  const accessFor = async (run: RunRecord, action: MobileDeviceAction) => {
-    const current = await actor();
-    if (
-      run.tenantId !== current.tenantId ||
-      run.input.principal?.subject.kind !== 'user' ||
-      run.input.principal.subject.id !== current.userId
-    )
-      throw new Error('device_account_changed');
-    const component = run.binding?.tools.find(
-      (tool) => tool.capability === `device.${action}`
-    )?.component;
-    if (!component) throw new Error('device_plugin_binding_required');
-    const sensitivity = mobileDeviceSensitivity[action];
-    const key = current.ownerId + ':recipients';
-    const generation = scopeChanges.get(key);
-    const recipientsUnchanged = () => sensitivity !== 'L2' || scopeChanges.get(key) === generation;
-    if (sensitivity === 'L2') {
-      if (!stores) return null;
-      const { models } = mobileDeviceScopes.recipients.parse(
-        await stores.scopes.read(current.ownerId, 'recipients')
-      );
-      const model = run.binding?.model;
-      if (
-        models &&
-        !(
-          model &&
-          (models.includes(model.identifier) || models.includes(model.modelCatalogId ?? ''))
-        )
-      )
-        return null;
-    }
-    return recipientsUnchanged() ? { current, component, sensitivity, recipientsUnchanged } : null;
-  };
   const tools: BuiltinToolContribution[] = (
     Object.keys(mobileDeviceActions) as MobileDeviceAction[]
   )
@@ -1875,6 +1988,7 @@ export function openTrustedDevice(
       id: `device.${action}`,
       schema: ruleFor(action)?.toolSchema?.(features) ?? schemaFor(action),
       sideEffect: declared.get(action)!.effect,
+      parallelRead: false,
       executionTimeoutMs: TTL,
       display: { provider: '手机', operation: mobileDeviceLabels[action] },
       description: describeTool(action),
@@ -2029,6 +2143,7 @@ export function openTrustedDevice(
   );
   const bindJobsSession = sessionBinding('jobs.session', capabilities.jobsSession === true);
   let ownerSession: { ownerId: string; expiresAt: string } | undefined;
+  let directGeneration = Symbol();
   const handoffs = deviceHandoffs({
     declared,
     supported,
@@ -2161,6 +2276,12 @@ export function openTrustedDevice(
               ? { ownerId, expiresAt }
               : undefined;
           if (!ownerSession || previous?.ownerId !== ownerSession.ownerId || expired) {
+            directGeneration = Symbol();
+            for (const [id, job] of jobs) {
+              if (!job.direct && !job.pickerLease) continue;
+              release(id, job);
+              void finish(job, { status: 'failed', code: 'outside_scope' }).catch(() => undefined);
+            }
             if (previous) revokeSignals();
             revokeFolders();
           } else {

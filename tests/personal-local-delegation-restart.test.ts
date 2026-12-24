@@ -6,15 +6,15 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+} from '../packages/session/src/delegation-inbox-store.js';
 import {
   openSqliteDelegationOutboxStore,
   type SqlDelegationOutboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+} from '../packages/session/src/delegation-outbox-store.js';
 import {
   openSqliteDelegationUsageStore,
   type SqlDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
+} from '../packages/session/src/delegation-usage-store.js';
 
 /**
  * A05-reported restart defect, pinned: the three delegation stores share the

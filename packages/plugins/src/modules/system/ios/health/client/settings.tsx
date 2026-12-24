@@ -1,1 +1,1 @@
-export { HealthSettings as default } from '../../../../system-shared/client/HealthSettings';
+export { HealthSettings as default } from '../../../../../libraries/devices/health/client/HealthSettings';

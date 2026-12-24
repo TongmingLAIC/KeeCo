@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { sessionNavigation } from '../plugins/sessionNavigation';
+import { sessionPeers } from '../plugins/sessionPeers';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceNavEntries } from './workspaceNavEntries';
+import { availableWorkspaceNavEntries } from './workspaceNavEntries';
 const state = vi.hoisted(() => ({
   activate: vi.fn(),
   detail: vi.fn(),
@@ -52,7 +54,35 @@ vi.mock('../session/SessionLayoutContext', () => ({
     historyOpen: true,
     toggleHistory: state.toggle,
     beforeNavigate: state.guard,
-    mobileDeviceHistory: '设备会话列表',
+    mobileDeviceHistory: (
+      <sessionPeers.List
+        Directory={sessionNavigation.DeviceDirectory}
+        group={{
+          deviceId: 'computer',
+          pairingId: 'pc',
+          label: '电脑',
+          state: 'available',
+          sessions: [
+            {
+              id: 'remote',
+              title: '电脑上的会话',
+              project: { id: 'p', name: '电脑项目' },
+              grantId: 'read',
+              actions: ['read']
+            },
+            {
+              id: 'later',
+              title: '稍后跟进',
+              project: { id: 'p', name: '电脑项目' },
+              grantId: 'write',
+              pairingId: 'second',
+              actions: ['read', 'input.submit'],
+              liveRun: { status: 'waiting' }
+            }
+          ]
+        }}
+      />
+    ),
     recentHistory: {
       sessions: [
         { id: 'first', title: '第一条会话', projectId: 'p' },
@@ -91,7 +121,7 @@ function show(path = '/files', returnTo?: string, tablet = false) {
     >
       <WorkspaceMobileNav
         tablet={tablet}
-        entries={workspaceNavEntries.filter(({ key }) => key !== 'kee' || !state.native)}
+        entries={availableWorkspaceNavEntries()}
         surfaces={[
           {
             id: 'market',
@@ -177,9 +207,9 @@ it('restores the retained session through the tablet host authority', () => {
 it.each([
   ['/session/remote?device=computer', undefined],
   ['/session/remote', '/?homeDevice=computer']
-])('returns from %s to the selected device through the sidebar brand', (path, returnTo) => {
+])('returns from %s to the selected device through the sidebar home link', (path, returnTo) => {
   show(path, returnTo);
-  fireEvent.click(screen.getByRole('link', { name: '返回首页' }));
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
 });
 
@@ -270,7 +300,7 @@ it('keeps projects and conversations available from the project directory', () =
   show('/projects');
   expect(screen.getByRole('link', { name: /打开项目.*工作项目/ })).toBeTruthy();
   expect(screen.getByRole('link', { name: '第一条会话' })).toBeTruthy();
-  expect(screen.queryByText('设备会话列表')).toBeNull();
+  expect(screen.queryByText('电脑项目')).toBeNull();
 });
 
 it.each(['open', 'tombstoned', 'revoked'])(
@@ -311,7 +341,8 @@ it('changes device through the guarded home route without offering local actions
   fireEvent.click(screen.getByRole('button', { name: '本机' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
   expect(screen.queryByText('第二条会话')).toBeNull();
-  expect(screen.getByText('设备会话列表')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '项目与会话' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '电脑项目' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: '新会话' })).toBeNull();
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'computer' }));
@@ -329,23 +360,35 @@ it('opens native settings directly and gives guests the real login action', () =
   expect(state.login).toHaveBeenCalledWith('manual');
 });
 
-it('keeps projects, search and home on the selected device even with a retained local session', () => {
-  show('/session/current?device=computer', '/?homeDevice=another');
-  const projects = screen.getByRole('link', { name: '项目' });
-  expect(projects.getAttribute('href')).toBe('/?homeDevice=computer&homeView=projects');
-  fireEvent.click(projects);
-  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=projects');
-  expect(projects.getAttribute('aria-current')).toBe('page');
-  const search = screen.getByRole('button', { name: '搜索' });
+it('searches and switches within the selected device without opening a local session or project', () => {
+  show('/session/remote?device=computer&pairing=pc&grant=read', '/?homeDevice=another');
+  const current = screen.getByRole('link', { name: /电脑上的会话.*只读/, current: 'page' });
+  expect(current.getAttribute('href')).toBe(
+    '/session/remote?device=computer&pairing=pc&grant=read'
+  );
+  expect(screen.queryByRole('link', { name: /打开项目/ })).toBeNull();
+  const search = screen.getByPlaceholderText('搜索项目或会话');
+  fireEvent.change(search, { target: { value: '工作项目' } });
+  expect(screen.getByText('没有匹配结果')).toBeTruthy();
+  fireEvent.change(search, { target: { value: '稍后' } });
+  expect(screen.queryByText('电脑上的会话')).toBeNull();
+  const later = screen.getByRole('link', { name: /稍后跟进.*等你确认/ });
   state.guard.mockReturnValueOnce(false);
-  fireEvent.click(search);
-  expect(projects.getAttribute('aria-current')).toBe('page');
-  fireEvent.click(search);
-  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=search');
+  fireEvent.click(later);
+  expect(screen.getByLabelText('地址').textContent).toBe(current.getAttribute('href'));
+  fireEvent.click(later);
+  expect(screen.getByLabelText('地址').textContent).toBe(
+    '/session/later?device=computer&pairing=second&grant=write'
+  );
+  fireEvent.change(search, { target: { value: '' } });
+  const previous = screen.getByRole('link', { name: /电脑上的会话.*切回/ });
+  expect(previous.getAttribute('href')).toBe(current.getAttribute('href'));
   fireEvent.click(screen.getByRole('link', { name: '主页' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
   expect(state.activate).not.toHaveBeenCalled();
-  fireEvent.click(projects);
+  expect(state.detail).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'computer' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/');
+  expect(screen.queryByText('电脑项目')).toBeNull();
+  expect(screen.getByRole('button', { name: '工作项目' })).toBeTruthy();
 });

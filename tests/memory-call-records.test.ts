@@ -1,11 +1,9 @@
-import { shippedSkillDigest } from '@keeco/plugins/composition/skill-offers';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { createReferenceAssembly } from '@keeco/agent-protocol';
 import { memoryCallPlugin } from '../packages/execution-plane/src/memory-call-records.js';
 import {
   InMemorySessionStore,
@@ -298,27 +296,6 @@ async function conversation(feedbackFor?: MemoryFeedback) {
   };
 }
 
-it('passes only the skill entries sealed to the current owner submission', async () => {
-  const { current, reply, read, prompt } = await conversation();
-  const digest = memoryMaterialDigest('user-selected skill');
-  const skill = {
-    skillId: newEntityId(),
-    revisionId: newEntityId(),
-    revisionSourceDigest: digest,
-    entryContentDigest: digest,
-    manifestDigest: null
-  };
-  current.binding = { ...current.binding!, skills: [skill] };
-  expect(await read()).not.toHaveProperty('skillEntries');
-  reply.authorityCeiling = {
-    ...(reply.authorityCeiling as object),
-    executionBinding: current.binding
-  };
-  await expect(read()).resolves.toMatchObject({ skillEntries: [digest] });
-  current.parentRunId = newEntityId();
-  await expect(read()).resolves.toEqual(prompt);
-});
-
 it('carries only selected source pins from the immediately preceding private human turn', async () => {
   const { f, actor, sessionId, previous, origin, message, current, read, call, prompt } =
     await conversation();
@@ -361,7 +338,7 @@ it('carries only selected source pins from the immediately preceding private hum
   expect(f.ledger.loadCorrelations).not.toHaveBeenCalled();
 });
 
-it('uses only sealed Office context and preserves a same-document transition from analysis to editing', async () => {
+it('carries prior sources across a change of intent only while the sealed documents stay the same', async () => {
   const {
     f,
     origin,
@@ -412,10 +389,8 @@ it('uses only sealed Office context and preserves a same-document transition fro
   };
   const context = current.input.sessionContext!;
   context.sections = [...context.sections, extra];
-  const office = [{ format: 'docx', intent: 'edit', annotated: true }];
   await expect(read()).resolves.toEqual({
     prompt,
-    office,
     previous: [
       {
         id: f.material.source.id,
@@ -427,7 +402,7 @@ it('uses only sealed Office context and preserves a same-document transition fro
   });
   f.ledger.loadCorrelations.mockClear();
   changed.selection.documentId = newEntityId();
-  await expect(read()).resolves.toEqual({ prompt, office, previous: [] });
+  await expect(read()).resolves.toBe(prompt);
   changed.selection.documentId = selection.documentId;
   reply.authorityCeiling = accepted;
   await expect(read()).resolves.toBe(prompt);
@@ -445,11 +420,7 @@ it('uses only sealed Office context and preserves a same-document transition fro
   previous.status = 'running';
   previous.input.prompt = prompt;
   origin.status = 'applied';
-  await expect(query({ principal, scope, runId: previous.id, sessionId })).resolves.toEqual({
-    prompt,
-    office: [{ format: 'docx', intent: 'analyze' }],
-    previous: []
-  });
+  await expect(query({ principal, scope, runId: previous.id, sessionId })).resolves.toBe(prompt);
   expect(f.ledger.loadCorrelations).not.toHaveBeenCalled();
 });
 
@@ -474,11 +445,7 @@ it('keeps comparison roles across reordering but drops prior methods if roles ar
   const accepted = { ...scope, executionBinding: previous.binding };
   origin.authorityCeiling = { ...accepted, documentReferences: [a, b] };
   reply.authorityCeiling = { ...accepted, documentReferences: [b, a] };
-  const office = [
-    { format: 'docx', intent: 'analyze', comparisonRole: 'target' },
-    { format: 'docx', intent: 'analyze', comparisonRole: 'source' }
-  ];
-  await expect(read()).resolves.toMatchObject({ office, previous: [{ id: f.material.source.id }] });
+  await expect(read()).resolves.toMatchObject({ previous: [{ id: f.material.source.id }] });
   f.ledger.loadCorrelations.mockClear();
   reply.authorityCeiling = {
     ...accepted,
@@ -487,74 +454,8 @@ it('keeps comparison roles across reordering but drops prior methods if roles ar
       { ...b, comparisonRole: 'source' }
     ]
   };
-  await expect(read()).resolves.toEqual({ prompt, office, previous: [] });
-  expect(f.ledger.loadCorrelations).not.toHaveBeenCalled();
-});
-
-it('projects only method revisions adopted by the authorized previous call, outside the inspection API', async () => {
-  const { f, scope, sessionId, previous, current, reply, principal, call, read, prompt } =
-    await conversation();
-  const request = { runId: previous.id, scope, sessionId, principal };
-  const pin = { id: 'office.word-review', version: '1' };
-  const method = {
-    id: 'keeco.work-methods',
-    version: '1',
-    content: JSON.stringify({
-      trust: 'reference',
-      methods: [{ ...pin, name: '方法名称', reason: 'office', steps: '不得复制正文' }]
-    })
-  };
-  const memory = { id: 'keeco.core-memory', version: '5', content: '' };
-  const assembly = createReferenceAssembly(request, [memory, method]);
-  const apply = (value: typeof assembly) =>
-    f.setCall({
-      ...call,
-      modelInput: {
-        ...sealModelDispatchInput({ contextEvidence: [{ kind: 'keeco.references', value }] }),
-        entry: call.modelInput!.entry!
-      }
-    });
-  apply(assembly);
   await expect(read()).resolves.toBe(prompt);
-  const digest = shippedSkillDigest('work-methods', 'work-method-matching')!;
-  current.binding = {
-    ...current.binding!,
-    skills: [
-      {
-        skillId: newEntityId(),
-        revisionId: newEntityId(),
-        revisionSourceDigest: digest,
-        entryContentDigest: digest,
-        manifestDigest: null
-      }
-    ]
-  };
-  reply.authorityCeiling = {
-    ...(reply.authorityCeiling as object),
-    executionBinding: current.binding
-  };
-  const fresh = { prompt, previous: [], skillEntries: [digest] };
-  await expect(read()).resolves.toEqual({
-    ...fresh,
-    priorSkillReferences: [{ source: method.id, pins: [pin] }]
-  });
-  expect(JSON.stringify(await f.read())).not.toContain(pin.id);
-  apply({ ...assembly, request: { ...request, sessionId: newEntityId() } });
-  await expect(read()).resolves.toEqual(fresh);
-  apply({ ...assembly, references: [...assembly.references, assembly.references[1]!] });
-  await expect(read()).resolves.toEqual(fresh);
-  apply({
-    ...assembly,
-    references: [assembly.references[0]!, { ...assembly.references[1]!, digest: 'invalid' }]
-  });
-  await expect(read()).resolves.toEqual(fresh);
-  apply(createReferenceAssembly(request, [{ ...memory, content: f.content }, method]));
-  await expect(read()).resolves.toMatchObject({
-    previous: [{ id: f.material.source.id }],
-    priorSkillReferences: [{ source: method.id, pins: [pin] }]
-  });
-  f.authorizeHistory.mockResolvedValueOnce(false);
-  await expect(read()).resolves.toEqual(fresh);
+  expect(f.ledger.loadCorrelations).not.toHaveBeenCalled();
 });
 
 it('reads the owner’s current rating only on the confirmed adjacent reply, never the feedback text', async () => {
@@ -564,7 +465,7 @@ it('reads the owner’s current rating only on the confirmed adjacent reply, nev
   cleanup.push(() => db.close());
   const store = await openSqliteReplyFeedbackStore(db);
   const feedback = vi.fn(replyFeedbackSignal(store));
-  const { f, actor, sessionId, message, read, call, prompt, previous, reply, scope, principal } =
+  const { f, actor, sessionId, message, read, call, prompt, previous, reply } =
     await conversation(feedback);
   const reference = { ...actor, sessionId, itemId: message.sourceItemId };
   const rating = { rating: 'down' as const, reasons: [], details: '私密评价内容' };
@@ -604,28 +505,6 @@ it('reads the owner’s current rating only on the confirmed adjacent reply, nev
     }
   });
   await expect(read()).resolves.toEqual({ prompt, previous: [], feedback: 'positive' });
-  const pin = { id: 'finance.variance', version: '1' };
-  const value = createReferenceAssembly({ runId: previous.id, scope, sessionId, principal }, [
-    { id: 'keeco.core-memory', version: '5', content: '' },
-    {
-      id: 'keeco.work-methods',
-      version: '1',
-      content: JSON.stringify({ trust: 'reference', methods: [pin] })
-    }
-  ]);
-  f.setCall({
-    ...call,
-    modelInput: {
-      ...sealModelDispatchInput({ contextEvidence: [{ kind: 'keeco.references', value }] }),
-      entry: call.modelInput!.entry!
-    }
-  });
-  await store.save(reference, rating);
-  await expect(read()).resolves.toEqual({
-    prompt,
-    previous: [],
-    feedback: 'negative'
-  });
   f.setCall(call);
   feedback.mockClear();
   f.authorizeHistory.mockResolvedValueOnce(false);

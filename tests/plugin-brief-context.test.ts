@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { sessionEventItemShape, type SessionEventRow } from '@keeco/session';
-import { conversationEvent } from '../packages/plugins/src/modules/sessions/service/src/conversation-events.js';
-import { createPluginBriefContext } from '../apps/api/src/plugin-brief-context.js';
+import { conversationEvent } from '../packages/session/src/conversation-events.js';
+import { createPluginBriefContext } from '../packages/plugins/src/modules/knowledge-subscription/host/brief-context.js';
 
 const installationId = newEntityId(),
   briefId = newEntityId(),
@@ -65,7 +65,7 @@ it.each([
     const context = createPluginBriefContext({
       installationId,
       events: async () => events,
-      legacyKnowledgeBrief: verified,
+      verifyLegacyDelivery: verified,
       read
     });
     expect(sessionEventItemShape(events[0]!)).toMatchObject({
@@ -128,7 +128,7 @@ it.each([
   const context = createPluginBriefContext({
     installationId,
     events: async () => [delivery()],
-    legacyKnowledgeBrief: async () => false,
+    verifyLegacyDelivery: async () => false,
     read: async (id: string) => ({
       mediaType: id === briefId ? 'text/markdown' : 'application/json',
       content: Buffer.from(id === evidenceId ? JSON.stringify(evidence) : 'bytes')
@@ -150,7 +150,7 @@ it('says which article owns each picture and pending URL', async () => {
   const context = createPluginBriefContext({
     installationId,
     events: async () => [delivery()],
-    legacyKnowledgeBrief: async () => false,
+    verifyLegacyDelivery: async () => false,
     read: async (id: string) => ({
       mediaType: id === briefId ? 'text/markdown' : 'application/json',
       content: Buffer.from(
@@ -204,7 +204,7 @@ it('leaves the pending owner field out of a brief that left no pending URL', asy
   const context = createPluginBriefContext({
     installationId,
     events: async () => [delivery()],
-    legacyKnowledgeBrief: async () => false,
+    verifyLegacyDelivery: async () => false,
     read: async (id: string) => ({
       mediaType: id === briefId ? 'text/markdown' : 'application/json',
       content: Buffer.from(
@@ -274,7 +274,7 @@ it('refuses cross-host actors, mismatched cause and a forged delivery field duri
   const context = createPluginBriefContext({
     installationId,
     events: async () => events,
-    legacyKnowledgeBrief: async () => false,
+    verifyLegacyDelivery: async () => false,
     read
   });
   await expect(context.context()).rejects.toThrow('app_host_brief_context_missing');

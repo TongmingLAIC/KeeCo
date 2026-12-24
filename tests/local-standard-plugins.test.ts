@@ -405,10 +405,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   );
   await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
   const permissions = await call('GET', '/api/v1/account/permission-activity');
+  const prefix = `mcp.${imported.revision.packageKey}.`;
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
-    c.id.startsWith(`mcp.${imported.revision.packageKey}.mcp:remote.`)
+    c.id.startsWith(prefix)
   );
-  expect(capabilities).toHaveLength(selected.operations.length);
+  expect(capabilities.map((entry: { id: string }) => entry.id).sort()).toEqual(
+    selected.operations.map((operation: string) => prefix + operation.replace('#', '.')).sort()
+  );
   const scriptedIds = capabilities
     .map((capability: { id: string }) => capability.id)
     .filter((id: string) => /[.](echo|confirm)$/.test(id));

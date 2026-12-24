@@ -4,7 +4,7 @@ import {
   SessionRunProjection,
   type SessionAdmissionStore,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
 
 /**
  * Ordinary A2A peer tasks enter their conversation as child runs. An explicit

@@ -8,7 +8,7 @@ import {
 } from '@keeco/agent-runtime';
 import type { LocalRunLedger } from '@keeco/plugin-platform';
 import type { AgentOptions } from '@keeco/harness/runtime/agent';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 import { QueuedRunClaimError, type AgentRunStartInput } from './harness/runs.js';
 import type { NativeSessionHistoryContext } from './harness/context.js';
 import type {

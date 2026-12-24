@@ -36,6 +36,7 @@ import {
   type EgressRefreshCoordinator
 } from './egress.js';
 import type { ConnectionCoreStore, ConnectionIndexRecord } from './connection-core-store.js';
+import type { ConnectionsService } from './connectors.js';
 
 /**
  * 面向主体的 resolve / invoke（§4.3–§4.4）。resolve 按
@@ -204,6 +205,7 @@ class EffectBoundary {
 }
 
 export interface ConnectionInvocationOptions {
+  readonly services?: ConnectionsService;
   /** Captured from the trusted host; never derived from connector input. */
   readonly captureProviderUse?: (
     provider: string,
@@ -254,6 +256,44 @@ function assertCredentialIdentity(
 export class ConnectionInvocationService {
   constructor(private readonly options: ConnectionInvocationOptions) {}
 
+  private sessionAccess(
+    principal: Principal,
+    connector: ConnectorDefinition,
+    operation: OperationManifest
+  ) {
+    const { services } = this.options;
+    const adapter = connector.sessionAccountAdapter;
+    if (
+      !services ||
+      !adapter ||
+      adapter.id !== connector.provider ||
+      adapter.id !== connector.id ||
+      principal.kind !== 'agent-run' ||
+      operation.requiredScopes.length ||
+      operation.requiredScopeAlternatives?.length
+    )
+      return;
+    const { initiator, scope } = principal;
+    if (
+      (initiator.kind !== 'account' && initiator.kind !== 'local-owner') ||
+      initiator.scope.tenantId !== scope.tenantId ||
+      initiator.scope.userId !== scope.userId
+    )
+      return;
+    const owner =
+      initiator.kind === 'account'
+        ? { accountId: initiator.accountId }
+        : { ownerId: initiator.ownerId };
+    const accounts = (id?: string) => services.sessionAccounts(scope, owner, adapter, id);
+    return {
+      host: services,
+      owner,
+      operationId: operation.id,
+      list: accounts,
+      read: async (id: string) => (await accounts(id))[0]
+    };
+  }
+
   private async assertModuleEnabled(
     provider: ProviderDefinition,
     connection: ConnectionIndexRecord,
@@ -290,6 +330,13 @@ export class ConnectionInvocationService {
 
   /** §4.3 解析顺序；结果携带候选供前端渲染选择卡。 */
   async resolve(input: ResolveInput): Promise<ResolveResultView> {
+    return this.resolveFor(input);
+  }
+
+  private async resolveFor(
+    input: ResolveInput,
+    access?: ReturnType<ConnectionInvocationService['sessionAccess']>
+  ): Promise<ResolveResultView> {
     const connector = this.options.registry.connectorOf(input.connectorId);
     if (!connector) return { kind: 'required', reason: 'provider_missing', candidates: [] };
     const denial = hostRequirementDenial(connector.hostRequirements, this.options.hostFacts);
@@ -310,7 +357,14 @@ export class ConnectionInvocationService {
         throw new ConnectionInvokeError('connection_forbidden', '该远端连接不存在或不可用');
       return { kind: 'remote', linkId: found.linkId, connectionId: found.connectionId };
     }
-    const usable = await this.listUsableConnections(input.scope, connector);
+    const accounts = (await access?.list()) ?? [];
+    const enabled = access
+      ? accounts.filter((row) => row.enabledOperations.includes(access.operationId))
+      : [];
+    const usable = [
+      ...(await this.listUsableConnections(input.scope, connector)),
+      ...enabled.filter((row) => row.status === 'active')
+    ];
     if (input.connectionId) {
       const found = usable.find((entry) => entry.connectionId === input.connectionId);
       if (!found)
@@ -335,6 +389,15 @@ export class ConnectionInvocationService {
     }
     if (usable.length === 1) return { kind: 'local', connectionId: usable[0]!.connectionId };
     if (usable.length === 0) {
+      if (accounts.length)
+        return {
+          kind: 'required',
+          reason: enabled.length ? 'reauth' : 'scope',
+          candidates: (enabled.length ? enabled : accounts).map((row) => ({
+            id: row.connectionId,
+            label: row.displayLabel
+          }))
+        };
       const remote = this.options.remoteIndex
         ? await this.options.remoteIndex.listVisible(
             input.scope.tenantId,
@@ -402,8 +465,10 @@ export class ConnectionInvocationService {
     const scope = await this.scopeOf(input.principal);
     if (!scope)
       throw new ConnectionInvokeError('connection_forbidden', '该主体没有可验证的连接归属');
-    const owned = async (connectionId: string) => {
-      const row = await this.options.store.connectionOf(connectionId);
+    const access = this.sessionAccess(input.principal, connector, operation);
+    const owned = async (connectionId: string, label?: string) => {
+      const indexed = await this.options.store.connectionOf(connectionId);
+      const row = indexed ?? (await access?.read(connectionId));
       if (
         !row ||
         row.tenantId !== scope.tenantId ||
@@ -412,7 +477,13 @@ export class ConnectionInvocationService {
       )
         throw new ConnectionInvokeError('connection_forbidden', '连接不存在或不属于当前归属');
       current();
-      return row;
+      const candidate: ConnectionRequirementCandidate = {
+        kind: 'local',
+        connectionId,
+        label: label ?? row.displayLabel ?? provider.title,
+        ...(!indexed && { serviceAuthorization: true as const })
+      };
+      return { connection: row, candidate };
     };
     const required = (
       reason: ConnectionRequirement['reason'],
@@ -437,14 +508,17 @@ export class ConnectionInvocationService {
       };
     };
     const resolve = () =>
-      this.resolve({
-        scope,
-        connectorId: connector.id,
-        ...(input.connectionId ? { connectionId: input.connectionId } : {}),
-        ...(input.linkId ? { linkId: input.linkId } : {}),
-        ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),
-        ...(input.projectRef ? { projectRef: input.projectRef } : {})
-      });
+      this.resolveFor(
+        {
+          scope,
+          connectorId: connector.id,
+          ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+          ...(input.linkId ? { linkId: input.linkId } : {}),
+          ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),
+          ...(input.projectRef ? { projectRef: input.projectRef } : {})
+        },
+        access
+      );
     // An explicit or pinned reference may need reauthentication. Check its real
     // owner before explaining that state; never search another person's connection.
     const selection = input.resolveBinding
@@ -486,8 +560,7 @@ export class ConnectionInvocationService {
             label
           });
         } else {
-          await owned(candidate.id);
-          candidates.push({ kind: 'local', connectionId: candidate.id, label });
+          candidates.push((await owned(candidate.id, label)).candidate);
         }
       }
       return required(selection.reason, candidates);
@@ -507,19 +580,18 @@ export class ConnectionInvocationService {
       current();
       return { kind: 'ready', selection };
     }
-    const connection = await owned(selection.connectionId);
-    const candidates: ConnectionRequirementCandidate[] = [
-      {
-        kind: 'local',
-        connectionId: connection.connectionId,
-        label: connection.displayLabel ?? provider.title
-      }
-    ];
+    const { connection, candidate } = await owned(selection.connectionId);
+    const candidates = [candidate];
     // Explicitly disabled operations remain a resource restriction even when
     // the credential is also expired; reconnecting cannot enable the operation.
     await this.assertModuleEnabled(provider, connection, connector, operation);
     if (connection.enabledOperations.length && !connection.enabledOperations.includes(operation.id))
-      throw new ConnectionInvokeError('connection_scope', '该连接未启用此操作');
+      throw new ConnectionInvokeError(
+        'connection_scope',
+        candidate.serviceAuthorization
+          ? `请在 ${provider.title} 插件的「管理权限」中启用「${operation.title}」后重试。`
+          : '该连接未启用此操作'
+      );
     assertCredentialIdentity(operation, provider, connection);
     if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
       return required('reauth', candidates);
@@ -540,6 +612,16 @@ export class ConnectionInvocationService {
       )
     )
       return required('scope', candidates, connection.grantedScopes);
+    // A saved account can outlive the installation that provides its operations.
+    if (input.principal.kind === 'agent-run' && this.options.captureProviderUse) {
+      try {
+        await this.options.captureProviderUse(connector.provider, scope);
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'plugin_unavailable')
+          return required('choose', candidates);
+        throw error;
+      }
+    }
     current();
     return { kind: 'ready', selection };
   }
@@ -867,15 +949,19 @@ export class ConnectionInvocationService {
           : '该主体没有归属范围，不能使用连接'
       );
     const checkProvider = await this.options.captureProviderUse?.(connector.provider, scope);
+    const access = this.sessionAccess(input.principal, connector, operation);
     const resolve = () =>
-      this.resolve({
-        scope,
-        connectorId: input.connectorId,
-        ...(input.connectionId ? { connectionId: input.connectionId } : {}),
-        ...(input.linkId ? { linkId: input.linkId } : {}),
-        ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),
-        ...(input.projectRef ? { projectRef: input.projectRef } : {})
-      });
+      this.resolveFor(
+        {
+          scope,
+          connectorId: input.connectorId,
+          ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+          ...(input.linkId ? { linkId: input.linkId } : {}),
+          ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),
+          ...(input.projectRef ? { projectRef: input.projectRef } : {})
+        },
+        access
+      );
     const resolved = input.resolveBinding ? await input.resolveBinding(resolve) : await resolve();
     assertImplementation();
     if (resolved.kind === 'required')
@@ -926,7 +1012,9 @@ export class ConnectionInvocationService {
         decision: remote.decision
       };
     }
-    const connection = await this.options.store.connectionOf(resolved.connectionId);
+    const indexed = await this.options.store.connectionOf(resolved.connectionId);
+    const service = indexed ? undefined : access;
+    const connection = indexed ?? (await service?.read(resolved.connectionId));
     if (
       !connection ||
       connection.tenantId !== scope.tenantId ||
@@ -1057,7 +1145,9 @@ export class ConnectionInvocationService {
         JSON.stringify(live.obligations) !== JSON.stringify(decision.obligations)
       )
         throw new ConnectionInvokeError('authorization_refused', '操作授权已更新，请重新调用');
-      const current = await this.options.store.connectionOf(connection.connectionId);
+      const current = service
+        ? await service.read(connection.connectionId)
+        : await this.options.store.connectionOf(connection.connectionId);
       if (!current || current.status !== 'active')
         throw new ConnectionInvokeError('connection_reauth', '连接已断开或需要重新授权');
       const disabled = await this.assertModuleEnabled(provider, current, connector, operation);
@@ -1245,34 +1335,59 @@ export class ConnectionInvocationService {
               );
             }
           : undefined;
-      output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
-        abortable(
-          connector.invoke(operation.id, input.input, {
-            fetch,
-            ...(files ? { attachments } : {}),
-            ...(downloadAttachment ? { downloadAttachment } : {}),
-            ...(catalogFetch ? { catalogFetch } : {}),
+      if (service) {
+        output = await service.host.invoke(
+          scope.tenantId,
+          scope.userId,
+          {
+            connectorId: connector.id,
+            connectionId: connection.connectionId,
+            operations: [operation.id],
+            expectedOwner: service.owner
+          },
+          operation.id,
+          input.input as Record<string, unknown>,
+          {
             signal,
+            operationVersion: operation.version,
+            revalidateRun: async () => {
+              await validateCredentialAuthority();
+            },
             markEffectStarted: () => {
               assertImplementation();
               boundary.mark();
-            },
-            authority: input.call,
-            ...(grant ? { grant } : {}),
-            ...(connector.needsSecret
-              ? {
-                  secret: async () => {
-                    const payload = await readCredential();
-                    assertImplementation();
-                    boundary.mark();
-                    return payload;
+            }
+          }
+        );
+      } else
+        output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
+          abortable(
+            connector.invoke(operation.id, input.input, {
+              fetch,
+              ...(files ? { attachments } : {}),
+              ...(downloadAttachment ? { downloadAttachment } : {}),
+              ...(catalogFetch ? { catalogFetch } : {}),
+              signal,
+              markEffectStarted: () => {
+                assertImplementation();
+                boundary.mark();
+              },
+              authority: input.call,
+              ...(grant ? { grant } : {}),
+              ...(connector.needsSecret
+                ? {
+                    secret: async () => {
+                      const payload = await readCredential();
+                      assertImplementation();
+                      if (!connector.marksOwnWrites) boundary.mark();
+                      return payload;
+                    }
                   }
-                }
-              : {})
-          }),
-          signal
-        )
-      );
+                : {})
+            }),
+            signal
+          )
+        );
       if (egressFailure) throw egressFailure;
       // A request admitted before revocation does not authorize publishing its
       // late read result. Keep write receipts on their existing effect boundary.

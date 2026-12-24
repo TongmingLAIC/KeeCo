@@ -3,14 +3,11 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { composeDeck } from '../../packages/plugins/src/modules/office/kernel/src/compose.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { DECK_THEMES } from '../../packages/plugins/src/modules/office/kernel/src/templates.js';
+} from '../../packages/office-kernel/src/document.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { composeDeck } from '../../packages/office-kernel/src/compose.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+import { DECK_THEMES } from '../../packages/office-kernel/src/templates.js';
 import { testHost } from './host.js';
 
 test('human text style / geometry / theme edits retain content and identity on export/reopen', () => {

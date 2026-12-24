@@ -10,6 +10,7 @@ import type {
 } from '@keeco/contracts';
 import { readMonitorPerformance, type MonitorPerformanceRequest } from './performance.js';
 export * from './performance.js';
+export * from './harness.js';
 import { createDecisionSupervisor } from './decision-supervisor.js';
 export { createDecisionSupervisor };
 

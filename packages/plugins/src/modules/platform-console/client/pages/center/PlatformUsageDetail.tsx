@@ -4,7 +4,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ChartColumn } from 'lucide-react';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import type { AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import type { AnalysisTrendMetric } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import { PlatformReportSummary } from '../shared/PlatformReportSummary';
 import './PlatformUsageDetail.css';
 

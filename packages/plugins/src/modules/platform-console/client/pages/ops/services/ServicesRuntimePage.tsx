@@ -16,7 +16,7 @@ import {
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import {
   usePlatformServiceMonitor,
   useServiceMetricsRange,
@@ -467,7 +467,7 @@ export function ServicesRuntimePage() {
                     最近采样 {formatClock(selected.lastSampleAt)}
                   </span>
                   {!serviceId && (
-                  <Button presentation="medium-text" type="link" onClick={() => go(selected)}>
+                    <Button presentation="medium-text" type="link" onClick={() => go(selected)}>
                       查看宿主信息
                     </Button>
                   )}

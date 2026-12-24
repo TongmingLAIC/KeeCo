@@ -9,7 +9,7 @@ import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLife
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { type TenantSkillView } from '@keeco/shared/api';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
-import type { PluginBinding } from '@keeco/plugins/agents/client/lifecycle';
+import type { PluginBinding } from '@keeco/contracts/graph-definition';
 import {
   PluginConfigSection,
   applyPluginSelection,

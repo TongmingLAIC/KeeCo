@@ -10,7 +10,7 @@ import {
   type AgentReleaseRecord,
   type AgentReleaseRevocationRecord,
   type ReleaseChannel
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { AgentPlatformActor } from './agent-platform.js';
 
 /** Existing frontend sends {}. There is deliberately no operator-result

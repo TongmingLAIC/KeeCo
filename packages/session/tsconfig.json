@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../interaction-view"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../agent-protocol"
+    }
+  ]
+}

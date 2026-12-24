@@ -134,17 +134,6 @@ spec:
         sessions:
           resourceType: sessions
           action: tools.load
-    catalog.search:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: 搜索能力目录
-      description: 按名称或任务查找智能体、技能、MCP 服务、工作流、模型和插件。 Find agents, skills, MCP services, workflows, models and plugins by name or task.
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: catalog.search
     agent.search:
       kind: session
       entry: keeco-sessions
@@ -155,7 +144,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: agent.search
     skill.search:
       kind: session
       entry: keeco-sessions
@@ -166,7 +155,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: skill.search
     mcp.search:
       kind: session
       entry: keeco-sessions
@@ -177,7 +166,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: mcp.search
     workflow.search:
       kind: session
       entry: keeco-sessions
@@ -188,7 +177,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: workflow.search
     model.search:
       kind: session
       entry: keeco-sessions
@@ -199,7 +188,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: model.search
     plugins.search:
       kind: session
       entry: keeco-sessions
@@ -210,7 +199,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: plugins.search
     agent.read:
       kind: session
       entry: keeco-sessions
@@ -221,7 +210,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: agent.read
     mcp.read:
       kind: session
       entry: keeco-sessions
@@ -232,7 +221,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: mcp.read
     workflow.read:
       kind: session
       entry: keeco-sessions
@@ -243,7 +232,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: workflow.read
     model.read:
       kind: session
       entry: keeco-sessions
@@ -254,7 +243,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: model.read
     plugins.read:
       kind: session
       entry: keeco-sessions
@@ -265,7 +254,7 @@ spec:
       permissions:
         sessions:
           resourceType: sessions
-          action: catalog.search
+          action: plugins.read
     catalog.consult:
       kind: session
       entry: keeco-sessions

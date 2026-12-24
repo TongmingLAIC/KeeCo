@@ -2,12 +2,26 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Select, Tag } from '@keeco/components/basic';
-import { BookOpen, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { getEntryContextOptions, type EntryContextOption } from '@keeco/shared/api';
-import { knowledgeBaseCanRetrieve } from '@keeco/plugins/knowledge/client/api/knowledge';
-import { useKnowledgeBases } from '@keeco/plugins/knowledge/client/hooks';
+import type { ComponentType } from 'react';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import './EntryModeControl.css';
 
+const KnowledgePicker = optionalContribution<
+  ComponentType<{
+    enabled: boolean;
+    disabled: boolean;
+    value: string[];
+    onChange: (ids: string[]) => void;
+  }>
+>(
+  'entry.knowledge',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/entry.knowledge.ts',
+    { eager: true, import: 'default' }
+  )
+);
 export function EntryContextControl({
   value,
   onChange,
@@ -33,8 +47,6 @@ export function EntryContextControl({
   const [truncated, setTruncated] = useState(false);
   const [reload, setReload] = useState(0);
   const enabled = open && !disabled;
-  const tenant = useKnowledgeBases('tenant', { enabled });
-  const self = useKnowledgeBases('self', { enabled });
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -58,7 +70,6 @@ export function EntryContextControl({
   }, [enabled, reload]);
   const key = (ref: EntryContextOption) => `${ref.kind}:${ref.id}`;
   const options = [...new Map([...value, ...items].map((item) => [key(item), item])).values()];
-  const bases = [...(tenant.data ?? []), ...(self.data ?? [])];
   return (
     <>
       <ControlButton
@@ -141,45 +152,14 @@ export function EntryContextControl({
             {interfaceCopy('显示最近可访问的事项与会话；更早的内容可从对应页面打开后继续。')}
           </p>
         ) : null}
-        <label className="entry-context-label" htmlFor="entry-knowledge-select">
-          <BookOpen size={14} aria-hidden />
-          {interfaceCopy('知识库')}
-        </label>
-        <Select
-          id="entry-knowledge-select"
-          aria-label={interfaceCopy('知识库上下文')}
-          style={{ width: '100%' }}
-          mode="multiple"
-          maxCount={8}
-          value={knowledgeIds}
-          onChange={onKnowledgeChange}
-          disabled={disabled}
-          loading={tenant.isLoading || self.isLoading}
-          optionFilterProp="label"
-          placeholder={interfaceCopy('选择需要参考的知识库')}
-          options={bases.map((base) => ({
-            value: base.id,
-            label: base.name,
-            disabled: !knowledgeBaseCanRetrieve(base)
-          }))}
-        />
-        {tenant.error || self.error ? (
-          <Alert
-            type="error"
-            title={interfaceCopy('知识库加载失败')}
-            action={
-              <Button
-                size="small"
-                onClick={() => {
-                  void tenant.refetch();
-                  void self.refetch();
-                }}
-              >
-                {interfaceCopy('重试')}
-              </Button>
-            }
+        {KnowledgePicker && (
+          <KnowledgePicker
+            enabled={enabled}
+            disabled={disabled}
+            value={knowledgeIds}
+            onChange={onKnowledgeChange}
           />
-        ) : null}
+        )}
       </Modal>
     </>
   );

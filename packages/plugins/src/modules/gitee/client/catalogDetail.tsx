@@ -1,5 +1,5 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { PluginServiceAccounts } from '../../connections/client/PluginServiceAccounts';
+import { PluginServiceAccounts } from '@keeco/shared/pluginUI/connectionAccounts';
 import { giteeAccountPresentation } from './accounts';
 export const giteeCatalogDetail: CatalogDetailProvider = ({ pkg, enabledId, manageAccounts }) => {
   if (
@@ -7,6 +7,7 @@ export const giteeCatalogDetail: CatalogDetailProvider = ({ pkg, enabledId, mana
     pkg.packageKey !== '@keeco/plugins/gitee'
   )
     return;
+  if (!PluginServiceAccounts) return;
   return {
     accountLayout: true,
     settingsStyle: true,

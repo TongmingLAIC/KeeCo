@@ -16,6 +16,10 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const GENERATED = [
+  'packages/config/src/evaluation-keys.generated.ts',
+  'packages/agent-runtime/src/image-guidance.generated.ts',
+  'packages/agent-runtime/src/domain/plan-evidence.generated.ts',
+  'packages/agent-runtime/src/execution/goal-operations.generated.ts',
   'packages/plugins/src/composition/host-bundles.generated.ts',
   'packages/plugins/src/composition/resource-permissions.generated.ts'
 ];
@@ -32,6 +36,7 @@ const BUNDLE_TOOLS = new Set([
   'package-lock.json',
   '.prettierrc.json',
   'scripts/build-plugin-bundles.mjs',
+  'scripts/plugin-capabilities.mjs',
   'scripts/reconcile-plugin-releases.mjs'
 ]);
 

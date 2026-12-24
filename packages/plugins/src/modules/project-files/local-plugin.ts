@@ -1,3 +1,4 @@
+import { LocalCodeExecution } from './local-execution.js';
 import type { Plugin } from '@keeco/cordis';
 import { LocalCodeFiles } from './local-files.js';
 import { LocalProjectChanges } from './local-changes.js';
@@ -5,14 +6,6 @@ import {
   LocalProjectEnvironments,
   type ProjectDependencyRuntimePort
 } from './local-environments.js';
-
-declare module '@keeco/cordis' {
-  interface Context {
-    workspaceFiles: LocalCodeFiles;
-    workspaceChanges: LocalProjectChanges;
-    workspaceEnvironments: LocalProjectEnvironments;
-  }
-}
 
 export const localWorkspaceFilesPlugin: Plugin.Object = {
   name: 'keeco-local-workspace-files',
@@ -55,6 +48,35 @@ export function createWorkspaceEnvironmentsPlugin(
       ctx.effect(() => () => environments.dispose());
       await environments.initialize();
       ctx.provide('workspaceEnvironments', environments);
+    }
+  };
+}
+
+/** A profile can run file snapshots with or without its dependency preparation provider. */
+export function createWorkspaceExecutionPlugin(
+  directory: string,
+  withEnvironments: boolean
+): Plugin.Object {
+  return {
+    name: 'keeco-local-workspace-execution',
+    inject: [
+      'sqliteDatabase',
+      'workspaceFiles',
+      'codingSandbox',
+      ...(withEnvironments ? ['workspaceEnvironments'] : [])
+    ],
+    provide: ['workspaceExecution'],
+    async apply(ctx) {
+      const execution = new LocalCodeExecution(
+        ctx.sqliteDatabase,
+        ctx.workspaceFiles,
+        directory,
+        ctx.codingSandbox,
+        withEnvironments ? ctx.workspaceEnvironments : undefined
+      );
+      ctx.effect(() => () => execution.dispose());
+      await execution.initialize();
+      ctx.provide('workspaceExecution', execution);
     }
   };
 }

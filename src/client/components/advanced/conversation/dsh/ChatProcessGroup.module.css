@@ -10,9 +10,9 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
   font: inherit;
-  font-size: var(--dsh-content-font-size, 14px);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   /* One process-row height, so a header fills the slot the running status keeps for it. */
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   text-align: left;
@@ -22,7 +22,7 @@
 
 @media (hover: hover) {
   .title:hover {
-    color: var(--dsw-alias-label-secondary);
+    color: var(--message-ink, var(--keeco-color-text-body));
   }
 }
 
@@ -32,6 +32,8 @@
   position: relative;
   flex: none;
   display: inline-flex;
+  align-self: flex-start;
+  margin-top: var(--keeco-space-1);
   align-items: center;
   justify-content: center;
   width: calc(16px + var(--dsh-content-font-delta, 0px));
@@ -65,6 +67,10 @@
 
 .chevron {
   opacity: 0;
+}
+
+.title:focus-visible {
+  color: var(--message-ink, var(--keeco-color-text-body));
 }
 
 .title:focus-visible .activityIcon {
@@ -127,6 +133,14 @@
   flex-shrink: 0;
 }
 
+/* A settled count can end in the only mention of a failed step. */
+.label:not([data-shimmer]) .labelText:only-child {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .labelContent {
   gap: var(--keeco-space-2);
 }
@@ -171,12 +185,11 @@
   display: flex;
   flex-direction: column;
 }
-/* Under a header, members hang from a guide line: the line sits 8px in and the
-   text starts where the header's own text does (16px glyph box + 6px gap). */
+/* Center the guide on the leading glyph and align the rows with the title. */
 .root:not([data-group-expanded-mode]) .content {
-  margin-left: 8px;
-  padding-left: 13px;
-  border-left: 1px solid var(--dsw-alias-border-l2);
+  margin-left: calc(8px + var(--dsh-content-font-delta, 0px) / 2);
+  padding-left: calc(13px + var(--dsh-content-font-delta, 0px) / 2);
+  border-left: 1px solid var(--message-line, var(--keeco-color-split));
 }
 .content > * {
   flex-shrink: 0;
@@ -185,7 +198,6 @@
   margin-top: var(--dsh-chat-flow-gap, 8px);
 }
 .expandedBody {
-  --dsh-chat-flow-gap: 16px;
   max-height: none;
   overflow: visible;
   scrollbar-gutter: auto;

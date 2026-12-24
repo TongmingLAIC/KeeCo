@@ -1,8 +1,17 @@
+import type { ResearchTools } from '@keeco/plugins/composition/bindings/research.provider';
+import researchProviderEntries, {
+  type ResearchProvider
+} from '@keeco/plugins/composition/bindings/research.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { researchCapabilities, type AgentResearch } from '@keeco/contracts';
-import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
 import type { AuthoringExecutionPort } from './authoring-execution.js';
+const researchProvider = optionalProvider<ResearchProvider>(
+  researchProviderEntries,
+  'research.provider'
+);
+const researchToolDefinitions = researchProvider?.definitions ?? [];
 
 /** Preserve explicit research scopes when a candidate also uses core tools. */
 export function createAuthoringResearchExecution(options: {

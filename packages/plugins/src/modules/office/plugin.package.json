@@ -26,8 +26,6 @@
     "dist/plugin.mjs",
     "skills",
     "dist/mobile.mjs",
-    "kernel/themes",
-    "kernel/templates",
     "dist/portable.mjs",
     "docs/overview.md",
     "en/docs/overview.md"

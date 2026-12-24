@@ -36,6 +36,9 @@ it('keeps steps in order after completion and restores expanded details when reo
   };
   const props = { items, answer, renderEntry };
   const view = render(<ProcessDisclosure {...props} process={process} />);
+  const group = screen.getByRole('button', { name: /操作组/ });
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(group);
   const seat = screen.getByText('普通步骤');
   expect(seat.closest('[hidden]')).toBeNull();
   expect(screen.getByText('后续步骤').closest('[hidden]')).toBeNull();
@@ -111,6 +114,9 @@ it('retains a recovered failure at its original position when the completed proc
       renderEntry={renderEntry}
     />
   );
+  const group = screen.getByRole('button', { name: /操作组/ });
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(group);
   expect(screen.getByText('失败步骤').closest('[hidden]')).toBeNull();
   expect(screen.getByText('已完成步骤').closest('[hidden]')).toBeNull();
   expect(screen.queryByText(/次调用异常/)).toBeNull();
@@ -154,7 +160,12 @@ it('folds completed tools with approval receipts and the completed plan', () => 
       renderEntry={renderEntry}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  const group = screen.getByRole('button', { name: /操作组/ });
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(group);
+  expect(screen.getByText('批准后完成的工具').closest('[hidden]')).toBeNull();
+  expect(screen.getByText('随后完成的工具').closest('[hidden]')).toBeNull();
+  fireEvent.click(group);
   expect(screen.getByText('批准后完成的工具').closest('[hidden]')).not.toBeNull();
   expect(screen.getByText('随后完成的工具').closest('[hidden]')).not.toBeNull();
   expect(screen.getByText('已完成计划').closest('[hidden]')).toBeNull();

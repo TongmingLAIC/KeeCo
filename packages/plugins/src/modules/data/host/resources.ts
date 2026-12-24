@@ -6,7 +6,7 @@ import type {
   DocumentAttachments,
   DocumentConsumerGuard
 } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
+import type { AttachmentTextExtraction } from '@keeco/document/portable';
 import {
   documentResources,
   type DataInvocation,

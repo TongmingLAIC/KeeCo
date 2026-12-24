@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Decision, Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { AuthMethodError, ConnectionInvokeError } from '@keeco/connections';
+import { AuthMethodError, ConnectionInvokeError, EgressError } from '@keeco/connections';
 import {
   registerConnectionsV1Routes,
   type ConnectionsV1Options
@@ -284,7 +284,7 @@ describe('connections remote routes (§7.5)', () => {
   });
 
   describe('POST /api/v1/connections/attempts auth-method failures', () => {
-    async function injectBegin(error: AuthMethodError) {
+    async function injectBegin(error: AuthMethodError | EgressError) {
       principal = accountPrincipal;
       const begin = vi.fn(async () => {
         throw error;
@@ -318,6 +318,17 @@ describe('connections remote routes (§7.5)', () => {
       );
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ error: { code: 'token_exchange_unavailable' } });
+    });
+
+    it.each([
+      ['egress_request_failed', 502, 'egress_request_failed'],
+      ['egress_audit_failed', 503, 'egress_audit_failed'],
+      ['egress_origin_refused', 403, 'authorization_egress_refused']
+    ] as const)('reports %s without exposing upstream details', async (reason, status, code) => {
+      const response = await injectBegin(new EgressError(reason, 'private transport details'));
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toMatchObject({ error: { code } });
+      expect(response.body).not.toContain('private transport details');
     });
   });
 });

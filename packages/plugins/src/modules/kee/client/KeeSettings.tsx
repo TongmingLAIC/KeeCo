@@ -347,6 +347,8 @@ function AttentionSetting({
 }
 
 export function KeeSettings({
+  feishu,
+  feishuEnabled,
   resident,
   modelLabel,
   ratings,
@@ -358,6 +360,8 @@ export function KeeSettings({
   failedQuietHours,
   refresh
 }: {
+  feishu?: ReactNode;
+  feishuEnabled?: boolean | undefined;
   resident: KeeBinding;
   modelLabel: string;
   ratings: KeeActivityPage['ratings'] | undefined;
@@ -373,7 +377,9 @@ export function KeeSettings({
   const [quietHoursOpen, setQuietHoursOpen] = useState(false);
   const paused = resident.status === 'paused';
   const hours = resident.quietHours;
-  const totalEnabled = resident.attention.filter((task) => task.enabled).length;
+  const total = resident.attention.length + Number(feishuEnabled !== undefined);
+  const totalEnabled =
+    resident.attention.filter((task) => task.enabled).length + Number(feishuEnabled === true);
   const feedback = new Map(ratings?.map((row) => [row.taskId, row]));
   const quietHoursError = failedQuietHours && (
     <StatusNotice tone="error">{copy('免打扰设置保存失败，请重试。')}</StatusNotice>
@@ -428,17 +434,18 @@ export function KeeSettings({
         title={
           <>
             <span>{copy('留意项')}</span>
-            {resident.attention.length > 0 && (
+            {total > 0 && (
               <span className="kee-settings-value">
                 {copy('{{enabled}} / {{total}} 已启用', {
                   enabled: totalEnabled,
-                  total: resident.attention.length
+                  total
                 })}
               </span>
             )}
           </>
         }
       >
+        {feishu}
         {resident.attention.length ? (
           <ul className="kee-settings-attention-list" role="list">
             {resident.attention.map((task) => (
@@ -450,7 +457,7 @@ export function KeeSettings({
               />
             ))}
           </ul>
-        ) : (
+        ) : feishu ? null : (
           <p className="kee-card-state">{copy('自动化暂时不可用')}</p>
         )}
       </SettingsSection>

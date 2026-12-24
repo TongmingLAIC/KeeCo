@@ -76,7 +76,20 @@ const names: Record<string, string> = {
   'delegation.settled': '委派已结束',
   'delegation.dispatched': '委派已派发',
   'delegation.deferred': '委派延迟处理',
-  'delegation.agent_refused': '委派被拒绝'
+  'delegation.agent_refused': '委派被拒绝',
+  'delegation.pending_stall': '委派长时间未推进',
+  'delegation.reconcile_refused': '委派核对被拒绝',
+  'delegation.reconcile_local_failure': '委派核对未通过',
+  'process.updated': '更新执行进度',
+  'plugin.lifecycle': '插件运行状态',
+  'external.message.updated': '外部智能体消息',
+  'external.turn.updated': '外部智能体回合',
+  'knowledge.brief.published': '快报已发布',
+  'plugin.delivery': '插件交付',
+  'plugin.progress': '插件进度',
+  'session.memory.updated': '会话记忆已更新',
+  'member.invited': '邀请会话成员',
+  'member.removed': '移除会话成员'
 };
 export const states: Record<string, string> = {
   pending: '等待',
@@ -108,7 +121,24 @@ export const states: Record<string, string> = {
   steer_pending: '等待送达',
   processed: '已处理',
   applied: '已应用',
-  runtime_received: '运行已接收'
+  runtime_received: '运行已接收',
+  intended: '待调用',
+  dispatched: '已派发',
+  superseded: '已替代',
+  'external-unknown': '结果未知',
+  resolved: '已判断',
+  abstained: '未给出建议',
+  active: '运行中',
+  paused: '已暂停',
+  complete: '已完成',
+  stopped: '已停止',
+  budget_exhausted: '已达到预算限制',
+  draft: '草稿',
+  executing: '执行中',
+  partial: '部分完成',
+  waiting_question: '等待答复',
+  awaiting_resolution: '等待处理',
+  settled: '已完成'
 };
 export function presentMonitorEvent(e: MonitorEvent) {
   const input = e.type.startsWith('input.');

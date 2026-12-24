@@ -1,3 +1,4 @@
+import { catalogSearchTools } from '@keeco/contracts';
 import type { DriverState } from '../domain/driver.js';
 import type { ModelToolSpec } from './model.js';
 
@@ -15,7 +16,7 @@ export function discoveredModelTools(
   if (!discovery) throw new Error('tool_discovery_unavailable');
   const names = new Set([
     'tools.load',
-    'catalog.search',
+    ...catalogSearchTools,
     'agent.result',
     'agent.plan',
     ...initiallyVisible

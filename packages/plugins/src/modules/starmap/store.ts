@@ -1,3 +1,5 @@
+import { StarmapGroupError, type StarmapGroupScope } from '../../libraries/agent-groups.js';
+export * from '../../libraries/agent-groups.js';
 import type { StarmapAgentGroup, StarmapAgentMember } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
@@ -14,49 +16,6 @@ export const starmapAgentGroupsTable = defineTable({
   },
   indexes: [{ name: 'starmap_groups_owner_idx', columns: ['tenant_id', 'owner_id', 'id'] }]
 });
-
-export interface StarmapGroupScope {
-  tenantId: string;
-  ownerId: string;
-}
-
-export const starmapTenantScope = (tenantId: string): StarmapGroupScope => ({
-  tenantId,
-  ownerId: 'tenant:' + tenantId
-});
-
-export const starmapLocalScope = (tenantId: string, ownerId: string): StarmapGroupScope => ({
-  tenantId,
-  ownerId: 'local-owner:' + ownerId
-});
-
-export const starmapNativeMemberId = (agentId: string) => 'agent:' + agentId;
-
-export function starmapCandidateMembers(
-  presets: readonly {
-    id: string;
-    name?: string;
-    agent: { agentId: string; installationId: string };
-  }[],
-  registrations: readonly StarmapAgentMember[] = []
-): StarmapAgentMember[] {
-  return [
-    ...presets.map(({ id, name, agent }) => ({
-      id: id === agent.agentId ? starmapNativeMemberId(id) : 'installation:' + agent.installationId,
-      name: name || id
-    })),
-    ...registrations.map(({ id, name }) => ({ id: 'protocol:' + id, name }))
-  ];
-}
-
-export class StarmapGroupError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string
-  ) {
-    super(code);
-  }
-}
 
 const within = 'tenant_id=? AND owner_id=?';
 const fields = 'id,name,version,member_ids';

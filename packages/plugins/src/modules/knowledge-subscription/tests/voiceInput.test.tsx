@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The voice box on the knowledge-subscription page, against an OpenAI-compatible
@@ -29,8 +30,8 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => ({ search: '' }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()]
 }));
-vi.mock('@keeco/plugins/automation/client/hooks', () => ({
-  useAutomationResourceChoices: () => ({ data: undefined })
+vi.mock('@keeco/shared/pluginUI/workspaceServices', () => ({
+  optionalWorkspaceService: () => ({ useResourceChoices: () => ({ data: undefined }) })
 }));
 vi.mock('../client/KnowledgeSourceDialog', () => ({ KnowledgeSourceDialog: () => null }));
 vi.mock('@keeco/components/advanced/market/PluginDetailLayout', () => ({
@@ -71,7 +72,9 @@ function answer() {
 async function renderVoiceBox() {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
-      <KnowledgePlanManager />
+      <MemoryRouter>
+        <KnowledgePlanManager />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   // The speech section mounts only once the plans report says video is

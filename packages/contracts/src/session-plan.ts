@@ -1,35 +1,99 @@
 import { z } from 'zod';
 
+const reserved = (name: string) => !Object.hasOwn(Object.prototype, name);
 const symbol = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,31}$/)
-  .refine((name) => !Object.hasOwn(Object.prototype, name), 'Reserved plan name');
+  .refine(reserved, 'Reserved plan name');
+const parameter = z
+  .string()
+  .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+  .refine(reserved, 'Reserved plan name');
+const field = z
+  .string()
+  .max(140)
+  .regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$/);
 const reference = z.string().min(1).max(140);
-const argument = z.union([
+const scalar = z.union([z.string().max(256), z.number(), z.boolean()]);
+const source = [
   z.strictObject({ input: reference }),
   z.strictObject({ from: reference }),
-  z.strictObject({ literal: z.string().max(256) })
-]);
+  z.strictObject({ literal: scalar })
+] as const;
+const value = z.union(source);
+const where = z.record(
+  field,
+  z.union([
+    ...source,
+    z
+      .strictObject({
+        not: value,
+        gt: value,
+        gte: value,
+        lt: value,
+        lte: value,
+        contains: value,
+        in: z.union([z.array(scalar).min(1).max(64), z.strictObject({ from: reference })]),
+        exists: z.boolean()
+      })
+      .partial()
+      .refine((tests) => Object.keys(tests).length > 0, 'Name at least one comparison')
+  ])
+);
 
-/** The host admits only the two typed, read-only Session operations below. */
-export const sessionPlanCall = z.discriminatedUnion('op', [
-  z.strictObject({
-    id: symbol,
-    op: z.literal('session.resource.read'),
-    args: z.strictObject({ resourceId: argument, versionRef: argument })
-  }),
-  z.strictObject({
-    id: symbol,
-    op: z.literal('session.member.result'),
-    args: z.strictObject({ delegationId: argument })
-  })
-]);
-const entries = <T extends z.ZodType>(value: T) => z.record(symbol, value);
+export const sessionPlanCall = z.strictObject({
+  id: symbol,
+  op: z.string().min(1).max(160).describe('Exact tool name of a read, e.g. "agenda.events.read".'),
+  args: z
+    .record(
+      parameter,
+      z.union([...source, z.strictObject({ item: z.union([field, z.literal('$')]) })])
+    )
+    .describe('The arguments of the read, by parameter name.'),
+  each: z
+    .strictObject({
+      from: reference.describe('A list from an earlier call, e.g. "A.calendars".'),
+      where: where
+        .optional()
+        .describe(
+          'Keep only entries whose fields equal a value or pass every named comparison, e.g. {"due":{"lt":{"input":"today"}}}. No match stops the plan.'
+        ),
+      max: z.number().int().min(1).max(16).optional()
+    })
+    .optional()
+    .describe(
+      'Run the call once per list entry; {item:"id"} reads a field, {item:"$"} takes the scalar itself (e.g. paths from workspace.files.glob). More than max entries (default 16) stops the plan. The call then yields only "items", a list of {input, output}.'
+    ),
+  expect: z
+    .record(field, value)
+    .optional()
+    .describe('Fields the result must equal, such as a version. A difference stops the plan.'),
+  compute: z
+    .record(
+      symbol,
+      z.strictObject({
+        list: field.describe(
+          'A list of this result. A path through lists joins them, e.g. "items.output.events" after each.'
+        ),
+        where: where.optional(),
+        fields: z.array(parameter).min(1).max(16).optional(),
+        count: z.literal(true).optional(),
+        sum: field.optional(),
+        min: field.optional(),
+        max: field.optional()
+      })
+    )
+    .optional()
+    .describe(
+      'Named values worked out from the complete result and referenced like its fields: the matching entries, cut to fields when given, or one of count, sum, min and max over them. Return these instead of a whole list when they answer the question.'
+    )
+});
+const entries = <T extends z.ZodType>(type: T) => z.record(symbol, type);
 const branches = entries(z.array(sessionPlanCall).min(1).max(16));
 export const sessionPlanSchema = z.strictObject({
   version: z.literal('session-plan/v1'),
   title: z.string().trim().min(1).max(160),
-  inputs: entries(z.string().max(256)).describe(
+  inputs: entries(scalar).describe(
     'Named input values. In args, {input:"doc"} reads the key doc from this object; use {literal:"value"} for an inline value.'
   ),
   steps: z
@@ -63,6 +127,70 @@ export const sessionPlanSchema = z.strictObject({
 });
 export type SessionPlan = z.infer<typeof sessionPlanSchema>;
 export type SessionPlanCall = z.infer<typeof sessionPlanCall>;
+export type SessionPlanArgument = SessionPlanCall['args'][string];
+export type SessionPlanCompute = NonNullable<SessionPlanCall['compute']>[string];
+type SessionPlanWhere = z.infer<typeof where>;
+type SessionPlanValue = z.infer<typeof value>;
+export type SessionPlanTest = { field: string } & (
+  | { test: 'is' | 'not' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains'; value: SessionPlanValue }
+  | { test: 'in'; value: (string | number | boolean)[] | { from: string } }
+  | { test: 'exists'; value: boolean }
+);
+
+/** What one read accepts and returns, fixed when its plan is submitted. */
+export interface SessionPlanOperation {
+  readonly title: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema: Record<string, unknown>;
+}
+export type SessionPlanOperations = Readonly<Record<string, SessionPlanOperation>>;
+/** A plan as one tool call of the parent submitted it. */
+export interface SessionPlanSubmission {
+  readonly callId: string;
+  readonly proposal: SessionPlan;
+  readonly operations: SessionPlanOperations;
+}
+
+/** The calls of a plan in the order their graph nodes are numbered. */
+export function sessionPlanCalls(plan: SessionPlan): { call: SessionPlanCall; branch?: string }[] {
+  return plan.steps.flatMap((step) =>
+    'parallel' in step
+      ? Object.keys(step.parallel)
+          .sort()
+          .flatMap((branch) => step.parallel[branch]!.map((call) => ({ call, branch })))
+      : [{ call: step }]
+  );
+}
+
+/** The comparisons an entry has to pass, one by one. */
+export function sessionPlanTests(where: SessionPlanWhere = {}): SessionPlanTest[] {
+  return Object.entries(where).flatMap(([field, condition]) =>
+    'input' in condition || 'from' in condition || 'literal' in condition
+      ? [{ field, test: 'is' as const, value: condition }]
+      : Object.entries(condition).map(
+          ([test, value]) => ({ field, test, value }) as SessionPlanTest
+        )
+  );
+}
+
+/** What a call takes from earlier calls, in the order of its graph node's inputs. */
+export function sessionPlanReferences(call: SessionPlanCall): string[] {
+  const values: unknown[] = [
+    ...Object.values(call.args),
+    ...[call.each, ...Object.values(call.compute ?? {})].flatMap((list) =>
+      sessionPlanTests(list?.where).map((entry) => entry.value)
+    ),
+    ...Object.values(call.expect ?? {})
+  ];
+  return [
+    ...new Set([
+      ...(call.each ? [call.each.from] : []),
+      ...values.flatMap((entry) =>
+        entry !== null && typeof entry === 'object' && 'from' in entry ? [String(entry.from)] : []
+      )
+    ])
+  ].sort();
+}
 
 export function parseSessionPlan(value: unknown): SessionPlan {
   const plan = sessionPlanSchema.parse(value);
@@ -96,6 +224,11 @@ export function parseSessionPlan(value: unknown): SessionPlan {
                 : '. A plan supports at most 16 calls in total, counting all branches.')
           );
         ids.add(call.id);
+        for (const [name, { fields, count, sum, min, max }] of Object.entries(call.compute ?? {}))
+          if ([fields, count, sum, min, max].filter((entry) => entry !== undefined).length > 1)
+            throw new Error(
+              `session_plan_compute_ambiguous:${call.id}.${name}. Use one of fields, count, sum, min and max; name each further value separately.`
+            );
       }
   }
   return plan;

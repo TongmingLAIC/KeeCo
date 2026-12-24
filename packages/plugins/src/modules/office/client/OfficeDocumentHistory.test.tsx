@@ -167,3 +167,38 @@ it('closes with Escape from inside the comparison', async () => {
   fireEvent.keyDown(screen.getByRole('spinbutton', { name: '较早记录' }), { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it('compares the last saves across writers, including earlier ungrouped history', async () => {
+  const document = revision(9);
+  document.result!.collaborationVersions = [
+    { first: 2, last: 5, author: 'agent' },
+    { first: 6, last: 7, author: 'human' },
+    { first: 8, last: 9, author: 'agent' }
+  ];
+  const { rerender } = render(
+    <OfficeDocumentHistory document={document} dirty={false} onClose={() => {}} />
+  );
+  expect(await screen.findByText('保存记录 #3 → #4')).toBeTruthy();
+  expect(screen.getByText('当前保存记录 #4')).toBeTruthy();
+  expect(vi.mocked(invokeOffice).mock.calls.map(([, input]) => input.targetVersion)).toEqual([
+    7, 9
+  ]);
+  document.result!.collaborationVersions[2]!.last = 10;
+  rerender(
+    <OfficeDocumentHistory
+      document={{ ...document, version: 10 }}
+      dirty={false}
+      onClose={() => {}}
+    />
+  );
+  expect(await screen.findByText('release-document 的第 10 版内容')).toBeTruthy();
+  expect(screen.getByText('当前保存记录 #4')).toBeTruthy();
+});
+
+it('treats successive saves from a single writing turn as one version', () => {
+  const document = revision(8);
+  document.result!.collaborationVersions = [{ first: 1, last: 8, author: 'agent' }];
+  render(<OfficeDocumentHistory document={document} dirty={false} onClose={() => {}} />);
+  expect(screen.getByText('当前只有一条保存记录。')).toBeTruthy();
+  expect(invokeOffice).not.toHaveBeenCalled();
+});

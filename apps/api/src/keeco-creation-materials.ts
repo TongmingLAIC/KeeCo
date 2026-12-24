@@ -1,8 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { keecoCreationKinds, parseResourceIcon, type KeeCoCreationKind } from '@keeco/contracts';
-import { importManifestPackage } from '@keeco/imports';
+import {
+  keecoCreationKinds,
+  keecoCreationPlugin,
+  parseResourceIcon,
+  type KeeCoCreationKind
+} from '@keeco/contracts';
+import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
 import { parseManifest } from '@keeco/imports/manifest';
-import { assembleManifestPackage } from '@keeco/imports/manifest-assembly';
+import {
+  StandardPluginError,
+  trustedStandardUser,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
+import type { SkillService } from '@keeco/skills';
 import { z } from 'zod';
 
 const directory = new URL('../../../packages/plugins/src/modules/authoring/', import.meta.url);
@@ -18,51 +28,135 @@ const files = [
   { path: 'keeco.yaml', content: source },
   ...[...paths].map((path) => ({ path, content: readFileSync(new URL('./' + path, directory)) }))
 ];
-
 export const creationPackage = importManifestPackage(files).supply;
-const assembly = assembleManifestPackage(files);
+const { packageKey } = creationPackage;
 const modeSchema = z.enum(['create', 'optimize']);
-type Mode = z.infer<typeof modeSchema>;
 const kindSchema = z.enum(keecoCreationKinds);
-const declarations = [...assembly.parts].flatMap(([key, part]) => {
-  const declaredKind = part.resource.metadata.labels?.['keeco.dev/creation-kind'];
-  const declaredMode = part.resource.metadata.labels?.['keeco.dev/creation-mode'];
-  if (declaredKind === undefined && declaredMode === undefined) return [];
-  if (part.owner !== assembly.root || part.asset.kind !== 'Skill' || !part.asset.skill.body.trim())
-    throw Error(key + ' must be a bundled creation skill with instructions');
-  const kind = kindSchema.parse(declaredKind);
-  const mode = modeSchema.parse(declaredMode);
-  return [[kind + ':' + mode, { key, instructions: part.asset.skill.body }] as const];
+const declarations = [...manifest.resources].flatMap(([key, part]) => {
+  const kind = part.metadata.labels?.['keeco.dev/creation-kind'];
+  const mode = part.metadata.labels?.['keeco.dev/creation-mode'];
+  if (kind === undefined && mode === undefined) return [];
+  if (part.kind !== 'Skill') throw Error(key + ' must be a creation skill');
+  return [[kindSchema.parse(kind) + ':' + modeSchema.parse(mode), part.metadata.name] as const];
 });
-const skills = new Map(declarations);
+const roles = new Map(declarations);
 if (
-  skills.size !== declarations.length ||
-  skills.size !== keecoCreationKinds.length * modeSchema.options.length
+  packageKey !== keecoCreationPlugin.packageKey ||
+  roles.size !== declarations.length ||
+  roles.size !== keecoCreationKinds.length * modeSchema.options.length
 )
   throw Error('KeeCo-Creation requires a distinct skill for each resource and operation');
 
-function sharedSkill(name: string) {
-  const part = assembly.parts.get('Skill/' + name);
-  if (part?.owner !== assembly.root || part.asset.kind !== 'Skill' || !part.asset.skill.body.trim())
-    throw Error('Missing bundled creation skill: ' + name);
-  return part.asset.skill.body;
-}
+export function creationMaterials(
+  service: StandardPluginService,
+  skills: SkillService,
+  user: { tenantId: string; userId: string }
+) {
+  const actor = trustedStandardUser(user.tenantId, user.userId);
+  const installations = async () =>
+    (await service.listInstallations(actor, undefined, packageKey)).filter(
+      ({ installation }) =>
+        installation.scopeKind === 'user' && installation.scopeId === user.userId
+    );
+  async function seed(enabled: boolean) {
+    if ((await installations()).length) return;
+    const head = (await service.listRevisions(actor, packageKey))[0];
+    if (head && head.digest !== creationPackage.digest) return;
+    const revision =
+      head ??
+      (await service.importPackage(
+        actor,
+        creationPackage,
+        'shipped:' + creationPackage.digest,
+        null,
+        undefined,
+        { channel: 'builtin' }
+      ));
+    const installation = await service.install(actor, {
+      packageId: revision.packageId,
+      scopeKind: 'user',
+      scopeId: actor.subjectId,
+      idempotencyKey: 'shipped:' + packageKey + ':' + actor.subjectId
+    });
+    if (enabled && installation.observedState === 'installed_disabled')
+      await service.enable(actor, installation.id, installation.controlVersion);
+  }
 
-const commonGuidance = sharedSkill('keeco-creation');
-const packageGuidance = sharedSkill('keeco-package-assembly');
+  async function current() {
+    const rows = (await installations()).filter(
+      ({ installation }) => installation.observedState !== 'tombstoned'
+    );
+    if (rows.length !== 1) return;
+    const { installation, revision, control } = rows[0]!;
+    if (
+      installation.desiredState !== 'enabled' ||
+      installation.observedState !== 'active' ||
+      control.phase !== 'idle' ||
+      revision.packageKey !== packageKey ||
+      revision.components.some((component) => component.kind !== 'agent-skill') ||
+      !creationPackage.components.every(({ id, name }) =>
+        revision.components.some((component) => component.id === id && component.name === name)
+      )
+    )
+      return;
+    try {
+      await service.authorizeComponent(
+        actor,
+        installation.id,
+        'skill:keeco-creation',
+        installation.controlVersion,
+        revision.digest
+      );
+    } catch (error) {
+      if (error instanceof StandardPluginError) return;
+      throw error;
+    }
+    const pin = [installation.id, revision.digest, installation.controlVersion].join(':');
+    return { installation, revision, pin };
+  }
 
-export function creationGuidance(input: {
-  kind: KeeCoCreationKind;
-  packageKind: KeeCoCreationKind;
-  mode: Mode;
-}) {
-  const skill = skills.get(input.kind + ':' + input.mode)!;
+  async function guidance(input: {
+    kind: KeeCoCreationKind;
+    packageKind: KeeCoCreationKind;
+    mode: z.infer<typeof modeSchema>;
+    compact: boolean;
+  }) {
+    const selected = await current();
+    if (!selected) throw Error('创作插件当前不可用。');
+    const { installation, revision, pin } = selected;
+    const name = roles.get(input.kind + ':' + input.mode)!;
+    const instructions = await Promise.all(
+      [
+        name,
+        ...(input.compact ? [] : ['keeco-creation']),
+        ...(input.packageKind === 'Plugin' ? ['keeco-package-assembly'] : [])
+      ].map(async (slug) => {
+        const binding = await service.componentBinding(actor, installation.id, 'skill:' + slug);
+        if (
+          binding.packageId !== revision.packageId ||
+          binding.controlVersion !== installation.controlVersion
+        )
+          throw Error('创作插件版本已变更。');
+        const { text } = await skills.readInstruction(actor.tenantId, binding.resourceId);
+        const skill = parseAgentSkill(Buffer.from(text), slug);
+        if (
+          !skill.body.trim() ||
+          !revision.assets.some(
+            (asset) =>
+              asset.path === 'skills/' + slug + '/SKILL.md' && asset.digest === skill.digest
+          )
+        )
+          throw Error('创作技能正文校验失败。');
+        return skill.body;
+      })
+    );
+    return { key: 'Skill/' + name, instructions, pin };
+  }
   return {
-    key: skill.key,
-    instructions: [
-      skill.instructions,
-      commonGuidance,
-      ...(input.packageKind === 'Plugin' ? [packageGuidance] : [])
-    ]
+    seed,
+    current,
+    guidance,
+    listen: (refresh: () => Promise<void>) =>
+      service.onInstallationChange(actor.tenantId, packageKey, refresh)
   };
 }

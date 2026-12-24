@@ -1,4 +1,4 @@
-import type { SessionSkillCatalog } from '@keeco/plugins/skills';
+import type { SessionSkillCatalog } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import { localizedAssetField } from '@keeco/contracts';
 import type { SessionStandardProduct } from '../session-product-catalog.js';
 import type { CatalogRow } from '../session-catalog.js';

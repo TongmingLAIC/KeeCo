@@ -1,7 +1,6 @@
 import { createDecisionSupervisor } from '@keeco/monitor';
 import { followSystemOneControl } from './system-one.js';
 import { executionCapacity } from '@keeco/agent-runtime';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import type { AppConfig } from '@keeco/config';
 import {
   AgentRunService,
@@ -46,12 +45,13 @@ import {
   SqlRunToolApprovalPort,
   createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { SecretsBox } from '@keeco/secrets';
 import { Context, type Fiber } from '@keeco/cordis';
 import { createSqlRateWindows } from '@keeco/quota';
 import { SqlUsageOutbox, WebUsageLedger } from '@keeco/usage';
-import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
-import { permissionControl } from '@keeco/plugins/permission-control';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
+import { approvalPolicy as permissionControl } from '@keeco/plugins/composition/approval-policy';
 import {
   SqlModelCatalogStore,
   ProviderCredentialResolver,
@@ -335,7 +335,9 @@ export async function createAcpCliRuntime(
   // agent_call_correlations, fenced writer leases in agent_session_mappings);
   // without a pool the orchestrator stays null and every run keeps the
   // legacy loop — explicit either/or, never both (I-12).
-  const acpLedger = stores.pool ? new PgRunLedgerPort(stores.pool, { leaseMs: 30_000 }) : null;
+  const acpLedger = stores.pool
+    ? new PgRunLedgerPort(stores.pool, { canCommitResource, leaseMs: 30_000 })
+    : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger; the bridge mounts the approval service on the generation so
   // ACP-served asks persist and remain decidable across restarts.
@@ -359,10 +361,7 @@ export async function createAcpCliRuntime(
                     new PgRunStore(stores.pool),
                     sessionOwnershipPolicy({
                       runs: new PgRunStore(stores.pool),
-                      officeUse: authorizeOfficeUse.bind(
-                        null,
-                        postgresEngine(stores.pool, { detached: true })
-                      )
+                      engine: postgresEngine(stores.pool, { detached: true })
                     }),
                     new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list),
                     permissionControl
@@ -531,10 +530,7 @@ export async function createAcpCliRuntime(
             new PgRunStore(stores.pool),
             sessionOwnershipPolicy({
               runs: new PgRunStore(stores.pool),
-              officeUse: authorizeOfficeUse.bind(
-                null,
-                postgresEngine(stores.pool, { detached: true })
-              )
+              engine: postgresEngine(stores.pool, { detached: true })
             }),
             new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list),
             permissionControl

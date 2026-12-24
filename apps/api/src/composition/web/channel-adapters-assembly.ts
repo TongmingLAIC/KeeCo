@@ -2,7 +2,6 @@ import {
   channelRegistryPlugin,
   channelRoutingIdentity,
   createChannelAdapterPlugin,
-  createCredentialBackedChannelPlugin,
   migrateChannelAccounts,
   ChannelCredentialSource,
   GrantChannelCredentialsReader,
@@ -18,9 +17,8 @@ import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials'
 import type { SecretsBox } from '@keeco/secrets';
 import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 import { pgAccountPluginContext, pgPluginOwner } from '@keeco/identity';
-import { SqlConnectionCoreStore } from '@keeco/plugins/connections';
-import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import {
+  connectorChannelApplications,
   createMessagingApplicationRegistrations,
   messagingApplicationIds,
   messagingAccountMigrations,
@@ -33,10 +31,6 @@ type Pool = ReturnType<typeof createPool>;
 
 type CaptureMessagingInstallation = import('@keeco/channels').CaptureMessagingInstallation;
 type AdapterEntry = { name: string; plugin: ReturnType<typeof createChannelAdapterPlugin> };
-type FeishuEntry = { name: string; plugin: ReturnType<typeof createCredentialBackedChannelPlugin> };
-type MessagingEntry = ReturnType<typeof createMessagingApplicationRegistrations>[number];
-type ChannelPluginEntry = AdapterEntry | FeishuEntry | MessagingEntry;
-
 export interface ChannelAdaptersAssemblyDeps {
   readonly pool: Pool | null;
   readonly runtime: PlatformRuntime;
@@ -51,12 +45,11 @@ export interface ChannelAdaptersAssemblyDeps {
 
 export interface ChannelAdaptersAssembly {
   readonly sealedCredentials: SqlCredentialStore | null;
-  readonly connectionCoreStore: SqlConnectionCoreStore | null;
   readonly credentialStore: ChannelCredentialSource | null;
   readonly channelCredentialsReader: GrantChannelCredentialsReader | null;
   readonly captureMessagingInstallation: import('@keeco/channels').CaptureMessagingInstallation;
   readonly channelRegistry: PlatformRuntime['context']['channelRegistry']['registry'];
-  readonly feishuChannel: ChannelPluginEntry | undefined;
+  readonly connectorChannels: ReadonlyMap<string, AdapterEntry>;
   readonly channelAdapterFibers: Awaited<ReturnType<PlatformRuntime['composition']['mountAll']>>;
   readonly channelCipher: OutboundCipher | null;
   readonly routingIdentity: ReturnType<typeof channelRoutingIdentity> | undefined;
@@ -84,9 +77,6 @@ export async function assembleChannelAdapters(
   const credentialEngine = pool ? postgresIsolatedEngine(pool) : null;
   const sealedCredentials =
     credentialEngine && secretsBox ? new SqlCredentialStore(credentialEngine, secretsBox) : null;
-  const connectionCoreStore = credentialEngine
-    ? new SqlConnectionCoreStore(credentialEngine)
-    : null;
   const credentialStore = pool
     ? new ChannelCredentialSource(
         sealedCredentials,
@@ -114,38 +104,34 @@ export async function assembleChannelAdapters(
     if (!check) throw new PluginUnavailableError();
     return check;
   };
-  const productionChannelPlugins = credentialStore
-    ? [
-        ...createMessagingApplicationRegistrations(captureMessagingInstallation),
-        {
-          name: '@keeco/channels/feishu',
-          plugin: createCredentialBackedChannelPlugin(
-            'feishu',
-            (credentials) => createFeishuChannelAdapter({ credentials }),
-            captureMessagingInstallation
-          )
-        }
-      ]
-    : [];
+  const companions = connectorChannelApplications();
+  const connectorChannels = new Map<string, AdapterEntry>();
+  const channelPlugins: AdapterEntry[] = [];
+  if (deps.channelAdapters) {
+    for (const adapter of deps.channelAdapters) {
+      const entry = {
+        name:
+          messagingApplications.find((app) => app.id === adapter.provider)?.packageName ??
+          '@keeco/channels/' + adapter.provider,
+        plugin: createChannelAdapterPlugin(adapter)
+      };
+      if (companions.some(({ provider }) => provider === adapter.provider)) {
+        if (connectorChannels.has(adapter.provider))
+          throw new Error('Duplicate connector channel: ' + adapter.provider);
+        connectorChannels.set(adapter.provider, entry);
+      } else channelPlugins.push(entry);
+    }
+  } else if (credentialStore) {
+    channelPlugins.push(...createMessagingApplicationRegistrations(captureMessagingInstallation));
+    for (const { provider, name, create } of companions)
+      connectorChannels.set(provider, { name, plugin: create(captureMessagingInstallation) });
+  }
   await runtime.composition.mount({
     name: '@keeco/channels/registry',
     plugin: channelRegistryPlugin
   });
   const channelRegistry = runtime.context.channelRegistry.registry;
-  const channelPlugins = deps.channelAdapters
-    ? deps.channelAdapters.map((adapter) => ({
-        name:
-          messagingApplications.find((application) => application.id === adapter.provider)
-            ?.packageName ?? `@keeco/channels/${adapter.provider}`,
-        plugin: createChannelAdapterPlugin(adapter)
-      }))
-    : productionChannelPlugins;
-  const feishuChannel = channelPlugins.find(
-    (entry) => entry.name === '@keeco/channels/feishu' || entry.name === '@keeco/plugins/feishu'
-  );
-  const channelAdapterFibers = await runtime.composition.mountAll(
-    channelPlugins.filter((entry) => entry !== feishuChannel)
-  );
+  const channelAdapterFibers = await runtime.composition.mountAll(channelPlugins);
   const channelCipher: OutboundCipher | null = secretsBox
     ? {
         seal: (plaintext, aad) =>
@@ -173,12 +159,11 @@ export async function assembleChannelAdapters(
     : null;
   return {
     sealedCredentials,
-    connectionCoreStore,
     credentialStore,
     channelCredentialsReader,
     captureMessagingInstallation,
     channelRegistry,
-    feishuChannel,
+    connectorChannels,
     channelAdapterFibers,
     channelCipher,
     routingIdentity,

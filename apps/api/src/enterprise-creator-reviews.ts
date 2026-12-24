@@ -4,14 +4,17 @@ import {
   type DeviceResourceAuthentication
 } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
-import { AgentPlatformError, type AgentLifecycleService } from '@keeco/plugins/agents';
-import { exportCommunitySkill, hubCompatibilitySchema, SkillError } from '@keeco/plugins/skills';
+import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
+import { exportCommunitySkill, hubCompatibilitySchema, SkillError } from '@keeco/skills';
 import {
   assetLocalization,
   linkeePublicationStatementVersion,
   localizedAsset
 } from '@keeco/contracts';
-import { CommunityError, type LinkeeCommunity } from '@keeco/plugins/linkee-community';
+import {
+  CommunityError,
+  type LinkeeCommunity
+} from '@keeco/plugins/composition/libraries/community/client';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import { pgCoordinatedTransaction } from '@keeco/storage';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';

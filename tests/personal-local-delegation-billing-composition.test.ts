@@ -10,22 +10,22 @@ import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entr
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/session/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/session/src/delegation-usage.js';
 import {
   openSqliteDelegationUsageStore,
   type SqlDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
+} from '../packages/session/src/delegation-usage-store.js';
 import {
   DelegationBudgetRecovery,
   type DelegationBudgetLedgerPort,
   type DelegationBudgetReservationInput
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/session/src/delegation-budget-ledger.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+} from '../packages/session/src/delegation-inbox.js';
 
 const T0 = new Date('2026-10-18T12:00:00.000Z');
 const TENANT = 'tenant-9';

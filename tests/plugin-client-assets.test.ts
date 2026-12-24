@@ -7,6 +7,7 @@ import {
   StandardPluginService
 } from '@keeco/plugin-platform';
 import { toBundlePackageSupply } from '@keeco/imports';
+import { registerUIPluginState } from '../apps/api/src/ui-plugin-state.js';
 import { PluginClientAssets } from '../apps/api/src/plugin-client-assets.js';
 
 it('serves only approved, active, digest-verified Client bytes and closes reads on disable or trust withdrawal', async () => {
@@ -15,8 +16,10 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
   const actor = { tenantId: 'owner', subjectId: 'reviewer', subjectKind: 'user' as const };
   let approved = false;
   let authenticated = true;
+  let aliasAuthorized = false;
   const client: PluginClientAssets = new PluginClientAssets({
     service: () => service,
+    ownsAlias: () => aliasAuthorized,
     artifacts,
     approved: async () => approved
   });
@@ -26,6 +29,23 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     owners: { 'client-module': client }
   });
   const app = Fastify();
+  registerUIPluginState(app, {
+    snapshot: () => [
+      {
+        name: '@test/client',
+        id: 'client',
+        active: true,
+        runtime: {
+          key: 'test.client',
+          version: '0.1.0',
+          ui: { active: true, generation: 1 }
+        }
+      }
+    ],
+    authenticated: () => authenticated,
+    clientModules: () => client.snapshot(actor)
+  });
+  const bindings = async () => (await app.inject('/api/v1/ui-plugins')).json().bindings;
   client.register(app, () => (authenticated ? actor : null));
   try {
     const supply = toBundlePackageSupply([
@@ -88,13 +108,15 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     });
     installation = await service.enable(actor, installation.id, installation.controlVersion);
     expect(installation.observedState).toBe('failed');
-    expect(await client.snapshot(actor)).toEqual([]);
+    expect((await client.snapshot(actor)).modules).toEqual([]);
     installation = await service.disable(actor, installation.id, installation.controlVersion);
     approved = true;
     installation = await service.enable(actor, installation.id, installation.controlVersion);
     // Host is independently unavailable; that does not hide a verified browser contribution.
     expect(installation.observedState).toBe('partially_active');
-    const [module] = await client.snapshot(actor);
+    const {
+      modules: [module]
+    } = await client.snapshot(actor);
     expect(module).toMatchObject({
       moduleId: '@test/client',
       installationId: installation.id,
@@ -104,6 +126,18 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
         { id: 'close', kind: 'workflow' }
       ]
     });
+    expect(await bindings()).toMatchObject([{ pluginKey: 'test.client', version: '0.1.0' }]);
+    aliasAuthorized = true;
+    expect(await bindings()).toEqual([
+      {
+        pluginKey: 'test.client',
+        moduleId: module!.moduleId,
+        installationId: installation.id,
+        generation: module!.generation,
+        version: module!.version,
+        active: true
+      }
+    ]);
     const url = module!.assets.find((asset) => asset.path === 'client.js')!.url;
     expect(module!.assets.map((asset) => asset.path)).not.toContain('mcp.json');
     const served = await app.inject({ url });
@@ -120,7 +154,9 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     const authorize = vi.spyOn(service, 'authorizeComponent');
     for (const code of ['cas_conflict', 'asset_unavailable'] as const) {
       authorize.mockRejectedValueOnce(new StandardPluginError(code, code));
-      expect((await client.snapshot(actor)).map((row) => row.installationId)).toEqual([active.id]);
+      expect((await client.snapshot(actor)).modules.map((row) => row.installationId)).toEqual([
+        active.id
+      ]);
     }
     authorize.mockRejectedValueOnce(new StandardPluginError('unauthorized', 'actor changed'));
     await expect(client.snapshot(actor)).rejects.toMatchObject({ code: 'unauthorized' });
@@ -133,7 +169,7 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     expect((await app.inject({ url })).statusCode).toBe(404);
     approved = true;
     await service.disable(actor, installation.id, installation.controlVersion);
-    expect(await client.snapshot(actor)).toEqual([]);
+    expect((await client.snapshot(actor)).modules).toEqual([]);
     expect((await app.inject({ url })).statusCode).toBe(404);
   } finally {
     await app.close();

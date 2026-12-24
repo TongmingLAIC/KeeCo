@@ -5,10 +5,10 @@ import {
   Fact,
   Facts,
   Note
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 import { mobileDeviceValues } from '@keeco/contracts/mobile-device';
 import { joinResult } from './result';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 
 export default deviceSettings({
   title: '无线局域网',

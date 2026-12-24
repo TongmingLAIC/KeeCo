@@ -1,15 +1,16 @@
+@import '@keeco/components/advanced/conversation/MessageMarkdown.css';
 @import './styles/AgentMessageContent.css';
 
 .agent-message-content {
   max-width: 100%;
-  --agent-message-accent: var(--agent-accent, var(--app-primary, #3264d6));
-  --agent-message-heading: var(--agent-text, var(--app-heading, #101828));
-  --agent-message-text: var(--agent-text, var(--app-text, #344054));
-  --agent-message-muted: var(--agent-muted, var(--app-muted, #667085));
-  --agent-message-line: var(--agent-line, var(--app-border-soft, rgba(15, 23, 42, 0.12)));
-  --agent-message-surface: var(--agent-surface, var(--app-surface, #ffffff));
-  --agent-message-soft: var(--agent-surface-soft, var(--app-surface-soft, #f8fafc));
-  --agent-message-danger: var(--app-error, #b42318);
+  --agent-message-accent: var(--keeco-color-tag);
+  --agent-message-heading: var(--message-ink, var(--keeco-color-text-body));
+  --agent-message-text: var(--message-ink, var(--keeco-color-text-body));
+  --agent-message-muted: var(--message-muted, var(--keeco-color-text-secondary));
+  --agent-message-line: var(--message-line, var(--keeco-color-split));
+  --agent-message-surface: var(--keeco-color-bg-container);
+  --agent-message-soft: var(--keeco-color-bg-fill);
+  --agent-message-danger: var(--keeco-color-danger-on-soft);
   --agent-message-danger-soft: color-mix(
     in srgb,
     var(--agent-message-danger) 14%,
@@ -17,36 +18,11 @@
   );
   --agent-message-card-bg: var(--agent-message-surface);
   --agent-message-card-border: var(--agent-message-line);
-  --agent-message-card-shadow: var(
-    --app-card-shadow,
-    0 8px 20px color-mix(in srgb, var(--agent-message-heading) 8%, transparent)
-  );
-  --agent-message-title: var(--agent-message-heading);
-  --agent-message-title-bg: color-mix(
-    in srgb,
-    var(--agent-message-heading) 4%,
-    var(--agent-message-surface)
-  );
   --agent-message-title-muted: var(--agent-message-muted);
-  --agent-message-action: var(--agent-message-muted);
-  --agent-message-action-hover: var(--agent-message-heading);
-  --agent-message-action-hover-bg: color-mix(in srgb, var(--agent-message-heading) 6%, transparent);
-  --agent-message-code-bg: color-mix(
-    in srgb,
-    var(--agent-message-heading) 5%,
-    var(--agent-message-surface)
-  );
+  --agent-message-code-bg: var(--keeco-color-bg-fill);
   --agent-message-code-text: var(--agent-message-text);
   --agent-message-code-hover: color-mix(in srgb, var(--agent-message-heading) 5%, transparent);
   --agent-message-canvas: var(--agent-message-surface);
-  --agent-message-token-comment: var(--agent-message-muted);
-  --agent-message-token-punctuation: var(--agent-message-muted);
-  --agent-message-token-property: var(--app-error, #b42318);
-  --agent-message-token-string: var(--app-success, #087647);
-  --agent-message-token-operator: var(--app-primary, #2563eb);
-  --agent-message-token-keyword: var(--agent-message-accent);
-  --agent-message-token-function: var(--app-warning, #b54708);
-  --agent-message-token-variable: var(--app-warning, #c4320a);
   display: grid;
   min-width: 0;
   gap: 18px;
@@ -63,100 +39,10 @@
   color-scheme: dark;
 }
 
-.agent-message-markdown {
-  min-width: 0;
-}
-
-.agent-message-markdown > :first-child {
-  margin-top: 0;
-}
-
-.agent-message-markdown > :last-child {
-  margin-bottom: 0;
-}
-
-.agent-message-markdown :where(p, ul, ol, blockquote, table, pre, hr) {
-  margin: 0 0 14px;
-}
-
-.agent-message-markdown p {
-  white-space: normal;
-}
-
-.agent-message-markdown :where(h1, h2, h3, h4, h5, h6) {
-  margin: 24px 0 10px;
-  color: var(--agent-message-heading);
-  font-weight: 700;
-  line-height: 1.4;
-  text-wrap: balance;
-}
-
-.agent-message-markdown h1 {
-  font-size: 1.48em;
-}
-
-.agent-message-markdown h2 {
-  font-size: 1.24em;
-}
-
-.agent-message-markdown h3 {
-  font-size: 1.08em;
-}
-
-.agent-message-markdown :where(h4, h5, h6) {
-  font-size: 1em;
-}
-
-.agent-message-markdown :where(ul, ol) {
-  display: grid;
-  gap: 5px;
-  padding-left: 1.55em;
-}
-
-.agent-message-markdown li {
-  padding-left: 0.18em;
-}
-
-.agent-message-markdown li::marker {
-  color: color-mix(in srgb, var(--agent-message-accent) 72%, var(--agent-message-muted));
-  font-weight: 650;
-}
-
-.agent-message-markdown li > :where(p, ul, ol) {
-  margin-bottom: 5px;
-}
-
-.agent-message-markdown .contains-task-list {
-  padding-left: 0;
-  list-style: none;
-}
-
-.agent-message-markdown blockquote {
-  padding: 2px 0 2px 14px;
-  color: color-mix(in srgb, var(--agent-message-text) 78%, transparent);
-  border-left: 2px solid color-mix(in srgb, var(--agent-message-accent) 34%, transparent);
-}
-
-.agent-message-markdown blockquote > :last-child {
-  margin-bottom: 0;
-}
-
 .agent-message-markdown hr {
   height: 1px;
   background: var(--agent-message-line);
   border: 0;
-}
-
-.agent-message-markdown a {
-  display: inline;
-  max-width: 100%;
-  color: var(--agent-message-accent);
-  font-weight: 560;
-  overflow-wrap: anywhere;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
 }
 
 .agent-message-markdown a > span {
@@ -170,10 +56,6 @@
   vertical-align: -0.1em;
 }
 
-.agent-message-markdown a:hover {
-  text-decoration-color: currentColor;
-}
-
 .agent-message-markdown a:focus-visible,
 .agent-message-image a:focus-visible,
 .agent-message-code pre:focus-visible,
@@ -182,29 +64,11 @@
   outline-offset: 3px;
 }
 
-.agent-message-markdown :not(pre) > code {
-  padding: 0.16em 0.42em;
-  color: color-mix(in srgb, var(--agent-message-heading) 90%, var(--agent-message-accent));
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-  background: color-mix(in srgb, var(--agent-message-heading) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent-message-heading) 7%, transparent);
-  border-radius: 5px;
-}
-
-.agent-message-table-block {
-  min-width: 0;
-  margin: 16px 0 18px;
-}
-
 .agent-message-table {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  border-top: 1px solid var(--agent-message-line);
-  border-bottom: 1px solid var(--agent-message-line);
 }
 
 .agent-message-table table {
@@ -212,30 +76,13 @@
   min-width: 100%;
   margin: 0;
   border-spacing: 0;
-  border-collapse: collapse;
   table-layout: auto;
-  font-size: 0.94em;
 }
 
 .agent-message-table :where(th, td) {
   min-width: 120px;
   max-width: 360px;
-  padding: 10px 12px;
-  text-align: left;
-  vertical-align: top;
   overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--agent-message-line);
-}
-
-.agent-message-table tr:last-child td {
-  border-bottom: 0;
-}
-
-.agent-message-table th {
-  color: var(--agent-message-heading);
-  font-size: 0.92em;
-  font-weight: 680;
-  background: color-mix(in srgb, var(--agent-message-soft) 74%, transparent);
 }
 
 .agent-message-code,
@@ -243,43 +90,34 @@
   min-width: 0;
   overflow: clip;
   background: var(--agent-message-card-bg);
+  border-radius: var(--keeco-radius-md);
+}
+
+.agent-message-diagram,
+.agent-message-visual {
   border: 1px solid var(--agent-message-card-border);
-  border-radius: 12px;
-  box-shadow: var(--agent-message-card-shadow);
 }
 
 .agent-message-code > header,
 .agent-message-visual > header {
   display: flex;
   align-items: center;
-  min-height: 40px;
-  gap: 8px;
-  padding: 0 10px 0 14px;
-  color: var(--agent-message-title);
-  background: var(--agent-message-title-bg);
-  border-bottom: 1px solid var(--agent-message-card-border);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  color: var(--agent-message-title-muted);
+  background: var(--agent-message-code-bg);
 }
 
 .agent-message-code > header > span,
 .agent-message-visual > header > span {
   margin-right: auto;
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 
 .agent-message-code > header small,
 .agent-message-visual > header small {
   color: var(--agent-message-title-muted);
-  font-size: 11px;
-}
-
-.agent-message-copy {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  gap: 5px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 
 .agent-message-code pre {
@@ -301,7 +139,7 @@
   padding: 0;
   color: inherit;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-size: 12.5px;
+  font-size: 0.9em;
   line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -323,64 +161,12 @@
   background: var(--agent-message-code-hover);
 }
 
-.agent-message-code .token.comment,
-.agent-message-code .token.prolog,
-.agent-message-code .token.doctype,
-.agent-message-code .token.cdata {
-  color: var(--agent-message-token-comment);
+.agent-message-code :is(.token.comment, .token.prolog, .token.doctype, .token.cdata) {
+  color: var(--agent-message-muted);
 }
 
-.agent-message-code .token.punctuation {
-  color: var(--agent-message-token-punctuation);
-}
-
-.agent-message-code .token.property,
-.agent-message-code .token.tag,
-.agent-message-code .token.boolean,
-.agent-message-code .token.number,
-.agent-message-code .token.constant,
-.agent-message-code .token.symbol,
-.agent-message-code .token.deleted {
-  color: var(--agent-message-token-property);
-}
-
-.agent-message-code .token.selector,
-.agent-message-code .token.attr-name,
-.agent-message-code .token.string,
-.agent-message-code .token.char,
-.agent-message-code .token.builtin,
-.agent-message-code .token.inserted {
-  color: var(--agent-message-token-string);
-}
-
-.agent-message-code .token.operator,
-.agent-message-code .token.entity,
-.agent-message-code .token.url,
-.agent-message-code .language-css .token.string,
-.agent-message-code .style .token.string {
-  color: var(--agent-message-token-operator);
-}
-
-.agent-message-code .token.atrule,
-.agent-message-code .token.attr-value,
-.agent-message-code .token.keyword {
-  color: var(--agent-message-token-keyword);
-}
-
-.agent-message-code .token.function,
-.agent-message-code .token.class-name {
-  color: var(--agent-message-token-function);
-}
-
-.agent-message-code .token.regex,
-.agent-message-code .token.important,
-.agent-message-code .token.variable {
-  color: var(--agent-message-token-variable);
-}
-
-.agent-message-code .token.important,
-.agent-message-code .token.bold {
-  font-weight: 700;
+.agent-message-code :is(.token.keyword, .token.important, .token.bold) {
+  font-weight: var(--keeco-weight-strong);
 }
 
 .agent-message-code .token.italic {
@@ -391,7 +177,6 @@
   display: grid;
   justify-items: start;
   gap: 7px;
-  margin: 16px 0 18px;
 }
 
 .agent-message-image a {
@@ -401,8 +186,7 @@
   line-height: 0;
   background: var(--agent-message-soft);
   border: 1px solid var(--agent-message-line);
-  border-radius: 12px;
-  box-shadow: var(--agent-message-card-shadow);
+  border-radius: var(--keeco-radius-md);
 }
 
 .agent-message-image img {
@@ -415,7 +199,7 @@
 
 .agent-message-image figcaption {
   color: var(--agent-message-muted);
-  font-size: 12px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 
 .agent-message-image-error {
@@ -425,7 +209,7 @@
   margin: 10px 0;
   padding: 9px 11px;
   color: var(--agent-message-muted);
-  font-size: 12px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   background: var(--agent-message-soft);
   border-radius: 8px;
 }
@@ -450,7 +234,7 @@
 
 .agent-message-canvas-launcher > small {
   color: var(--agent-message-title-muted);
-  font-size: 12px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 
 .agent-message-canvas-content {
@@ -476,20 +260,6 @@
   background: transparent;
 }
 
-.agent-message-diagram.is-fullscreen,
-.agent-message-diagram:fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  border-radius: 0;
-  background: var(--agent-message-surface);
-}
-
 .agent-message-diagram-preview {
   overflow: visible;
   padding: 18px 16px;
@@ -504,16 +274,15 @@
   margin-inline: auto;
 }
 
-.agent-message-diagram.is-fullscreen .agent-message-diagram-preview,
-.agent-message-diagram:fullscreen .agent-message-diagram-preview {
+.agent-message-diagram-dialog .agent-message-diagram-preview {
   overflow: auto;
-  height: 100%;
+  padding: var(--keeco-space-2);
+  overscroll-behavior-inline: contain;
 }
 
-.agent-message-diagram.is-fullscreen .agent-message-diagram-preview svg,
-.agent-message-diagram:fullscreen .agent-message-diagram-preview svg {
-  max-width: min(100%, 1600px);
-  max-height: calc(100vh - 72px);
+.agent-message-diagram-dialog .agent-message-diagram-preview svg {
+  max-width: none;
+  zoom: 1.25;
 }
 
 .agent-message-diagram-preview :is(.nodeLabel, .edgeLabel, .label, .cluster-label, text) {
@@ -525,7 +294,7 @@
 .agent-message-diagram-error {
   margin: 0;
   padding: 16px 18px;
-  font-size: 13px;
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   line-height: 1.55;
 }
 
@@ -560,16 +329,6 @@
 @media (max-width: 767px) {
   .agent-message-content {
     gap: 14px;
-  }
-
-  .agent-message-markdown :where(h1, h2, h3, h4, h5, h6) {
-    margin-top: 20px;
-  }
-
-  .agent-message-code,
-  .agent-message-visual,
-  .agent-message-image a {
-    border-radius: 10px;
   }
 }
 

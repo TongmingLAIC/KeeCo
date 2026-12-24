@@ -1,3 +1,6 @@
+import { requirementPresentation } from './requirementPresentation';
+import type { ProjectDirectory } from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -6,8 +9,6 @@ import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { MobileTopBar, type MobileBack } from '@keeco/components/mobile/MobileTopBar';
-import { listProjects } from '@keeco/plugins/projects/client/projectApi';
-import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -37,6 +38,8 @@ import {
 } from './AutomationDirectory';
 import { timezoneLabel } from './automationTimezones';
 import './MobileAutomation.css';
+
+const listProjects = optionalWorkspaceService<ProjectDirectory>('project.directory')?.listProjects;
 
 export function MobileAutomationHeader({
   title,
@@ -110,7 +113,7 @@ export function MobileTaskBanner({
   const { user } = useAuth();
   const projects = useQuery({
     queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
-    enabled: !!task.projectId && !!user,
+    enabled: !!listProjects && !!task.projectId && !!user,
     queryFn: listProjects,
     retry: false,
     staleTime: 30_000
@@ -332,7 +335,7 @@ export function MobileTaskSettings({
           ) : (
             // The desktop detail presents the requirement so the Kee attention
             // template boilerplate is stripped; the phone must show the same text.
-            <p>{presentKeeTaskRequirement(task.prompt)}</p>
+            <p>{requirementPresentation.present(task.prompt)}</p>
           )}
           {section === 'schedule' && task.frequency.kind !== 'change' && (
             <p>{timezoneLabel(task.frequency.timezone)}</p>

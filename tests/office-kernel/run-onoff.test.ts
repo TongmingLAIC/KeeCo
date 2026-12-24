@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { openDocument } from '../../packages/office-kernel/src/document.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 import { testHost } from './host.js';
 
 /** Replace the shape's first paragraph with the given run markup. */

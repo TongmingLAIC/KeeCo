@@ -1,10 +1,7 @@
 vi.mock('@keeco/components/advanced/CodeEditor', () => ({ default: () => null }));
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import {
-  parseWorkflowSpec,
-  type Expression,
-  type ModelCallConfig
-} from '@keeco/plugins/agents/client/lifecycle';
+import type { Expression, ModelCallConfig } from '@keeco/contracts/graph-definition';
+import { parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogNode, createInitialWorkflowSpec } from '../model/agentDraftFactory';

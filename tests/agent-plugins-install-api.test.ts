@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { PLUGIN_SCHEMA } from '@keeco/imports';
+import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import {
   StandardPluginError,
   type StandardActor,
@@ -30,6 +31,9 @@ function stub(durability = 'postgres') {
     durability,
     assertAction: vi.fn<StandardPluginService['assertAction']>().mockResolvedValue(undefined),
     listRevisions: vi.fn<StandardPluginService['listRevisions']>().mockResolvedValue([]),
+    listInstallations: vi.fn(),
+    canRemoveLocalFiles: vi.fn(() => false),
+    updatablePackages: vi.fn<StandardPluginService['updatablePackages']>(),
     importPackage: vi.fn(async (_actor: StandardActor, supply: StandardPackageSupply) => ({
       packageId: 'durable-id',
       components: supply.components,
@@ -46,6 +50,56 @@ function stub(durability = 'postgres') {
   return { calls, service: calls as unknown as StandardPluginService };
 }
 describe('standard plugin thin API contract (persistence proven separately)', () => {
+  it('reuses authorized installations and the public installation view for the directory', async () => {
+    const app = Fastify();
+    const { calls, service } = stub();
+    const row = {
+      installation: { id: 'mine', packageId: 'package', observedState: 'active' },
+      revision: {
+        packageKey: 'example',
+        components: [
+          { kind: 'model-service', descriptor: { declaration: { adapterModules: ['private'] } } }
+        ]
+      }
+    };
+    calls.listInstallations.mockResolvedValue([row]);
+    registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
+    const endpoint = '/api/v1/standard-plugins/';
+    try {
+      const catalog = (await app.inject(endpoint + 'packages?include=installations')).json();
+      expect(calls.listInstallations).toHaveBeenCalledExactlyOnceWith(actor);
+      expect(catalog.installations).toEqual((await app.inject(endpoint + 'installations')).json());
+      expect(catalog.installations[0].revision.components[0].descriptor.declaration).toEqual({});
+      expect((await app.inject(endpoint + 'packages')).json()).not.toHaveProperty('installations');
+    } finally {
+      await app.close();
+    }
+  });
+  it('probes only builtins with an authorized update candidate', async () => {
+    const app = Fastify();
+    const { calls, service } = stub();
+    const available = vi.fn(async () => true);
+    registerStandardPluginRoutes(app, {
+      service,
+      resolveActor: () => actor,
+      builtins: [{ ...linkeeMemOffer, available }]
+    });
+    const updates = async () => (await app.inject('/api/v1/standard-plugins/updates')).json();
+    try {
+      for (const packageKeys of [[], ['other']]) {
+        calls.updatablePackages.mockResolvedValueOnce(packageKeys);
+        expect(await updates()).toEqual({ packageKeys });
+      }
+      expect(available).not.toHaveBeenCalled();
+      const packageKeys = [linkeeMemOffer.agentPlugin.packageKey];
+      calls.updatablePackages.mockResolvedValueOnce(packageKeys);
+      expect(await updates()).toEqual({ packageKeys });
+      expect(available).toHaveBeenCalledOnce();
+      expect(calls.listRevisions).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
   it('refuses memory and unauthenticated contexts without persistence calls', async () => {
     for (const mode of ['memory', 'anonymous']) {
       const app = Fastify();

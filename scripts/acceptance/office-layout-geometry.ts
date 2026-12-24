@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
-import {
+import { presentationTools, type SlideSpec } from './office-instruments.js';
+
+const {
   applyCommands,
   composeDeck,
   createPresentation,
   openDocument,
   displayList,
   renderSvg,
-  type SlideSpec
-} from '@keeco/office-kernel';
-import { createNodeHost } from '@keeco/office-kernel/node-host';
+  createNodeHost
+} = await presentationTools();
 
 const output = resolve(process.argv[2] ?? '.local/office-layout-geometry');
 await mkdir(output, { recursive: true });

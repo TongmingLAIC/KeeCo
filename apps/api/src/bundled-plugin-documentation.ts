@@ -1,143 +1,135 @@
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { PluginDocumentationFile } from '@keeco/contracts';
-const documentationKeys = JSON.parse(
-  readFileSync(
-    new URL('../../../packages/plugins/documentation/index.json', import.meta.url),
-    'utf8'
-  )
-) as string[];
+import contributions, {
+  type DocumentationEntry,
+  type DocumentationGuide,
+  type DocumentationRoot
+} from '@keeco/plugins/composition/bindings/catalog.documentation';
 
-/** Explicit public documentation inventory, never an arbitrary filesystem browser.
- * Files are shipped with the package; current deployment docs are not historical
- * task evidence. Unknown package keys do not cause any filesystem access. */
-const packages: Readonly<Record<string, string>> = {
-  'agent-creator': 'agent-creator',
-  'skill-creator': 'skill-creator',
-  'agent-optimizer': 'agent-optimizer',
-  'skill-optimizer': 'skill-optimizer'
+const packagesRoot = realpathSync(new URL('../../../packages/', import.meta.url));
+const catalogRoot = join(packagesRoot, 'plugins', 'documentation');
+const catalogKeys = new Set<string>(
+  JSON.parse(readFileSync(join(catalogRoot, 'index.json'), 'utf8'))
+);
+const catalogGuide: DocumentationGuide = {
+  root: 'catalog',
+  files: [
+    { path: 'README.md', title: '插件说明' },
+    { path: 'configuration.md', title: '配置逻辑与表单' }
+  ]
 };
-const builtinSkills: Readonly<Record<string, readonly string[]>> = {
-  automation: ['automation-tasks'],
-  meeting: ['meeting-review', 'meeting-requirements', 'meeting-issues', 'meeting-actions'],
-  coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
-};
+
+function segment(value: string) {
+  if (
+    typeof value !== 'string' ||
+    !/^[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)*$/.test(value)
+  )
+    throw new Error('invalid_documentation_directory');
+  return value;
+}
+
+function directory(root: DocumentationRoot, key: string) {
+  segment(key);
+  if (root === 'catalog') return join(catalogRoot, key);
+  if (root === 'workspace') return join(packagesRoot, key);
+  const modules = join(packagesRoot, 'plugins', 'src', 'modules');
+  return root === 'module' ? join(modules, key) : join(modules, segment(root.module), key);
+}
+
+const entries = new Map<string, DocumentationEntry>();
+const numbered = new Map<string, DocumentationEntry>();
+const groups: readonly (readonly DocumentationEntry[])[] = contributions;
+for (const entry of groups.flat()) {
+  for (const key of [entry.key, ...(entry.aliases ?? [])]) {
+    if (entries.has(segment(key))) throw new Error('duplicate_documentation_key: ' + key);
+    entries.set(key, entry);
+  }
+  for (const prefix of entry.numberedAliases ?? []) {
+    if (numbered.has(segment(prefix))) throw new Error('duplicate_documentation_prefix: ' + prefix);
+    numbered.set(prefix, entry);
+  }
+}
+
+function resolveEntry(key: string) {
+  const instance = /^([^:]+):[0-9]+$/.exec(key);
+  return instance ? numbered.get(instance[1]!) : entries.get(key);
+}
+
 const documentationCache = new Map<string, PluginDocumentationFile[]>();
 const usageCache = new Map<string, PluginDocumentationFile[]>();
 
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
-  if (packageKey === 'automation-skills' || packageKey === 'automation-creator')
-    return bundledPluginDocumentation('automation');
-  const key = /^harness\.core\.host-adapter:\d+$/.test(packageKey)
-    ? 'harness.host-adapter'
-    : packageKey;
+  const entry = resolveEntry(packageKey);
+  const key = entry?.key ?? packageKey;
   const cached = documentationCache.get(key);
   if (cached) return structuredClone(cached);
-  const files = buildBundledPluginDocumentation(key);
-  if (files.length > 0) documentationCache.set(key, files);
-  return structuredClone(files);
-}
-
-/** Shipped documentation is static for the life of the process, so reads and digests run once. */
-function buildBundledPluginDocumentation(key: string): PluginDocumentationFile[] {
-  const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
-  const skills = Object.hasOwn(builtinSkills, key) ? builtinSkills[key] : undefined;
-  const sharedGuide = !name && !skills && !documentationKeys.includes(key);
+  const guide = entry?.guide ?? (catalogKeys.has(key) ? catalogGuide : undefined);
   const metadata = bundledPluginMetadata.get(key);
-  if (sharedGuide && !metadata) return [];
-  const base =
-    key === 'automation'
-      ? '../../../packages/automation/'
-      : name
-        ? `../../../packages/plugins/src/modules/authoring/${name}/`
-        : skills
-          ? `../../../packages/plugins/src/modules/${key}/`
-          : `../../../packages/plugins/documentation/${sharedGuide ? 'bundled' : key}/`;
-  const files = skills
-    ? [
-        { path: 'README.md', title: '插件说明' },
-        { path: 'configuration.md', title: '配置逻辑与表单' },
-        ...(key === 'meeting' ? [{ path: 'skills/README.md', title: '技能指令' }] : []),
-        ...skills.map((skill) => ({ path: `skills/${skill}/SKILL.md`, title: '技能指令' }))
-      ]
-    : name
-      ? [
-          { path: 'README.md', title: '插件说明' },
-          { path: `skills/${name}/SKILL.md`, title: '技能指令' },
-          { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
-          { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
-          { path: 'keeco.yaml', title: '插件清单' },
-          { path: 'plugin.json', title: 'Agent Plugins' },
-          { path: 'configuration.md', title: '配置逻辑与表单' }
-        ]
-      : [
-          { path: 'README.md', title: '插件说明' },
-          { path: 'configuration.md', title: '配置逻辑与表单' }
-        ];
-  const englishBase =
-    key === 'automation' ? '../../../packages/plugins/documentation/automation/' : base;
-  return readDocumentation(
-    base,
-    files,
-    englishBase,
-    sharedGuide && metadata ? { ...metadata, key } : undefined
-  );
+  if (!guide && !metadata) return [];
+  const files = guide
+    ? readDocumentation(key, guide)
+    : readDocumentation('bundled', catalogGuide, { ...metadata!, key });
+  if (files.length) documentationCache.set(key, files);
+  return structuredClone(files);
 }
 
 /** Only guides written for the plugin user belong in session details. */
-export function bundledPluginUsageDocumentation(key: string): PluginDocumentationFile[] {
-  const cached = usageCache.get(key);
+export function bundledPluginUsageDocumentation(packageKey: string): PluginDocumentationFile[] {
+  const entry = resolveEntry(packageKey);
+  if (!entry?.usage) return [];
+  const cached = usageCache.get(entry.key);
   if (cached) return structuredClone(cached);
-  const files = buildPluginUsageDocumentation(key);
-  if (files.length) usageCache.set(key, files);
+  const files = readDocumentation(entry.key, entry.usage);
+  if (files.length) usageCache.set(entry.key, files);
   return structuredClone(files);
 }
 
-function buildPluginUsageDocumentation(key: string): PluginDocumentationFile[] {
-  const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
-  if (name)
-    return readDocumentation(`../../../packages/plugins/src/modules/authoring/${name}/`, [
-      { path: 'README.md', title: '使用说明' },
-      { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
-      { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
-      { path: 'configuration.md', title: '任务设置' }
-    ]);
-  if (key === 'meeting' || key === 'coding')
-    return readDocumentation(`../../../packages/plugins/src/modules/${key}/`, [
-      { path: 'docs/overview.md', title: '使用说明' }
-    ]);
-  if (key === 'automation' || key === 'automation-creator' || key === 'automation-skills')
-    return readDocumentation('../../../packages/plugins/documentation/automation/', [
-      { path: 'usage.md', title: '使用说明' }
-    ]);
-  if (key === 'text-tools')
-    return readDocumentation('../../../packages/plugins/documentation/text-tools/', [
-      { path: 'usage.md', title: '使用说明' }
-    ]);
-  return [];
+// Only declared public guides may be served. A symlink must never redirect a read outside its package.
+function publicFile(base: string, path: string, english: boolean) {
+  if (
+    !/^(?:README\.md|configuration\.md|usage\.md|keeco\.yaml|plugin\.json|docs\/[a-z0-9-]+\.md|skills\/(?:README\.md|[a-z0-9-]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.md)))$/.test(
+      path
+    )
+  )
+    throw new Error('invalid_documentation_file');
+  const file = join(base, english ? 'en' : '', path);
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (english && !stat) return;
+  if (!stat?.isFile() || realpathSync(file) !== file) throw new Error('invalid_documentation_file');
+  if (stat.size > 128 * 1024) throw new Error('bundled_plugin_documentation_too_large');
+  return file;
 }
 
 function readDocumentation(
-  base: string,
-  files: readonly { path: string; title: string }[],
-  englishBase = base,
+  key: string,
+  guide: DocumentationGuide,
   template?: { key: string; name: string; summary: string }
 ): PluginDocumentationFile[] {
-  const entries = files.flatMap((file) => {
-    const englishPath = 'en/' + file.path;
-    const englishUrl = new URL(englishBase + englishPath, import.meta.url);
+  const base = directory(guide.root, key);
+  const englishBase = directory(guide.englishRoot ?? guide.root, key);
+  const files = guide.files.flatMap(({ path, title }) => {
+    const original = publicFile(base, path, false)!;
+    const english = publicFile(englishBase, path, true);
     return [
-      { ...file, documentPath: file.path, language: 'zh' as const },
-      ...(existsSync(englishUrl)
-        ? [{ ...file, path: englishPath, documentPath: file.path, language: 'en' as const }]
+      { path, title, documentPath: path, language: 'zh' as const, file: original },
+      ...(english
+        ? [
+            {
+              path: 'en/' + path,
+              title,
+              documentPath: path,
+              language: 'en' as const,
+              file: english
+            }
+          ]
         : [])
     ];
   });
-  return entries.map(({ path, title, language, documentPath }) => {
-    const source = readFileSync(
-      new URL((language === 'en' ? englishBase : base) + path, import.meta.url)
-    );
+  return files.map(({ path, title, language, documentPath, file }) => {
+    const source = readFileSync(file);
     const bytes = template
       ? Buffer.from(
           source

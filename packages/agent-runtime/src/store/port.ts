@@ -582,6 +582,8 @@ export interface RunStore {
     now: Date;
     skipUnserviceable?: boolean;
     canServeRun?: (run: RunRecord) => boolean;
+    /** Advisory pre-claim check. The executor revalidates immediately before dispatch. */
+    canAdvance?: (run: Pick<RunRecord, 'id' | 'tenantId' | 'idempotencyKey'>) => Promise<boolean>;
     recheckApproval?: (
       run: RunRecord,
       call: CallRecord
@@ -677,11 +679,11 @@ export interface RunStore {
   }): Promise<RecoveryAction[]>;
 
   /**
-   * Active (non-terminal) run ids, oldest first. The restart adoption scan:
-   * a process that died between ledger writes leaves pending or stalled
-   * running runs behind, and recovery resumes them purely from the ledger.
+   * Active run IDs, oldest first. Recovery pages walk immutable IDs backwards
+   * so a waiting run cannot occupy the first page forever, and new arrivals
+   * cannot indefinitely extend a pass.
    */
-  listActiveRunIds(limit: number): Promise<string[]>;
+  listActiveRunIds(limit: number, page?: { beforeId: string | undefined }): Promise<string[]>;
 
   appendEvent(
     runId: string,

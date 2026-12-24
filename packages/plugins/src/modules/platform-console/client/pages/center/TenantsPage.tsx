@@ -46,7 +46,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute } from '@keeco/shared/menu/consoleRoutes';
 import { TenantUsageAnalysis } from './TenantUsageAnalysis';
 import { TenantDraftGuard } from './TenantDraftGuard';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { PlatformResourceFilters, PlatformResourceName } from './PlatformResourceControls';
@@ -56,7 +56,7 @@ import { ManagementList, ManagementListSortIcon } from '@keeco/components/advanc
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 
-import { buildAuditActivitySummary } from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+import { buildAuditActivitySummary } from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 import { type TenantDTO } from '@keeco/shared/api';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';

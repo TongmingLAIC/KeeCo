@@ -2,7 +2,7 @@ import {
   contentVisible,
   type ReadingPosition,
   type SessionResources
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
 
 /** Authorized artifact locators for later turns, independent of tool-history presentation. Metadata comes from the resource owner; it is neither
  * a new tool result nor permission to access that resource. */

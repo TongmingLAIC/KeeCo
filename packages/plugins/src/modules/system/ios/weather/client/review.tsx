@@ -1,6 +1,6 @@
 import { DeviceWeather } from './DeviceWeather';
-import { type Reviews } from '../../../../system-shared/client/reviews/core';
-import { locationReview } from '../../../../system-shared/client/reviews/locationReview';
+import { type Reviews } from '../../../../../libraries/devices/client/core';
+import { locationReview } from '../../../../../libraries/devices/location/client/locationReview';
 
 export default {
   'weather.read': {

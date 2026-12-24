@@ -10,7 +10,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as OfficePreview from '@keeco/plugins/documents/client/OfficePreview';
+import * as SessionDocuments from '@keeco/shared/pluginUI/sessionDocuments';
 import RunTree, { CallActivity } from './RunTree';
 import type { SessionItemView } from './types';
 import toolRowCss from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
@@ -286,13 +286,8 @@ describe('RunTree approval affordance', () => {
     expect(screen.getByText('基于版本').nextElementSibling?.textContent).toBe('20');
   });
   it('opens a native Office result with the document identity from its actual receipt', () => {
-    const openOfficePreview = vi.fn();
-    const existing = OfficePreview.useOfficePreview;
-    vi.spyOn(OfficePreview, 'useOfficePreview').mockImplementation(() => ({
-      ...existing(),
-      officeWorkspaceAvailable: true,
-      openOfficePreview
-    }));
+    const open = vi.fn().mockResolvedValue(true);
+    vi.spyOn(SessionDocuments, 'useSessionDocuments').mockReturnValue({ available: true, open });
     const documentId = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
     render(
       <RunTree
@@ -324,7 +319,7 @@ describe('RunTree approval affordance', () => {
     expect(row.textContent).toBe('创建文档');
     expect(screen.getAllByText('验收矩阵.docx')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '验收矩阵.docx' }));
-    expect(openOfficePreview).toHaveBeenCalledExactlyOnceWith({
+    expect(open).toHaveBeenCalledExactlyOnceWith({
       documentId,
       name: '验收矩阵.docx'
     });

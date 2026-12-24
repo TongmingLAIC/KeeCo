@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { calculateSheetCells } from '../../packages/plugins/src/modules/office/service/src/xlsx-calculation.js';
+import { calculateSheetCells } from '../../packages/office/src/xlsx-calculation.js';
 
 const cell = (cell: string, row: number, column: number, formula = '', rawValue = '1') => ({
   cell,

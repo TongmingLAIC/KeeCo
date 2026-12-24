@@ -69,7 +69,7 @@ internal class KeecoIncomingFiles private constructor(val result: JSONObject, va
             }
         }
 
-        private fun streams(intent: Intent, shared: Boolean): List<Uri> {
+        fun streams(intent: Intent, shared: Boolean): List<Uri> {
             val clip = intent.clipData
             val items = if (clip == null) emptyList() else {
                 require(clip.itemCount in 1..MAX_FILES + 1)

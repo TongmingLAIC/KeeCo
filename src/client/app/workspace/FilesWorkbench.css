@@ -1,0 +1,24 @@
+.files-workbench {
+  height: 100%;
+  min-height: 0;
+  position: relative;
+  --sess-border: var(--keeco-color-split);
+  --sess-subtle: var(--keeco-color-bg-fill);
+  --sess-muted: var(--keeco-color-text-secondary);
+  --sess-text: var(--keeco-color-text-heading);
+  --sess-accent: var(--keeco-color-primary);
+}
+.files-workbench-content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  flex: 1;
+}
+.files-workbench-content > .workspace-tabs-slot .sess-tabs,
+.files-workbench-browser {
+  height: 100%;
+}
+.files-workbench-browser[hidden] {
+  display: none;
+}

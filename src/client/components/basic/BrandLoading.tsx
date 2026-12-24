@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { HTMLAttributes } from 'react';
-import { LoadingLogo } from './LoadingLogo';
+import { LoadingLogo, loadingMarkSize } from './LoadingLogo';
 import './BrandLoading.css';
 
 export interface BrandLoadingProps extends HTMLAttributes<HTMLDivElement> {
@@ -46,7 +46,9 @@ export function BrandLoading({
     >
       <div className="brand-loading-stage">
         <div className="brand-loading-mark">
-          <LoadingLogo size={showLogo ? (variant === 'page' ? 64 : 40) : 20} />
+          <LoadingLogo
+            size={loadingMarkSize[!showLogo ? 'compact' : variant === 'page' ? 'startup' : 'fill']}
+          />
         </div>
         <span className="brand-loading-sr-only">{statusLabel}</span>
         {tip ? (

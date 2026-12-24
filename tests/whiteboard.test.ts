@@ -11,7 +11,7 @@ import Fastify from 'fastify';
 import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
 import { objectBody, boardSvg, objectSvg, type BoardActor } from '@keeco/plugins/whiteboard';
 import { drawingHistory } from '../packages/plugins/src/modules/whiteboard/client/history.js';
-import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
+import { mountWhiteboards } from '../packages/plugins/src/modules/whiteboard/host/routes.js';
 import { openSqliteWhiteboardStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

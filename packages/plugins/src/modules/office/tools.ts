@@ -1,4 +1,3 @@
-import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 import { z } from 'zod';
 import { documentDigest } from '@keeco/document';
 import {
@@ -18,12 +17,8 @@ import {
 } from './executor.js';
 
 /** The same Office service, parser and receipts used by installed plugins and the UI. */
-export type OfficeNativeAuthorizer = (
-  run: Parameters<BuiltinToolContribution['run']>[1],
-  capability: string,
-  args: Record<string, unknown>,
-  native: NativeToolDispatchReference | undefined
-) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>;
+import type { OfficeNativeAuthorizer } from '../../libraries/documents/runtime.js';
+export type { OfficeNativeAuthorizer } from '../../libraries/documents/runtime.js';
 const officeDefinitions = new WeakMap<
   OfficeInvocationPort,
   ReturnType<typeof buildOfficeToolDefinitions>
@@ -70,7 +65,8 @@ function buildOfficeToolDefinitions(host: OfficeInvocationPort) {
           })
       })
       .strict(),
-    sideEffect: tool.mutation ? ('idempotent' as const) : ('none' as const)
+    sideEffect: tool.mutation ? ('idempotent' as const) : ('none' as const),
+    parallelRead: false
   }));
 }
 

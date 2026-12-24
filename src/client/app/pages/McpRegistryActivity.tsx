@@ -219,10 +219,12 @@ function FrameworkCard({
 }
 
 export function McpFrameworkDiscovery({
+  active,
   search,
   ownerKey,
   pluginClientNames
 }: {
+  active: boolean;
   search: string;
   ownerKey: string;
   pluginClientNames?: LocalMcpInventory['pluginClientNames'];
@@ -231,6 +233,7 @@ export function McpFrameworkDiscovery({
   const [showAll, setShowAll] = useState(false);
   const [selected, select] = useState<McpFramework | null>(null);
   const inventory = useQuery({
+    enabled: active,
     queryKey: ['mcp-client-installations', ownerKey],
     queryFn: ({ signal }) =>
       apiGet<{ installations: McpClientInstallations }>(
@@ -240,6 +243,7 @@ export function McpFrameworkDiscovery({
     retry: false,
     gcTime: 0
   });
+  if (!active && inventory.isPending) return null;
   const installed = inventory.data?.installations;
   const installedCount = mcpFrameworks.filter((client) => installed?.[client]).length;
   const otherCount = mcpFrameworks.length - installedCount;
@@ -285,7 +289,8 @@ export function McpFrameworkDiscovery({
             size="small"
             title={copy('重新检测安装')}
             aria-label={copy('重新检测安装')}
-            loading={inventory.isFetching}
+            disabled={inventory.isPending}
+            loading={inventory.isRefetching}
             icon={<RefreshCw size={15} aria-hidden />}
             onClick={() => void inventory.refetch()}
           />

@@ -11,15 +11,6 @@
       "path": "../../packages/interaction-view"
     },
     {
-      "path": "../../packages/plugins/src/modules/computer/cua"
-    },
-    {
-      "path": "../../packages/plugins/src/modules/computer/service"
-    },
-    {
-      "path": "../../packages/plugins/src/modules/knowledge/engine"
-    },
-    {
       "path": "../../packages/contracts"
     },
     {
@@ -56,9 +47,6 @@
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/plugins/src/modules/interactions/genui"
-    },
-    {
       "path": "../../packages/ids"
     },
     {
@@ -71,13 +59,19 @@
       "path": "../../packages/interaction-runtime"
     },
     {
-      "path": "../../packages/plugins/src/modules/browser/service"
-    },
-    {
-      "path": "../../packages/plugins/src/modules/browser/playwright"
-    },
-    {
       "path": "../../packages/notifications"
+    },
+    {
+      "path": "../../packages/websearch"
+    },
+    {
+      "path": "../../packages/genui"
+    },
+    {
+      "path": "../../packages/document"
+    },
+    {
+      "path": "../../packages/browser-use"
     }
   ]
 }

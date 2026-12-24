@@ -3,14 +3,14 @@ import type { DocumentAttachments } from '@keeco/document';
 import type { ModelMediaReader, ModelOutputWriter } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 
-/** Document ownership and immutable bytes remain the authority at every model dispatch. */
+/** Only the trusted attachment owner can identify a live OS file. */
 export function documentModelMediaReader(attachments: DocumentAttachments): ModelMediaReader {
   return async (principal, source, signal) => {
     signal?.throwIfAborted();
     const file = await attachments.read(principal, source.attachmentId);
     signal?.throwIfAborted();
     const digest = `sha256:${createHash('sha256').update(file.content).digest('hex')}`;
-    if (source.digest && source.digest !== digest)
+    if (!file.originalFile && source.digest && source.digest !== digest)
       throw new Error('model_attachment_version_changed');
     const mediaType = file.mediaType.split(';')[0]!.trim().toLowerCase();
     if (source.mediaType.split(';')[0]!.trim().toLowerCase() !== mediaType)

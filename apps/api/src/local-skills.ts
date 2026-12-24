@@ -1,14 +1,14 @@
-import { publicSkillSource } from './public-skill-network.js';
+import communityProviderEntries, {
+  type CommunityProvider
+} from '@keeco/plugins/composition/bindings/community.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { assembleSkillProviders } from './skill-providers.js';
+import { desktopCommunityProxy, publicSkillSource } from './public-skill-network.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
-import { communitySkillSource } from '@keeco/plugins/linkee-community';
-import {
-  SkillPublicationSource,
-  type PluginResourceServices,
-  type SkillInstallationHost
-} from '@keeco/plugins/composition';
-import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
+import { communitySkillSource } from '@keeco/plugins/composition/libraries/community/client';
+import type { SkillInstallationHost } from '@keeco/plugins/composition/libraries/publication/skill';
+import { type PluginResourceServices } from '@keeco/plugins/composition';
 import type { Composition } from '@keeco/plugins';
-import { createCodingPlugin } from '@keeco/plugins/coding';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
@@ -19,14 +19,14 @@ import {
   openSqliteSkillStore,
   SqlSkillPublicationStore,
   SkillPublicationService
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import {
   SkillHubClient,
   SkillHubAcquisitionService,
   SqlSkillHubStore,
   SqlHubContributionStore,
   type HubSourceConfig
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import { currentHostPlatform } from '@keeco/connections';
 import { artifactsSkillAccess, skillAuthorityOf } from '@keeco/execution-plane';
 import type { ProductDomains } from './shared-domains.js';
@@ -39,6 +39,10 @@ import {
   applySkillPublicationSchema
 } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
+const communityProvider = optionalProvider<CommunityProvider>(
+  communityProviderEntries,
+  'community.provider'
+);
 
 export async function createLocalSkillService(
   db: SqliteDatabase,
@@ -90,31 +94,27 @@ export async function openLocalSkills(options: {
   workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hostBundles?: InstalledCatalogOptions['hostBundles'];
-  memoryGuide?: InstalledCatalogOptions['memoryGuide'];
+  guideHost?: InstalledCatalogOptions['guideHost'];
   builtinSkills?: InstalledCatalogOptions['builtinSkills'];
   skillOrigins?: InstalledCatalogOptions['skillOrigins'];
   publicSkillNetwork?: import('@keeco/websearch').SafeWebTransport;
+  resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   hubSources?: HubSourceConfig[];
-  prepareMeetingSkills(tenantId: string): Promise<void>;
-  prepareOfficeSkills?(tenantId: string): Promise<void>;
+  context: import('@keeco/cordis').Context;
   actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
 }) {
   let installedRuntime:
     Pick<SkillInstallationHost, 'resolveInstallation' | 'assertInstallation'> | undefined;
   const { service, publications, owner } =
     options.services ?? (await createLocalSkillServices(options.db, options.artifacts));
-  const coding = await options.composition.mount({
-    name: '@keeco/plugins/coding',
-    plugin: createCodingPlugin(service)
-  });
-  const automation = await options.composition.mount({
-    name: '@keeco/automation/skills',
-    plugin: createAutomationSkillsPlugin(service)
-  });
+  const ensureCatalog = await assembleSkillProviders(options, service);
   let publication: Parameters<ProductDomains['skills']>[0]['publication'] = null;
-  if (options.pluginResources) {
-    const source = new SkillPublicationSource(
+  if (
+    options.pluginResources?.attachSkillSource &&
+    options.pluginResources.SkillPublicationSource
+  ) {
+    const source = new options.pluginResources.SkillPublicationSource(
       options.pluginResources.catalog,
       service,
       publications,
@@ -154,7 +154,7 @@ export async function openLocalSkills(options: {
   const catalogOptions: InstalledCatalogOptions = {
     service,
     hostBundles: options.hostBundles,
-    ...(options.memoryGuide ? { memoryGuide: options.memoryGuide } : {}),
+    ...(options.guideHost ? { guideHost: options.guideHost } : {}),
     ...(options.builtinSkills ? { builtinSkills: options.builtinSkills } : {}),
     ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
     acquisitionsFor: () => hub,
@@ -175,12 +175,6 @@ export async function openLocalSkills(options: {
       await options.db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
     ).rows[0];
     return row ? Number(row['revision']) : null;
-  };
-  const ensureCatalog = async (tenantId: string, active: ReadonlySet<string>) => {
-    await coding.ctx.codingSkills.ensure(tenantId);
-    await automation.ctx.automationSkills.ensure(tenantId);
-    if (active.has('@keeco/plugins/meeting')) await options.prepareMeetingSkills(tenantId);
-    if (active.has('@keeco/plugins/documents')) await options.prepareOfficeSkills?.(tenantId);
   };
   const prepareCatalog = async (tenantId: string, active: ReadonlySet<string>) => {
     const key = JSON.stringify([tenantId, ...[...active].sort()]);
@@ -221,6 +215,7 @@ export async function openLocalSkills(options: {
       })
     : undefined;
   const hubClient = new SkillHubClient({
+    communityProxy: options.resolveSystemProxy && desktopCommunityProxy(options.resolveSystemProxy),
     publicSkills:
       options.publicSkillNetwork &&
       publicSkillSource(options.publicSkillNetwork, async () => {
@@ -228,7 +223,7 @@ export async function openLocalSkills(options: {
         if (!actor) throw new Error('local_owner_required');
         return actor.tenantId;
       }),
-    sources: options.hubSources ?? [communitySkillSource()],
+    sources: options.hubSources ?? (communityProvider ? [communitySkillSource()] : []),
     credentials: { resolveApiKey: async () => null }
   });
   const target = { operatingSystem: currentHostPlatform(), clientType: 'desktop' as const };

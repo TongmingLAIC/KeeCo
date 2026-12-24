@@ -7,11 +7,15 @@ import {
 } from './types.js';
 import type { AutomationHost } from './plugin.js';
 import { automationSkill } from './skills.js';
-import { runSubmitSchema, type RunSubmit } from '@keeco/contracts';
+import {
+  runSubmitSchema,
+  isResearchCapability,
+  type AssetText,
+  type RunSubmit
+} from '@keeco/contracts';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { AutomationResourceRef, TaskDefinition } from './contracts/index.js';
-import { isGraphAgentSpec } from '@keeco/agent-platform';
-import type { AgentLifecycleService } from '@keeco/agent-platform';
+import { AGENT_GRAPH_SCHEMA_VERSION, type AgentSpec } from '@keeco/contracts/graph-definition';
 import type { SubmissionResolver } from '@keeco/agent-runtime';
 import {
   conversationAutomationSchema,
@@ -33,7 +37,17 @@ export type ResolveAutomationResources = (
 
 interface AutomationAccessOptions {
   resolveResources?: ResolveAutomationResources;
-  lifecycle: Pick<AgentLifecycleService, 'listInstallations' | 'resolveInstalledConfig'> | null;
+  lifecycle: {
+    listInstallations(tenantId: string): Promise<readonly { agentId: string; status: string }[]>;
+    resolveInstalledConfig(input: {
+      tenantId: string;
+      agentId: string;
+      allowGraph: true;
+    }): Promise<{
+      installation: { id: string };
+      canonicalSpec: AgentSpec | { metadata: { name: AssetText } };
+    }>;
+  } | null;
   resolver: SubmissionResolver | null;
   workspaceId: string;
 }
@@ -72,11 +86,10 @@ export function createAutomationAccess(options: AutomationAccessOptions) {
       );
     const spec = installed.canonicalSpec;
     const research =
-      isGraphAgentSpec(spec) &&
+      'research' in spec &&
+      spec.graph?.schemaVersion === AGENT_GRAPH_SCHEMA_VERSION &&
       spec.research &&
-      result.binding.tools.every((tool) =>
-        ['research.fetch', 'report.html'].includes(tool.capability)
-      ) &&
+      result.binding.tools.every((tool) => isResearchCapability(tool.capability)) &&
       !spec.executionRequirements.sandbox &&
       !spec.pluginBindings.length &&
       !spec.workflowId

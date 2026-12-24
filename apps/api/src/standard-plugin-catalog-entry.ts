@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   capabilityOrigin,
-  hostedSkillPresentation,
   documentAssetLocalization,
   localizedAssetField,
   localizedAssetTags,
@@ -18,50 +17,48 @@ import {
 } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
-import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
-import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import { shippedBundleIcon } from '@keeco/plugins/composition';
-import { externalAgentPlugins } from '@keeco/plugins/external-agents';
-import {
-  archivedLinkeeMemCatalogSupply,
-  isShippedLinkeeMemDigest,
-  previousLinkeeMemDigest
-} from '@keeco/plugins/memory/host/offer';
+import details, { type CatalogDetails } from '@keeco/plugins/composition/bindings/catalog.details';
 import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
 import { isShippedSessionCommand, shippedSessionCommand } from './session-command-plugins.js';
-import { creationPackage } from './keeco-creation-materials.js';
 
-function skillPresentation(
-  skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
-) {
-  return { ...hostedSkillPresentation(skill), instruction: skill.instruction };
+const catalog = new Map<string, CatalogDetails>();
+const sealedComponents = new Map<string, string>();
+for (const value of (details as readonly CatalogDetails[][]).flat()) {
+  if (catalog.has(value.packageKey)) throw new Error('Duplicate catalog entry ' + value.packageKey);
+  if (value.sealedAliases)
+    for (const key of value.sealedAliases.packages) {
+      if (sealedComponents.has(key)) throw Error('Ambiguous historical package key ' + key);
+      sealedComponents.set(key, value.sealedAliases.component);
+    }
+  catalog.set(value.packageKey, value);
 }
-const officeContents = {
-  tools: OPERATIONS,
-  skills: officeSkillDefinitions.map(skillPresentation),
-  templateLibrary: officeManagement.href
-};
-const meetingContents = {
-  tools: [],
-  skills: meetingSkillDefinitions.map(skillPresentation),
-  templateLibrary: undefined
-};
+
+export function sealedComponent(packageKey?: string) {
+  return packageKey && sealedComponents.get(packageKey);
+}
+
+export function catalogDetails(packageKey: string) {
+  return catalog.get(packageKey);
+}
+
+export function catalogHidden(packageKey: string) {
+  return catalog.get(storedBuiltinPackageName(packageKey))?.hidden === true;
+}
 
 function bundledContents(
   files: StandardPackageSupply['files'],
   components: StandardPackageSupply['components'],
   icons: Record<string, string>,
   references: Record<string, PluginReference[]>,
-  hostKey?: string,
+  preset?: CatalogDetails['contents'],
   declaredSkills?: string[]
 ) {
-  const preset =
-    hostKey === 'documents' ? officeContents : hostKey === 'meeting' ? meetingContents : undefined;
-  if (preset && !declaredSkills) return preset;
+  if (preset && !declaredSkills) return { ...preset, skills: [...preset.skills] };
   const descriptors = new Map(
     components.filter((c) => c.kind === 'agent-skill').map((c) => [c.name, c.descriptor])
   );
@@ -140,7 +137,7 @@ export function standardPluginCatalogEntry(
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
   const shipped =
-    archivedLinkeeMemCatalogSupply(revision, shippedPackage) ??
+    catalogDetails(revision.packageKey)?.archive?.(revision, shippedPackage) ??
     (!host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined);
   // Earlier built-in releases predate the acquisition record. An import with a
   // recorded channel keeps its origin unless it is itself a shipped release.
@@ -149,14 +146,15 @@ export function standardPluginCatalogEntry(
     shipped:
       !!host ||
       !!shippedSessionCommand(revision) ||
-      isShippedLinkeeMemDigest(revision.digest) ||
-      shippedPackage?.packageKey === revision.packageKey ||
+      catalogDetails(revision.packageKey)?.shipped?.(revision.digest) === true ||
+      !!shipped ||
       (!revision.acquisition &&
-        (bundles.some(
-          (bundle) =>
-            storedBuiltinPackageName(bundle.supply.packageKey) ===
-            storedBuiltinPackageName(revision.packageKey)
-        ) ||
+        (shippedPackage?.packageKey === revision.packageKey ||
+          bundles.some(
+            (bundle) =>
+              storedBuiltinPackageName(bundle.supply.packageKey) ===
+              storedBuiltinPackageName(revision.packageKey)
+          ) ||
           isShippedSessionCommand(revision.packageKey)))
   });
   const rawKey = JSON.stringify([
@@ -214,8 +212,8 @@ function buildStandardPluginCatalogEntry(
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
-  const externalAgent =
-    host && externalAgentPlugins.find(({ entry }) => entry.name === host.supply.packageKey);
+  const projection = catalogDetails(revision.packageKey);
+  const hostDetails = host && projection;
   const command = shippedSessionCommand(revision);
   const hostKey = host?.supply.packageKey.replace(/^@keeco\/plugins\//, '');
   const files =
@@ -227,18 +225,17 @@ function buildStandardPluginCatalogEntry(
     : undefined;
   const icons = pluginReleaseIcons(revision, files);
   const references = releasePluginReferences(revision);
-  const archivedMemory = archivedLinkeeMemCatalogSupply(revision, shippedPackage);
+  const archivedSupply = catalogDetails(revision.packageKey)?.archive?.(revision, shippedPackage);
   const rootReferences =
-    references.root ?? (archivedMemory && releasePluginReferences(archivedMemory).root);
+    references.root ?? (archivedSupply && releasePluginReferences(archivedSupply).root);
   // The product mark follows the running host bundle. An older installed release
   // keeps its own files, while home and the catalog show the current artwork.
   const icon =
-    shippedBundleIcon(storedBuiltinPackageName(revision.packageKey)) ??
-    (archivedMemory ? pluginReleaseIcons(archivedMemory, archivedMemory.files).root : icons.root) ??
+    (origin === 'builtin'
+      ? shippedBundleIcon(storedBuiltinPackageName(revision.packageKey))
+      : undefined) ??
+    (archivedSupply ? pluginReleaseIcons(archivedSupply, archivedSupply.files).root : icons.root) ??
     command?.icon;
-  // Documents travel with the exact shipped release: only paths the manifest
-  // declares are read, and only from the files sealed beside it. Feishu still
-  // presents the guides of the shipped documentation inventory.
   const declaredDocuments = files && releasePluginDocumentDeclarations(revision).root;
   const documentationFiles = declaredDocuments?.length
     ? files &&
@@ -246,8 +243,8 @@ function buildStandardPluginCatalogEntry(
         const file = files.find((item) => item.path === path);
         return file && { content: file.content, digest: file.digest };
       })
-    : hostKey === 'feishu'
-      ? bundledPluginDocumentation('feishu')
+    : hostDetails?.bundledDocumentation && hostKey
+      ? bundledPluginDocumentation(hostKey)
       : undefined;
   const contents =
     files &&
@@ -256,7 +253,7 @@ function buildStandardPluginCatalogEntry(
       revision.components,
       icons,
       references,
-      hostKey,
+      hostDetails?.contents,
       declaration?.declaredSkills ??
         (revision.manifestIndex
           ? revision.components
@@ -264,9 +261,7 @@ function buildStandardPluginCatalogEntry(
               .map((part) => part.name)
           : undefined)
     );
-  // An archived shipped release of LinkeeMem keeps its identity and presents the
-  // copy of the current offer, as it already does for its tags.
-  const localized = documentAssetLocalization(archivedMemory?.originalManifest ?? manifest);
+  const localized = documentAssetLocalization(archivedSupply?.originalManifest ?? manifest);
   // A session command declares its tags in its keeco.yaml, beside its catalog copy.
   const catalogTags = command
     ? {
@@ -277,8 +272,7 @@ function buildStandardPluginCatalogEntry(
       }
     : pluginCatalogTags(localized);
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
-  const displayText = (text: string) =>
-    revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
+  const displayText = (text: string) => projection?.displayText?.(revision.digest, text) ?? text;
   const tags = pluginPackageTags(manifest).map(displayText);
   const metadata = manifest['keeco'];
   const generatedBy =
@@ -329,7 +323,7 @@ function buildStandardPluginCatalogEntry(
         localizedAssetField(command ?? localized, name, lang, fallback)
       ])
     );
-  const packageLabel = hostKey === 'data' ? features[0]?.name['zh-CN'] : undefined;
+  const packageLabel = hostDetails?.featuredTitle ? features[0]?.name['zh-CN'] : undefined;
   const declared = manifest['description'];
   const hostTitle =
     packageLabel ?? (typeof declared === 'string' ? declared : features[0]?.name['zh-CN']);
@@ -376,7 +370,9 @@ function buildStandardPluginCatalogEntry(
     ...(contents ? { contents } : {}),
     ...(documentationFiles?.length ? { documentationFiles } : {}),
     ...(hostKey ? { hostKey } : {}),
-    ...(externalAgent ? { externalAgentProvider: externalAgent.definition.provider } : {}),
+    ...(hostDetails?.externalAgentProvider
+      ? { externalAgentProvider: hostDetails.externalAgentProvider }
+      : {}),
     ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
@@ -414,19 +410,3 @@ function buildStandardPluginCatalogEntry(
     })
   };
 }
-
-/** The host owns the workbench lifecycle and its four release destinations. */
-export const keecoCreationCatalogProduct = {
-  entries: [{ id: 'keeco-creation', name: '@keeco/plugins/authoring' }],
-  inactiveState: 'unavailable' as const,
-  product: {
-    ...standardPluginCatalogEntry(creationPackage, [], creationPackage),
-    key: 'keeco-creation',
-    packageKey: '@keeco/plugins/authoring',
-    digest: creationPackage.digest,
-    version: creationPackage.originalVersion,
-    publisher: 'KeeCo',
-    developer: 'KeeCo',
-    purpose: 'agents' as const
-  }
-};

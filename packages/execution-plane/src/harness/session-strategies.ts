@@ -1,16 +1,21 @@
+import { skillReader, workspaceReader } from '../session-tool-roles.js';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import { catalogDiscoveryTools, rankSessionCatalog } from '@keeco/contracts';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import type { PromptAssembly } from '@keeco/harness/runtime/context';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import { parseResourceMemoryMaterials } from '@keeco/plugins/memory/materials';
+import { referenceChoices } from '@keeco/plugins/composition/context-selection';
 import { nativeReferenceAssembly } from './context.js';
 import {
   currentRuntimeCatalog,
   discoverContinuedTools,
   type SessionCatalogSummary
 } from './tool-visibility.js';
-import { boundProductSummaries, type CapabilityEntry } from './capability-context.js';
+import {
+  boundProductSummaries,
+  searchableProducts,
+  type CapabilityEntry
+} from './capability-context.js';
 
 interface Assembly {
   agent: Agent;
@@ -25,31 +30,16 @@ interface Assembly {
   canDelegate: boolean;
 }
 
-function memoryChoices(input: Assembly) {
+function contextChoices(input: Assembly) {
   const source = nativeReferenceAssembly(input.result.contexts, input.runId);
   const principal = input.binding.principal;
   if (!source || source.assembly.request.sessionId !== input.sessionId) return;
-  const memory = source.assembly.references.filter((ref) => ref.id === 'keeco.core-memory');
-  if (memory.length !== 1 || !memory[0]?.content) return;
-  const { scope, materials, selection } = parseResourceMemoryMaterials(
-    JSON.parse(memory[0].content)
-  );
-  if (
-    !selection ||
-    scope.sessionId !== input.sessionId ||
-    scope.tenantId !== principal.tenantId ||
-    scope.userId !== principal.subject.id
-  )
-    return;
-  const entries = materials
-    .flatMap((item, index) =>
-      item.source.part === 'entry' && item.text.trim()
-        ? [{ index, text: item.text.slice(0, 480) }]
-        : []
-    )
-    .slice(0, 8);
-  if (entries.length < 2) return;
-  return { entries, validate: source.validate };
+  const choices = referenceChoices(source.assembly.references, {
+    sessionId: input.sessionId,
+    tenantId: principal.tenantId,
+    userId: principal.subject.id
+  });
+  return choices && { ...choices, validate: source.validate };
 }
 
 function catalogChoices(
@@ -59,14 +49,15 @@ function catalogChoices(
 ) {
   const tools = new Set(input.result.tools.map((t) => t.name));
   const skills = catalog.flatMap((entry): CapabilityEntry[] =>
-    entry.kind === 'skill' && tools.has(entry.file ? 'workspace.files.read' : 'skill.read')
+    entry.kind === 'skill' &&
+    (entry.file
+      ? workspaceReader && tools.has(workspaceReader)
+      : skillReader && tools.has(skillReader))
       ? [{ kind: 'skill', id: entry.id, name: entry.name, description: entry.description }]
       : []
   );
-  return input.binding.onDemandPluginContext &&
-    tools.has('catalog.search') &&
-    tools.has('tools.load')
-    ? [...skills, ...products]
+  return input.binding.onDemandPluginContext
+    ? [...skills, ...searchableProducts(products, tools)]
     : skills;
 }
 
@@ -139,14 +130,14 @@ export async function applySessionStrategies(
       });
   }
   if (models.context && !common.signal.aborted) {
-    const memory = memoryChoices(input);
-    if (memory) {
+    const choices = contextChoices(input);
+    if (choices) {
       const index = await service.select(
         {
           ...common,
           purpose: 'context',
-          candidates: memory.entries.map((e) => e.text),
-          validate: memory.validate
+          candidates: choices.entries.map((e) => e.text),
+          validate: choices.validate
         },
         source
       );
@@ -155,8 +146,10 @@ export async function applySessionStrategies(
           name: 'keeco-reference-priority',
           interpolate: false,
           text:
-            'Among optional keeco.core-memory materials, consider item ' +
-            (memory.entries[index]!.index + 1) +
+            'Among optional ' +
+            choices.id +
+            ' materials, consider item ' +
+            (choices.entries[index]!.index + 1) +
             ' first (1-based). The current request takes precedence.'
         });
     }
@@ -168,7 +161,7 @@ export async function applySessionStrategies(
       (tool) =>
         ![
           'tools.load',
-          'skill.read',
+          skillReader,
           ...catalogDiscoveryTools,
           'catalog.consult',
           'session.delegate'

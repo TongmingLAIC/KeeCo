@@ -1,3 +1,4 @@
+import { useFileBytesPreview } from '@keeco/shared/pluginUI/filePreviews';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Drawer, Modal } from '@keeco/components/basic';
 import { MobileFileReader } from './MobileFileReader';
@@ -14,7 +15,7 @@ import {
   ContentLoadingIsolation
 } from '@keeco/components/basic/ContentLoadingBoundary';
 import type { FileEntry } from './FileEntries';
-import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
+import { FileDownloadButton } from '@keeco/components/advanced/FileDownloadButton';
 import { FilePreviewFailure } from './FilePreviewTab';
 
 export function FilePreviewDialog({
@@ -42,12 +43,13 @@ export function FilePreviewDialog({
   );
   const presentation = filePreviewPresentation(entry);
   const { kind } = presentation;
-  const office = presentation.office && !source;
-  const unsupported = !office && kind === 'other';
+  const editor = presentation.editor && !source;
+  const bytesViewer = useFileBytesPreview(entry.name, entry.mediaType, kind);
+  const unsupported = !editor && !bytesViewer && kind === 'other';
   const failed = failure?.message || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
   const content = (
     <>
-      {!compact && !office && purpose === 'file' && (ready || unsupported) ? (
+      {!compact && !editor && purpose === 'file' && (ready || unsupported) ? (
         <FileDownloadButton share entry={entry} download={source?.download} />
       ) : null}
       {failed ? (

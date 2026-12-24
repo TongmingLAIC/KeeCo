@@ -1,6 +1,7 @@
 import type {
   MonitorCost,
   MonitorDiagnostic,
+  MonitorEffort,
   RunStatus,
   MonitorPerformance,
   MonitorRunMetrics,
@@ -35,6 +36,7 @@ export interface MonitorRunRecord {
   waits?: { startedAt: string; endedAt: string }[];
   costs?: MonitorCost[];
   partial?: boolean;
+  effort?: MonitorEffort;
 }
 
 export interface MonitorRunSource {
@@ -73,6 +75,24 @@ const readCapabilities = new Set([
 /** Metrics classification only. The caller first verifies the admitted read-only intent. */
 export function isMonitorRead(activity: string | undefined, capability?: string): boolean {
   return readActivities.has(activity ?? '') || readCapabilities.has(capability ?? '');
+}
+
+const preparations = new Set(['knowledge.brief', 'office.create', 'office.open']);
+const coordination = /^(?:agent|browser|catalog|intent|memory|session|shell|skill|tools)\./;
+
+/**
+ * Metrics classification only: whether a completed call left something the user asked for.
+ * A command and an undeclared plugin tool may only have read, so neither counts.
+ */
+export function isMonitorResult(
+  effect: string,
+  activity: string | undefined,
+  capability: string
+): boolean {
+  if (effect !== 'idempotent' && effect !== 'external-unknown') return false;
+  if (activity === 'fileWrite' || activity === 'generate') return true;
+  if (capability.startsWith('plugin.')) return effect === 'idempotent';
+  return activity !== 'command' && !preparations.has(capability) && !coordination.test(capability);
 }
 
 export function summarizeMeasurements(
@@ -210,6 +230,7 @@ export function monitorRunMetrics(
     sessionId: run.sessionId,
     ...(run.decisions?.length ? { decisions: run.decisions } : {}),
     ...(run.result ? { result: run.result } : {}),
+    ...(run.effort ? { effort: run.effort } : {}),
     title: run.title,
     ...(run.agentProfile ? { agentProfile: run.agentProfile } : {}),
     ...(run.model ? { model: run.model } : {}),

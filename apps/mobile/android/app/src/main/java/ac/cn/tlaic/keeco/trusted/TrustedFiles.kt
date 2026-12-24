@@ -1,6 +1,8 @@
 package ac.cn.tlaic.keeco.trusted
 
 import android.util.Base64
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -43,6 +45,29 @@ class TrustedFiles(databasePath: String) {
         if (operation == "dispose") { close(); return null }; check(!disposed)
         fun text(key: String) = input[key] as? String ?: error("invalid")
         when (operation) {
+            "workspace.supported" -> return true
+            "workspace.prepare", "workspace.discard" -> {
+                val owner = text("owner")
+                val leaf = text("leaf")
+                require(owner.matches(Regex("[0-9a-f]{64}")) &&
+                    leaf.matches(Regex("[\\p{L}\\p{N}_.-]{1,48}-$uuid")))
+                val parent = File(root.parentFile, "Projects/$owner")
+                val directory = File(parent, leaf)
+                require(directory.canonicalFile == directory)
+                if (operation == "workspace.prepare") {
+                    check(parent.mkdirs() || parent.isDirectory)
+                    require(parent.canonicalFile == parent)
+                    Os.mkdir(directory.path, 448)
+                }
+                val info = Os.lstat(directory.path)
+                check(OsConstants.S_ISDIR(info.st_mode))
+                val device = info.st_dev.toString()
+                val inode = info.st_ino.toString()
+                if (operation == "workspace.prepare") return mapOf("device" to device, "inode" to inode)
+                check(text("device") == device && text("inode") == inode)
+                check(directory.delete())
+                return true
+            }
             "begin" -> { val target = file(staging(text("stagingId"))); check(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory); file(staging(text("stagingId"))); check(target.createNewFile()); return null }
             "append" -> {
                 val target = file(staging(text("stagingId"))); check(target.isFile)

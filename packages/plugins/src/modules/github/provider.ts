@@ -27,7 +27,7 @@ export function githubProviderDefinition(
     title: 'GitHub',
     appTypes: ['product', 'enterprise', 'personal'],
     clientTypes: ['public', 'confidential'],
-    authMethods: ['device-code', 'oauth-pkce', 'secret-input'],
+    authMethods: ['oauth-pkce', 'device-code'],
     redirectPolicy: 'manual',
     transport: createPublicHttpsTransport(options),
     scopes: {
@@ -86,8 +86,6 @@ export function githubProviderDefinition(
         const now = Date.now();
         const expiresAt = now + Number(expiresIn) * 1000;
         const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
-        const expiresDate = new Date(expiresAt);
-        const refreshExpiresDate = new Date(refreshExpiresAt);
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
@@ -111,7 +109,7 @@ export function githubProviderDefinition(
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: expiresDate.toISOString()
+          expiresAt: new Date(expiresAt).toISOString()
         };
       },
       async accountInfo(fetch) {
@@ -173,7 +171,9 @@ export function createGithubProviderPlugin(
       ctx.connections.register(adapter);
       // 新模型清单面：provider 声明 + 过渡桥连接器。
       ctx.connections.provider(githubProviderDefinition(options));
-      ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'github' }));
+      ctx.connections.connector(
+        adaptLegacyConnector(adapter, { provider: 'github', sessionAccounts: !!options.oauth })
+      );
       // Managed authorization stays on the adapter that checks the installation
       // on each repository request, including legacy agent operation bindings.
       if (!repositoryOAuthMode('github', options.oauth))

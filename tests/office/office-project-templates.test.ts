@@ -5,16 +5,11 @@ import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService, builtinTemplateManifest } from '@keeco/office';
 import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { memoryOfficeTemplateCatalog } from '../../packages/plugins/src/modules/office/template-catalog.js';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const asset = (name: string) =>
-  readFileSync(
-    new URL(
-      `../../packages/plugins/src/modules/office/kernel/templates/${name}.docx`,
-      import.meta.url
-    )
-  );
+  readFileSync(new URL(`../../packages/office-kernel/templates/${name}.docx`, import.meta.url));
 const xml = (bytes: Uint8Array, name: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(name));
 
@@ -171,12 +166,8 @@ it.each([
       blockId: string;
       editable?: boolean;
     }[];
-    // Forms carry tables; minutes carry numbered paragraphs. Every field stays editable.
     const editable = blocks.filter((block) => block.editable);
-    expect(editable.length).toBeGreaterThan(10);
-    const cells = editable.filter((block) => block.type === 'cell').length;
-    if (name === 'project-minutes') expect(cells).toBe(0);
-    else expect(cells).toBeGreaterThan(10);
+    expect(editable.filter((block) => block.type === 'cell').length).toBeGreaterThan(10);
     const changed = engine.apply(resolved.bytes, [
       { type: 'setTextBody', blockId: editable.at(-1)!.blockId, text: '待负责人复核' }
     ]);

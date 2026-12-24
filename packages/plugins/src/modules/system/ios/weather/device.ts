@@ -1,4 +1,4 @@
-import { type DevicePlugin, confirmed, bounded } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, confirmed, bounded } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'weather.read': {

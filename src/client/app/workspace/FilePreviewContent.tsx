@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { ContentState } from '@keeco/components/basic/ContentState';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { FileAccessFailure } from '@keeco/shared/domain/fileAccess';
-import { OfficePreviewSurface } from '@keeco/plugins/documents/client/OfficePreview';
-import { OfficeReadOnlyPreview } from '@keeco/plugins/documents/client/OfficeReadOnlyPreview';
+import { fileEditorFor } from '../plugins/filePreviews';
 import {
   readAgentAttachmentBlob,
   readCatalogAttachmentBlob
@@ -11,18 +12,20 @@ import {
   filePreviewKind
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import type { FileEntry } from './FileEntries';
+import { LocalTextPreview } from './LocalTextPreview';
 
 export function filePreviewPresentation(entry: FileEntry) {
   const kind = filePreviewKind(entry.name, entry.mediaType);
   // A directory snippet is not a document session. Mutable documents always
   // open through their owner/editor, including Markdown with a preview field.
   const inlineSource = false;
+  const editor = fileEditorFor(entry, kind);
   return {
     kind,
     inlineSource,
-    office:
-      entry.kind === 'document' ||
-      (!entry.localFile && ['word', 'sheet', 'slides', 'html', 'pdf'].includes(kind))
+    editor: Boolean(editor),
+    opensDocument: editor?.opensDocument === true,
+    editorView: editor?.View
   };
 }
 
@@ -36,6 +39,7 @@ export function useFilePreviewRead(
       entry.kind,
       entry.id,
       entry.version,
+      entry.localDigest,
       entry.updatedAt,
       entry.name,
       entry.mediaType,
@@ -88,7 +92,7 @@ export function FilePreviewContent({
   registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
   actionsContainer?: HTMLElement | null;
 }) {
-  const { inlineSource, office } = filePreviewPresentation(entry);
+  const { inlineSource, editorView: Editor, kind } = filePreviewPresentation(entry);
   const { id, localFile } = entry;
   const loadBlob = useCallback(
     (signal: AbortSignal) =>
@@ -101,28 +105,37 @@ export function FilePreviewContent({
             : readAgentAttachmentBlob(id, signal, 100 * 1024 * 1024),
     [id, localFile, entry.mediaType, entry.preview, inlineSource, readBlob]
   );
-  if (office && !readBlob && purpose === 'input') {
+  if (
+    entry.kind === 'attachment' &&
+    localFile &&
+    !readBlob &&
+    purpose === 'file' &&
+    ['text', 'markdown', 'html', 'table'].includes(kind)
+  )
     return (
-      <OfficeReadOnlyPreview
-        documentId={entry.kind === 'document' ? entry.id : undefined}
-        attachmentId={entry.kind === 'attachment' ? entry.id : undefined}
-        name={entry.name}
-        onLoadFailure={onFailure}
+      <LocalTextPreview
+        entry={entry}
+        registerCloseGuard={registerCloseGuard}
+        actionsContainer={actionsContainer}
+        onRead={onRead}
+        onFailure={onFailure}
       />
     );
-  }
-  return office && !readBlob ? (
-    <OfficePreviewSurface
-      documentId={entry.kind === 'document' ? entry.id : undefined}
-      attachmentId={entry.kind === 'attachment' ? entry.id : undefined}
-      name={entry.name}
-      onClose={onClose}
-      agentEditing={false}
-      registerCloseGuard={registerCloseGuard}
-      actionsContainer={actionsContainer}
-      onLoadFailure={onFailure}
-      docked
-    />
+  return Editor && !readBlob ? (
+    <Suspense
+      fallback={
+        <ContentState layout="fill" loadingSize={40} busy title={interfaceCopy('正在读取文件…')} />
+      }
+    >
+      <Editor
+        entry={entry}
+        purpose={purpose}
+        onClose={onClose}
+        registerCloseGuard={registerCloseGuard}
+        actionsContainer={actionsContainer}
+        onFailure={onFailure}
+      />
+    </Suspense>
   ) : (
     <FileVisualPreview
       sourceKey={`${entry.kind}:${entry.id}:${entry.version ?? entry.updatedAt ?? ''}`}

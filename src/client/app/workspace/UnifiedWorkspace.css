@@ -491,6 +491,7 @@
   --keeco-sidebar-section-color: var(--sess-muted);
   --keeco-sidebar-accent: var(--sess-accent);
   --keeco-sidebar-entry-indent: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  --sess-card-bg: var(--sess-subtle);
   --sess-tree-axis: 18px;
   --sess-heading-min: calc(var(--keeco-touch-target) + var(--keeco-space-1));
   padding: var(--keeco-space-4) var(--keeco-space-3) 0;
@@ -504,15 +505,23 @@
     min-height: 42px;
     margin: 0;
   }
-  .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
-    min-height: 28px;
-  }
   .sess-history-scroll {
     margin-inline: calc(-1 * var(--keeco-space-3));
     padding: 0 var(--keeco-space-3) var(--keeco-space-4);
   }
   .sess-project-nav {
     padding: 0;
+  }
+}
+.mobile-home-list .session-directory,
+.workspace-mobile-sidebar .sess-history-scroll {
+  .sess-project-tree-item,
+  .sess-history-list:not(:empty) {
+    padding: 5px;
+    border: 1px solid var(--sess-card-border);
+    border-radius: var(--keeco-radius-lg);
+    background: var(--sess-card-bg);
+    box-shadow: var(--keeco-shadow-session);
   }
 }
 .unified-workspace > .sess-history-column,
@@ -544,14 +553,6 @@
     gap: 0;
     opacity: 1;
     pointer-events: auto;
-  }
-  .sess-project-tree-item,
-  .sess-history-list:not(:empty) {
-    padding: 5px;
-    border: 1px solid var(--sess-card-border);
-    border-radius: var(--keeco-radius-lg);
-    background: var(--sess-card-bg);
-    box-shadow: var(--keeco-shadow-session);
   }
   .sess-project-tree-item + .sess-project-tree-item {
     margin-block-start: var(--keeco-space-2);

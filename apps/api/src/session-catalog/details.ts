@@ -1,6 +1,6 @@
 import type { AppStoreItem, AppStoreVersion, SessionCatalogDetail } from '@keeco/contracts';
 import { NATIVE_NODE_KINDS, SCHEMA_TYPES } from '@keeco/contracts/graph-definition';
-import type { AgentSpec, WorkflowSpec } from '@keeco/plugins/agents';
+import type { AgentSpec, WorkflowSpec } from '@keeco/agent-platform';
 
 export function labels(values: readonly string[], limit = 32) {
   const result = new Set<string>();

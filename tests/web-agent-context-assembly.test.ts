@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { configSchema, type AppConfig } from '@keeco/config';
 import type { createPool } from '@keeco/storage';
-import { assembleAgentContextPlane } from '../apps/api/src/composition/web/agent-context-assembly.js';
+import contexts from '@keeco/plugins/composition/bindings/memory.context';
+import {
+  assembleAgentContextPlane,
+  memoryContextProvider
+} from '../apps/api/src/composition/web/agent-context-assembly.js';
 import type { ContentServicesAssembly } from '../apps/api/src/composition/web/content-services-assembly.js';
 import type { PlatformRuntime } from '../apps/api/src/runtime.js';
 
@@ -109,6 +113,28 @@ function harness(overrides: { pool: Pool | null; memoryMounted?: boolean }) {
 }
 
 describe('assembleAgentContextPlane', () => {
+  it('keeps the history guard and other contributors when a context provider is withdrawn', async () => {
+    const { pool } = fakePool();
+    const h = harness({ pool });
+    const providers = contexts.splice(0);
+    try {
+      expect(providers).toHaveLength(1);
+      expect(() => memoryContextProvider([...providers, ...providers])).toThrow(
+        'duplicate_memory_context_provider'
+      );
+      expect((await h.assemble()).memoryFiber).toBeNull();
+      expect(h.mountCalls()).toBe(0);
+      expect(h.contributors).toHaveLength(5);
+      expect(h.guards).toHaveLength(1);
+      expect(h.entries.map((entry) => entry.name ?? entry.kind)).toEqual([
+        'keeco-platform-identity',
+        'references'
+      ]);
+    } finally {
+      contexts.push(...providers);
+    }
+  });
+
   it('mounts nothing without a database', async () => {
     const h = harness({ pool: null });
     const assembly = await h.assemble();

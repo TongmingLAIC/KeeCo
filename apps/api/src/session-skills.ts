@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
-import { readingPositionOf, contentVisible, type SessionStore } from '@keeco/plugins/sessions';
+import type { SkillsAdmin, SkillsHost } from '@keeco/skills';
+import { readingPositionOf, contentVisible, type SessionStore } from '@keeco/session';
 
 /** Skill upgrade proposals stay reviewable; only an explicit human decision publishes. */
 export function registerSessionSkillRoutes(
@@ -74,7 +74,7 @@ export function registerSessionSkillRoutes(
 }
 
 function publicUpgrade(
-  upgrade: Awaited<ReturnType<import('@keeco/plugins/skills').AkoService['getUpgrade']>>
+  upgrade: Awaited<ReturnType<import('@keeco/skills').AkoService['getUpgrade']>>
 ) {
   const { id, sessionId, reportId, candidateId, baseRevisionId, status, revisionId, createdAt } =
     upgrade;

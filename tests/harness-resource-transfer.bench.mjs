@@ -3,7 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runEfficiency } from '../scripts/acceptance/harness-efficiency-runner.mjs';
-import { modelId, reply, usageAt } from './fixtures/harness-efficiency-fixture.mjs';
+import {
+  modelId,
+  reply,
+  resourceSearches,
+  roundResults,
+  toolRound,
+  usageAt
+} from './fixtures/harness-efficiency-fixture.mjs';
 
 // The synthetic client keeps the same requests on both hosts. Only visible schemas
 // determine whether it must load an operation before calling it.
@@ -70,10 +77,20 @@ const details = [
   tool
 ]);
 const scenarios = reads ? details : paired;
-const requestDigest = createHash('sha256').update(JSON.stringify(scenarios)).digest('hex');
+const requestDigest = createHash('sha256')
+  .update(
+    JSON.stringify(
+      scenarios.map(([id, prompt, query, ...rest]) => [
+        id,
+        prompt,
+        query && resourceSearches(query),
+        ...rest
+      ])
+    )
+  )
+  .digest('hex');
 const runs = new Map();
 const wire = (name) => name.replaceAll('.', '_');
-const parse = (content) => JSON.parse(content.split('Receipt callId:')[0]);
 
 async function prepareReads(api) {
   if (installed) {
@@ -163,38 +180,22 @@ const upstream = {
     if (!state) {
       const row = scenarios.find(([, prompt]) => JSON.stringify(body.messages).includes(prompt));
       assert(row);
-      state = { row, initial: available, calls: [], results: [] };
+      state = { row, initial: available, calls: [], results: [], step: 0 };
       runs.set(identity.runId, state);
     }
     const [id, , query, operation, ...inputs] = state.row;
-    const n = state.calls.length + 1;
-    const send = (name, args) => {
-      assert(available.has(wire(name)), 'Missing definition: ' + name);
-      state.calls.push(name);
-      const tool = {
-        ...(body.stream ? { index: 0 } : {}),
-        id: 'step_' + n,
-        type: 'function',
-        function: { name: wire(name), arguments: JSON.stringify(args) }
-      };
-      return reply(
-        body.stream,
-        n,
-        { role: 'assistant', content: '', tool_calls: [tool] },
-        usageAt(n, false)
-      );
-    };
-    if (n === 1 && query) return send('catalog.search', query);
+    const n = ++state.step;
+    const send = (name, args) => toolRound(body, n, state.calls, [[name, args]]);
+    if (n === 1 && query) return toolRound(body, n, state.calls, resourceSearches(query));
     if (n > 1 && id !== 'scope') {
-      const previous = body.messages.findLast((m) => m.role === 'tool');
-      assert.equal(previous.tool_call_id, 'step_' + (n - 1));
-      const result = parse(previous.content);
+      const pages = roundResults(body, state.calls);
       if (n === 2) {
-        state.search = result;
+        state.pages = pages;
+        state.search = { items: pages.flatMap((page) => page.items) };
         state.added = available.difference(state.initial).size;
         if (operation && !available.has(wire(operation)))
           return send('tools.load', { names: [operation] });
-      } else if (state.calls.at(-1) !== 'tools.load') state.results.push(result);
+      } else if (state.calls.at(-1).name !== 'tools.load') state.results.push(...pages);
     }
     if (operation) {
       if (reads && !state.results.length) {
@@ -224,14 +225,10 @@ async function run() {
       const state = runs.get(turns[0].runId);
       const [, , query, operation] = state.row;
       assert.equal(turns[0].status, 'succeeded');
-      assert.deepEqual(
-        tools.map((tool) => tool.name),
-        state.calls
-      );
-      assert.equal(
-        providerCalls.filter((call) => call.purpose === 'model').length,
-        tools.length + 1
-      );
+      assert.equal(tools.length, state.calls.length);
+      for (const { id, name } of state.calls)
+        assert.equal(tools.find((tool) => tool.callId === 'tool:' + id)?.name, name);
+      assert.equal(providerCalls.filter((call) => call.purpose === 'model').length, state.step);
       const final = turns[0].final.trim();
       if (id === 'scope') {
         assert.equal(tools[0].dispatched, false);
@@ -240,14 +237,14 @@ async function run() {
       } else {
         assert(tools.every((tool) => tool.ok && tool.dispatched && tool.sideEffect === 'none'));
         if (query) {
-          assert.deepEqual(state.search.unavailableSources, []);
-          assert(isDeepStrictEqual(tools[0].catalogItems, state.search.items));
+          for (const [i, page] of state.pages.entries()) {
+            const tool = tools.find((row) => row.callId === 'tool:' + state.calls[i].id);
+            assert.equal(tool.searchRound, 1);
+            assert.deepEqual(page.unavailableSources, []);
+            assert(isDeepStrictEqual(tool.catalogItems, page.items));
+            assert(page.items.every((item) => item.kind === (query.kind ?? query.kinds[i])));
+          }
           const items = state.search.items;
-          assert(
-            items.every((item) =>
-              query.kind ? item.kind === query.kind : query.kinds.includes(item.kind)
-            )
-          );
           if (id === 'ambiguous')
             assert(items.filter((item) => item.status === 'ready').length > 1);
           if (id === 'inventory')

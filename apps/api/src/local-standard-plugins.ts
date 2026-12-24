@@ -10,6 +10,7 @@ import { createPluginTarget } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
 import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
+import { mcpToolPrefixes } from '@keeco/plugins/composition/mcp-registry';
 import {
   openSqliteStandardPluginStore,
   type StandardActor,
@@ -32,10 +33,11 @@ import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry } from './mcp-admin.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
-import { libraryAccess } from './memory-library-content.js';
+import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
+
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { customMcpSupply } from './custom-mcp-connector.js';
-import { MemoryStartError, hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
+import { MemoryStartError } from '@keeco/plugins/composition/libraries/memory-status';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 import type { ProductDomains } from './shared-domains.js';
@@ -66,13 +68,14 @@ export async function openLocalStandardPlugins(options: {
   const { app, database, config } = options;
   if (!config.personal) throw new Error('Personal plugin data root required');
   const store = await openSqliteInstalledMcpStore(database);
-  const memoryConsole = options.credentials
-    ? new MemoryConsoleStore(
-        options.credentials,
-        options.secrets,
-        await openSqliteAuthorizationAuditStore(database)
-      )
-    : undefined;
+  const memoryConsole =
+    memoryHost && options.credentials
+      ? new MemoryConsoleStore(
+          options.credentials,
+          options.secrets,
+          await openSqliteAuthorizationAuditStore(database)
+        )
+      : undefined;
   const intents = await openSqliteMcpIntentStore(database);
   const decisions = new McpInputDecisionRegistry(
     64,
@@ -162,12 +165,16 @@ export async function openLocalStandardPlugins(options: {
     }
   });
   let session: StandardMcpSession | undefined;
+  const memoryServices = () => {
+    if (!memoryHost) throw new MemoryStartError('host_unavailable', 'environment');
+    return memoryHost;
+  };
   const memoryApproval = (actor: StandardActor, id: string, digest: string) =>
     store.transact(actor.tenantId, (state) => {
       const grant = state.approvals.find(
         (row) =>
           row.installationId === id &&
-          row.componentId === 'mcp:linkeemem' &&
+          row.componentId === memoryServices().managedMemory.componentId &&
           row.principal.subjectId === actor.subjectId &&
           row.principal.subjectKind === actor.subjectKind &&
           row.principal.workspaceId === config.runtime.workspaceId &&
@@ -182,13 +189,17 @@ export async function openLocalStandardPlugins(options: {
   });
   async function hostedMemoryReady(actor: StandardActor, id: string) {
     const live = (await owner.availableComponents(principalOf(actor), id)).find(
-      (row) => row.installationId === id && row.componentId === 'mcp:linkeemem'
+      (row) =>
+        row.installationId === id && row.componentId === memoryServices().managedMemory.componentId
     );
     return (
-      !!live && libraryAccess(new Set(live.tools.map((tool) => tool.name))).sections.length === 5
+      !!live &&
+      memoryServices().libraryAccess(new Set(live.tools.map((tool) => tool.name))).sections
+        .length === 5
     );
   }
   async function disableHostedMemory(actor: StandardActor, id: string) {
+    memoryServices();
     const standard = requireService();
     let { installation } = await standard.inspect(actor, id);
     if (installation.observedState === 'failed')
@@ -202,11 +213,10 @@ export async function openLocalStandardPlugins(options: {
     disableHostedMemory,
     async installHostedMemory(actor: StandardActor) {
       const standard = requireService();
-      const { supply, packageKey } = customMcpSupply(actor, {
-        mcpServers: { LinkeeMem: { type: 'streamable-http', url: hostedMemoryDeclaration } },
-        integration: 'linkeemem',
-        idempotencyKey: 'hosted-linkeemem-v1'
-      });
+      const { supply, packageKey } = customMcpSupply(
+        actor,
+        memoryServices().managedMemory.registration
+      );
       const revision = await standard.importPackage(
         actor,
         supply,
@@ -232,7 +242,7 @@ export async function openLocalStandardPlugins(options: {
       await owner.approve({
         principal: principalOf(actor),
         installationId: id,
-        componentId: 'mcp:linkeemem',
+        componentId: memoryServices().managedMemory.componentId,
         packageDigest: revision.digest,
         expectedRevision: grant?.revision ?? null,
         profile: 'auto',
@@ -267,7 +277,7 @@ export async function openLocalStandardPlugins(options: {
           state.approvals.some(
             (approval) =>
               approval.installationId === installation.id &&
-              approval.componentId === 'mcp:linkeemem' &&
+              approval.componentId === memoryServices().managedMemory.componentId &&
               approval.packageDigest === revision.digest &&
               approval.principal.subjectKind === actor.subjectKind &&
               approval.principal.subjectId === actor.subjectId &&
@@ -297,7 +307,7 @@ export async function openLocalStandardPlugins(options: {
       _protocolVersion?: string
     ) {
       const standard = requireService();
-      const componentId = 'mcp:linkeemem';
+      const componentId = memoryServices().managedMemory.componentId;
       const snapshot = await standard.inspect(actor, id);
       const principal = {
         ...actor,
@@ -370,7 +380,7 @@ export async function openLocalStandardPlugins(options: {
           return { ...actor, admin: false };
         }
       });
-      if (session)
+      if (memoryHost && session)
         options.product.memoryLibraryContent(
           session,
           async (request) => {
@@ -402,6 +412,7 @@ export async function openLocalStandardPlugins(options: {
         capabilities: mcpRuntimeCapabilityStatement
       });
       sync = startMcpDshToolSync({
+        toolPrefixes: mcpToolPrefixes,
         ...(options.writeMedia ? { writeMedia: options.writeMedia } : {}),
         owner,
         runFor: options.runFor,

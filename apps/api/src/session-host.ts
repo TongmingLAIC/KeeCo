@@ -3,7 +3,7 @@ import {
   SessionService,
   type SessionExecutionPort,
   type SessionServiceOptions
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import type { FastifyInstance } from 'fastify';
 import type { Host } from './host.js';
 import type { SessionRouteOptions } from './sessions.js';

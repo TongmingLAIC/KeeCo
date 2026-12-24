@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { MatterListResponse } from '@keeco/shared/api';
 import MattersPage from './MattersPage';
-import MatterPage from '../../../../../../src/client/app/pages/MatterHistoryPage';
+import MatterPage from './MatterHistoryPage';
 
 const mocks = vi.hoisted(() => ({
   status: 'authenticated',
@@ -30,14 +30,10 @@ const mocks = vi.hoisted(() => ({
     sourceRef: string;
     recordedAt: string;
     occurredAt?: string;
+    recordedById?: string;
     validity: string;
     supersedes?: string;
   }>,
-  memory: { text: '保留的历史正文' } as {
-    text: string;
-    updatedAt?: string;
-    updatedBy?: string;
-  },
   events: [] as Array<{
     eventId: string;
     type: string;

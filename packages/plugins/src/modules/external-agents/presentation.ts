@@ -1,6 +1,6 @@
 import type { RunRecord } from '@keeco/agent-runtime';
 import { externalAgentNames, externalSessionActivityAction } from '@keeco/contracts';
-import type { SessionStore } from '../sessions/index.js';
+import type { SessionStore } from '@keeco/session';
 import type { StoredExternalActivity } from './store.js';
 
 /** Projects persisted peer facts into the existing shared Session vocabulary. */

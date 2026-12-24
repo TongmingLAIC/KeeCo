@@ -7,10 +7,10 @@ import { App, ContentState } from '@keeco/components/basic';
 import { Button, IconButton } from '@keeco/components/basic/Controls';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { Save, Undo2, Redo2, RefreshCw, Eye, Code } from 'lucide-react';
-import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import { ApiError } from '@keeco/shared/api/errors';
-import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
-import { useFileEditingState } from '@keeco/plugins/documents/client/FileEditingState';
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
+import { useFileEditingState } from '@keeco/components/advanced/FileEditingState';
 import { writeProjectFile, readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectFileContent } from './projectFileContent';
 import {
@@ -21,26 +21,35 @@ import {
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
-import '@keeco/plugins/documents/client/OfficeSourceEditor.css';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import './WorkspaceFiles.css';
 
-export type RegisterFileGuard = (
-  key: string,
-  guard?: () => boolean | Promise<boolean>,
-  canReplacePreview?: () => boolean
-) => void;
+import type { RegisterFileGuard } from '@keeco/shared/pluginUI/sessionWorkspace';
+export type { RegisterFileGuard } from '@keeco/shared/pluginUI/sessionWorkspace';
 const FileContentDiff = lazy(
   () => import('@keeco/components/advanced/fileExplorer/FileContentDiff')
 );
-const OfficeCodeEditor = lazy(() =>
-  import('@keeco/plugins/documents/client/OfficeCodeEditor').then((module) => ({
-    default: module.OfficeCodeEditor
-  }))
-);
+const loadSourceEditor = optionalWorkspaceService<
+  () => Promise<{
+    default: import('react').ComponentType<{
+      modelKey: string;
+      version: number;
+      windowStart: number;
+      name: string;
+      value: string;
+      readOnly: boolean;
+      onChange(value: string): void;
+      onSelection(start: number, end: number): void;
+      onMount: OnMount;
+      onDispose(): void;
+    }>;
+  }>
+>('source.editor');
+const SourceEditor = loadSourceEditor && lazy(loadSourceEditor);
 
 export function ProjectFileEditor(props: ProjectFileEditorProps) {
   const readOnly = useFileReadOnlyPresentation();
-  return readOnly ? (
+  return readOnly || !SourceEditor ? (
     <ProjectFileReader key={`${props.projectId}:${props.path}`} {...props} />
   ) : (
     <EditableProjectFile {...props} />
@@ -346,18 +355,28 @@ function EditableProjectFile({
     const { signal } = controller;
     let checking = false;
     const check = async () => {
-      const baseline = current.current.file;
+      const baseline = current.current.file ?? current.current.binary;
       if (signal.aborted || checking || !baseline || current.current.busy) return;
       checking = true;
       setSyncing(true);
       try {
         const latest = await readProjectFileContent(projectId, path, baseline, { signal });
-        if (signal.aborted || current.current.busy || current.current.file !== baseline) return;
+        if (
+          signal.aborted ||
+          current.current.busy ||
+          (current.current.file ?? current.current.binary) !== baseline
+        )
+          return;
         setSyncError('');
         if (!latest) return;
         if (latest.file.version === baseline.version && latest.file.digest === baseline.digest)
           return;
         if (latest.file.version < baseline.version) return;
+        if (current.current.binary) {
+          if (latest.formatClass === 'binary') setBinary(latest.file);
+          else setAttempt((value) => value + 1);
+          return;
+        }
         if (latest.formatClass === 'binary') {
           setConflict(true);
           setUpdateNotice(interfaceCopy('文件已变为二进制，当前内容仍保留，请重新打开文件。'));
@@ -400,13 +419,19 @@ function EditableProjectFile({
     };
     const folderChanged = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== projectId) return;
+      if (current.current.binary) {
+        setAttempt((value) => value + 1);
+        return;
+      }
       setConflict(true);
       setUpdateNotice(
         interfaceCopy('项目关联文件夹已变化，当前草稿已保留。请重新读取文件后再保存。')
       );
       void check();
     };
-    const timer = window.setInterval(visibleCheck, 10000);
+    const timer = window.setInterval(() => {
+      if (current.current.file) visibleCheck();
+    }, 10000);
     window.addEventListener('focus', visibleCheck);
     document.addEventListener('visibilitychange', visibleCheck);
     window.addEventListener('keeco-project-files-changed', changed);
@@ -576,7 +601,6 @@ function EditableProjectFile({
             </Button>
             <Button
               htmlType="button"
-              className="office-source-save"
               color="primary"
               aria-label={interfaceCopy('保存')}
               title={interfaceCopy('保存 ⌘/Ctrl+S')}
@@ -684,7 +708,7 @@ function EditableProjectFile({
         />
       ) : note ? (
         <p className="workspace-file-notice">{note}</p>
-      ) : file ? (
+      ) : file && SourceEditor ? (
         <>
           <div className="workspace-file-editor-body" hidden={preview}>
             <Suspense
@@ -692,7 +716,7 @@ function EditableProjectFile({
                 <ContentState layout="fill" busy title={interfaceCopy('正在载入编辑器…')} />
               }
             >
-              <OfficeCodeEditor
+              <SourceEditor
                 key={reload}
                 modelKey={tabKey}
                 version={file.version}
@@ -737,7 +761,7 @@ function EditableProjectFile({
       <StatusNotice
         as="span"
         tone={busy ? 'loading' : syncing ? 'loading' : dirty ? 'info' : file ? 'success' : 'info'}
-        className="office-source-save-status"
+        className="workspace-file-save-status"
         role="status"
       >
         {busy

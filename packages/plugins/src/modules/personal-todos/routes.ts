@@ -4,52 +4,19 @@ import {
   personalTodoCreateSchema,
   personalTodoRemoveSchema,
   personalTodoUpdateSchema,
-  todoTimeZoneSchema,
-  type MeetingActionPosition,
-  type MeetingActionSelection,
-  type MeetingDigest,
-  type TodoMeetingAction,
-  type internalTodoCreateSchema
+  todoTimeZoneSchema
 } from '@keeco/contracts';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import { isEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import { TodoError } from './repository.js';
 
-export type PersonalTodoRouteCommand = 'list' | 'get' | 'create' | 'update' | 'delete';
-
-/** The caller's todos, already bound to the caller. */
-export interface PersonalTodoRoutePort {
-  list(cursor?: string): Promise<unknown>;
-  linked(kind: string, target: string): Promise<unknown>;
-  get(id: string): Promise<unknown>;
-  create(
-    input: z.infer<typeof internalTodoCreateSchema>,
-    source?: TodoMeetingAction
-  ): Promise<unknown>;
-  update(id: string, input: z.infer<typeof personalTodoUpdateSchema>): Promise<unknown>;
-  remove(id: string, expectedRevision: number): Promise<unknown>;
-}
-
-export interface PersonalTodoRouteContext {
-  /** The create body this host accepts. */
-  readonly createInput: typeof personalTodoCreateSchema | typeof internalTodoCreateSchema;
-  /**
-   * Runs the action under the host's policy for the command. Input is parsed
-   * inside the action, so a refused caller never learns whether it was valid.
-   */
-  admitted<T>(
-    command: PersonalTodoRouteCommand,
-    body: unknown,
-    action: (todos: PersonalTodoRoutePort) => Promise<T>
-  ): Promise<T>;
-  /** Resolves the selected meeting action point the caller may read. */
-  fromMeeting?<T>(
-    selection: MeetingActionSelection,
-    consume: (point: MeetingDigest['actions'][number], origin: MeetingActionPosition) => Promise<T>
-  ): Promise<T>;
-}
-
+import type { PersonalTodoRouteContext } from '../../libraries/tasks.js';
+export type {
+  PersonalTodoRouteCommand,
+  PersonalTodoRoutePort,
+  PersonalTodoRouteContext
+} from '../../libraries/tasks.js';
 const listQuery = z.strictObject({ cursor: z.string().refine(isEntityId).optional() });
 const todoParams = z.object({ id: z.string().refine(isEntityId) });
 const linkParams = z.object({

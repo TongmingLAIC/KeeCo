@@ -1,3 +1,6 @@
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { agentGrants } from '@keeco/shared/pluginUI/agentGrants';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { GitImportOverlay, SourceImportOptions } from './agents/AgentImportStudioPage';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
@@ -39,31 +42,14 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AvailableAgentGrant } from '@keeco/shared/api';
 import type { Agent, AgentDeletionCounts } from '@keeco/shared/api/types/agentLifecycle';
-import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
-import { useAgents } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
-import { useResolvedAvatarUrl } from '@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl';
-import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
+
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { AgentGrantDrawer } from './agents/components/AgentGrantDrawer';
 import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { AgentGrantCreatePanel } from './agents/components/AgentGrantCreatePanel';
-import {
-  agentMatchesCatalog,
-  findAgentGrant,
-  presentAgentAuthorization,
-  presentAgentEnvironmentStatus,
-  presentAgentInspectionStatus,
-  presentAgentReleaseStatus,
-  presentCatalogRelease,
-  presentCatalogSourceLine
-} from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
 import { formatActivityDateTime } from '@keeco/shared/format';
-import {
-  importStudioForAgent,
-  isPlatformNativeAgent
-} from '@keeco/plugins/authoring/client/agentWorkflow/model/agentStudioAccess';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 import { TenantListToolbar } from './TenantListToolbar';
@@ -115,7 +101,11 @@ export function SemanticTag({ label, color }: { label: string; color?: string })
 }
 
 export function canEditAgentFromLibrary(agent: Agent) {
-  return isPlatformNativeAgent(agent.sourceKind) || Boolean(importStudioForAgent(agent.sourceKind));
+  return (
+    !!agentAuthoring &&
+    (agentAuthoring.isPlatformNativeAgent(agent.sourceKind) ||
+      Boolean(agentAuthoring.importStudioForAgent(agent.sourceKind)))
+  );
 }
 
 type AgentAccessKind = 'native' | 'git' | 'source';
@@ -149,7 +139,7 @@ const AGENT_ACCESS_METHODS = [
 ] as const;
 
 export function agentEditPath(tenantId: string, agentId: string, sourceKind: Agent['sourceKind']) {
-  const importStudio = importStudioForAgent(sourceKind);
+  const importStudio = agentAuthoring?.importStudioForAgent(sourceKind);
   if (importStudio) {
     return agentImportStudioPath(tenantId, importStudio, { agentId });
   }
@@ -157,6 +147,9 @@ export function agentEditPath(tenantId: string, agentId: string, sourceKind: Age
 }
 
 export function AgentIdentityCell({ agent, href }: { agent: Agent; href?: string }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { presentCatalogSourceLine, useResolvedAvatarUrl } = agentAuthoring;
+
   const view = assetDisplayView(agent);
   const name = view.name.trim() || agent.id;
   const source = presentCatalogSourceLine(agent);
@@ -201,6 +194,9 @@ export function AgentDeleteDialog({
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { agentLifecycleApi } = agentAuthoring;
+
   const agentName = assetDisplayView(agent).name.trim() || agent.id;
   const [preview, setPreview] = useState<AgentDeletionCounts>();
   const [previewError, setPreviewError] = useState('');
@@ -304,6 +300,9 @@ export function AgentDeleteDialog({
 }
 
 function AgentReadiness({ agent }: { agent: Agent }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { presentAgentInspectionStatus, presentAgentEnvironmentStatus } = agentAuthoring;
+
   const inspection = presentAgentInspectionStatus(agent.inspectionStatus);
   const environment = presentAgentEnvironmentStatus(agent.environmentStatus);
   return (
@@ -323,6 +322,9 @@ function AgentReadiness({ agent }: { agent: Agent }) {
 }
 
 function AgentRelease({ agent }: { agent: Agent }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { presentAgentReleaseStatus, presentCatalogRelease } = agentAuthoring;
+
   const tone =
     agent.releaseStatus === 'beta'
       ? 'success'
@@ -352,6 +354,14 @@ function AgentGrantSummary({
   editHref?: string;
   requestsHref: string;
 }) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const {
+    presentCatalogRelease,
+    presentAgentReleaseStatus,
+    presentAgentAuthorization,
+    presentCatalogSourceLine
+  } = agentAuthoring;
+
   const view = assetDisplayView(agent);
   const release =
     !agent.releaseStatus || agent.releaseStatus === 'not_released'
@@ -392,6 +402,16 @@ function AgentGrantSummary({
 }
 
 export default function AgentCenterPage() {
+  if (!agentAuthoring || !agentGrants) return <UnavailableSurface />;
+  const {
+    useAgents,
+    agentMatchesCatalog,
+    findAgentGrant,
+    presentAgentAuthorization,
+    isPlatformNativeAgent
+  } = agentAuthoring;
+  const { useTenantAgentGrants } = agentGrants;
+
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();

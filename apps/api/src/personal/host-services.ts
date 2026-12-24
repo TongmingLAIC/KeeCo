@@ -1,29 +1,24 @@
-import { createAppWeavePlugin } from '@keeco/plugins/appweave';
-import { currentHostPlatform } from '@keeco/connections';
-import { AppWeaveHost } from '@keeco/plugins/appweave/host/generated-plugins';
-import { appweaveTools } from '@keeco/plugins/appweave/host/tools';
-import { codexSkillFramework } from '@keeco/plugins/external-agents';
-import { createKleinPlugin } from '@keeco/plugins/klein';
-import { kleinProjection } from '@keeco/plugins/klein/projection';
-import { KleinPluginHost } from '@keeco/plugins/klein/host/generated-plugins';
-import { kleinTools } from '@keeco/plugins/klein/host/tools';
-import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
-import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/knowledge-subscription';
-import { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
-import {
-  KnowledgeSubscriptionHost,
-  knowledgeTools
-} from '@keeco/plugins/knowledge-subscription/host/service';
-import { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
-import { createNotificationsPlugin } from '@keeco/plugins/notifications';
-import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
-import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
-import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
-import {
-  createPersonalTodosPlugin,
-  deliverTodoReminders,
-  startTodoReminderPump
-} from '@keeco/plugins/todos';
+import { collaborationBridge } from '../collaboration-bridge.js';
+import type { PersonalSharedServices } from '@keeco/plugins/composition/bindings/personal.shared';
+import type { PersonalApplicationService } from '@keeco/plugins/composition/bindings/personal.application';
+import { bundledSkillProvider } from '../skill-providers.js';
+import personalProducers, {
+  type PersonalProducer,
+  type PersonalProducerHost,
+  type ProducerEnvironment
+} from '@keeco/plugins/composition/bindings/personal.producer';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import { externalIntegration } from '@keeco/plugins/composition/libraries/external-integration';
+
+import workflowProviders, {
+  type BrowserWorkflow
+} from '@keeco/plugins/composition/bindings/browser.workflow';
+import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
+
+import resources, {
+  type PersonalResource
+} from '@keeco/plugins/composition/bindings/personal.resource';
+import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { openFrameworkMcpRegistry } from '../framework-mcp-registry.js';
 import { registerFrameworkSkillRoutes } from '../framework-skill-routes.js';
@@ -36,10 +31,7 @@ import {
   speechDiagnosticOf
 } from '../gateway-tts.js';
 import { pluginHostErrorCode, pluginHostErrorLogFields } from '../plugin-host-capabilities.js';
-import { registerKnowledgePlanRoutes } from '../knowledge-subscription-routes.js';
-import { registerKnowledgeTtsModelsRoute } from '../knowledge-subscription-routes.js';
 import { localMcpListenerScan } from '../local-mcp-discovery.js';
-import { localNotificationsAuthority } from '../local-notifications-authority.js';
 import { localTodosAuthority } from '../local-todos-authority.js';
 import { PluginBrowserHost } from '../plugin-browser-host.js';
 import type { PluginEngineCall } from '../plugin-engine-host.js';
@@ -47,7 +39,6 @@ import { PluginEngineHost } from '../plugin-engine-host.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { registerPluginMcpSharing } from '../plugin-mcp-sharing.js';
 import { producerToolContext } from '../producer-tools.js';
-import type { ProducerToolContext } from '@keeco/plugins/composition/producer-contracts';
 import { sharedMemoryMcp } from '../shared-memory-mcp.js';
 import { sharedPersonalPluginTools } from '../shared-personal-plugin-tools.js';
 import { AsrError } from '@keeco/asr';
@@ -56,23 +47,19 @@ import { SessionTitleGeneration, createPersonalLocalExecutionPump } from '@keeco
 import { openSqliteHighlights } from '@keeco/highlights';
 import { createLocalOwnerPrincipalPlugin } from '@keeco/identity';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
-import { PersonalContacts, createPersonalContactsPlugin } from '@keeco/plugins/directory';
-import {
-  DesktopExternalAgentDiscovery,
-  createNativeAgentCatalogPlugin,
-  projectExternalActivity
-} from '@keeco/plugins/external-agents';
-import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/local-schema';
-import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
-import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
-import { openSqliteProjects } from '@keeco/plugins/sessions';
+import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/composition/libraries/external-protocol';
+import { applyResidentAgentsSchema } from '@keeco/local-schema';
+import { workspaceProfile } from '../local-workspace-profile.js';
+import { openSqliteProjects } from '@keeco/session';
 import {
   nodeStatFs,
   resolveWorkspaceMinFreeBytes,
   selectWorkspaceRoot
 } from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { createSpeechPlugin } from '@keeco/plugins/speech';
+import transcriptionContributions, {
+  type PersonalTranscription
+} from '@keeco/plugins/composition/bindings/personal.transcription';
 import type { FastifyRequest } from 'fastify';
 import { homedir as terminalHomeDirectory, userInfo } from 'node:os';
 import { delimiter, join, resolve as resolvePath } from 'node:path';
@@ -91,13 +78,11 @@ import {
   MODEL_REALTIME_PATH,
   MODEL_REALTIME_PROTOCOL
 } from '../gateway-realtime.js';
-import { localDirectoryAuthority } from '../local-directory-authority.js';
 import { createLocalPluginEngines } from '../local-plugin-engines.js';
 import { createLocalPerformanceReader } from '../local-performance.js';
 import { registerLocalProductRoutes } from '../local-product-routes.js';
 import { CommunityModelHub } from '../community-model-hub.js';
-import { registerPersonalContactRoutes } from '../personal-contacts.js';
-import { PersonalTodos } from '../personal-todos.js';
+import { taskProvider } from '../personal-todos.js';
 import { type ProtocolAgentRegistry } from '../protocol-agent-registry.js';
 import { CatalogSpeechModels, listTtsSpeechModels } from '../speech-models.js';
 import type { IdentityScope } from './identity.js';
@@ -115,11 +100,11 @@ type Later = {
       ) => Promise<T>
     ): Promise<T>;
     notices(
-      actor: import('@keeco/plugins/meeting').MeetingActor,
+      actor: import('@keeco/plugins/composition/libraries/recordings').MeetingActor,
       sessionId: string
     ): Promise<readonly import('@keeco/contracts').MeetingContextNotice[]>;
     context(
-      actor: import('@keeco/plugins/meeting').MeetingActor,
+      actor: import('@keeco/plugins/composition/libraries/recordings').MeetingActor,
       sessionId: string
     ): Promise<readonly string[]>;
   };
@@ -169,7 +154,8 @@ type Later = {
     }>;
   };
   sessionTitleGeneration: SessionTitleGeneration | undefined;
-  externalStore: import('@keeco/plugins/external-agents').ExternalAgentStore | undefined;
+  externalStore:
+    import('@keeco/plugins/composition/libraries/external-protocol').ExternalAgentStore | undefined;
 };
 
 /** @internal */
@@ -187,13 +173,10 @@ export async function composeHostServices(d: IdentityScope) {
     delegationBilling,
     desktopAgents,
     deviceTrust,
-    directoryPlugin,
     feishuPlugin,
-    knowledgePlugin,
     layout,
     localExecutionPrincipal,
     moduleDir,
-    notificationPlugin,
     options,
     outboundSealer,
     ownerSettings,
@@ -256,7 +239,7 @@ export async function composeHostServices(d: IdentityScope) {
         : null;
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
     });
-    if (credentialStore) {
+    if (credentialStore && connectionCoreStore) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
@@ -264,7 +247,7 @@ export async function composeHostServices(d: IdentityScope) {
           ? {
               backgroundTodos: async () => {
                 const owner = await d.owners.current();
-                if (!owner || owner.ownerId !== todoOwner.ownerId) return null;
+                if (!owner || !todoService || owner.ownerId !== todoOwner.ownerId) return null;
                 const binding = await bundle.context({
                   tenantId: owner.tenantId,
                   subjectKind: 'user',
@@ -300,15 +283,16 @@ export async function composeHostServices(d: IdentityScope) {
         }
       });
     }
-    d.product.connections({
-      connections: d.runtime.context.connections,
-      principalOf: keecoPrincipalOf,
-      prepareConnection: (_, actor, provider) => d.prepareConnectionProvider(actor, provider),
-      legacyList: async (scope) => {
-        const rows = await connections.listServices(scope.tenantId, scope.userId);
-        return rows as unknown as Record<string, unknown>[];
-      }
-    });
+    if (connections)
+      d.product.connections({
+        connections: d.runtime.context.connections,
+        principalOf: keecoPrincipalOf,
+        prepareConnection: (_, actor, provider) => d.prepareConnectionProvider(actor, provider),
+        legacyList: async (scope) => {
+          const rows = await connections.listServices(scope.tenantId, scope.userId);
+          return rows as unknown as Record<string, unknown>[];
+        }
+      });
   }
   // 取代 /auth/local-default 的宿主边界事实（§6）：回环/受信通道内的
   // 前端引导时获取当前主体视图；未引导完成时如实 401。
@@ -334,17 +318,15 @@ export async function composeHostServices(d: IdentityScope) {
       : new FrameworkSkills(
           d.database,
           layout.root,
-          [
-            codexSkillFramework(
-              frameworkHome,
-              frameworkCodexProfile,
-              [
-                process.env.PATH ?? '',
-                join(frameworkHome, '.local', 'bin'),
-                join(frameworkHome, '.npm-global', 'bin')
-              ].join(delimiter)
-            )
-          ],
+          externalIntegration?.skillFrameworks(
+            frameworkHome,
+            frameworkCodexProfile,
+            [
+              process.env.PATH ?? '',
+              join(frameworkHome, '.local', 'bin'),
+              join(frameworkHome, '.npm-global', 'bin')
+            ].join(delimiter)
+          ) ?? [],
           () => {
             if (!d.pluginPlatform) throw new IntegrationFailure('插件服务暂不可用。', 503);
             return d.pluginPlatform.service;
@@ -354,27 +336,27 @@ export async function composeHostServices(d: IdentityScope) {
             ? () => options.hostKey!.chooseProjectDirectory!()
             : undefined,
           () => d.localSkills?.service,
-          async (bundle, actor, packageId) => {
-            const authority = bundle === 'documents' ? d.documentsPlugin : d.meetingPlugin;
+          async (packageKey, actor, packageId) => {
+            const provider = bundledSkillProvider(packageKey);
+            if (!provider) throw new IntegrationFailure('技能服务暂不可用。', 503);
+            const authority = d.localHostPlugin(packageKey);
             const binding = await authority.resolve(actor, undefined, 'installed');
             if (!binding || binding.packageId !== packageId)
               throw new IntegrationFailure('请先启用对应版本的插件。', 409);
-            const catalog = d.runtime.context.get(
-              bundle === 'documents' ? 'officeSkills' : 'meetingSkills'
-            );
-            if (!catalog) throw new IntegrationFailure('技能服务暂不可用。', 503);
-            await authority.withCommit(actor, binding, () => catalog.ensure(actor.tenantId));
+            await authority.withCommit(actor, binding, async () => {
+              const ready = provider.ensure?.(d.runtime.context, actor.tenantId);
+              if (!ready) throw new IntegrationFailure('技能服务暂不可用。', 503);
+              await ready;
+            });
           }
         );
   await frameworkSkills?.initialize();
   registerFrameworkSkillRoutes(app, frameworkSkills);
   d.product.pluginResources({
-    calendarSource: async (owner) =>
-      (
-        await d.runtime.context
-          .get('pluginResources')
-          ?.catalog.findSource(owner, 'keeco.native-descriptions', 'feishu', '')
-      )?.item.id,
+    calendarSource: async (owner) => {
+      const store = d.runtime.context.get('pluginResources');
+      return store ? collaborationBridge()?.calendar(store)?.source(owner) : undefined;
+    },
     external: () => d.runtime.context.get('pluginResources')?.externalPublication,
     service: () => d.runtime.context.pluginResources?.management,
     preparationTarget: async (owner, host) => {
@@ -392,19 +374,24 @@ export async function composeHostServices(d: IdentityScope) {
   });
   if (config.modelHub) d.product.communityModelHub(new CommunityModelHub(config.modelHub));
   d.product.telemetry({ monitor: d.runtime.monitor });
+  const transcriptionProviders: readonly PersonalTranscription[] = transcriptionContributions;
+  if (transcriptionProviders.length > 1) throw new Error('multiple_transcription_providers');
+  const provider = transcriptionProviders[0];
+  const transcription =
+    provider &&
+    secrets &&
+    (await d.runtime.composition.mountAll([provider.registration(secrets)])).size
+      ? provider
+      : undefined;
   registerLocalProductRoutes(app, {
     brandingAvailable: options.hostProfile !== 'mobile',
     cookieName: config.identity.cookieName,
-    asrAvailable: secrets !== null,
+    asrAvailable: !!transcription,
     creatorAvailable: secrets !== null && Boolean(d.runtime.context.personalLocalRuns),
     optimizationAvailable: secrets !== null && Boolean(d.runtime.context.personalLocalRuns),
     agentsAvailable: secrets !== null && Boolean(d.runtime.context.personalLocalRuns)
   });
   if (secrets) {
-    await d.runtime.composition.mount({
-      name: '@keeco/plugins/speech',
-      plugin: createSpeechPlugin({ secrets })
-    });
     const speechCatalog = d.runtime.context.personalLocalModelCatalog.catalog;
     const modelOptions = {
       ...(await localModelGovernance(d.database)),
@@ -412,10 +399,6 @@ export async function composeHostServices(d: IdentityScope) {
       policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
     };
-    const speechModels = new CatalogSpeechModels({
-      ...modelOptions,
-      ...(options.speechModelDial ? { dial: options.speechModelDial } : {})
-    });
     const ttsList = (actor: LocalActor) =>
       listTtsSpeechModels(
         {
@@ -427,36 +410,45 @@ export async function composeHostServices(d: IdentityScope) {
         { tenantId: actor.tenantId, userId: actor.userId }
       );
     d.ttsSpeechList = ttsList;
-    await mountLocalAsr(app, {
-      product: d.product,
-      validateLegacyStream: async (actor) => {
-        if (
-          (await speechCatalog.getSecurityPolicy((actor.modelPrincipal ?? actor).tenantId))
-            .dlpEnabled
-        )
-          throw new AsrError(
-            'asr_invalid',
-            '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
-          );
-      },
-      models: {
-        list: async (actor) => [
-          ...(await speechModels.list(actor)),
-          ...(await d.connectedModels.speechModels(actor))
-        ],
-        open: async (actor, modelId) =>
-          (
-            await d.runtime.context.speech.ownStream(async () => ({
-              client: await (modelId.startsWith('connected/')
-                ? d.connectedModels.openSpeech(actor, modelId)
-                : speechModels.open(actor, modelId))
-            }))
-          ).client
-      },
-      service: () => d.runtime.context.speech,
-      cookieName: config.identity.cookieName,
-      resolve: (token) => d.owners.resolve(token)
-    });
+    if (transcription) {
+      const speechModels = new CatalogSpeechModels({
+        ...modelOptions,
+        ...(options.speechModelDial ? { dial: options.speechModelDial } : {})
+      });
+      await mountLocalAsr(app, {
+        product: d.product,
+        validateLegacyStream: async (actor) => {
+          if (
+            (await speechCatalog.getSecurityPolicy((actor.modelPrincipal ?? actor).tenantId))
+              .dlpEnabled
+          )
+            throw new AsrError(
+              'asr_invalid',
+              '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
+            );
+        },
+        models: {
+          list: async (actor) => [
+            ...(await speechModels.list(actor)),
+            ...(await d.connectedModels.speechModels(actor))
+          ],
+          open: async (actor, modelId) => {
+            const service = transcription.service(d.runtime.context);
+            if (!service) throw new AsrError('asr_unavailable', '语音服务暂不可用。');
+            return (
+              await service.ownStream(async () => ({
+                client: await (modelId.startsWith('connected/')
+                  ? d.connectedModels.openSpeech(actor, modelId)
+                  : speechModels.open(actor, modelId))
+              }))
+            ).client;
+          }
+        },
+        service: () => transcription.service(d.runtime.context),
+        cookieName: config.identity.cookieName,
+        resolve: (token) => d.owners.resolve(token)
+      });
+    }
     registerLocalWebsocket(app, MODEL_REALTIME_PATH, MODEL_REALTIME_PROTOCOL);
     app.register(async (routes) => {
       registerRealtimeGateway(routes, MODEL_REALTIME_PATH, {
@@ -527,26 +519,11 @@ export async function composeHostServices(d: IdentityScope) {
     ? createResidentAgentStore(sqliteEngine(d.database))
     : null;
   const ownerItems = residentAgentStore ? await openLocalOwnerItems(d.database) : null;
-  await d.runtime.composition.mountAll([
-    {
-      name: '@keeco/plugins/projects',
-      plugin: createProjectsResourcePlugin({
-        service: projects,
-        probe: async () => {
-          await d.database.query('SELECT id FROM projects LIMIT 0');
-        }
-      })
-    },
-    {
-      name: '@keeco/plugins/sessions',
-      plugin: createSessionsResourcePlugin({
-        service: sessions,
-        probe: async () => {
-          await d.database.query('SELECT id FROM sessions LIMIT 0');
-        }
-      })
-    }
-  ]);
+  await d.runtime.composition.mountAll(
+    (resources as readonly PersonalResource[]).map((register) =>
+      register({ database: d.database, projects, sessions })
+    )
+  );
   const todoAuthority = localTodosAuthority({
     plugin: () => todoPlugin,
     authorization: d.runtime.context.authorization,
@@ -558,122 +535,98 @@ export async function composeHostServices(d: IdentityScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
     }
   });
-  const todoService = await PersonalTodos.sqlite(d.database, todoAuthority.admission);
-  app.addHook('onClose', async () => {
-    todoService.dispose();
-  });
-  await d.runtime.composition.mountAll([
-    {
-      name: '@keeco/plugins/todos',
-      plugin: createPersonalTodosPlugin(todoService, todoAuthority.evaluator, 'host')
-    }
-  ]);
+  const tasks = taskProvider();
+  const todoService = await tasks?.local(d.database, todoAuthority.admission);
+  if (tasks && todoService) {
+    app.addHook('onClose', async () => todoService.dispose());
+    await d.runtime.composition.mountAll([
+      tasks.register(todoService, todoAuthority.evaluator, 'host')
+    ]);
+  }
   const todoOwner = (await d.owners.current())!;
-  d.product.personalTodos({
-    service: todoService,
-    withMeetingAction: (...args) => later.meetings.withAction(...args),
-    reminders: true,
-    invocation: (request) => {
-      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-      return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
-    }
-  });
-  if (options.hostProfile !== 'mobile') {
-    const directoryAuthority = localDirectoryAuthority({
-      plugin: () => directoryPlugin,
+  const applicationServices: PersonalApplicationService[] = [];
+  for (const application of d.personalPlugins.applications) {
+    const service = await application.open?.({
+      platform: options.hostProfile === 'mobile' ? 'mobile' : 'desktop',
+      database: d.database,
+      admission: d.personalPlugins.authority(application.domain),
       authorization: d.runtime.context.authorization,
       owner: () => d.owners.current(),
+      actor: d.host.actor,
+      principal: (request) =>
+        (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null,
       policy: async (ownerId, capability, action) => {
         const actor = await resolveActor();
         if (!actor || actor.ownerId !== ownerId)
-          throw Object.assign(new Error('通讯录权限服务暂不可用。'), {
+          throw Object.assign(new Error('应用权限服务暂不可用。'), {
             statusCode: 503,
-            applicationPublicMessage: '通讯录权限服务暂不可用。'
+            applicationPublicMessage: '应用权限服务暂不可用。'
           });
         return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
       }
     });
-    const contacts = await PersonalContacts.sqlite(d.database, directoryAuthority.admission);
-    app.addHook('onClose', async () => {
-      await contacts.dispose();
-    });
-    await d.runtime.composition.mountAll([
-      {
-        name: '@keeco/plugins/directory',
-        plugin: createPersonalContactsPlugin(contacts, directoryAuthority.evaluator, 'host')
-      }
-    ]);
-    registerPersonalContactRoutes(app, {
-      service: contacts,
-      resolve: async (request) => {
-        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-        return principal?.kind === 'local-owner'
-          ? { ownerId: principal.ownerId, invocation: { kind: 'human', principal } }
-          : null;
-      }
-    });
+    if (!service) continue;
+    app.addHook('onClose', async () => service.dispose());
+    await d.runtime.composition.mountAll([service.registration]);
+    service.routes?.(app);
+    applicationServices.push(service);
   }
-  const notificationAuthority = localNotificationsAuthority({
-    plugin: () => notificationPlugin,
-    authorization: d.runtime.context.authorization,
-    owner: () => d.owners.current(),
-    policy: async (ownerId, capability, action) => {
-      const actor = await resolveActor();
-      if (!actor || actor.ownerId !== ownerId)
-        throw Object.assign(new Error('通知权限服务暂不可用。'), { statusCode: 503 });
-      return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
-    }
+  const sharedApplicationServices: PersonalSharedServices = todoService
+    ? { todos: todoService }
+    : {};
+  const sinks = applicationServices.flatMap((service) => {
+    for (const key of Object.keys(service.shared ?? {}))
+      if (Object.hasOwn(sharedApplicationServices, key))
+        throw new Error('Duplicate shared application service: ' + key);
+    Object.assign(sharedApplicationServices, service.shared);
+    return service.notify ? [service.notify] : [];
   });
-  await applyNotificationsSchema(d.database);
-  const { service: notifications, producer: notificationProducer } = NotificationService.managed(
-    new SqlNotificationStore(sqliteEngine(d.database)),
-    notificationAuthority.admission,
-    async () => {
-      await d.database.query('SELECT id FROM app_notifications LIMIT 0');
-    }
-  );
-  app.addHook('onClose', async () => {
-    notifications.dispose();
-  });
-  await d.runtime.composition.mountAll([
-    {
-      name: '@keeco/plugins/notifications',
-      plugin: createNotificationsPlugin(notifications, notificationAuthority.evaluator, 'host')
-    }
-  ]);
+  if (sinks.length > 1) throw new Error('ambiguous_notification_sink');
+  const notificationProducer = sinks[0];
+  if (todoService)
+    d.product.personalTodos({
+      service: todoService,
+      withMeetingAction: (...args) => later.meetings.withAction(...args),
+      reminders: Boolean(notificationProducer),
+      invocation: (request) => {
+        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+        return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
+      }
+    });
   const sharedPlugins =
     options.hostProfile === 'mobile'
       ? []
-      : sharedPersonalPluginTools({
-          todos: todoService,
-          notifications,
-          todoPlugin,
-          notificationPlugin
-        });
+      : sharedPersonalPluginTools(sharedApplicationServices, d.personalPlugins.authority);
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
-    options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(d.database) : undefined;
-  const pluginMcpSharing = memoryTarget
-    ? await registerPluginMcpSharing(app, {
-        frameworkHome,
-        codexProfile: frameworkCodexProfile,
-        db: d.database,
-        current: () => d.owners.current(),
-        authorization: d.runtime.context.authorization,
-        principal: async (owner) => ({
-          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-          kind: 'local-owner',
-          scope: { tenantId: owner.tenantId, userId: owner.userId }
-        }),
-        memory: sharedMemoryMcp(
-          d.database,
-          runtimePluginControls,
-          memoryTarget.serverControl,
-          () => (d.runtime.context.get('memory')?.available ? d.localMemory?.core : undefined)
-        ),
-        plugins: sharedPlugins
-      })
-    : undefined;
+    options.hostProfile !== 'mobile' ? await memoryHost?.openLocalLinkeeMem(d.database) : undefined;
+  const pluginMcpSharing =
+    options.hostProfile !== 'mobile'
+      ? await registerPluginMcpSharing(app, {
+          frameworkHome,
+          codexProfile: frameworkCodexProfile,
+          db: d.database,
+          current: () => d.owners.current(),
+          authorization: d.runtime.context.authorization,
+          principal: async (owner) => ({
+            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+            kind: 'local-owner',
+            scope: { tenantId: owner.tenantId, userId: owner.userId }
+          }),
+          ...(memoryTarget
+            ? {
+                memory: sharedMemoryMcp(
+                  d.database,
+                  runtimePluginControls,
+                  memoryTarget.serverControl,
+                  () =>
+                    d.runtime.context.get('memory')?.available ? d.localMemory?.core : undefined
+                )
+              }
+            : {}),
+          plugins: sharedPlugins
+        })
+      : undefined;
   const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(d.database)
     : undefined;
@@ -683,8 +636,12 @@ export async function composeHostServices(d: IdentityScope) {
         task: (page: unknown, assertCurrent: () => Promise<void>) => Promise<T>
       ) => Promise<T>)
     | undefined;
-  const kleinWorkflows = new KleinWorkflowHost(d.database, join(layout.root, 'mcp-workflows'));
-  if (options.hostProfile !== 'mobile') await kleinWorkflows.initialize();
+  if (workflowProviders.length > 1) throw new Error('ambiguous_browser_workflow');
+  const workflowProvider = (workflowProviders as readonly BrowserWorkflow[])[0];
+  const browserWorkflows =
+    options.hostProfile === 'mobile'
+      ? undefined
+      : await workflowProvider?.open(d.database, layout.root);
   const pluginBrowser = new PluginBrowserHost(
     d.database,
     () => {
@@ -698,10 +655,10 @@ export async function composeHostServices(d: IdentityScope) {
     config.browserUse?.pluginStartUrls
   );
   if (options.hostProfile !== 'mobile') await pluginBrowser.initialize();
-  let kleinPlugins: KleinPluginHost | undefined;
-  let appweavePlugins: AppWeaveHost | undefined;
-  let knowledgeHost: KnowledgeSubscriptionHost | undefined;
-  const producerContributions: Awaited<ReturnType<typeof kleinTools>> = [];
+  const producers = new Map<string, PersonalProducerHost>();
+  const unavailableProducers = new Set<string>();
+  const initiallyDisabled = new Set<string>();
+  const producerContributions: BuiltinToolContribution[] = [];
 
   let pluginProjectSource:
     | ((input: PluginEngineCall, value: unknown) => Promise<{ projectId: string; root: string }>)
@@ -736,21 +693,7 @@ export async function composeHostServices(d: IdentityScope) {
           get attachments() {
             return later.sessionAttachments;
           },
-          get knowledgePlans() {
-            return d.knowledgePlans;
-          },
-          get ttsSpeechList() {
-            return d.ttsSpeechList;
-          },
-          get kleinPlugins() {
-            return kleinPlugins;
-          },
-          get appweavePlugins() {
-            return appweavePlugins;
-          },
-          get knowledgeHost() {
-            return knowledgeHost;
-          },
+          producers,
           speechFetch: d.localProviderFetch,
           get pluginProjectSource() {
             return pluginProjectSource;
@@ -769,103 +712,10 @@ export async function composeHostServices(d: IdentityScope) {
   let registeredAgents: ProtocolAgentRegistry | undefined;
   let externalDiscovery: DesktopExternalAgentDiscovery | undefined;
   if (pluginEngines) {
-    const mountProducer = async (
-      name: 'appweave' | 'klein' | 'knowledge-subscription',
-      host: AppWeaveHost | KleinPluginHost | KnowledgeSubscriptionHost,
-      buildTools: (
-        options: ProducerToolContext & { readonly directory: string }
-      ) => Awaited<ReturnType<typeof kleinTools>> | Promise<Awaited<ReturnType<typeof kleinTools>>>,
-      createPlugin: typeof createAppWeavePlugin | typeof createKleinPlugin,
-      guidePath: string,
-      additionalGuidePaths: readonly string[] = []
-    ) => {
-      const bundle = await readHostBundle(name);
-      const assets = await host.initialize(bundle);
-      let bridge: PluginEngineHost | undefined;
-      const tools = await buildTools({
-        ...producerToolContext(name, {
-          ...assets,
-          bundle,
-          host,
-          bridge: () => bridge,
-          authority: () => d.localApplicationInvocation,
-          lifetime: () => d.runtime.context.get(name)?.signal
-        }),
-        // Producers that read their own sealed files resolve them beside the materialized Bundle.
-        directory: assets.directory
-      });
-      const guides = [guidePath, ...additionalGuidePaths].map((path) => {
-        const file = bundle.supply.files.find((row) => row.path === path);
-        if (!file) throw Error(`${name}_guide_missing`);
-        return new TextDecoder().decode(file.content);
-      });
-      const instructions = guides.map((text) => text.trim()).join('\n\n');
-      await d.runtime.composition.mountAll([
-        {
-          name: bundle.supply.packageKey,
-          // Klein also owns the browser view of the workflows it compiles.
-          ...(name === 'klein' ? { projection: kleinProjection } : {}),
-          plugin: createPlugin(
-            tools.map((tool) => tool.id),
-            instructions,
-            () => {
-              const scope = pluginEngines.fork();
-              bridge = scope;
-              return async () => {
-                if (bridge === scope) bridge = undefined;
-                await scope.close();
-              };
-            }
-          )
-        }
-      ]);
-      producerContributions.push(...tools);
-    };
-    const knowledge = new KnowledgeSubscriptionHost(
-      join(layout.root, 'knowledge-subscription'),
-      config.knowledgeSubscription,
-      d.database
-    );
-    knowledgeHost = knowledge;
-    await mountProducer(
-      'knowledge-subscription',
-      knowledge,
-      (opts) =>
-        knowledgeTools(
-          opts,
-          () => [...knowledge.networkHosts],
-          () => d.knowledgePlans!,
-          (plan) => Promise.resolve(knowledge.videoOrientationFor(plan))
-        ),
-      createKnowledgeSubscriptionPlugin,
-      'skills/knowledge-subscription-plans/SKILL.md',
-      [
-        'skills/knowledge-subscription-sources/SKILL.md',
-        'skills/knowledge-subscription-speech/SKILL.md',
-        'skills/knowledge-subscription-delivery/SKILL.md'
-      ]
-    );
-    d.knowledgePlans = new KnowledgeSubscriptionPlans(
-      d.database,
-      knowledge.settings,
-      knowledgePlugin,
-      (listing, actor, check, signal) =>
-        knowledge.preview(listing, pluginNetwork, actor.tenantId, check, signal),
-      () => knowledge.refreshCdnHosts()
-    );
-    // Voice-model saves must reference an authorized TTS route (selection,
-    // not free text). Same resolver the tts-models listing route uses.
-    const ttsSpeechList = d.ttsSpeechList;
-    if (ttsSpeechList) {
-      d.knowledgePlans.ttsModelIds = async (actor) =>
-        (await ttsSpeechList(actor)).map((model) => model.modelId);
-      d.knowledgePlans.ttsModels = async (actor) =>
-        (await ttsSpeechList(actor)).map((model) => ({ modelId: model.modelId, name: model.name }));
-    }
-    // Verification synthesizes through the same authorized route a video uses, so a
-    // proven narration is exactly the one the next video will speak.
-    if (ttsSpeechList && secrets)
-      d.knowledgePlans.verifyNarration = async (actor, modelId, voice, signal) => {
+    const speechModels = d.ttsSpeechList;
+    let verifyNarration: ProducerEnvironment['verifyNarration'];
+    if (speechModels && secrets)
+      verifyNarration = async (actor, modelId, voice, signal) => {
         const options = {
           ...(await localModelGovernance(d.database)),
           store: catalogServices.get()!.catalog,
@@ -932,136 +782,166 @@ export async function composeHostServices(d: IdentityScope) {
           return { ok: false, reason: '语音模型验证失败，请检查连接或选择其他模型。' };
         }
       };
-    // The page and every render path must agree on whether video is possible:
-    // both consult the live settings and the files on disk, never a snapshot.
-    d.knowledgePlans.videoAvailable = async () => Boolean(await knowledge.videoPaths());
-    await d.knowledgePlans.initialize();
-    registerKnowledgePlanRoutes(
-      app,
-      d.knowledgePlans,
-      knowledge,
-      sessions.store,
-      config.runtime.workspaceId
-    );
-    if (d.ttsSpeechList) registerKnowledgeTtsModelsRoute(app, d.ttsSpeechList);
-    if (options.hostKey?.chooseProjectDirectory) {
-      kleinPlugins = new KleinPluginHost({
+    const entries: readonly PersonalProducer[] = personalProducers;
+    for (const entry of entries) {
+      const { name } = entry;
+      const executableId = 'bundle.' + name;
+      if (producers.has(executableId) || unavailableProducers.has(name))
+        throw Error('Duplicate personal producer: ' + name);
+      if (entry.requiresProjectDirectory && !options.hostKey?.chooseProjectDirectory) {
+        unavailableProducers.add(name);
+        continue;
+      }
+      const bundle = await readHostBundle(name);
+      const admission = d.personalPlugins.authority(name);
+      if (bundle.supply.packageKey !== admission.packageKey)
+        throw Error('Producer owner mismatch: ' + name);
+      const producer = entry.create({
+        directory: join(layout.root, name),
+        evidenceDirectory: join(layout.root, 'application-engine-evidence'),
+        vendorRoot: resolvePath(moduleDir, '../../../vendor'),
+        database: d.database,
+        admission,
+        network: pluginNetwork,
+        browser: pluginBrowser,
+        option: (key) => options[key],
+        configuration: (key) => config[key],
         installGenerated: (input) => {
-          if (!d.pluginPlatform) throw Error('plugin_host_unavailable');
+          if (input.producer !== name || !d.pluginPlatform) throw Error('plugin_host_unavailable');
           return installGeneratedBundle(d.pluginPlatform.service, pluginBrowser, input);
         },
-        directory: join(layout.root, 'klein'),
-        ...(options.kleinToolchain ? { toolchain: options.kleinToolchain } : {})
+        ...(speechModels ? { speechModels } : {}),
+        ...(verifyNarration ? { verifyNarration } : {})
       });
-      await mountProducer(
-        'klein',
-        kleinPlugins,
-        kleinTools,
-        createKleinPlugin,
-        'skills/web-app-workflow/SKILL.md'
-      );
-    }
-    appweavePlugins = new AppWeaveHost({
-      installGenerated: (input) => {
-        if (!d.pluginPlatform) throw Error('plugin_host_unavailable');
-        return installGeneratedBundle(d.pluginPlatform.service, pluginBrowser, input);
-      },
-      directory: join(layout.root, 'appweave'),
-      evidenceDirectory: join(layout.root, 'application-engine-evidence'),
-      browser: pluginBrowser,
-      // Both the bare repository and the packaged backend keep vendored artifacts three levels above.
-      vendorRoot: resolvePath(moduleDir, '../../../vendor'),
-      ...(options.appweaveToolchain ? { toolchain: options.appweaveToolchain } : {})
-    });
-    await mountProducer(
-      'appweave',
-      appweavePlugins,
-      appweaveTools,
-      createAppWeavePlugin,
-      'guides/appweave.md'
-    );
-  }
-  d.product.notifications({
-    service: notifications,
-    invocation: (request) => {
-      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-      return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
-    }
-  });
-  const deliverLocalTodoReminders = async () => {
-    const owner = await d.owners.current();
-    if (!owner || owner.ownerId !== todoOwner.ownerId) return;
-    // A disabled installation has no background work. Recheck on each tick so
-    // enabling it resumes reminders without restarting the host.
-    if (
-      !(await todoPlugin.context({
-        tenantId: owner.tenantId,
-        subjectId: owner.userId,
-        subjectKind: 'user'
-      }))
-    )
-      return;
-    const proof = await localExecutionPrincipal(owner);
-    const invocation = {
-      kind: 'background' as const,
-      principal: {
-        ...proof.localOwnerAuthentication,
-        scope: { tenantId: owner.tenantId, userId: owner.userId }
-      }
-    };
-    const current = todoService.forInvocation(invocation);
-    type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
-    const reminderPort = {
-      list: (cursor?: string) => current.list(owner.ownerId, cursor),
-      listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
-      deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
-        d.database.withCommitGuard(
-          [
-            {
-              sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
-              params: [owner.ownerId, todo.id, todo.revision],
-              expectRows: 1
+      const { host } = producer;
+      const assets = await host.initialize(bundle);
+      let activation: { bridge: PluginEngineHost; signal: AbortSignal } | undefined;
+      const tools = await producer.tools({
+        ...producerToolContext(name, {
+          ...assets,
+          bundle,
+          host,
+          bridge: () => activation?.bridge,
+          authority: () => d.localApplicationInvocation,
+          lifetime: () => activation?.signal
+        }),
+        directory: assets.directory
+      });
+      const instructions = entry.guides
+        .map((path) => {
+          const file = bundle.supply.files.find((row) => row.path === path);
+          if (!file) throw Error(name + '_guide_missing');
+          return new TextDecoder().decode(file.content).trim();
+        })
+        .join('\n\n');
+      await d.runtime.composition.mountAll([
+        {
+          name: bundle.supply.packageKey,
+          ...(entry.projection ? { projection: entry.projection } : {}),
+          plugin: entry.createPlugin(
+            tools.map((tool) => tool.id),
+            instructions,
+            (signal) => {
+              const scope = pluginEngines.fork();
+              activation = { bridge: scope, signal };
+              return async () => {
+                if (activation?.bridge === scope) activation = undefined;
+                await scope.close();
+              };
             }
-          ],
-          async () => {
-            await current.get(owner.ownerId, todo.id);
-            await notificationProducer.create({
-              sourceKey,
-              tenantId: owner.tenantId,
-              userId: owner.userId,
-              title: todo.title.slice(0, 160),
-              body: todo.details?.description.slice(0, 2000) ?? '',
-              level: 'info',
-              actionLabel: '查看待办',
-              actionRoute: '/?homeView=todos&todoId=' + todo.id
-            });
-          }
-        )
+          )
+        }
+      ]);
+      await producer.start?.();
+      producers.set(executableId, producer);
+      if (producer.initiallyEnabled === false) initiallyDisabled.add(bundle.supply.packageKey);
+      producerContributions.push(...tools);
+    }
+    const routes = {
+      app,
+      actor: (request: FastifyRequest) => request.localActor
     };
-    await deliverTodoReminders(reminderPort);
-  };
-  let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
-  app.addHook('onReady', async () => {
-    stopTodoReminders = startTodoReminderPump(deliverLocalTodoReminders, (error) =>
-      app.log.warn({ err: error }, 'todo reminder delivery failed')
-    );
-  });
-  app.addHook('onClose', async () => {
-    await stopTodoReminders?.();
-  });
+    for (const producer of producers.values()) producer.registerRoutes?.(routes);
+  }
+  if (tasks && todoService && notificationProducer) {
+    const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = tasks;
+    const deliverLocalTodoReminders = async () => {
+      const owner = await d.owners.current();
+      if (!owner || owner.ownerId !== todoOwner.ownerId) return;
+      // A disabled installation has no background work. Recheck on each tick so
+      // enabling it resumes reminders without restarting the host.
+      if (
+        !(await todoPlugin.context({
+          tenantId: owner.tenantId,
+          subjectId: owner.userId,
+          subjectKind: 'user'
+        }))
+      )
+        return;
+      const proof = await localExecutionPrincipal(owner);
+      const invocation = {
+        kind: 'background' as const,
+        principal: {
+          ...proof.localOwnerAuthentication,
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }
+      };
+      const current = todoService.forInvocation(invocation);
+      type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
+      const reminderPort = {
+        list: (cursor?: string) => current.list(owner.ownerId, cursor),
+        listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
+        deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
+          d.database.withCommitGuard(
+            [
+              {
+                sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
+                params: [owner.ownerId, todo.id, todo.revision],
+                expectRows: 1
+              }
+            ],
+            async () => {
+              await current.get(owner.ownerId, todo.id);
+              await notificationProducer.create({
+                sourceKey,
+                tenantId: owner.tenantId,
+                userId: owner.userId,
+                title: todo.title.slice(0, 160),
+                body: todo.details?.description.slice(0, 2000) ?? '',
+                level: 'info',
+                actionLabel: '查看待办',
+                actionRoute: '/?homeView=todos&todoId=' + todo.id
+              });
+            }
+          )
+      };
+      await deliverTodoReminders(reminderPort);
+    };
+    let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
+    app.addHook('onReady', async () => {
+      stopTodoReminders = startTodoReminderPump(deliverLocalTodoReminders, (error) =>
+        app.log.warn({ err: error }, 'todo reminder delivery failed')
+      );
+    });
+    app.addHook('onClose', async () => {
+      await stopTodoReminders?.();
+    });
+  }
   d.product.highlights({
     service: await openSqliteHighlights(d.database),
     discovery: null
   });
   const externalPluginActive = (provider: import('@keeco/contracts').ExternalAgentProvider) =>
     d.pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/' + provider).active === true;
-  if (options.hostKey) {
+  const catalog = () => externalIntegration?.catalog(d.runtime.context);
+  if (externalIntegration && options.hostKey) {
+    const { projectExternalActivity } = externalIntegration;
     for (const { entry } of desktopAgents.filter((item) => !item.executable)) {
       const module = await import(entry.name);
       await d.runtime.composition.mountAll([{ name: entry.name, plugin: module.default }]);
     }
     const catalogFiber = d.runtime.context.plugin(
-      createNativeAgentCatalogPlugin({
+      externalIntegration.createCatalog({
         enabled: (provider) =>
           desktopAgents.some((item) => item.definition.provider === provider)
             ? externalPluginActive(provider)
@@ -1076,9 +956,9 @@ export async function composeHostServices(d: IdentityScope) {
           (await later.externalStore?.forProvider(provider).ownedTurns?.(sessionId, ref)) ?? [],
         projectHistory: async (actor, sessionId, history) => {
           if (!later.externalStore) return false;
-          const source = (
-            await d.runtime.context.nativeAgentCatalog.links.sources(actor, 'session', [sessionId])
-          )[sessionId];
+          const source = ((await catalog()?.links.sources(actor, 'session', [sessionId])) ?? {})[
+            sessionId
+          ];
           if (!source) return false;
           for (const value of history.activities ?? []) {
             const saved = await later.externalStore
@@ -1095,16 +975,16 @@ export async function composeHostServices(d: IdentityScope) {
       await catalogFiber.dispose();
     });
   }
-  const nativeLibrary = d.runtime.context.nativeAgentCatalog?.library;
-  const nativeCatalogLinks = d.runtime.context.nativeAgentCatalog?.links;
-  if (options.hostKey?.chooseProjectDirectory) {
+  const nativeLibrary = catalog()?.library;
+  const nativeCatalogLinks = catalog()?.links;
+  if (options.hostKey?.chooseProjectDirectory && workspaceProfile.folders) {
     // Default workspace ladder (feat/project-default-workspace): configured
     // root → D: with headroom → largest other volume → dataRoot/workspaces.
     const resolveWorkspaceRoot = async () => {
       const resolution = await selectWorkspaceRoot({
         dataRoot: layout.root,
         configuredRoot: config.personal?.workspaceRoot,
-        platform: currentHostPlatform(),
+        platform: d.systemPlatform,
         statfs: nodeStatFs,
         thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
       });
@@ -1122,7 +1002,7 @@ export async function composeHostServices(d: IdentityScope) {
           };
     };
     const folderFiber = d.runtime.context.plugin(
-      createLocalProjectFoldersPlugin({
+      workspaceProfile.folders({
         db: d.database,
         projects,
         dataRoot: layout.root,
@@ -1143,7 +1023,7 @@ export async function composeHostServices(d: IdentityScope) {
         await d.runtime.composition.setEnabled(id, false);
     });
   }
-  const localFolders = d.runtime.context.localProjectFolders;
+  const localFolders = d.runtime.context.get('localProjectFolders');
   return {
     localOwnerView,
     frameworkHome,
@@ -1158,8 +1038,10 @@ export async function composeHostServices(d: IdentityScope) {
     projects,
     ownerItems,
     residentAgentStore,
+    applicationServices,
     notificationProducer,
-    notifications,
+    sharedApplicationServices,
+    tasks,
     todoService,
     sharedPlugins,
     scanMcpListeners,
@@ -1172,20 +1054,12 @@ export async function composeHostServices(d: IdentityScope) {
     set borrowPluginBrowser(value) {
       borrowPluginBrowser = value;
     },
-    kleinWorkflows,
+    browserWorkflows,
+    workflowProvider,
     pluginBrowser,
-    get kleinPlugins() {
-      return kleinPlugins;
-    },
-    set kleinPlugins(value) {
-      kleinPlugins = value;
-    },
-    get appweavePlugins() {
-      return appweavePlugins;
-    },
-    set appweavePlugins(value) {
-      appweavePlugins = value;
-    },
+    producers,
+    unavailableProducers,
+    initiallyDisabled,
     producerContributions,
     get pluginProjectSource() {
       return pluginProjectSource;

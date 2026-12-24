@@ -7,6 +7,9 @@ export function standardPluginFailure(reason: string | null | undefined): string
   const contributed = catalogFailure(reason);
   if (contributed) return contributed;
   switch (reason) {
+    case 'activation_failed':
+    case 'component_failed':
+      return interfaceCopy('插件组件未能启动。');
     case 'connection_approval_required':
       return interfaceCopy('此版本尚未获得连接授权。请先恢复安装，再保存连接授权并启用。');
     case 'connection_approval_changed':
@@ -25,6 +28,10 @@ export function standardPluginFailure(reason: string | null | undefined): string
       return interfaceCopy('MCP 服务暂时无法处理请求。请稍后重试。');
     case 'protocol_incompatible':
       return interfaceCopy('插件服务的协议版本不受当前宿主支持。请核对服务与宿主版本后再启用。');
+    case 'manifest_dependency_unresolved':
+      return interfaceCopy(
+        '插件依赖尚未满足。请检查所需插件是否已启用、版本是否兼容，以及是否有多个提供方。'
+      );
     case 'manifest_plugin_declaration_unsupported':
       return interfaceCopy(
         '此版本使用了旧的插件声明。请将 package.json 中的 keeco.plugin 移到 Cordis patch 的 keeco 行，并发布新版本。'

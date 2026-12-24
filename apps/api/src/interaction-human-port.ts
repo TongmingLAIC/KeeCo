@@ -1,5 +1,5 @@
 import type { InteractionStore } from '@keeco/interaction-runtime';
-import type { BrowserHumanPort } from '@keeco/plugins/browser';
+import type { BrowserHumanPort } from '@keeco/browser-use';
 
 export function routeInteractionHumanPort(
   store: InteractionStore,

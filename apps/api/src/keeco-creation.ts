@@ -107,7 +107,7 @@ export async function registerKeeCoCreationRoutes(options: {
   app: FastifyInstance;
   db: SqliteDatabase;
   actor(request: FastifyRequest): Promise<Actor | null>;
-  available?(): boolean;
+  available?(): boolean | Promise<boolean>;
   ownsSession(actor: Actor, sessionId: string): Promise<boolean>;
   publisher: CreationPublisher;
   generate(input: {
@@ -278,7 +278,7 @@ export async function registerKeeCoCreationRoutes(options: {
     async (request: FastifyRequest, reply: import('fastify').FastifyReply) => {
       const actor = await options.actor(request);
       if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
-      if (options.available?.() === false)
+      if ((await options.available?.()) === false)
         return reply
           .code(503)
           .send({ error: { code: 'creation_unavailable', message: '创作插件当前不可用。' } });

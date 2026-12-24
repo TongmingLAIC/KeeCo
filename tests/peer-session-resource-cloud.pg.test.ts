@@ -51,7 +51,7 @@ it('reads cloud session deliveries and project file receipts and fences stale or
     });
     const documentId = newEntityId();
     const bytes = await readFile(
-      new URL('../packages/plugins/src/modules/office/kernel/themes/launch.pptx', import.meta.url)
+      new URL('../packages/office-kernel/themes/launch.pptx', import.meta.url)
     );
     const digest = documentDigest(bytes);
     const documents = new SqlDocumentStore(

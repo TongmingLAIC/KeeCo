@@ -1,3 +1,10 @@
+import {
+  registerLocalAgentAuthoringAssistRoutes,
+  type LocalAgentAuthoringAssistOptions
+} from './local-agent-authoring-assist.js';
+import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
+import { computerIntegration } from '@keeco/plugins/composition/libraries/computer-integration';
+import { createAuthoringRegistries } from '@keeco/plugins/composition/libraries/authoring/registries';
 import { assetLocalization, keecoCreationPlugin } from '@keeco/contracts';
 import { createLocalAuthoringBrowser } from './local-authoring-browser.js';
 import {
@@ -17,38 +24,25 @@ import {
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier
 } from '@keeco/model-gateway';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
+import { CreatorError, type CreatorPin, SqlCreatorStore } from '@keeco/creator-runtime';
+import { OptimizationError, SqlOptimizationStore } from '@keeco/optimization-runtime';
+import workspaceTools, {
+  type CreationTools
+} from '@keeco/plugins/composition/bindings/authoring.workspace';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import {
-  createCreatorRegistryPlugin,
-  CreatorRegistry,
-  CreatorError,
-  type CreatorPin,
-  SqlCreatorStore
-} from '@keeco/creator-runtime';
-import {
-  createOptimizationRegistryPlugin,
-  OptimizationRegistry,
-  OptimizationError,
-  SqlOptimizationStore
-} from '@keeco/optimization-runtime';
-import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
-import {
-  createAgentCreatorPlugin,
-  agentCreatorContribution,
-  creatorAgentSpec
-} from '@keeco/agent-creator';
-import { createSkillCreatorPlugin, skillCreatorContribution } from '@keeco/skill-creator';
-import {
-  ownKeeCoCreationTools,
   createCreatorNativeTools,
-  creatorSessionOwnedTools,
-  createOptimizationNativeTools
-} from '@keeco/plugins/authoring';
+  creatorSessionOwnedTools
+} from '@keeco/plugins/composition/libraries/authoring/creator';
+import { createOptimizationNativeTools } from '@keeco/plugins/composition/libraries/authoring/optimization';
 import {
   createAuthoringCodingExecution,
   combineAuthoringExecutions,
   type AuthoringExecutionPort,
+  creatorPluginRegistrations,
+  optimizerPluginRegistrations,
+  creatorExample,
   CreatorCodeArchive,
   OptimizationCodeArchive,
   createPersonalCreatorServices,
@@ -59,8 +53,11 @@ import {
 } from '@keeco/execution-plane';
 import type { openLocalAgents } from './local-agents.js';
 import type { openLocalSkills } from './local-skills.js';
-import { SqlSkillPublicationStore, type AkoService, type SqlAkoStore } from '@keeco/plugins/skills';
-import { workflowAuthoringTools } from '@keeco/plugins/workflows';
+import { SqlSkillPublicationStore, type AkoService, type SqlAkoStore } from '@keeco/skills';
+import authoringTools, {
+  type AuthoringTools,
+  type AuthoringToolHost
+} from '@keeco/plugins/composition/bindings/authoring.tools';
 import type {
   Composition,
   PluginRegistration,
@@ -70,7 +67,7 @@ import { sessionCapabilityModule } from '@keeco/plugin-metadata';
 import { retainedAuthoringMounts } from './local-authoring-mounts.js';
 import { registerKeeCoCreationRoutes } from './keeco-creation.js';
 import { keecoCreationPublisher } from './keeco-creation-publisher.js';
-import { creationGuidance } from './keeco-creation-materials.js';
+import { creationMaterials } from './keeco-creation-materials.js';
 import {
   creationOutputParameters,
   parseCreationOutput,
@@ -85,7 +82,7 @@ import {
   creationPluginExample,
   creationWorkflowExample
 } from './keeco-creation-templates.js';
-import { workflowEditingCatalog } from '@keeco/plugins/agents';
+import { workflowEditingCatalog } from '@keeco/agent-platform';
 import { isConnectedModel, type LocalConnectedModels } from './local-connected-models.js';
 import type { ProductDomains } from './shared-domains.js';
 import {
@@ -100,7 +97,7 @@ export async function openLocalAuthoring(options: {
   product: Pick<ProductDomains, 'sessionCreator' | 'sessionOptimization'>;
   composition: Composition;
   controls: RuntimePluginControls;
-  publishCreationTools(tools: ReturnType<typeof ownKeeCoCreationTools>): void;
+  publishCreationTools(tools: ReturnType<CreationTools>): void;
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
@@ -123,6 +120,7 @@ export async function openLocalAuthoring(options: {
   creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
   ako: { store: SqlAkoStore; service: AkoService };
+  assist?: Omit<LocalAgentAuthoringAssistOptions, 'resolveCurrentActor'>;
   creationWorkspace?: {
     workspaceId: string;
     connectedModels: Pick<LocalConnectedModels, 'completeText'>;
@@ -133,13 +131,28 @@ export async function openLocalAuthoring(options: {
   >[0]['additionalTestModels'];
 }) {
   const { app, db } = options;
-  let creationTools: ReturnType<typeof ownKeeCoCreationTools> = [];
+  let creationTools: ReturnType<CreationTools> = [];
   const creationAvailable = () =>
     options.composition
       .snapshot()
       .some((row) => row.id === keecoCreationPlugin.entryId && row.active);
-  if (options.creationWorkspace) {
+  const ownKeeCoCreationTools = optionalProvider<CreationTools>(
+    workspaceTools,
+    'authoring.workspace'
+  );
+  if (options.creationWorkspace && ownKeeCoCreationTools) {
     const { connectedModels, ...workspace } = options.creationWorkspace;
+    const user = await options.actor();
+    if (!user) throw new Error('authoring_owner_required');
+    const materials = creationMaterials(workspace.plugins(), options.skills.service, user);
+    const previous = await options.controls.view(keecoCreationPlugin.uiKey);
+    await materials.seed(previous.enabled && previous.phase === 'idle');
+    const available = async () => creationAvailable() && !!(await materials.current());
+    if (options.assist)
+      registerLocalAgentAuthoringAssistRoutes(app, {
+        ...options.assist,
+        resolveCurrentActor: async () => ((await available()) ? options.actor() : null)
+      });
     const publisher = keecoCreationPublisher({
       skills: options.skills.service,
       agents: options.agents,
@@ -170,7 +183,7 @@ export async function openLocalAuthoring(options: {
           ? actor
           : null;
       },
-      available: creationAvailable,
+      available,
       ownsSession,
       generate: async ({
         actor,
@@ -186,7 +199,6 @@ export async function openLocalAuthoring(options: {
         signal,
         onUsage
       }) => {
-        const guidance = creationGuidance({ kind: targetKind, packageKind: kind, mode });
         const identifier =
           (await resolveDefaultModelIdentifier(options.catalog, policy, actor)) ??
           (!(await options.catalog.getCatalogDefault(actor.tenantId))
@@ -207,6 +219,12 @@ export async function openLocalAuthoring(options: {
           !/自定义图|循环|并行|以事件触发|定时触发|Webhook|子工作流|\b(?:SubWorkflow|ModelCall|Loop|Parallel)\b/iu.test(
             brief
           );
+        const guidance = await materials.guidance({
+          kind: targetKind,
+          packageKind: kind,
+          mode,
+          compact: compactSkill || compactWorkflow
+        });
         let agentModel: { id: string; catalogId: string; revisionDigest: string } | undefined;
         const example: { agent?: unknown; workflow?: unknown; plugin?: unknown } = {};
         const templateKind = mode === 'create' ? targetKind : undefined;
@@ -221,28 +239,7 @@ export async function openLocalAuthoring(options: {
             catalogId: pin.catalogId,
             revisionDigest: pin.revisionDigest
           };
-          const graphTemplate = creatorAgentSpec({
-            key: 'my-agent',
-            content: {
-              name: '我的智能体',
-              description: '',
-              instruction: '根据用户输入执行已声明的任务。',
-              existingSkillIds: [],
-              pluginSelections: [],
-              sandbox: false
-            },
-            resources: {
-              model: {
-                id: pin.modelId,
-                catalogId: pin.catalogId,
-                revisionDigest: pin.revisionDigest
-              },
-              skills: [],
-              plugins: []
-            },
-            newSkills: [],
-            output: 'text'
-          });
+          const graphTemplate = creatorExample('agent', agentModel);
           example.agent = compactAgent
             ? {
                 preferredOutput: z.toJSONSchema(creationAgentDraftSchema),
@@ -260,13 +257,14 @@ export async function openLocalAuthoring(options: {
         const instructions = compactSkill
           ? [
               '只返回一个 JSON 对象 {"skill":{"key":"小写英文短名","name":"名称","description":"适用场景","instruction":"技能正文"}}。四个值都是字符串，Markdown 的换行和引号按 JSON 转义。宿主生成清单和 frontmatter。',
-              guidance.instructions[0]!
+              ...guidance.instructions
             ]
           : compactWorkflow
             ? [
                 '返回一个与 example.workflow 同形状的 JSON 对象。构建手动、确定性的文本处理和顺序分支。宿主生成 workflow.json、清单及原生执行图。',
                 'input/output 各用 string、integer、number、boolean 或字段到类型的对象。steps 可省略，支持 trim、upper、lower。$ref 是 input、input.字段或已定义的步骤名。branches 按数组顺序只命中第一个，when.ref 不带 $，op 支持 eq、ne、lt、lte、gt、gte；otherwise 用于未命中。所有 result（包括 otherwise）都要符合 output。只有不同逻辑需要不同节点，不要修改或凭空加业务字段。',
-                '保留 brief 的优先级和不允许的副作用。不要照搬示例业务。超出简写能力时按 KeeCo 原生图返回完整 files，定义正文必须是 JSON 而非 YAML。diagnostic 非空时修复指出的问题。'
+                '保留 brief 的优先级和不允许的副作用。不要照搬示例业务。超出简写能力时按 KeeCo 原生图返回完整 files，定义正文必须是 JSON 而非 YAML。diagnostic 非空时修复指出的问题。以下原生图规则只在返回完整 files 时适用。',
+                ...guidance.instructions
               ]
             : [
                 compactAgent
@@ -311,7 +309,8 @@ export async function openLocalAuthoring(options: {
             current?.tenantId !== actor.tenantId ||
             current.userId !== actor.userId ||
             !(await ownsSession(actor, sessionId)) ||
-            !creationAvailable()
+            !creationAvailable() ||
+            (await materials.current())?.pin !== guidance.pin
           )
             throw Error('当前会话已不可创作。');
         };
@@ -359,12 +358,7 @@ export async function openLocalAuthoring(options: {
       projection: {
         key: keecoCreationPlugin.uiKey,
         version: keecoCreationPlugin.version,
-        uiService: 'keecoCreation',
-        management: {
-          name: 'KeeCo 创作',
-          consequence: '停用后，会话暂停使用创作工具。重新启用后可以继续审阅已有候选。',
-          href: '/market/plugins?plugin=' + encodeURIComponent(keecoCreationPlugin.packageName)
-        }
+        uiService: 'keecoCreation'
       },
       plugin: {
         name: keecoCreationPlugin.entryId,
@@ -394,7 +388,8 @@ export async function openLocalAuthoring(options: {
                 principal.tenantId !== run.tenantId ||
                 current?.tenantId !== run.tenantId ||
                 current.userId !== principal.subject.id ||
-                !(await ownsSession(current, sessionId))
+                !(await ownsSession(current, sessionId)) ||
+                !(await available())
               )
                 throw new CreatorError('creator_unauthorized');
               return {
@@ -413,9 +408,14 @@ export async function openLocalAuthoring(options: {
         }
       }
     } satisfies PluginRegistration;
-    await options.composition.mount(
-      options.controls.registration(keecoCreationPlugin.uiKey, registration)
-    );
+    await options.composition.mountAll([registration]);
+    const refresh = async () => {
+      const release = await materials.current();
+      await options.composition.setEnabled(keecoCreationPlugin.entryId, !!release);
+    };
+    const stop = materials.listen(refresh);
+    app.addHook('onClose', async () => stop());
+    await refresh();
   }
   // Runtime code is a host cache, not a user's uploaded material or a second human account.
   await db.migrate('authoring-code-owner', 1, [
@@ -447,23 +447,19 @@ export async function openLocalAuthoring(options: {
           : {})
       })
   };
-  const registry = new CreatorRegistry();
-  const optimizers = new OptimizationRegistry();
+  const {
+    creatorRegistry: registry,
+    optimizationRegistry: optimizers,
+    creatorRegistration,
+    optimizationRegistration
+  } = createAuthoringRegistries();
   const creators = retainedAuthoringMounts(registry);
   const strategies = retainedAuthoringMounts(optimizers);
   await options.composition.mountAll([
-    {
-      name: '@keeco/creator-runtime',
-      plugin: createCreatorRegistryPlugin(registry, creators.mount)
-    },
-    {
-      name: '@keeco/optimization-runtime',
-      plugin: createOptimizationRegistryPlugin(optimizers, strategies.mount)
-    },
-    { name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin() },
-    { name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin() },
-    { name: '@keeco/skill-optimizer', plugin: createSkillOptimizerPlugin() },
-    { name: '@keeco/agent-optimizer', plugin: createAgentOptimizerPlugin() }
+    creatorRegistration(creators.mount),
+    optimizationRegistration(strategies.mount),
+    ...creatorPluginRegistrations(),
+    ...optimizerPluginRegistrations()
   ]);
   let closed = false;
   const recoveries = new Set<Promise<unknown>>();
@@ -497,20 +493,16 @@ export async function openLocalAuthoring(options: {
           createdBy: codeOwner,
           directory: join(options.root, 'creator-code')
         });
-        const skill = await archive.retain(skillCreatorContribution());
-        const agent = await archive.retain(agentCreatorContribution());
+        const retainedCreators = await archive.retainAll();
         const optimizer = new OptimizationCodeArchive({
           artifacts: codeArtifacts,
           tenantId: actor.tenantId,
           createdBy: codeOwner,
           directory: join(options.root, 'optimization-code')
         });
-        const skillOptimizer = await optimizer.retain(skillOptimizerContribution());
-        const agentOptimizer = await optimizer.retain(agentOptimizerContribution());
-        creators.retain(skill);
-        creators.retain(agent);
-        strategies.retain(skillOptimizer);
-        strategies.retain(agentOptimizer);
+        const retainedOptimizers = await optimizer.retainAll();
+        for (const contribution of retainedCreators.values()) creators.retain(contribution);
+        for (const strategy of retainedOptimizers.values()) strategies.retain(strategy);
         return { creator: archive, optimization: optimizer };
       });
       archives.set(key, pending);
@@ -557,15 +549,23 @@ export async function openLocalAuthoring(options: {
       ...(options.plugins ? [options.plugins] : []),
       ...(options.ownerId
         ? [
-            createLocalAuthoringBrowser({
-              authorize: authorizeExecution,
-              subjectId: options.ownerId
-            }),
-            createLocalAuthoringComputer({
-              authorize: authorizeExecution,
-              subjectId: options.ownerId,
-              ...(options.computerDriver ? { driver: options.computerDriver } : {})
-            })
+            ...(browserIntegration
+              ? [
+                  createLocalAuthoringBrowser({
+                    authorize: authorizeExecution,
+                    subjectId: options.ownerId
+                  })
+                ]
+              : []),
+            ...(computerIntegration
+              ? [
+                  createLocalAuthoringComputer({
+                    authorize: authorizeExecution,
+                    subjectId: options.ownerId,
+                    ...(options.computerDriver ? { driver: options.computerDriver } : {})
+                  })
+                ]
+              : [])
           ]
         : [])
     ]);
@@ -762,10 +762,9 @@ export async function openLocalAuthoring(options: {
     host: optimization,
     hasOtherInteraction: host.hasOtherInteraction
   });
-  const workflowTools = workflowAuthoringTools({
+  const toolHost = {
     workflows: options.agents.workflows,
-    canAccess: (who, workflow) => workflow.createdBy === who.actor,
-    actor: async (run) => {
+    actor: async (run: Parameters<AuthoringToolHost['actor']>[0]) => {
       const principal = run.input.principal;
       const sessionId = run.input.sessionContext?.sessionId;
       if (
@@ -791,12 +790,15 @@ export async function openLocalAuthoring(options: {
         throw new CreatorError('creator_unauthorized');
       return { tenantId: run.tenantId, actor: principal.subject.id };
     }
-  });
+  };
+  const draftTools = (authoringTools as readonly AuthoringTools[]).flatMap((create) =>
+    create(toolHost)
+  );
   const development = combineDevelopmentServices(host, optimization);
   return {
     ...host,
     ...development,
-    ...(options.creationWorkspace
+    ...(options.creationWorkspace && ownKeeCoCreationTools
       ? { commands: { ...development.commands, resolve: async () => null } }
       : {}),
     async contextNotices(principal: ExecutionPrincipal, sessionId: string) {
@@ -817,7 +819,7 @@ export async function openLocalAuthoring(options: {
     optimization,
     tools: [
       ...creationTools,
-      ...workflowTools,
+      ...draftTools,
       ...createCreatorNativeTools(
         {
           registry,
@@ -825,16 +827,20 @@ export async function openLocalAuthoring(options: {
           catalog: (actor) => host.catalog(actor),
           ...(options.creation ? { creation: options.creation } : {})
         },
-        ['skill-creator', 'agent-creator']
+        registry.commands().map((command) => command.name)
       ),
-      ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize'])
+      ...createOptimizationNativeTools(
+        optimization,
+        optimizers.list().map((strategy) => strategy.command)
+      )
     ],
     sessionOwnedTools: () => [
       ...creationTools.map((tool) => tool.id),
       ...creatorSessionOwnedTools(registry),
-      ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize']).map(
-        (t) => t.id
-      )
+      ...createOptimizationNativeTools(
+        optimization,
+        optimizers.list().map((strategy) => strategy.command)
+      ).map((t) => t.id)
     ]
   };
 }

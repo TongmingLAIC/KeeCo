@@ -1,5 +1,5 @@
-import type { DeviceSettingsProps } from '../../../../system-shared/client/DeviceControls';
-import { HealthSettings } from '../../../../system-shared/client/HealthSettings';
+import type { DeviceSettingsProps } from '../../../../../libraries/devices/client/DeviceControls';
+import { HealthSettings } from '../../../../../libraries/devices/health/client/HealthSettings';
 
 export default function AndroidHealth(props: DeviceSettingsProps) {
   return (

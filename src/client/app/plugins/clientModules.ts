@@ -1,4 +1,9 @@
 import { pluginClientModuleSchema, type PluginClientModule } from '@keeco/contracts';
+import { clientRequirements, compatibleClient } from './clientDependencies';
+export interface ClientExport {
+  version: string;
+  exports: unknown;
+}
 export type ClientModuleDescriptor = PluginClientModule;
 export type ClientAsset = PluginClientModule['assets'][number];
 type Require = ((name: string) => unknown) & { async(name: string): Promise<unknown> };
@@ -45,7 +50,7 @@ function acquireChannel(document: Document): Channel {
 /** Loads only the authenticated host's approved asset manifest. SRI pins the bytes the browser executes. */
 export class ClientModuleLoader {
   private readonly channel: Channel;
-  private readonly modules = new Map<string, { generation: string; exports: unknown }>();
+  private readonly modules = new Map<string, ClientExport & { generation: string }>();
   private readonly inflight = new Set<string>();
   private readonly installations = new Map<string, AbortController>();
   private readonly loads = new Set<AbortController>();
@@ -128,7 +133,8 @@ export class ClientModuleLoader {
   async load(
     descriptor: ClientModuleDescriptor,
     signal?: AbortSignal,
-    visibility: 'shared' | 'installation' = 'shared'
+    visibility: 'shared' | 'installation' = 'shared',
+    providers: ReadonlyMap<string, ClientExport> = this.modules
   ): Promise<{ exports: unknown; dispose(): void }> {
     descriptor = pluginClientModuleSchema.parse(descriptor);
     if (this.closed) throw new Error('Client module loader is closed');
@@ -147,9 +153,15 @@ export class ClientModuleLoader {
     )
       throw new Error('Client asset manifest has no unique entry');
     for (const asset of descriptor.assets) this.assetUrl(asset);
-    for (const name of descriptor.dependencies)
-      if (!this.modules.has(name) && !Object.hasOwn(this.hostModules, name))
-        throw new Error(`Client dependency is unavailable: ${name}`);
+    const imports = new Map<string, unknown>();
+    for (const [name, requirement] of clientRequirements(descriptor)) {
+      if (!requirement.version && Object.hasOwn(this.hostModules, name)) continue;
+      const provider = providers.get(name);
+      if (provider && compatibleClient(requirement, provider.version))
+        imports.set(name, provider.exports);
+      else if (requirement.optional) imports.set(name, undefined);
+      else throw new Error(`Client dependency is unavailable: ${name}`);
+    }
     const lifetime = new AbortController();
     const canceled = () => dispose();
     signal?.addEventListener('abort', canceled, { once: true });
@@ -190,9 +202,8 @@ export class ClientModuleLoader {
           lifetime.signal.throwIfAborted();
           if (name.startsWith('./')) return evaluate(name.slice(2));
           if (['react', 'react/jsx-runtime'].includes(name) || descriptor.external.includes(name)) {
+            if (imports.has(name)) return imports.get(name);
             if (Object.hasOwn(this.hostModules, name)) return this.hostModules[name];
-            const dependency = this.modules.get(name);
-            if (descriptor.dependencies.includes(name) && dependency) return dependency.exports;
           }
           throw new Error(`Client module request is not supported: ${name}`);
         }) as Require;
@@ -222,7 +233,11 @@ export class ClientModuleLoader {
       }
       lifetime.signal.throwIfAborted();
       if (shared) {
-        this.modules.set(descriptor.moduleId, { generation: descriptor.generation, exports });
+        this.modules.set(descriptor.moduleId, {
+          generation: descriptor.generation,
+          version: descriptor.version,
+          exports
+        });
         retained = true;
       }
       signal?.removeEventListener('abort', canceled);

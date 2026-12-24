@@ -42,6 +42,7 @@ export { modelSemanticDigest, modelDispatchDigest } from '@keeco/agent-protocol'
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
+import { goalOperationVersions } from './goal-operations.generated.js';
 import type { RunBudget } from '@keeco/contracts';
 import {
   resourceIdsSchema,
@@ -497,7 +498,7 @@ const legacySessionPresetIds = [
 export interface ExecutionBinding {
   /** Omission preserves the original instructions and pre-dispatch feedback.
    * Version 1 keeps those instructions with the current tool checks. */
-  readonly sessionGuidanceVersion?: 1 | 2;
+  readonly sessionGuidanceVersion?: 1 | 2 | 3 | 4;
   readonly sessionContinuityVersion?: 1;
   /** Historical runs retain these sealed facts for continuation and replay. */
   readonly sessionPreset?: {
@@ -510,14 +511,9 @@ export interface ExecutionBinding {
   readonly goalOperation?: {
     goalId: string;
     decisionRevision: number;
-    capability: 'agenda.events.update';
+    capability: string;
     argumentsDigest: string;
-    arguments?: {
-      sourceId: string;
-      eventId: string;
-      expectedRevisionAt: string;
-      changes: { time: import('@keeco/contracts').SessionGoalCalendarChoice['time'] };
-    };
+    arguments?: Readonly<Record<string, unknown>>;
   };
   readonly schemaVersion: typeof BINDING_SCHEMA_VERSION | typeof GRAPH_BINDING_SCHEMA_VERSION;
   readonly bindingId: string;
@@ -548,6 +544,11 @@ export interface ExecutionBinding {
   readonly targetRequirements: TargetRequirements;
   readonly compilerVersion: string;
   readonly closureDigest: string;
+}
+
+/** An installed Agent publication owns its capabilities unless it works with the Session's own. */
+export function inheritsSessionCapabilities(binding: Pick<ExecutionBinding, 'agent'>): boolean {
+  return !binding.agent || binding.agent.capabilityPolicy === 'session';
 }
 
 /** Both installed Agents and native application sources retain their original owners. */
@@ -718,11 +719,12 @@ export interface SessionCatalogDelegate {
   id: string;
   name?: string;
   description?: string;
+  keywords?: readonly string[];
 }
 
 /** Only immutable installation facts define a target. Changing its display text does not invalidate a grant. */
 export function catalogDelegateDigest<T extends SessionCatalogDelegate>(target: T): string {
-  const { name: _name, description: _description, ...pin } = target;
+  const { name: _name, description: _description, keywords: _keywords, ...pin } = target;
   return executionValueDigest(pin);
 }
 
@@ -732,6 +734,48 @@ export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDig
 
 export function newBindingId(): string {
   return newEntityId();
+}
+
+export function matchesGoalOperationTool(capability: string, tool?: BoundTool): boolean {
+  return (
+    Object.hasOwn(goalOperationVersions, capability) &&
+    tool?.capability === capability &&
+    tool.capabilityVersion === goalOperationVersions[capability] &&
+    tool.plugin === null &&
+    !tool.application &&
+    !tool.sessionPlugin &&
+    !tool.cordis &&
+    !tool.connector &&
+    !tool.workflow
+  );
+}
+
+function validGoalOperation(
+  source: Omit<ExecutionBinding, 'schemaVersion' | 'bindingId' | 'createdAt' | 'closureDigest'>
+): boolean {
+  const pin = source.goalOperation;
+  if (pin === undefined) return true;
+  return (
+    !!pin &&
+    isEntityId(pin.goalId) &&
+    Number.isSafeInteger(pin.decisionRevision) &&
+    pin.decisionRevision > 0 &&
+    /^sha256:[a-f0-9]{64}$/.test(pin.argumentsDigest) &&
+    (pin.arguments === undefined ||
+      (!!pin.arguments &&
+        typeof pin.arguments === 'object' &&
+        !Array.isArray(pin.arguments) &&
+        executionValueDigest(pin.arguments) === pin.argumentsDigest)) &&
+    source.principal.subject.kind === 'user' &&
+    source.tools.length === 1 &&
+    matchesGoalOperationTool(pin.capability, source.tools[0]) &&
+    !source.graph &&
+    !source.agent &&
+    !source.agentDebug &&
+    !source.skills.length &&
+    !source.applicationInstructions?.length &&
+    !source.pluginComposition?.length
+  );
 }
 
 /**
@@ -749,22 +793,24 @@ export function buildExecutionBinding(
 ): ExecutionBinding {
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
-  const inheritsSessionCapabilities = !source.agent || source.agent.capabilityPolicy === 'session';
+  const inheritsSession = inheritsSessionCapabilities(source);
   if (
     source.sessionGuidanceVersion !== undefined &&
     source.sessionGuidanceVersion !== 1 &&
-    source.sessionGuidanceVersion !== 2
+    source.sessionGuidanceVersion !== 2 &&
+    source.sessionGuidanceVersion !== 3 &&
+    source.sessionGuidanceVersion !== 4
   )
     throw new Error('invalid_session_guidance_version');
   if (
     source.sessionContinuityVersion !== undefined &&
-    (source.sessionContinuityVersion !== 1 || !inheritsSessionCapabilities)
+    (source.sessionContinuityVersion !== 1 || !inheritsSession)
   )
     throw new Error('invalid_session_continuity_version');
   if (
     source.onDemandPluginContext !== undefined &&
     (source.onDemandPluginContext !== true ||
-      !inheritsSessionCapabilities ||
+      !inheritsSession ||
       source.agent?.storeInstallation ||
       source.agentDebug ||
       source.graph ||
@@ -984,7 +1030,7 @@ export function buildExecutionBinding(
           !!source.agentDebug ||
           !source.tools.length ||
           source.tools.some(
-            (tool) => !['session.resource.read', 'session.member.result'].includes(tool.capability)
+            (tool) => !Object.hasOwn(source.graph!.fragment!.operations ?? {}, tool.capability)
           )
         : !source.agent && !source.agentDebug) ||
       source.model !== null
@@ -1001,7 +1047,7 @@ export function buildExecutionBinding(
         'cordis' in tool.sessionPlugin ||
         !tool.plugin ||
         tool.cordis ||
-        !inheritsSessionCapabilities ||
+        !inheritsSession ||
         source.agentDebug ||
         source.graph)
     )
@@ -1262,26 +1308,7 @@ export function buildExecutionBinding(
       assertDigest(skill.entryContentDigest, 'skill.entryContentDigest');
   }
   const budget = runBudgetSchema.parse(source.budget);
-  if (
-    source.goalOperation &&
-    (!isEntityId(source.goalOperation.goalId) ||
-      !Number.isSafeInteger(source.goalOperation.decisionRevision) ||
-      source.goalOperation.decisionRevision < 1 ||
-      source.goalOperation.capability !== 'agenda.events.update' ||
-      (source.goalOperation.arguments !== undefined &&
-        executionValueDigest(source.goalOperation.arguments) !==
-          source.goalOperation.argumentsDigest) ||
-      !/^sha256:[a-f0-9]{64}$/.test(source.goalOperation.argumentsDigest) ||
-      source.tools.length !== 1 ||
-      source.tools[0]?.capability !== source.goalOperation.capability ||
-      source.graph ||
-      source.agent ||
-      source.agentDebug ||
-      source.skills.length ||
-      source.applicationInstructions?.length ||
-      source.pluginComposition?.length)
-  )
-    throw new Error('invalid_goal_operation_binding');
+  if (!validGoalOperation(source)) throw new Error('invalid_goal_operation_binding');
   if (source.sessionPreset) {
     if (!legacySessionPresetIds.includes(source.sessionPreset.id))
       throw new Error('invalid_session_preset_id');
@@ -1331,16 +1358,18 @@ export function buildExecutionBinding(
 
 /** Re-computes the closure digest of a persisted binding to detect drift. */
 export function isBindingIntact(binding: ExecutionBinding): boolean {
+  if (!validGoalOperation(binding)) return false;
   if (
     binding.sessionContinuityVersion !== undefined &&
-    (binding.sessionContinuityVersion !== 1 ||
-      (binding.agent && binding.agent.capabilityPolicy !== 'session'))
+    (binding.sessionContinuityVersion !== 1 || !inheritsSessionCapabilities(binding))
   )
     return false;
   if (
     binding.sessionGuidanceVersion !== undefined &&
     binding.sessionGuidanceVersion !== 1 &&
-    binding.sessionGuidanceVersion !== 2
+    binding.sessionGuidanceVersion !== 2 &&
+    binding.sessionGuidanceVersion !== 3 &&
+    binding.sessionGuidanceVersion !== 4
   )
     return false;
   if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {

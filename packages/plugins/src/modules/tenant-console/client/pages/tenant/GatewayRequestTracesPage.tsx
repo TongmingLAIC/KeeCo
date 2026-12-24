@@ -33,7 +33,7 @@ import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advan
 import type { ProColumns } from '@keeco/components/advanced/ProControls';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import { usageMetricIcons } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import {
   ManagementRangePreset,
   ManagementShellButton
@@ -112,7 +112,7 @@ import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetail
 import { EnterpriseResult } from './EnterpriseResult';
 import { EnterpriseAnalysisDrawer } from './EnterpriseAnalysisDrawer';
 import { ModelDetailShortcut, ModelInfoPanel } from './ModelInfoPanel';
-import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { EnterpriseUsageTrend } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend';
 import {
   DEFAULT_GATEWAY_TRACE_FILTERS,
   gatewayTraceSearchEquals,
@@ -2834,7 +2834,11 @@ function StageTimeline({ stages }: { stages: NonNullable<GatewayRequestTrace['st
             content: (
               <div className="gateway-stage-timeline-item">
                 <Flex gap={8} wrap align="center">
-                  <Text strong>{stage.stage}</Text>
+                  <Text strong>
+                    {Object.hasOwn(failureStageNames, stage.stage)
+                      ? failureStageNames[stage.stage]
+                      : stage.stage}
+                  </Text>
                   <Tag color={spanStatusTagColor(tone)} variant="filled">
                     {stageStatusLabel(stage.status)}
                   </Tag>

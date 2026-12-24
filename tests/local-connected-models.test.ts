@@ -589,7 +589,7 @@ it('keeps an actively progressing stream alive beyond the old absolute three-min
     const frame = new TextEncoder().encode(
       JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析' } }) + '\n'
     );
-    // An increment every 20s re-arms the 30s per-frame idle window, so the
+    // An increment every 20s re-arms the per-frame idle window, so the
     // stream outlives the old absolute three-minute limit without tripping it.
     for (let elapsed = 20_000; elapsed <= 200_000; elapsed += 20_000) {
       await vi.advanceTimersByTimeAsync(20_000);

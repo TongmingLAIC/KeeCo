@@ -14,7 +14,6 @@ import {
   createRunToolApprovalPolicy,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
-import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalPlatformRuntime } from '../apps/api/src/runtime.js';
 import { sqliteEngine } from '@keeco/storage/driver';
 
@@ -142,7 +141,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
     const { store } = runtime.context.personalLocalRuns!;
     policy = createSessionToolApprovalPolicy({
       runs: store,
-      officeUse: officeUseAuthorizer(sqliteEngine(runtime.context.sqliteDatabase)),
+      engine: sqliteEngine(runtime.context.sqliteDatabase),
       permissions
     });
     const service = (await runtime.context.personalLocalRuns!.agent())!;

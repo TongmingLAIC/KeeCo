@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
+import { useOfficeRevisionRequest } from './OfficeWritingFeedback';
 import { Link2 } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -367,6 +368,7 @@ export function OfficeWordSelectionActions(props: Props) {
       return target ? [target] : [];
     }) ?? [];
   const target = targets[0];
+  const quote = useOfficeRevisionRequest(target?.documentId);
   const blocked = props.locked || props.dirty || context?.revision !== props.revision;
   return createPortal(
     <div
@@ -405,28 +407,33 @@ export function OfficeWordSelectionActions(props: Props) {
           event.preventDefault();
       }}
     >
-      {props.onReferenceSelection || props.onReferenceSelections ? (
+      {quote || props.onReferenceSelection || props.onReferenceSelections ? (
         <Button
           type="text"
           disabled={
             blocked ||
             !context ||
-            context.targets.length > 16 ||
-            (context.targets.length > 1 && !props.onReferenceSelections)
+            (!quote &&
+              (context.targets.length > 16 ||
+                (context.targets.length > 1 && !props.onReferenceSelections)))
           }
           title={props.dirty ? interfaceCopy('请先保存文档，再引用选中文字') : undefined}
           onClick={() => {
             if (!context || blocked) return;
-            if (context.targets.length === 1 && props.onReferenceSelection)
+            if (quote) {
+              quote(targets, context.parts.map((part) => part.text).join('\n'));
+            } else if (context.targets.length === 1 && props.onReferenceSelection)
               props.onReferenceSelection(context.targets[0]!, []);
             else props.onReferenceSelections?.(context.targets);
             setVisible(false);
           }}
         >
           <Link2 size={14} aria-hidden />
-          {context && context.targets.length > 1
-            ? interfaceCopy('引用 {{v0}} 段', { v0: context.targets.length })
-            : interfaceCopy('引用选中文字')}
+          {quote
+            ? interfaceCopy('让智能体修改')
+            : context && context.targets.length > 1
+              ? interfaceCopy('引用 {{v0}} 段', { v0: context.targets.length })
+              : interfaceCopy('引用选中文字')}
         </Button>
       ) : null}
       <OfficeAnnotationChrome

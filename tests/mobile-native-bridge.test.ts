@@ -2021,6 +2021,14 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
         text: 'hello'
       }).ok
     ).toBe(true);
+    const metered = {
+      submissionToken: 'draft-token-0123456789',
+      kind: 'advance',
+      text: 'hello',
+      budget: { maxModelTokens: 100 }
+    };
+    expect(sessionSubmissionRequestSchema.safeParse(metered).success).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.input.submit', metered).ok).toBe(false);
     // Unknown top-level keys are refused at the frozen allowlist.
     expect(
       validateMobileNativeOperationPayload('session.input.submit', {

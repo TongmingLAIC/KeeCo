@@ -215,6 +215,7 @@
         font-weight: var(--keeco-weight-regular);
         color: var(--keeco-mobile-secondary);
         text-wrap: balance;
+        overflow-wrap: anywhere;
       }
     }
     .welcome-model,
@@ -392,7 +393,7 @@
         }
       }
       .welcome-site {
-        grid-template-columns: 44px 1fr;
+        grid-template-columns: 44px minmax(0, 1fr);
         background: var(--keeco-mobile-soft);
         min-height: 92px;
         .welcome-option-icon {
@@ -400,6 +401,7 @@
         }
         bdi {
           display: block;
+          overflow-wrap: anywhere;
           color: var(--keeco-mobile-body);
           margin-top: 4px;
         }

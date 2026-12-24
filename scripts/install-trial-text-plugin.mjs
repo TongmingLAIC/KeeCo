@@ -1,9 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import {
-  textPackageFiles,
-  textPackageRegistration
-} from '../apps/api/dist/first-party-text-package.js';
+import { pluginTool } from './lib/plugin-tools.mjs';
+const { textPackageFiles, textPackageRegistration } = await pluginTool('trial.normalization');
 
 /** Operator utility: supply an existing authenticated admin session cookie
  * in a private file. Never creates users, invents authentication or prints cookies. */

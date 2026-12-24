@@ -62,21 +62,28 @@ it('offers actual application authentication on the trusted local root and refus
     const installations = async () => {
       const response = await app.inject({ url: '/api/v1/standard-plugins/installations', headers });
       expect(response.statusCode, response.body).toBe(200);
-      return response.json<
-        {
-          revision: { packageKey: string };
-          installation: { id: string; controlVersion: number };
-        }[]
-      >();
+      return response
+        .json<
+          {
+            revision: { packageKey: string };
+            installation: { id: string; controlVersion: number };
+          }[]
+        >()
+        .filter((row) => /\/(?:feishu|github)$/.test(row.revision.packageKey));
     };
+    const initial = (await installations()).map((row) => row.revision.packageKey).sort();
+    expect(initial).not.toContain('@keeco/plugins/feishu');
+    expect(initial).not.toContain('@keeco/plugins/github');
     for (const url of ['/api/v1/connections/providers', '/api/v1/connections/apps'])
       expect((await app.inject({ url, headers })).statusCode).toBe(200);
     expect((await save('product')).statusCode).toBe(403);
-    expect(await installations()).toEqual([]);
+    expect((await installations()).map((row) => row.revision.packageKey).sort()).toEqual(initial);
     const saved = await save('personal');
     expect(saved.statusCode, saved.body).toBe(200);
     const rows = await installations();
-    expect(rows.map((row) => row.revision.packageKey)).toEqual(['@keeco/plugins/feishu']);
+    expect(rows.map((row) => row.revision.packageKey).sort()).toEqual(
+      [...initial, '@keeco/plugins/feishu'].sort()
+    );
     const appId = saved.json().app.appId;
     expect(typeof appId, saved.body).toBe('string');
     const url = `/api/v1/connections/apps/${appId}/auth-methods`;
@@ -130,7 +137,9 @@ it('offers actual application authentication on the trusted local root and refus
         reason: null
       })
     );
-    const { id, controlVersion } = rows[0]!.installation;
+    const { id, controlVersion } = rows.find(
+      (row) => row.revision.packageKey === '@keeco/plugins/feishu'
+    )!.installation;
     const disabled = await app.inject({
       method: 'POST',
       url: `/api/v1/standard-plugins/installations/${id}/disable`,
@@ -149,10 +158,9 @@ it('offers actual application authentication on the trusted local root and refus
       }
     });
     expect(connected.statusCode, connected.body).toBe(201);
-    expect((await installations()).map((row) => row.revision.packageKey).sort()).toEqual([
-      '@keeco/plugins/feishu',
-      '@keeco/plugins/github'
-    ]);
+    expect((await installations()).map((row) => row.revision.packageKey).sort()).toEqual(
+      [...initial, '@keeco/plugins/feishu', '@keeco/plugins/github'].sort()
+    );
   } finally {
     locked = false;
     await host?.close();

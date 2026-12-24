@@ -5,5 +5,13 @@
       "检查这张 Excel 表格的数据，汇总需要关注的结果。",
       "根据这些材料制作一份 PowerPoint 演示文稿。"
     ]
+  },
+  "documents": {
+    "shelf": "keeco",
+    "order": 60,
+    "sectionOverride": "apps",
+    "displayName": "KeeCo Office",
+    "aliases": ["office"],
+    "collaborationOrder": 60
   }
 }

@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { renderText } from '../../packages/plugins/src/modules/office/kernel/src/text-svg.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/office-kernel/src/render.js';
+import { renderText } from '../../packages/office-kernel/src/text-svg.js';
 import { testHost } from './host.js';
 
 const LONG_LINE =

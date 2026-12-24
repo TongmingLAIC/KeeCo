@@ -1,4 +1,5 @@
 import { Context, type Plugin } from '@keeco/cordis';
+import producers from '@keeco/plugins/composition/bindings/personal.producer';
 import { Loader } from '@keeco/cordis-plugin-loader';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -17,6 +18,20 @@ const plugin = (id: string): Plugin => ({
 });
 
 describe('Cordis composition profiles', () => {
+  it('revokes the producer bridge with its owning Cordis activation', async () => {
+    for (const producer of producers) {
+      const context = new Context();
+      const closed = vi.fn();
+      const activate = vi.fn((signal: AbortSignal) => async () => closed(signal.aborted));
+      const fiber = await context.plugin(producer.createPlugin([], '', activate));
+      const [signal] = activate.mock.calls[0]!;
+      expect(context.get(producer.name)?.signal).toBe(signal);
+      expect(signal.aborted).toBe(false);
+      await fiber.dispose();
+      expect(closed).toHaveBeenCalledExactlyOnceWith(true);
+    }
+  });
+
   it('applies replacement config through Loader without mutating the base', async () => {
     const base = [{ id: 'config-test', name: '@test/config', config: { tools: ['a', 'b'] } }];
     const profile = composeProfile(base, [{ id: 'config-test', config: { tools: ['c'] } }]);

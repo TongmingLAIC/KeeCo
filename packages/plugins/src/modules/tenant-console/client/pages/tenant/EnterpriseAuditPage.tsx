@@ -22,7 +22,7 @@ import { useMembersGovernance } from '@keeco/shared/hooks';
 import {
   auditRecordTitle,
   auditResourceTypeLabel
-} from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+} from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 import { withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import './EnterpriseAuditPage.css';
 
@@ -47,6 +47,14 @@ const NOT_COVERED = '成员停用与删除、资源授权和登录设置的修�
 
 const actionTitles: Record<string, string> = {
   'account.management_session.issue': '进入管理控制台',
+  'account.management_session.revoke': '退出管理控制台',
+  'host.management_session.issue': '签发管理会话',
+  'host.management_session.revoke': '撤销管理会话',
+  'account.personal_space.create': '创建个人空间',
+  'account.context.leave': '退出企业',
+  'account.closure.leave': '注销账号并退出企业',
+  'host.owner.initialize': '初始化本机所有者',
+  'peer.session.request': '对端会话请求',
   'enterprise_code.issue': '生成成员邀请',
   'enterprise_code.revoke': '撤销成员邀请',
   'enterprise_code.redeem': '使用邀请加入企业',
@@ -56,16 +64,38 @@ const actionTitles: Record<string, string> = {
   'team.member.add': '添加团队成员',
   'team.member.remove': '移出团队成员',
   'team.member.primary': '设置主团队',
+  'team_space.create': '创建团队空间',
+  'team_space.invite': '邀请团队成员',
+  'team_space.invitation.revoke': '撤销团队邀请',
+  'team_space.join': '加入团队空间',
+  'team_space.member.role': '修改团队成员角色',
+  'team_space.member.remove': '移出团队空间成员',
+  'creator_review.submit': '提交创作审核',
+  'creator_review.approve': '通过创作审核',
+  'creator_review.return': '退回创作审核',
+  'creator_review.publish': '发布创作审核',
+  'creator_review.approve-code': '批准代码创作审核',
+  'creator_review.withdraw': '撤回创作审核',
   'quota.tenant.update': '修改企业预算',
   'quota.policy.upsert': '修改配额策略',
   'quota.action': '处理配额超限',
   'quota.usage.reset': '重置配额用量',
   'monthly_quota.reconciliation.retry': '重试月度用量对账',
   'model.routing.update': '修改模型路由',
+  'model.video.create': '创建视频任务',
+  'model.video.transition': '更新视频任务进度',
+  'model.video.cancel': '取消视频任务',
   'gateway.tenant_api_key.create': '创建 API Key',
   'gateway.tenant_api_key.revoke': '吊销 API Key',
   'gateway.tenant_api_key.rotate': '轮换 API Key',
+  'gateway.tenant_api_key.copy': '复制 API Key',
+  'gateway.personal_api_key.copy': '复制个人 API Key',
+  'gateway.tenant_api_key.rotation_link_rejected': 'API Key 轮换关联被拒绝',
   'identity.roles.replace': '修改企业角色',
+  'identity.tenant_role.define': '更新企业角色',
+  'identity.tenant_role.assign': '分配企业角色',
+  'identity.channel_binding.bind': '绑定外部渠道账号',
+  'identity.channel_binding.fail': '外部渠道绑定失败',
   'identity.service_accounts.create': '创建服务账号',
   'identity.service_accounts.update': '修改服务账号'
 };

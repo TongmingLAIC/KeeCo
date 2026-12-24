@@ -151,3 +151,15 @@ export const projectNavigationRoutes = [
   getProjectRoute,
   listProjectSessionsRoute
 ];
+
+/** Project application settings intersect the original project/resource authority. */
+export const PROJECT_APPLICATION_PERMISSIONS = [
+  'projects.read',
+  'projects.create',
+  'projects.manage',
+  'projects.files.read',
+  'projects.files.write',
+  'projects.execute',
+  'projects.git'
+] as const;
+export type ProjectApplicationPermission = (typeof PROJECT_APPLICATION_PERMISSIONS)[number];

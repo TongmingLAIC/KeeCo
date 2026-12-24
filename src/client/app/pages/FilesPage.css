@@ -399,6 +399,10 @@
   padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding)) 0;
   overflow: hidden;
 }
+.files-page .files-directory-content[data-grouped] {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
 .files-page
   .files-directory-content:has(.file-system-explorer.is-desktop):not(
     :has(.material-preview-layout[data-open='true'])

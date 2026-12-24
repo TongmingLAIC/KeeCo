@@ -22,6 +22,7 @@ import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
 import { buildDesktopHelper, buildSystemCalendar } from './build-system-calendar.mjs';
 import { buildWindowsComputer } from './build-computer-windows.mjs';
+import { readDefaultEnterprise } from './client-config.mjs';
 import { stageRelease } from './stage.mjs';
 import { configureWindowsInstaller } from './windows-installer.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
@@ -338,6 +339,22 @@ export function desktopPublisher({
   });
 }
 
+export async function stageDesktopConfig(resources, work, enterprise) {
+  if (!enterprise) return;
+  const entry = resources.find(({ to }) => to === 'config.desktop.yaml');
+  if (!entry) throw new Error('Missing config.desktop.yaml resource.');
+  const template = await readFile(entry.from, 'utf8');
+  // First-run bootstrap expands {{port}} and {{dataRoot}} before YAML decoding.
+  const fields = Object.entries(enterprise).map(
+    ([key, value]) => `  ${key}: ${JSON.stringify(value).replaceAll('{', '\\u007b')}`
+  );
+  const configured = template.replace(/^personal:$/m, () => `personal:\n${fields.join('\n')}`);
+  if (configured === template) throw new Error('Missing personal section in config.desktop.yaml.');
+  const path = join(work, entry.to);
+  await writeFile(path, configured, { flag: 'wx' });
+  entry.from = path;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const value = (name, fallback) => {
@@ -415,6 +432,7 @@ async function main() {
   );
   if (existsSync(work))
     throw new Error(`Build directory already exists; choose a new --work: ${work}`);
+  const defaultEnterprise = await readDefaultEnterprise();
   await mkdir(work, { recursive: true });
   if (!args.includes('--skip-build')) {
     runNpm(['run', 'build:server']);
@@ -459,6 +477,7 @@ async function main() {
       ? join(staging, entry.from.slice(8))
       : resolve(repo, 'apps/desktop', entry.from)
   }));
+  await stageDesktopConfig(config.extraResources, work, defaultEnterprise);
   if (platform === 'darwin') {
     const calendarHelper = join(work, 'native', 'system-calendar');
     await buildSystemCalendar(calendarHelper, arch);

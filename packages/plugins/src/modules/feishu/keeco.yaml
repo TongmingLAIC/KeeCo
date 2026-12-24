@@ -1,6 +1,9 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/desktop-mobile-catalog: hidden
+    keeco.dev/web-installation: account
   name: feishu
   version: 1.0.0
   title: 飞书
@@ -2491,6 +2494,8 @@ spec:
       availability: host
       input:
         $ref: schemas/inputs.json#/$defs/list-calendars
+      output:
+        $ref: schemas/outputs.json#/$defs/list-calendars
       permissions:
         feishu.calendar:
           resourceType: feishu.calendar
@@ -2512,6 +2517,8 @@ spec:
       availability: host
       input:
         $ref: schemas/inputs.json#/$defs/read-events
+      output:
+        $ref: schemas/outputs.json#/$defs/read-events
       permissions:
         feishu.calendar:
           resourceType: feishu.calendar
@@ -2581,6 +2588,8 @@ spec:
       availability: host
       input:
         $ref: schemas/inputs.json#/$defs/list-calendars
+      output:
+        $ref: schemas/outputs.json#/$defs/list-calendars
       permissions:
         feishu.calendar:
           resourceType: feishu.calendar
@@ -2609,6 +2618,8 @@ spec:
       availability: host
       input:
         $ref: schemas/inputs.json#/$defs/read-events
+      output:
+        $ref: schemas/outputs.json#/$defs/read-events
       permissions:
         feishu.calendar:
           resourceType: feishu.calendar

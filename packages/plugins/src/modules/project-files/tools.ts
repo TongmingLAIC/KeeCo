@@ -7,8 +7,8 @@ import {
 } from '@keeco/contracts';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { ProjectFileCall } from '../workspace-files/index.js';
-export * from '../workspace-files/index.js';
+import type { ProjectFileCall } from '../../libraries/workspace/files.js';
+export * from '../../libraries/workspace/files.js';
 
 export interface ProjectProcessCall {
   actor: { tenantId: string; userId: string };
@@ -50,6 +50,7 @@ export function projectProcessNativeTools(
     {
       id: 'project.process.review',
       sideEffect: 'none',
+      parallelRead: false,
       description:
         'Read saved command records without running a command. Defaults to the latest 20. Pass nextCursor as before for older records until null, or supply only executionId for one receipt. Check status, exit code, cancellation, timeout, truncated output and workspace conflicts. Running, interrupted or missing results cannot prove success. sourceCurrent compares only the recorded inputs (sourcePaths when present). Recheck files and authorization before continuing.',
       schema: projectExecutionQuerySchema,

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Button, Input, Modal, Select } from '@keeco/components/basic';
-import { EnterpriseInviteDialog } from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
+import { EnterpriseInviteDialog } from '@keeco/shared/pluginUI/workspaceConnections';
 import { useCan } from '@keeco/shared/auth';
 import { formatTeamPath } from '@keeco/shared/domain';
 import type { TeamGovernanceNode } from '@keeco/shared/api';

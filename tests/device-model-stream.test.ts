@@ -212,7 +212,7 @@ it('does not expose a gateway HTML error page through JSON parser errors', async
   ).rejects.toThrow(/^connected_model_invalid_response$/);
 });
 
-it('terminates a stream with no byte increment for 30s as provider_timeout', async () => {
+it('terminates a stream with no byte increment for 120s as a timeout that is not retried', async () => {
   vi.useFakeTimers();
   try {
     const cancel = vi.fn();
@@ -226,12 +226,13 @@ it('terminates a stream with no byte increment for 30s as provider_timeout', asy
       () => 'settled' as const,
       () => 'settled' as const
     );
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(119_999);
     expect(await Promise.race([settled, Promise.resolve('pending' as const)])).toBe('pending');
     await vi.advanceTimersByTimeAsync(1);
     await expect(pending).rejects.toMatchObject({
       code: 'provider_timeout',
-      message: 'provider_timeout'
+      message: 'provider_timeout',
+      retryable: false
     });
     expect(cancel).toHaveBeenCalledOnce();
   } finally {
@@ -239,7 +240,7 @@ it('terminates a stream with no byte increment for 30s as provider_timeout', asy
   }
 });
 
-it('re-arms the 30s idle window on every increment and only times out after a silent gap', async () => {
+it('re-arms the idle window on every increment, including a blank heartbeat line, and only times out after a silent gap', async () => {
   vi.useFakeTimers();
   try {
     const delta = encoder.encode(`${JSON.stringify({ type: 'delta', delta: { text: 'x' } })}\n`);
@@ -247,8 +248,8 @@ it('re-arms the 30s idle window on every increment and only times out after a si
       new Response(
         new ReadableStream({
           start(controller) {
-            setTimeout(() => controller.enqueue(delta), 10_000);
-            setTimeout(() => controller.enqueue(delta), 20_000);
+            setTimeout(() => controller.enqueue(delta), 100_000);
+            setTimeout(() => controller.enqueue(encoder.encode('\n')), 200_000);
           }
         }),
         { headers: { 'content-type': 'application/x-ndjson' } }
@@ -259,10 +260,9 @@ it('re-arms the 30s idle window on every increment and only times out after a si
       () => 'settled' as const,
       () => 'settled' as const
     );
-    // Increments at 10s and 20s re-arm the window past the original 30s deadline.
-    await vi.advanceTimersByTimeAsync(45_000);
+    await vi.advanceTimersByTimeAsync(319_999);
     expect(await Promise.race([settled, Promise.resolve('pending' as const)])).toBe('pending');
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1);
     await expect(pending).rejects.toThrow('provider_timeout');
   } finally {
     vi.useRealTimers();

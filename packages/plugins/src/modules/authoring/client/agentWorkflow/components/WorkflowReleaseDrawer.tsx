@@ -24,7 +24,11 @@ import {
 } from '@keeco/components/basic';
 import { Rocket, ShieldCheck, Workflow } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import {
+  workflowAuthoring,
+  type WorkflowAuthoring
+} from '@keeco/shared/pluginUI/workflowAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import {
   type WorkflowProductionRelease,
   type WorkflowProductionRuntimeRevision,
@@ -81,10 +85,12 @@ export function WorkflowReleaseDrawer({
   open: boolean;
   workflowId: string;
   workflowName?: string;
-  prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
+  prepareCandidate: () => ReturnType<WorkflowAuthoring['workflowApi']['createProductionCandidate']>;
   onReleaseChanged?: () => Promise<void>;
   onClose: () => void;
 }) {
+  if (!workflowAuthoring) return open ? <UnavailableSurface /> : null;
+  const { workflowApi } = workflowAuthoring;
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message, modal } = App.useApp();

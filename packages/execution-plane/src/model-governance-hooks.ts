@@ -214,8 +214,12 @@ export function createTpmAccountingClient(
       const original = request.beforeInferenceDispatch;
       const guarded = {
         ...providerBudgetRequest(binding, request),
-        beforeInferenceDispatch: async (current: ModelGenerateRequest, signal?: AbortSignal) => {
-          if (original) await original(current, signal);
+        beforeInferenceDispatch: async (
+          current: ModelGenerateRequest,
+          signal?: AbortSignal,
+          attempt?: Parameters<NonNullable<ModelGenerateRequest['beforeInferenceDispatch']>>[2]
+        ) => {
+          if (original) await original(current, signal, attempt);
           signal?.throwIfAborted();
           // Each HTTP recovery attempt may incur cost. Never reuse a prior
           // attempt's reservation merely because generate() has not returned.

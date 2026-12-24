@@ -2,12 +2,16 @@ import { expect, it } from 'vitest';
 import { sealModelDispatchInput, type CallCorrelationRecord } from '@keeco/harness';
 import {
   currentRuntimeCatalog,
+  fitLoadedTools,
   NativeToolVisibility,
-  registerRuntimeCatalog
+  registerNextTools,
+  registerRuntimeCatalog,
+  registerToolVisibility
 } from '../packages/execution-plane/src/harness/tool-visibility.js';
 import {
   boundProductSummaries,
-  capabilityContexts
+  capabilityContexts,
+  searchableProducts
 } from '../packages/execution-plane/src/harness/capability-context.js';
 import { buildExecutionBinding, type BoundTool } from '@keeco/agent-runtime';
 import { catalogSearchTools, type SessionCatalogItem } from '@keeco/contracts';
@@ -20,16 +24,127 @@ const definition = (name: string): ToolDefinition => ({
   execute: async () => ({})
 });
 
-it('exposes the aggregate first and adds only the requested resource search', () => {
+it('offers one bounded hop from the current selection or receipt, without granting a call', () => {
+  const tools = new Map(
+    ['a.read', 'a.write', 'a.view', 'a.more', 'a.other', 'b.write'].map(
+      (name) => [name, { ...definition(name), executionPin: { capability: name } }] as const
+    )
+  );
+  const source = tools.get('a.read')!;
+  registerNextTools(source, ['b.write', 'a.write', 'a.view', 'a.more', 'a.other']);
+  registerNextTools(tools.get('a.write')!, ['a.other']);
+  const visibility = new NativeToolVisibility([], (name) => tools.get(name));
+  const candidates = ['a.write', 'a.view', 'a.more'];
+  expect(visibility.candidates([], ['a.read'])).toEqual(candidates);
+  const event = {
+    type: 'tool/result',
+    surfaceOp: 'append',
+    data: { step: 1, message: { toolCallId: 'source', isError: false } }
+  } as import('@keeco/harness/runtime/session').SessionEvent;
+  const receipt = (result: unknown) =>
+    visibility.observeDiscovery(
+      source.name,
+      { executionPin: source.executionPin },
+      result,
+      'source'
+    );
+  receipt({ ok: false });
+  expect(visibility.candidates([event])).toEqual([]);
+  receipt({ nextTools: ['b.write'] });
+  expect(visibility.candidates([event])).toEqual(candidates);
+  const page = {
+    type: 'tool/result',
+    surfaceOp: 'append',
+    data: { step: 2, message: { toolCallId: 'page', isError: false } }
+  } as typeof event;
+  const readBack = (ref: string) =>
+    visibility.observeDiscovery(
+      'agent.result',
+      {
+        executionPin: { capability: 'agent.result' },
+        arguments: { callId: ref }
+      },
+      {},
+      'page'
+    );
+  readBack('tool:unknown');
+  expect(visibility.candidates([event, page])).toEqual([]);
+  readBack('tool:source');
+  expect(visibility.candidates([event, page])).toEqual(candidates);
+  expect(visibility.loaded('a.write')).toBe(false);
+  expect(visibility.project(candidates.map(schema), new Set(['a.view']))).toEqual([
+    schema('a.view')
+  ]);
+  expect(
+    visibility.candidates(
+      [event, { ...event, type: 'user/message' } as typeof event],
+      [],
+      ['a.read']
+    )
+  ).toEqual([]);
+  let mounted = false;
+  const resumed = new NativeToolVisibility([], (name) => (mounted ? tools.get(name) : undefined));
+  const attach = resumed.restore(
+    [
+      {
+        kind: 'tool',
+        providerOrTool: 'a.read',
+        runId: 'run',
+        callId: 'tool:source',
+        runtimeCallId: 'source',
+        attemptId: 'attempt',
+        dispatchState: 'completed',
+        intent: {
+          arguments: {},
+          schemaDigest: 'schema',
+          sideEffect: 'none',
+          executionPin: source.executionPin
+        },
+        receipt: {
+          outcome: 'succeeded',
+          toolResultVersion: 'native-tool-result-v1',
+          result: { isError: false, value: {}, content: [] }
+        }
+      }
+    ],
+    'session'
+  );
+  expect(resumed.candidates([event])).toEqual([]);
+  mounted = true;
+  attach();
+  expect(resumed.candidates([event])).toEqual(candidates);
+  tools.delete('a.write');
+  expect(visibility.candidates([event])).toEqual(['a.view', 'a.more']);
+  tools.set(source.name, { ...source, execute: async () => ({}) });
+  expect(visibility.candidates([event])).toEqual([]);
+});
+
+it('keeps a required entry ahead of optional definitions even when an earlier request had room', () => {
+  const view = new NativeToolVisibility(['a.read']);
+  const entry = { ...schema('a.read'), description: 'a'.repeat(7300) };
+  const edit = { ...schema('a.write'), description: 'b'.repeat(500) };
+  const related = new Set([edit.name]);
+  expect(view.project([entry, edit], related, true, related)).toHaveLength(2);
+  view.fitWithin(15000);
+  expect(view.project([entry, edit], related, true, related)).toEqual([entry]);
+  expect(view.omitted).toEqual([]);
+  view.fitWithin(150000);
+  const oversized = { ...edit, description: 'c'.repeat(10000) };
+  expect(view.project([entry, oversized], related, true, related)).toEqual([entry]);
+});
+
+it('offers all bound resource searches immediately and loads details on demand', () => {
   const visibility = new NativeToolVisibility();
-  const all = ['catalog.search', 'tools.load', ...catalogSearchTools].map(schema);
+  const initial = ['tools.load', ...catalogSearchTools];
+  const all = [...initial, 'model.read'].map(schema);
   const names = () => visibility.project(all).map((entry) => entry.name);
-  expect(names()).toEqual(['catalog.search', 'tools.load']);
+  expect(names()).toEqual(initial);
   visibility.observe('tools.load', undefined, {
     toolDiscovery: 'catalog-v2',
-    loadedTools: ['model.search']
+    loadedTools: ['model.read']
   });
-  expect(names()).toEqual(['catalog.search', 'tools.load', 'model.search']);
+  expect(names()).toEqual([...initial, 'model.read']);
+  expect(visibility.project([schema('plugins.search')])).toEqual([schema('plugins.search')]);
 });
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {
@@ -219,13 +334,129 @@ it('restores model request order through delayed visibility and retraction', () 
   expect(v.project(schemas)).toEqual([load, delayed, ready]);
 });
 
-it('guides setup even when no products are bound, only if catalog search is available', () => {
+it('keeps every request within the definition budget and rebuilds it after a restart', () => {
+  const limit = 80 * 1024;
+  const sized = (name: string, kb: number) => ({
+    ...definition(name),
+    parameters: { description: 'x'.repeat(kb * 1024) }
+  });
+  const tools = [
+    sized('tools.load', 2),
+    sized('calendar.read', 1),
+    sized('slides.edit', 50),
+    sized('slides.manual', 70),
+    ...['a', 'b', 'c'].map((name) => sized(`records.${name}`, 18)),
+    ...Array.from({ length: 20 }, (_, n) => sized('bulk.read' + n, 9))
+  ];
+  const lookup = (name: string) => tools.find((tool) => tool.name === name);
+  const create = () =>
+    new NativeToolVisibility(['slides.manual', 'slides.edit', 'calendar.read'], lookup);
+  const ledger: CallCorrelationRecord[] = [];
+  const agent = {};
+  const live = create();
+  registerToolVisibility(agent, live);
+  const bytes = (sent: object[]) => Buffer.byteLength(JSON.stringify(sent));
+  const request = () => {
+    const pick = (visibility: NativeToolVisibility) =>
+      visibility.project(tools).map(({ name, description, parameters }) => ({
+        name,
+        description,
+        parameters
+      }));
+    const resumed = create();
+    resumed.restore(ledger, 'session');
+    const sent = pick(live);
+    expect(pick(resumed)).toEqual(sent);
+    ledger.push({
+      runId: 'run',
+      callId: 'model-' + ledger.length,
+      attemptId: 'attempt',
+      kind: 'model',
+      providerOrTool: 'model',
+      modelInput: sealModelDispatchInput({ sessionId: 'session', tools: sent })
+    });
+    // A request recorded before the interruption is sent again unchanged.
+    const replayed = create();
+    replayed.restore(ledger, 'session');
+    expect(pick(replayed)).toEqual(sent);
+    expect(bytes(sent)).toBeLessThanOrEqual(limit);
+    return sent.map((tool) => tool.name);
+  };
+  const load = (...loadedTools: string[]) => {
+    const value = fitLoadedTools(agent, { toolDiscovery: 'catalog-v2', loadedTools });
+    live.observe('tools.load', undefined, value);
+    ledger.push({
+      runId: 'run',
+      callId: 'load-' + ledger.length,
+      attemptId: 'attempt',
+      kind: 'tool',
+      providerOrTool: 'tools.load',
+      intent: {
+        arguments: {},
+        schemaDigest: 'schema',
+        sideEffect: 'none',
+        executionPin: { capability: 'tools.load' }
+      },
+      receipt: {
+        outcome: 'succeeded',
+        toolResultVersion: 'native-tool-result-v1',
+        result: { isError: false, value, content: [] }
+      }
+    });
+    return value;
+  };
+
+  // The largest selected operation waits; the others still arrive with the first request.
+  expect(request()).toEqual(['tools.load', 'calendar.read', 'slides.edit']);
+  expect(live.omitted).toEqual(['slides.manual']);
+  expect(load('records.a')).toEqual({ toolDiscovery: 'catalog-v2', loadedTools: ['records.a'] });
+  request();
+  live.touch('calendar.read');
+  live.touch('slides.edit');
+  // The least recently used definition leaves, and stays callable until the next request.
+  expect(load('records.b')).toMatchObject({
+    loadedTools: ['records.b'],
+    releasedTools: ['records.a'],
+    nextAction: expect.stringContaining('releasedTools')
+  });
+  expect(live.loaded('records.a')).toBe(true);
+  // Parallel loads cannot remove or reload what the other one just decided.
+  expect(load('records.a')).toMatchObject({ loadedTools: [], more: [{ name: 'records.a' }] });
+  expect(live.growth()).toBeLessThan(1024);
+  expect(request()).toEqual(['tools.load', 'calendar.read', 'slides.edit', 'records.b']);
+  expect(live.loaded('records.a')).toBe(false);
+  expect(load('records.a')).toMatchObject({ loadedTools: ['records.a'] });
+  expect(request()).toContain('records.a');
+  // Twenty exact names still share the same room.
+  const bulk = load(...Array.from({ length: 20 }, (_, n) => 'bulk.read' + n));
+  expect(bulk).toMatchObject({ hasMore: true, more: expect.any(Array) });
+  expect((bulk.loadedTools as string[]).length + (bulk.more as object[]).length).toBe(20);
+  expect(request()).toEqual(['tools.load', ...(bulk.loadedTools as string[])]);
+  // An unrequested load takes free room only.
+  expect(
+    fitLoadedTools(agent, { toolDiscovery: 'catalog-v2', loadedTools: ['slides.edit'] }, true)
+  ).toEqual({ toolDiscovery: 'catalog-v2', loadedTools: [] });
+});
+
+it('narrows the definition budget for a model with a small window', () => {
+  const lookup = (name: string) => ({
+    ...definition(name),
+    parameters: { description: 'x'.repeat(10 * 1024) }
+  });
+  const visibility = new NativeToolVisibility(['a', 'b', 'c'], lookup);
+  visibility.fitWithin(50 * 1024);
+  expect(visibility.project(['a', 'b', 'c'].map(lookup))).toHaveLength(2);
+  expect(visibility.omitted).toEqual(['c']);
+});
+
+it('guides setup only through the available searches, even without bound products', () => {
   expect(capabilityContexts([])).toEqual([]);
-  const contexts = capabilityContexts([], undefined, undefined, true);
+  const contexts = capabilityContexts([], undefined, undefined, new Set(['mcp.search']));
   expect(contexts.map((item) => item.name)).toEqual(['session_capabilities']);
   expect(contexts[0]?.text).toMatch(
-    /catalog.search.*setup.*enterprise administrator.*verify access/
+    /mcp\.search.*setup.*enterprise administrator.*reviewRequests=true.*verify access/
   );
+  expect(contexts[0]?.text).not.toContain('plugins.search');
 });
 
 it('gives each capability kind room for name and description within a shared UTF-8 limit', () => {
@@ -242,7 +473,9 @@ it('gives each capability kind room for name and description within a shared UTF
       { kind: 'mcp', id: 'other-reviews', name: 'reviews', description: 'Search archived reviews' },
       { kind: 'plugin', id: 'notes', name: 'Notes', description: 'Read project notes' }
     ],
-    'skill-498'
+    'skill-498',
+    undefined,
+    new Set(catalogSearchTools)
   );
   expect(contexts.map((context) => context.name)).toEqual([
     'session_capabilities',
@@ -255,12 +488,36 @@ it('gives each capability kind room for name and description within a shared UTF
   ).toBeLessThanOrEqual(6144);
   const [guidance, ...catalogs] = contexts;
   expect(guidance?.text).toContain('skill.read');
-  expect(guidance?.text).toContain('catalog.search');
+  expect(guidance?.text).toContain('plugins.search');
+  const listed = catalogs.reduce(
+    (sum, { text, name }) => sum + (JSON.parse(text)[name] as object[]).length,
+    0
+  );
+  expect(guidance?.text).toContain(`${longSkills.length + 3 - listed} more are available`);
+  expect(guidance?.text).toContain('tools.load');
   const [skills, mcp, plugins] = catalogs.map(({ text, name }) => JSON.parse(text)[name]);
   expect(skills[0]).toEqual({ name: 'skill-498', description: '详细说明'.repeat(24) });
   expect(skills).not.toHaveLength(longSkills.length);
   expect(mcp.map((row: { name: string }) => row.name)).toEqual(['other-reviews', 'reviews']);
   expect(plugins).toEqual([{ name: 'Notes', description: 'Read project notes' }]);
+});
+
+it('matches the other language of a skill and leaves the matching text out of the prompt', () => {
+  const skill = (id: string, name: string, keywords?: string[]) => ({
+    kind: 'skill' as const,
+    id,
+    name,
+    description: '',
+    ...(keywords ? { keywords } : {})
+  });
+  const [, listed] = capabilityContexts(
+    [skill('a', '代码审查'), skill('b', '工作汇报', ['Work report', 'Write weekly reports'])],
+    'Draft the weekly report'
+  );
+  expect(JSON.parse(listed!.text).available_skills).toEqual([
+    { name: '工作汇报', description: '' },
+    { name: '代码审查', description: '' }
+  ]);
 });
 
 it('shows only live sealed skill summaries to ordinary on-demand runs', async () => {
@@ -347,7 +604,8 @@ it('omits products outside the binding and MCP operations withdrawn from the run
     executionPin: { capability: 'connection', operation: 'query' },
     sideEffect: 'none'
   };
-  expect(boundProductSummaries(products, { tools: pins }, [operation])).toEqual([
+  const bound = boundProductSummaries(products, { tools: pins }, [operation]);
+  expect(bound).toEqual([
     {
       kind: 'mcp',
       id: 'authorized-mcp',
@@ -356,6 +614,8 @@ it('omits products outside the binding and MCP operations withdrawn from the run
     },
     { kind: 'plugin', id: 'notes', name: 'notes', description: 'notes' }
   ]);
+  expect(searchableProducts(bound, new Set(['plugins.search']))).toEqual([]);
+  expect(searchableProducts(bound, new Set(['tools.load', 'plugins.search']))).toEqual([bound[1]]);
   expect(boundProductSummaries(products, { tools: pins }, []).map((row) => row.id)).toEqual([
     'notes'
   ]);

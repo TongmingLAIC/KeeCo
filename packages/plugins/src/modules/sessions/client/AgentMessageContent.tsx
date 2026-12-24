@@ -1,17 +1,16 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { CopyButton as SharedCopyButton } from '@keeco/components/basic';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
-  Children,
-  isValidElement,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type TableHTMLAttributes
-} from 'react';
-import { Code2, ExternalLink, ImageOff, Maximize2, Minimize2, Workflow } from 'lucide-react';
+  MessageActionButton,
+  MessageCopyButton
+} from '@keeco/components/advanced/MessageActionButton';
+import {
+  MessageBlockTools,
+  MessageMarkdownTable
+} from '@keeco/components/advanced/conversation/MessageBlockTools';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Code2, ExternalLink, ImageOff, Maximize2, Workflow } from 'lucide-react';
 import { Modal } from '@keeco/components/basic';
 import {
   messageAppearance,
@@ -115,19 +114,6 @@ function displayLanguage(language: string) {
   return languageLabels[language.toLowerCase()] ?? language.toUpperCase();
 }
 
-function CopyButton({ label, value }: { label: string; value: string }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <SharedCopyButton
-      className="agent-message-copy"
-      value={value}
-      aria-label={label}
-      title={label}
-    />
-  );
-}
-
 function useMessageAppearance() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -206,30 +192,33 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   }
   return (
     <section
-      className="agent-message-code"
+      className="agent-message-code keeco-message-code-block"
       aria-label={interfaceCopy('{{v0}} 代码片段', { v0: displayLanguage(language) })}
     >
       <header>
         <span>{displayLanguage(language)}</span>
-        <CopyButton label={interfaceCopy('复制代码')} value={normalized} />
+        <MessageBlockTools title={displayLanguage(language)} text={normalized} />
       </header>
       <CodeSourceLines code={normalized} language={language} />
     </section>
   );
 }
 
-export function DiagramBlock({ code, language }: { code: string; language: string }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const frameRef = useRef<HTMLElement>(null);
+function DiagramPreview({
+  code,
+  language,
+  showSource
+}: {
+  code: string;
+  language: string;
+  showSource: boolean;
+}) {
+  useInterfaceLanguage();
   const themeRevision = useThemeRevision();
   const appearance = useMessageAppearance();
-  const [showSource, setShowSource] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const definition = mermaidDefinition(language, code);
-  const label = displayLanguage(language);
 
   useEffect(() => {
     let cancelled = false;
@@ -250,91 +239,55 @@ export function DiagramBlock({ code, language }: { code: string; language: strin
     };
   }, [appearance, definition, themeRevision]);
 
-  useEffect(() => {
-    const sync = () => setFullscreen(document.fullscreenElement === frameRef.current);
-    document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
-
-  useEffect(() => {
-    if (!fullscreen || document.fullscreenElement) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFullscreen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [fullscreen]);
-
-  async function toggleFullscreen() {
-    const node = frameRef.current;
-    if (!node) return;
-    if (
-      typeof node.requestFullscreen === 'function' &&
-      typeof document.exitFullscreen === 'function'
-    ) {
-      try {
-        if (document.fullscreenElement === node) {
-          await document.exitFullscreen();
-          return;
-        }
-        await node.requestFullscreen();
-        return;
-      } catch {
-        // Fall through to the in-page overlay when the browser rejects fullscreen.
-      }
-    }
-    setFullscreen((current) => !current);
+  if (showSource) return <CodeSourceLines code={code} language={language} />;
+  if (error) {
+    return (
+      <StatusNotice as="p" tone="error" className="agent-message-diagram-error" role="alert">
+        {interfaceCopy('无法渲染图表：')}
+        {error}
+      </StatusNotice>
+    );
   }
+  if (!svg) {
+    return <p className="agent-message-diagram-pending">{interfaceCopy('正在渲染图表…')}</p>;
+  }
+  return (
+    <div
+      className="agent-message-diagram-preview"
+      role="img"
+      aria-label={interfaceCopy('{{v0}} 图表', { v0: displayLanguage(language) })}
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
 
+export function DiagramBlock({ code, language }: { code: string; language: string }) {
+  useInterfaceLanguage();
+  const [showSource, setShowSource] = useState(false);
+  const label = displayLanguage(language);
+  const sourceToggle = (
+    <MessageActionButton
+      aria-pressed={showSource}
+      aria-label={showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}
+      onClick={() => setShowSource((current) => !current)}
+    >
+      {showSource ? <Workflow size={15} aria-hidden /> : <Code2 size={15} aria-hidden />}
+    </MessageActionButton>
+  );
+  // Each mounted preview renders its own Mermaid IDs for SVG markers and labels.
+  const preview = <DiagramPreview code={code} language={language} showSource={showSource} />;
   return (
     <section
-      ref={frameRef}
-      className={`agent-message-code agent-message-diagram${fullscreen ? ' is-fullscreen' : ''}`}
+      className="agent-message-code keeco-message-code-block agent-message-diagram"
       aria-label={interfaceCopy('{{v0}} 图表', { v0: label })}
     >
       <header>
         <span>{label}</span>
-        <ControlButton
-          className="agent-message-copy"
-          htmlType="button"
-          aria-pressed={fullscreen}
-          aria-label={fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}
-          title={fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}
-          onClick={() => void toggleFullscreen()}
-        >
-          {fullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
-          <span>{fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}</span>
-        </ControlButton>
-        <CopyButton label={interfaceCopy('复制代码')} value={code} />
-        <ControlButton
-          className="agent-message-copy"
-          htmlType="button"
-          aria-pressed={showSource}
-          aria-label={showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}
-          title={showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}
-          onClick={() => setShowSource((current) => !current)}
-        >
-          {showSource ? <Workflow size={14} aria-hidden /> : <Code2 size={14} aria-hidden />}
-          <span>{showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}</span>
-        </ControlButton>
+        <MessageBlockTools title={label} text={code} actions={sourceToggle}>
+          <div className="agent-message-content agent-message-diagram-dialog">{preview}</div>
+        </MessageBlockTools>
       </header>
-      {showSource ? (
-        <CodeSourceLines code={code} language={language} />
-      ) : error ? (
-        <StatusNotice as="p" tone="error" className="agent-message-diagram-error" role="alert">
-          {interfaceCopy('无法渲染图表：')}
-          {error}
-        </StatusNotice>
-      ) : svg ? (
-        <div
-          className="agent-message-diagram-preview"
-          role="img"
-          aria-label={interfaceCopy('{{v0}} 图表', { v0: label })}
-          dangerouslySetInnerHTML={{ __html: svg }}
-        />
-      ) : (
-        <p className="agent-message-diagram-pending">{interfaceCopy('正在渲染图表…')}</p>
-      )}
+      {preview}
     </section>
   );
 }
@@ -484,32 +437,19 @@ const markdownComponents: Components = {
   },
   table({ node: _node, children, ...props }) {
     void _node;
-    return <MarkdownTable {...props}>{children}</MarkdownTable>;
+    return (
+      <MessageMarkdownTable regionClass="agent-message-table" {...props}>
+        {children}
+      </MessageMarkdownTable>
+    );
   }
 };
-
-function MarkdownTable({ children, ...props }: TableHTMLAttributes<HTMLTableElement>) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  return (
-    <div className="agent-message-table-block">
-      <div
-        className="agent-message-table"
-        role="region"
-        aria-label={interfaceCopy('表格')}
-        tabIndex={0}
-      >
-        <table {...props}>{children}</table>
-      </div>
-    </div>
-  );
-}
 
 function MarkdownMessage({ content }: { content: string }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <div className="agent-message-markdown">
+    <div className="agent-message-markdown keeco-message-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkLineBreakTags]}
         components={markdownComponents}
@@ -807,7 +747,10 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
             data-appearance={appearance}
           >
             <div className="agent-message-canvas-toolbar">
-              <CopyButton label={interfaceCopy('复制{{v0}}源码', { v0: label })} value={content} />
+              <MessageCopyButton
+                label={interfaceCopy('复制{{v0}}源码', { v0: label })}
+                text={content}
+              />
             </div>
             <iframe
               sandbox="allow-scripts"

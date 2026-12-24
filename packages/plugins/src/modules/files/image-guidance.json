@@ -1,0 +1,8 @@
+[
+  {
+    "tools": ["files.list", "files.read"],
+    "any": ["\"image/", "\"localFile\""],
+    "order": 10,
+    "hint": "个人文件中 localFile:true 的图片用 ![简短说明](/api/v1/files/local-content?id=UUID)，UUID 用条目的 id。其他图片用 ![简短说明](/api/v1/agent-attachments/download?attachmentId=UUID)，UUID 用 artifactId，没有时用 id。"
+  }
+]

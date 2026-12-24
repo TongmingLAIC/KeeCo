@@ -114,7 +114,25 @@ it('adopts only the original durable plan call and fences duplicate or obsolete 
     ).rejects.toThrow();
     await ledger.recordReceipt(record, receipt);
     await ledger.recordReceipt(record, receipt);
-    expect(await ledger.beginDispatch(resume)).toMatchObject({ state: 'completed', receipt });
+    await ledger.recordRunInput({
+      runId,
+      inputId: newEntityId(),
+      content: '不要再委托新任务',
+      deliveryBoundary: 'tool'
+    });
+    expect(await ledger.beginDispatch({ ...resume, toolProposalSeq: 0 })).toMatchObject({
+      state: 'completed',
+      receipt
+    });
+    expect(
+      await ledger.beginDispatch({
+        ...dispatch,
+        ownership,
+        callId: 'tool:other',
+        attemptId: 'attempt:other',
+        toolProposalSeq: 0
+      })
+    ).toEqual({ state: 'refused', reason: 'tool-input-changed' });
     const calls = await ledger.loadCorrelations(runId);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.attemptId).toBe(dispatch.attemptId);

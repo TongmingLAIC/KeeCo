@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button, Modal } from '@keeco/components/basic';
 import type { AgendaSnapshot } from '@keeco/contracts';
-import { linkedAgendaOverlaps } from '@keeco/plugins/agenda/occurrences';
+import { linkedAgendaOverlaps } from '@keeco/shared/pluginUI/agendaOverlap';
 import { apiGet } from '@keeco/shared/api';
 import { formatDateTime } from '@keeco/shared/dateTime';
 
@@ -22,9 +22,10 @@ export function TodoAgendaOverlap({
   const agenda = useQuery({
     queryKey: ['home-dashboard', identity, 'agenda'],
     queryFn: ({ signal }) => apiGet<AgendaSnapshot>('/api/v1/meeting-agenda', { signal }),
-    enabled: open,
+    enabled: open && !!linkedAgendaOverlaps,
     retry: false
   });
+  if (!linkedAgendaOverlaps) return null;
   const result =
     open && agenda.data && !agenda.isError
       ? linkedAgendaOverlaps(agenda.data, eventIds)

@@ -105,7 +105,6 @@ export function PeerConnectDialog(props: PeerConnectDialogProps) {
 
 function HostingPeerConnectDialog({
   remoteAvailable,
-  clientOnly,
   name,
   onClose,
   onChanged,
@@ -388,9 +387,7 @@ function HostingPeerConnectDialog({
                 }
               }}
               items={[
-                ...(!clientOnly
-                  ? [{ key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy }]
-                  : []),
+                { key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy },
                 {
                   key: 'join',
                   label: interfaceCopy('连接对方'),

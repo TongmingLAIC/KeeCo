@@ -1,18 +1,18 @@
 import { personalWorkspaceSearchSources } from '@keeco/contracts/workspace-search';
-import { applyStarmapSchema } from '@keeco/local-schema';
+import { agentGroupProvider } from '../starmap-agent-groups.js';
 import {
-  StarmapAgentGroups,
+  type AgentGroupStore,
   starmapCandidateMembers,
   starmapLocalScope
-} from '@keeco/plugins/starmap/store';
+} from '@keeco/plugins/composition/libraries/agent-groups';
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import { localSearchSources } from '../local-workspace-search-sources.js';
 import { requestOwner } from '../host.js';
 import { externalAgentAuthorized } from '../external-agents.js';
 import { executionValueDigest } from '@keeco/agent-runtime';
-import { isKnowledgeSubscription, sessionPluginSelectionKey } from '@keeco/contracts';
-import { SessionAgentProviders } from '@keeco/plugins/agents';
-import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { sessionPluginSelectionKey } from '@keeco/contracts';
+import { SessionAgentProviders } from '@keeco/plugins/composition/libraries/catalog/agent-providers';
+import { SessionSkillProviders } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import { PluginLifecycleWriter, SqlSessionSearch } from '@keeco/session';
 import {
   createSessionCatalog,
@@ -25,8 +25,8 @@ import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { sessionPluginContextIdentity } from '../session-plugin-context.js';
 import type { Principal, SessionPluginSelection } from '@keeco/contracts';
 import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
-import { isDataSelection } from '@keeco/plugins/data';
-import { SessionPreviewHub } from '@keeco/plugins/sessions';
+import { isDataSelection } from '../personal-analysis.js';
+import { SessionPreviewHub } from '@keeco/session';
 import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
 import { withSessionExecutions } from '../cordis-plugin-views.js';
@@ -65,8 +65,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     d.product.projects({
       projects,
       office: () => (d.runtime.context.office?.available ? d.runtime.context.office : undefined),
-      localFolders,
-      ...(localFolders ? { folderGitReads: localFolders } : {}),
+      ...(localFolders ? { localFolders, folderGitReads: localFolders } : {}),
       ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {})
     });
   const sessionPluginContextKey = async (
@@ -181,50 +180,53 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     configurable: true,
     writable: true
   });
-  let openingGroups: Promise<StarmapAgentGroups> | undefined;
-  const openGroups = () =>
-    (openingGroups ??= applyStarmapSchema(d.database)
-      .then(() => new StarmapAgentGroups(d.host.engine))
-      .catch((error) => {
+  const groupProvider = agentGroupProvider();
+  if (groupProvider) {
+    let openingGroups: Promise<AgentGroupStore> | undefined;
+    const openGroups = () =>
+      (openingGroups ??= groupProvider.openLocal(d.database, d.host.engine).catch((error) => {
         openingGroups = undefined;
         throw error;
       }));
-  const groupAccess = async (ownerId: string) => {
-    const actor = await resolveActor();
-    if (!actor || actor.ownerId !== ownerId) return null;
-    const user = {
-      tenantId: actor.tenantId,
-      subjectId: actor.userId,
-      subjectKind: 'user' as const
+    const groupAccess = async (ownerId: string) => {
+      const actor = await resolveActor();
+      if (!actor || actor.ownerId !== ownerId) return null;
+      const user = {
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user' as const
+      };
+      const plugin = d.starmapPlugin;
+      if (!plugin) return null;
+      const binding = await plugin.resolve(user);
+      if (!binding) return null;
+      return {
+        withUse: <T>(work: () => Promise<T>) => plugin.withCommit(user, binding, work),
+        scope: starmapLocalScope(actor.tenantId, ownerId),
+        canManage: true,
+        members: async () => {
+          const principal = await localExecutionPrincipal(actor);
+          const [presets, registrations] = await Promise.all([
+            d.runtime.context.sessionAgents.list(principal),
+            d.registeredAgents?.list(actor) ?? []
+          ]);
+          return starmapCandidateMembers(presets, registrations);
+        }
+      };
     };
-    const binding = await d.starmapPlugin.resolve(user);
-    if (!binding) return null;
-    return {
-      withUse: <T>(work: () => Promise<T>) => d.starmapPlugin.withCommit(user, binding, work),
-      scope: starmapLocalScope(actor.tenantId, ownerId),
-      canManage: true,
-      members: async () => {
-        const principal = await localExecutionPrincipal(actor);
-        const [presets, registrations] = await Promise.all([
-          d.runtime.context.sessionAgents.list(principal),
-          d.registeredAgents?.list(actor) ?? []
-        ]);
-        return starmapCandidateMembers(presets, registrations);
-      }
-    };
-  };
-  d.product.starmapAgentGroups(openGroups, async (request) =>
-    request.localActor ? groupAccess(request.localActor.ownerId) : null
-  );
-  await d.runtime.context.inject(['peerConnections'], (ctx) => {
-    const detach = ctx.peerConnections.service.attachAgentGroups(async (deviceOwnerId) => {
-      const access = await groupAccess(deviceOwnerId);
-      if (!access) throw new Error('starmap_access_denied');
-      const groups = await openGroups();
-      return access.withUse(async () => groups.list(access.scope, await access.members()));
+    d.product.starmapAgentGroups(openGroups, async (request) =>
+      request.localActor ? groupAccess(request.localActor.ownerId) : null
+    );
+    await d.runtime.context.inject(['peerConnections'], (ctx) => {
+      const detach = ctx.peerConnections.service.attachAgentGroups(async (deviceOwnerId) => {
+        const access = await groupAccess(deviceOwnerId);
+        if (!access) throw new Error('starmap_access_denied');
+        const groups = await openGroups();
+        return access.withUse(async () => groups.list(access.scope, await access.members()));
+      });
+      ctx.effect(() => detach);
     });
-    ctx.effect(() => detach);
-  });
+  }
   const localCatalog = createSessionCatalog({
     allowed: async (actor) => {
       const current = await resolveActor();
@@ -278,7 +280,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         subjectId: actor.userId,
         subjectKind: 'user' as const
       };
-      if (!d.pluginPlatform || !(await linkeePlugin.resolve(scope, undefined, 'installed')))
+      if (!d.pluginPlatform || !(await linkeePlugin?.resolve(scope, undefined, 'installed')))
         return null;
       await d.pluginPlatform.service.assertAction(scope, 'read');
       return d.runtime.context.get('linkeeCommunity') ?? null;
@@ -343,11 +345,12 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         : undefined,
       undefined,
       async (selection, requested) => {
-        if (!isKnowledgeSubscription(selection)) return requested;
+        if (selection.cordis.sourceNamespace !== 'bundled') return requested;
+        const producer = d.producers.get('bundle.' + selection.cordis.packageKey);
+        if (!producer?.sessionConfig) return requested;
         const ownerId = principal.localOwnerAuthentication?.ownerId;
-        if (!ownerId || !d.knowledgePlans) throw Error('知识订阅插件不可用。');
-        return d.knowledgePlans.sessionConfig(
-          { ownerId, tenantId: actor.tenantId, userId: actor.subjectId },
+        return producer.sessionConfig(
+          ownerId ? { ownerId, tenantId: actor.tenantId, userId: actor.subjectId } : null,
           requested
         );
       },
@@ -442,8 +445,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         principal: (request as { keecoPrincipal?: Principal | null }).keecoPrincipal,
         ownerId: requestOwner(request)?.id,
         services: {
-          todos: d.todoService,
-          notifications: d.notifications,
+          ...d.sharedApplicationServices,
           automation: d.runtime.context.get('automation'),
           memory: d.runtime.context.get('memory')?.available ? d.localMemory?.core : null,
           knowledge: d.knowledgeService

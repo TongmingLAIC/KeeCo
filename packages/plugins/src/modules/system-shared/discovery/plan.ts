@@ -1,6 +1,6 @@
 import { capabilityActionText } from '@keeco/contracts';
 import { named, drafts, entryTools, entryRequest } from './contributions.js';
-import { requestText } from './text.js';
+import { requestText } from '../../../libraries/devices/request.js';
 import { directRead, normalizedRead } from './reads.js';
 import { jobTools, jobMatches } from './jobs.js';
 import {
@@ -27,6 +27,10 @@ import { messageRequest, messageMatches, isMessageBody } from './messages.js';
 import {
   batchExport,
   requestsBatchExport,
+  existingPhotoPreview,
+  photoLibraryReads,
+  photoSave,
+  requestsPhotoSave,
   folder,
   scopedSource,
   selectionTool,
@@ -42,8 +46,11 @@ import { mapRequest, mapSearch, fixedOrigin, mapScope, mapMatches, mapSearchTerm
 export function planDeviceRequest(prompt: string) {
   const text = requestText(prompt);
   const request = capabilityActionText(text, true);
+  const parts = request.split(/[,，。;；\n]|然后|并且?|再帮我|\band(?: then)?\b/iu);
   const readText = normalizedRead(prompt);
-  const read = directRead(readText);
+  const preview =
+    !!request.trim() && parts.every((part) => !part.trim() || existingPhotoPreview(part));
+  const read = preview ? undefined : directRead(readText);
   const namedRequests = [...named].filter(([, rule]) => rule.requestedName(prompt));
   const { editor, localSchedule } = calendarIntent(request);
   const preferred = new Set<string>();
@@ -55,7 +62,6 @@ export function planDeviceRequest(prompt: string) {
   const jobs = new Set<string>();
   const scheduleTools = new Set<string>();
   const maps = new Set<string>();
-  const parts = request.split(/[,，。;；\n]|然后|并且?|再帮我|\band(?: then)?\b/iu);
   // A missing creation receipt is not permission to find a replacement by name.
   const receiptOnly =
     /(?:只|仅|必须)(?:能|可)?(?:凭|认|在|有|按|根据|使用|用|处理)[^,，。;；\n]{0,24}回执|\b(?:only (?:use|using|with|from)|using only) (?:\w+ ){0,5}receipt\b/iu.test(
@@ -63,6 +69,10 @@ export function planDeviceRequest(prompt: string) {
     );
   const separateReads = new Set(receiptOnly ? parts.map((part) => directRead(part.trim())) : []);
   const scope = mapScope(text, parts);
+  const albumExcluded =
+    /(?:不|别|勿|禁止|无需)[^,，。;；\n]{0,20}(?:存|添加|放|导出)[^,，。;；\n]{0,12}(?:相册|相簿|图库)|\b(?:not|never|don['’]t|without)\b[^,.;\n]{0,40}\b(?:to|in|into) (?:my |the )?(?:photos|album|gallery|camera roll|photo library)\b/iu.test(
+      text
+    );
   const messages = new Set<string>();
   const selections = new Set<string>();
   let messageBody = false;
@@ -108,6 +118,10 @@ export function planDeviceRequest(prompt: string) {
     if (source) continue;
     if (read) {
       preferred.add(read);
+      continue;
+    }
+    if (!albumExcluded && requestsPhotoSave(part)) {
+      preferred.add(photoSave);
       continue;
     }
     const selection = selectionTool(part);
@@ -195,9 +209,10 @@ export function planDeviceRequest(prompt: string) {
   );
   const accepts = (name: string) => {
     if (!name.startsWith('device.')) return true;
+    if (preview && photoLibraryReads.has(name)) return false;
     if (receiptOnly && referenceLookups.has(name) && !separateReads.has(name)) return false;
     if (named.has(name)) return preferred.has(name);
-    if (manualEntries.has(name)) return preferred.has(name);
+    if (manualEntries.has(name) || name === photoSave) return preferred.has(name);
     if (!scope.allows(name, remaining, scheduleTools.has(reminderAtPlace))) return false;
     if (
       scheduleTools.has(reminderAtPlace) &&
@@ -237,7 +252,6 @@ export function planDeviceRequest(prompt: string) {
         'device.file.share',
         'device.file.pick',
         'device.folder.grant',
-        'device.photo.save',
         'device.provider.publish'
       ].includes(name)
     )
@@ -270,6 +284,7 @@ export function planDeviceRequest(prompt: string) {
         handoff ||
         namedRequests.length ||
         preferred.has(batchExport) ||
+        preferred.has(photoSave) ||
         messages.size ||
         selections.size ||
         entryMatched ||
@@ -282,7 +297,9 @@ export function planDeviceRequest(prompt: string) {
         health) &&
       !existing
         ? remaining.join(' ')
-        : text,
+        : preview
+          ? ''
+          : text,
     candidates(names: ReadonlyArray<{ name: string }>) {
       return healthCandidates(preferred, names);
     },
@@ -307,6 +324,7 @@ export function planDeviceRequest(prompt: string) {
       if (clock && alarm.test(query) && !existing) return 'clock.alarm';
       if (clock && timer.test(query) && !existing) return 'timer.start';
       if (preferred.has(batchExport) && requestsBatchExport(query)) return 'files.export';
+      if (preferred.has(photoSave) && requestsPhotoSave(action)) return 'photo.save';
       const selection = selectionTool(capabilityActionText(query, true));
       if (selection && selections.has(selection)) return selection.slice('device.'.length);
       const message = messageRequest(capabilityActionText(query, true));

@@ -48,7 +48,11 @@ it('shows inline enterprise resources and service billing links without billing 
           agents: []
         }
   );
-  mount();
+  const { container } = mount();
+  expect(container.querySelectorAll('.loading-logo')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '刷新测试企业资源' }).hasAttribute('disabled')).toBe(
+    true
+  );
   expect(await screen.findByRole('button', { name: '模型1' })).toBeTruthy();
   expect(screen.queryByText('未设置企业额度')).toBeNull();
   expect(request.mock.calls.some(([path]) => path.endsWith('/summary'))).toBe(false);

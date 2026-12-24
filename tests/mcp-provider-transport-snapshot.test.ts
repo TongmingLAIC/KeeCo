@@ -14,7 +14,7 @@ import {
   type McpProviderSnapshot,
   type PluginProviderRevisionRecord,
   type WorkflowPluginResolutionRecord
-} from '../packages/plugins/src/modules/agents/platform/src/plugin-resolution.js';
+} from '../packages/agent-platform/src/plugin-resolution.js';
 
 // Captured by executing the pre-stdio Git revision named in this fixture.
 // Pure wire metadata; no protocol server, model, database or execution substitute.

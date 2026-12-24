@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import type { LocalOwnerSession } from '@keeco/identity';
 import type { RunStore } from '@keeco/agent-runtime';
 import { canResumeInteractionRun } from './interaction-compose.js';
-import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/browser';
+import { BrowserHumanPort, BrowserFrameSource } from '@keeco/browser-use';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import {
   ClientPortError,
@@ -43,21 +43,22 @@ export function mountLocalInteraction(
   isWorkflowReturnPrepared?: InteractionRouteOptions['isWorkflowReturnPrepared']
 ) {
   const { interactionStore: store, browser, computer, attachments } = local,
-    provider = browser.provider;
+    provider = browser?.provider;
   const gateway = new ViewGateway(),
     hub = new FrameHub(),
     leases = new LeaseManager({ store });
   const isComputer = async (id: string) => (await store.getResource(id))?.kind === 'computer';
   const guard = async (input: { subjectId: string; resourceId: string }) => {
-    if (!(await isComputer(input.resourceId))) return browser.service.resourceUseGuard(input);
-    if (computer) return computer.guard(input);
+    if (await isComputer(input.resourceId)) {
+      if (computer) return computer.guard(input);
+    } else if (browser) return browser.service.resourceUseGuard(input);
     return {
       refused: { code: 'authorization_revoked', message: '电脑操作不可用。', recovery: 'stop' }
     };
   };
   const human = routeInteractionHumanPort(
     store,
-    new BrowserHumanPort({ store, provider, useGuard: guard }),
+    provider ? new BrowserHumanPort({ store, provider, useGuard: guard }) : null,
     computer
       ? new BrowserHumanPort({
           store,
@@ -68,7 +69,7 @@ export function mountLocalInteraction(
             computer.provider.prepareHumanAction(action, envelope)
         })
       : null
-  )!;
+  );
   const stopComputerFrames =
     computer &&
     startComputerFrames({
@@ -101,29 +102,32 @@ export function mountLocalInteraction(
     composeBlockers: [],
     ...(computer ? { setting: computer.setting } : {})
   });
+  if (!human) return;
   const control = new ControlChannel(store, human, human);
-  const frames = new BrowserFrameSource(
-    {
-      store,
-      provider,
-      attachments,
-      useGuard: guard,
-      guardRecheckIntervalMs: 1000,
-      viewerDemand: hub
-    },
-    hub
-  );
+  const frames = provider
+    ? new BrowserFrameSource(
+        {
+          store,
+          provider,
+          attachments,
+          useGuard: guard,
+          guardRecheckIntervalMs: 1000,
+          viewerDemand: hub
+        },
+        hub
+      )
+    : null;
   const binding = async (id: string) => {
     const r = await store.getResource(id),
       a = await store.currentActivation(id);
     if (!r || !a) throw new Error('browser activation unavailable');
     return activationBinding(r, a);
   };
-  frames.start();
+  frames?.start();
   app.addHook('preClose', async () => {
     removeComputerRevocation?.();
     await stopComputerFrames?.();
-    await frames.stop();
+    await frames?.stop();
   });
   const launch = createHumanInteractionLauncher({
     ...(assertSession ? { assertSession } : {}),
@@ -131,7 +135,7 @@ export function mountLocalInteraction(
     recordBrowserPage: (resourceId, url) => local.browserPages.record(resourceId, null, url),
     directory: local.directory,
     workspaceId,
-    browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
+    browser: provider ? { provider, nodeId: local.nodeId, maxLive: local.maxLive } : null,
     ...(computer ? { keecoGrant: computer.grant } : {}),
     computer: computer
       ? { provider: computer.provider, nodeId: computer.nodeId, maxLive: 1, desktop: true }
@@ -238,7 +242,9 @@ export function mountLocalInteraction(
           nativePresentation: async (id, interactive, expiresAt) =>
             (await isComputer(id))
               ? null
-              : provider.nativePresentation(await binding(id), interactive, expiresAt),
+              : provider
+                ? provider.nativePresentation(await binding(id), interactive, expiresAt)
+                : null,
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
             const selected = (await isComputer(resourceId)) ? computer?.provider : provider;
@@ -253,6 +259,7 @@ export function mountLocalInteraction(
             };
           },
           pageInfo: async (id) => {
+            if (!provider) throw Error('browser_provider_unavailable');
             const b = await binding(id);
             if (provider.navigationInfo) {
               const info = await provider.navigationInfo(b);
@@ -263,15 +270,16 @@ export function mountLocalInteraction(
             return { url: tabs[0]?.url ?? '', title: tabs[0]?.title ?? '' };
           },
           navigate: async (id, url) => {
+            if (!provider) throw Error('browser_provider_unavailable');
             const next = await provider.navigate(await binding(id), url, { timeoutMs: 30000 });
             await local.browserPages.location(id, next.url);
           },
           resizeViewport: async (id, viewport) => {
-            if (!provider.resizeViewport) throw new Error('browser viewport unavailable');
+            if (!provider?.resizeViewport) throw new Error('browser viewport unavailable');
             await provider.resizeViewport(await binding(id), viewport);
           },
           navigateHistory: async (id, command) => {
-            if (!provider.navigateHistory) throw new Error('browser history unavailable');
+            if (!provider?.navigateHistory) throw new Error('browser history unavailable');
             const bound = await binding(id);
             await provider.navigateHistory(bound, command);
             if (provider.navigationInfo)
@@ -290,7 +298,7 @@ export function mountLocalInteraction(
             computer?.provider.observationRevision(id) ?? human.currentTransformRevision(id),
           onFenceMoved: async (id, fence, discard) => {
             if (await isComputer(id)) await computer?.provider.clearDesktopControl(id, fence);
-            else await provider.inhibitNative(id);
+            else await provider?.inhibitNative(id);
             gateway.fenceMoved(id, fence);
             hub.fenceMoved(id, discard);
           }

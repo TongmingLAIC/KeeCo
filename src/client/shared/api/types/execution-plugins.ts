@@ -1,4 +1,4 @@
-import type { PluginCatalogDisplay } from '@keeco/contracts';
+import type { AssetI18n, AssetText, PluginCatalogDisplay } from '@keeco/contracts';
 import type { AssetDisplayMetadata } from '../../assetLocalization';
 
 export interface PluginLifecycleActivityView {
@@ -45,6 +45,7 @@ export interface ExecutionPluginAbilityView {
   id: string;
   kind: ExecutionPluginAbilityType;
   effect?: ExecutionPluginEffect;
+  display?: { operation: AssetText; summary?: AssetText; i18n?: AssetI18n };
   pendingTitle?: string;
   succeededTitle?: string;
 }
@@ -72,6 +73,8 @@ export interface ExecutionPluginCatalogItemView extends Omit<
   };
   /** Host includes this plugin in ordinary conversations without an explicit selection. */
   defaultForSession?: boolean;
+  /** An explicit spec.at enables mentions. Saved selections and dependencies use selectable. */
+  at?: boolean;
   browserStartUrl?: string;
   selection?: import('@keeco/contracts').SessionPluginSelection;
   installationControlVersion?: number;

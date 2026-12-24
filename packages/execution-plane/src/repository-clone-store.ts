@@ -8,7 +8,7 @@ import {
   type ProjectActor,
   type ProjectOwner,
   type ProjectOwners
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 
 export interface RepositoryCloneAdmission {
   actor: ProjectActor;

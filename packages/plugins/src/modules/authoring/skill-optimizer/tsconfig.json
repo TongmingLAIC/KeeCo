@@ -11,10 +11,10 @@
       "path": "../../../../../cordis"
     },
     {
-      "path": "../optimization-runtime"
+      "path": "../../../../../optimization-runtime"
     },
     {
-      "path": "../authoring-guidance"
+      "path": "../../../../../authoring-guidance"
     }
   ]
 }

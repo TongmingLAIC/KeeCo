@@ -5,8 +5,8 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
+import type { CreateDelegationInput } from '../packages/session/src/delegation.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { localAdmissionRunPort, localSessionDelegations } from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';

@@ -1,0 +1,20 @@
+[
+  {
+    "tools": ["device.photos.read"],
+    "all": ["\"ref\"", "\"photo\""],
+    "order": 30,
+    "hint": "手机相册照片用 ![简短说明](#photo/REF)，REF 用该照片的 ref。用户点开后在原手机上确认预览。"
+  },
+  {
+    "tools": ["device.folder.list"],
+    "all": ["\"path\""],
+    "imagePath": true,
+    "order": 40,
+    "hint": "手机授权文件夹中的图片用 ![简短说明](#folder/REF/PATH)，REF 用该文件夹的 ref，PATH 用文件完整相对路径的 URL 编码。用户点开后在原手机上确认预览。"
+  },
+  {
+    "tools": ["device.photo.fetch", "device.folder.fetch", "device.media.pick"],
+    "all": ["\"attachmentId\""],
+    "attachment": true
+  }
+]

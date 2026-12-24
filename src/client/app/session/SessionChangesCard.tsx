@@ -2,7 +2,7 @@ import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIc
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
 import ArtifactPane from './ArtifactPane';
 import type { SessionItemView } from './types';
 
@@ -23,7 +23,7 @@ export function SessionChangesCard({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const office = useOfficePreview();
+  const documents = useSessionDocuments();
   const files = useMemo(
     () =>
       artifacts.filter((item) => {
@@ -45,23 +45,22 @@ export function SessionChangesCard({
       id="session-file-changes"
       className="sess-changes-panel"
       hidden={hidden}
-      data-authoring={Boolean(children) || undefined}
       aria-label={interfaceCopy('产物与变更')}
     >
       {children}
-      {office.officeFile ? (
+      {documents.file ? (
         <div className="sess-changes-working-file">
           <p>{interfaceCopy('当前文档')}</p>
           <ConversationContentButton
             kind="working-file"
             onClick={() => {
-              office.openOfficePreview(office.officeFile!);
+              documents.open(documents.file!);
               onOpenWorkingFile();
               onClose();
             }}
           >
-            <FileTypeIcon name={office.officeFile.name} size={24} />
-            <span>{office.officeFile.name}</span>
+            <FileTypeIcon name={documents.file.name} size={24} />
+            <span>{documents.file.name}</span>
           </ConversationContentButton>
         </div>
       ) : null}
@@ -74,7 +73,7 @@ export function SessionChangesCard({
             onOpen={onOpen}
           />
         </div>
-      ) : !office.officeFile && !children ? (
+      ) : !documents.file && !children ? (
         <p className="sess-muted">{interfaceCopy('还没有产物或变更')}</p>
       ) : null}
     </section>

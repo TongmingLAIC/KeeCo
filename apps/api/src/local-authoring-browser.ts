@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { newEntityId } from '@keeco/ids';
-import { PlaywrightProvider } from '@keeco/browser-use-playwright';
-import { BrowserUseService } from '@keeco/plugins/browser';
+import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
+
+import { BrowserUseService } from '@keeco/browser-use';
 import {
   InMemoryInteractionStore,
   InteractionAuthority,
@@ -21,6 +22,8 @@ export function createLocalAuthoringBrowser(options: {
   authorize: AuthoringExecutionPort['validate'];
   subjectId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
 }): AuthoringExecutionPort {
+  const integration = browserIntegration;
+  if (!integration) throw Error('browser_provider_unavailable');
   const attachments: OwnedAttachmentPort = {
     async write() {
       throw new Error('authoring_browser_images_unavailable');
@@ -29,7 +32,7 @@ export function createLocalAuthoringBrowser(options: {
       return { refused: 'not-found' };
     }
   };
-  const probe = new PlaywrightProvider({
+  const probe = integration.driver({
     launch: { rootDir: tmpdir(), headless: true, allowPublicNetwork: false },
     attachments
   });
@@ -91,7 +94,7 @@ export function createLocalAuthoringBrowser(options: {
         const address = server.address();
         if (!address || typeof address === 'string')
           throw new Error('authoring_browser_fixture_unavailable');
-        const provider = new PlaywrightProvider({
+        const provider = integration.driver({
           launch: {
             rootDir: root,
             headless: true,

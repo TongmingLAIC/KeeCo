@@ -3,7 +3,7 @@ import {
   memoryMaterialDigest,
   type CoreMemoryPort,
   type MemoryMaterial
-} from '@keeco/plugins/memory/portable';
+} from '@keeco/memory/portable';
 
 export async function personalMemoryMaterials<Actor>(
   core: Pick<CoreMemoryPort<Actor>, 'document' | 'listPersonalEntries'>,

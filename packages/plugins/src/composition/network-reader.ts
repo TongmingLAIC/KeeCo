@@ -1,8 +1,28 @@
 import { z } from 'zod';
-import type { SafeWebTransport } from '@keeco/websearch';
+
+export interface NetworkReaderTransport {
+  request(input: {
+    url: string;
+    tenantId: string;
+    signal: AbortSignal;
+    authorizeUrl(url: string): void;
+    purpose: 'fetch';
+    limit: number;
+    allowTruncation: false;
+    manualRedirects: true;
+    policy(): Promise<{ internetBlacklist: string[]; internalWhitelist: string[] }>;
+  }): Promise<{
+    revalidate(): Promise<void>;
+    body: Buffer;
+    finalUrl: string;
+    statusCode: number;
+    contentType: string;
+    location?: string | null;
+  }>;
+}
 
 export function pluginNetworkReader(
-  network: SafeWebTransport,
+  network: NetworkReaderTransport,
   hosts: string[],
   tenantId: string,
   signal: AbortSignal,

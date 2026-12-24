@@ -14,7 +14,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData, type JsonSseFrame } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import { openAiToolNameRestorer } from './transcript.js';
 import { responsesInput } from './request-input.js';
 import type {
@@ -142,7 +142,6 @@ async function consumeResponsesSse(
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
-  let canUseStreamedText = true;
   const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');

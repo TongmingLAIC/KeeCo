@@ -1,3 +1,6 @@
+import { agentGrants } from '@keeco/shared/pluginUI/agentGrants';
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { UserRoundKey } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -10,12 +13,7 @@ import type {
   UpdateAgentGrantRequest
 } from '@keeco/shared/api';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
-import {
-  useAgentReleaseCatalog,
-  useUpdateAgentGrant
-} from '@keeco/plugins/agents/client/hooks/catalog';
-import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
-import { presentReleaseChannel } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
+
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { useUsers } from '@keeco/shared/hooks';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -42,6 +40,10 @@ export function AgentGrantDrawer({
   resourceAction,
   children
 }: Props) {
+  if (!agentGrants || !agentAuthoring) return <UnavailableSurface />;
+  const { useUpdateAgentGrant, useAgentReleaseCatalog } = agentGrants;
+  const { agentLifecycleApi, presentReleaseChannel } = agentAuthoring;
+
   const { grant, release } = grantEntry;
   const { message, modal } = App.useApp();
   const client = useQueryClient();

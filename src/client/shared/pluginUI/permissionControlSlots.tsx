@@ -11,13 +11,19 @@ export type PermissionViewRegistrar = <N extends PermissionSlotName>(
   View: ComponentType<SlotOwner<N>>
 ) => void;
 
-let registerSlotViews: ((register: PermissionViewRegistrar) => void) | undefined;
+export interface PermissionSlotProvider {
+  bundledPluginKey: string;
+  moduleId: string;
+  version: string;
+  register(register: PermissionViewRegistrar): void;
+}
 
-/** The app wiring injects the owning plugin's views at startup. Shared
- * infrastructure stays free of plugin business imports; call this before the
- * first permission slot renders (app entry does it as a side-effect import). */
-export function setPermissionSlotViews(registerViews: (register: PermissionViewRegistrar) => void) {
-  registerSlotViews = registerViews;
+let provider: PermissionSlotProvider | undefined;
+
+export function setPermissionSlotViews(views: PermissionSlotProvider) {
+  if (provider && provider !== views)
+    throw new Error('Permission slot provider already registered');
+  provider = views;
 }
 
 // These outlets receive live approval callbacks. Keep their registry private to the
@@ -25,14 +31,15 @@ export function setPermissionSlotViews(registerViews: (register: PermissionViewR
 function createPermissionSlots() {
   const core = new SlotCore<Binding | TypedBinding>();
   const hostSlots: Partial<Record<SlotName, SlotHandle>> = {};
+  if (!provider) return { core, hostSlots };
   const source = Object.freeze({
-    bundledPluginKey: 'keeco.permission-control',
-    moduleId: '@keeco/plugins/permission-control/client',
-    version: '0.1.0',
+    bundledPluginKey: provider.bundledPluginKey,
+    moduleId: provider.moduleId,
+    version: provider.version,
     generation: 'builtin'
   });
   const signal = new AbortController().signal;
-  registerSlotViews?.((name, Component) => {
+  provider.register((name, Component) => {
     const { handle } = core.declare({ name, kind: 'single', scope: 'session-maybe' });
     hostSlots[name] = handle;
     const View = Component as unknown as ComponentType<Record<string, unknown>>;

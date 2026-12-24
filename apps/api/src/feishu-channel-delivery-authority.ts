@@ -1,12 +1,11 @@
+import { collaborationBridge } from './collaboration-bridge.js';
 import { ConfirmedDeliveryRejection, type OutboundDelivery } from '@keeco/channels';
 import { EgressError, type EgressBindInput, type EgressService } from '@keeco/connections';
 import {
-  renderFeishuCard,
-  renderFeishuMessageParts,
   type FeishuChannelRequest,
   type FeishuDeliveryAuthority,
   type FeishuPlatformCredentialBinding
-} from '@keeco/plugins/feishu/channels';
+} from '@keeco/plugins/composition/libraries/channel-delivery';
 
 /** Provider protocol names only; publication and domain permission mapping are
  * owned by the application composition root. These are not new permissions. */
@@ -48,13 +47,15 @@ function sameBody(actual: Record<string, unknown>, expected: Record<string, unkn
 }
 
 function expectedRequests(selected: SelectedDelivery) {
+  const bridge = collaborationBridge();
+  if (!bridge) throw refused();
   if (selected.provider !== 'feishu' || !selected.tenantId || !selected.accountId) throw refused();
   if (selected.messageId !== undefined) {
     if (!selected.messageId.trim() || !selected.content) throw refused();
     return {
       url: MESSAGES_URL + '/' + encodeURIComponent(selected.messageId),
       method: 'PATCH',
-      bodies: [{ content: JSON.stringify(renderFeishuCard(selected.content)) }] as Record<
+      bodies: [{ content: JSON.stringify(bridge.card(selected.content)) }] as Record<
         string,
         unknown
       >[]
@@ -64,7 +65,7 @@ function expectedRequests(selected: SelectedDelivery) {
   const type = destination.startsWith('user:') ? 'open_id' : 'chat_id';
   const receiveId = destination.replace(/^(?:user:|chat:)/, '');
   if (!receiveId) throw refused();
-  const parts = renderFeishuMessageParts(selected, receiveId);
+  const parts = bridge.parts(selected, receiveId);
   return {
     url: MESSAGES_URL + '?receive_id_type=' + type,
     method: 'POST',

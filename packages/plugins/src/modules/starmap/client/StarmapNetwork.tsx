@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useConnectionManagement } from '../../connections/client/catalogDetail';
+import { useConnectionManagement } from '@keeco/shared/pluginUI/workspaceConnections';
 import type { PeerConnectionsStatus } from '@keeco/contracts';
 import {
   activePeerPair,
@@ -53,7 +53,7 @@ export function StarmapNetwork({
   inspect,
   reset
 }: NetworkProps) {
-  const { manage } = useConnectionManagement();
+  const manage = useConnectionManagement()?.manage;
   const language = useInterfaceLanguage();
   const certificate = peer?.device?.certificate;
   const devices = neighbors.flatMap(({ node, edges }) =>
@@ -72,7 +72,7 @@ export function StarmapNetwork({
     ? ['检查项目', '当前值', '状态', '操作']
     : ['设备或企业', '最近活动', '方式', '开放资源', '状态', '管理'];
   const settings = (enterprise = !local) => (
-    <Button type="link" onClick={() => manage(enterprise ? 'enterprise' : 'devices')}>
+    <Button type="link" onClick={() => manage?.(enterprise ? 'enterprise' : 'devices')}>
       {copy(enterprise ? '企业连接' : '设备设置')}
     </Button>
   );

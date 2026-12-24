@@ -1,18 +1,11 @@
 import { z } from 'zod';
 import { PeerFileListSchema, PeerFileReceiveSchema, PeerTransferRefSchema } from '@keeco/contracts';
-import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import type { PeerFiles, PeerFileExecution } from './peer-files.js';
 
-/** Resolves the existing run/capability/account authorities; never a browser session. */
-export type PeerFileAuthority = (
-  run: RunRecord,
-  capability: string,
-  args: Record<string, unknown>,
-  callId: string
-) => Promise<PeerFileExecution['actor']>;
-
+import type { PeerFileAuthority } from '../../libraries/workspace/peers.js';
+export type { PeerFileAuthority } from '../../libraries/workspace/peers.js';
 export function peerFileNativeTools(
   service: PeerFiles,
   authorize: PeerFileAuthority
@@ -87,6 +80,7 @@ export function peerFileNativeTools(
     description: definition.description,
     schema: definition.schema,
     sideEffect: definition.effect,
+    parallelRead: false,
     executionTimeoutMs: 120000,
     display: {
       provider: '设备协同',

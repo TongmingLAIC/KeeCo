@@ -1,6 +1,9 @@
 {
   "linkee-community": {
     "featuredName": "灵玑社区",
-    "section": "linkee"
+    "section": "linkee",
+    "shelf": "linkee",
+    "order": 10,
+    "displayName": "灵玑社区"
   }
 }

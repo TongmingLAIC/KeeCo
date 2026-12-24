@@ -14,7 +14,6 @@
  */
 
 import type { Pool } from 'pg';
-import { sessionItemVisibleSql } from '@keeco/session';
 import { boundedText } from './bounded-text.js';
 import { HighlightsError, itemTextOf, SqlHighlights } from './store.js';
 
@@ -39,6 +38,7 @@ export interface HighlightsSemanticAnalyzer {
 }
 
 export interface HighlightsDiscoveryOptions {
+  sessionItemVisibleSql(item: string, user: string): string;
   analyzer?: HighlightsSemanticAnalyzer | null;
   /** Poll interval; the loop never overlaps itself. */
   intervalMs?: number;
@@ -74,7 +74,7 @@ export class HighlightsDiscovery {
   constructor(
     private readonly pool: Pool,
     private readonly highlights: SqlHighlights,
-    private readonly options: HighlightsDiscoveryOptions = {}
+    private readonly options: HighlightsDiscoveryOptions
   ) {}
   start(): void {
     if (this.timer) return;
@@ -355,7 +355,7 @@ export class HighlightsDiscovery {
     const context = await this.pool.query<ItemRow>(
       `SELECT i.id, i.session_id, i.kind, i.payload, i.updated_at, $2 AS tenant_id
        FROM session_items i
-       WHERE i.session_id=$1 AND i.kind IN ('user_message','agent_message') AND i.through_seq <= (SELECT through_seq FROM session_items WHERE id=$3) AND ${sessionItemVisibleSql('i', '$4')}
+       WHERE i.session_id=$1 AND i.kind IN ('user_message','agent_message') AND i.through_seq <= (SELECT through_seq FROM session_items WHERE id=$3) AND ${this.options.sessionItemVisibleSql('i', '$4')}
        ORDER BY i.through_seq DESC LIMIT 12`,
       [sessionId, tenantId, sourceItemId, owner.userId]
     );

@@ -71,10 +71,7 @@ export function createLocalFileModelInputValidator(options: {
   ): Promise<string | null>;
   /** Complete fresh owner facts under one guarded interval; never unguarded raw metadata. */
   metadataMany?: LocalFileMetadataBatch;
-  metadata?(
-    actor: Actor,
-    attachmentId: string
-  ): Promise<{ id: string; artifactId: string; digest: string; mediaType: string }>;
+  metadata?(actor: Actor, attachmentId: string): Promise<LocalAttachmentMetadata>;
 }) {
   const validate = async (
     actor: Actor,
@@ -468,18 +465,18 @@ export function createLocalFileModelInputValidator(options: {
               ].filter((id) => !mediaSource || id === mediaSource.attachmentId)
             )
           : undefined;
+        let mediaDigestVerified = mediaSource?.digest === undefined;
         const metadataFor = async (id: string) => {
           const metadata =
             inputMetadata?.get(id) ??
             (options.metadataMany
               ? (await batch([id])).get(id)!
               : await options.metadata!(actor, id));
-          if (
-            mediaSource?.attachmentId === id &&
-            (mediaSource.mediaType !== metadata.mediaType ||
-              (mediaSource.digest !== undefined && mediaSource.digest !== metadata.digest))
-          )
-            throw new Error('file_model_attachment_provenance_invalid');
+          if (mediaSource?.attachmentId === id) {
+            if (mediaSource.mediaType !== metadata.mediaType)
+              throw new Error('file_model_attachment_provenance_invalid');
+            if (mediaSource.digest === metadata.digest) mediaDigestVerified = true;
+          }
           return metadata;
         };
         const verify = async (
@@ -507,13 +504,28 @@ export function createLocalFileModelInputValidator(options: {
             if (!matching.length && !plain && !nativeMedia)
               throw new Error('file_model_attachment_provenance_unavailable');
             for (const { part, source } of matching) {
-              // Persisted media permits an absent digest. Its owner facts
-              // are still snapshotted and compared after all authority finalizers.
+              // The ledger may name an earlier version of live media. Extracted text
+              // and peer deliveries stay pinned to the digest that produced them.
+              const liveMedia =
+                metadata.originalFile === true &&
+                !materialOrder &&
+                part.type !== 'text' &&
+                !source.processing &&
+                typeof source.digest === 'string' &&
+                /^sha256:[a-f0-9]{64}$/.test(source.digest);
               if (
-                ((!retained || source.digest !== undefined) && source.digest !== metadata.digest) ||
+                ((!retained || source.digest !== undefined) &&
+                  !liveMedia &&
+                  source.digest !== metadata.digest) ||
                 source.mediaType !== metadata.mediaType
               )
                 throw new Error('file_model_attachment_provenance_invalid');
+              if (
+                liveMedia &&
+                mediaSource?.attachmentId === id &&
+                mediaSource.digest === source.digest
+              )
+                mediaDigestVerified = true;
               if (
                 source.processing &&
                 !['plain-text-v1', 'document-parse-v1'].includes(source.processing)
@@ -617,7 +629,7 @@ export function createLocalFileModelInputValidator(options: {
           documents ||= result.documents;
           facts.push(...result.facts);
         }
-        if (mediaSource && !attachmentIds.has(mediaSource.attachmentId))
+        if (mediaSource && (!attachmentIds.has(mediaSource.attachmentId) || !mediaDigestVerified))
           throw new Error('file_model_attachment_provenance_invalid');
         return { documents, facts, attachmentIds: [...attachmentIds] };
       };

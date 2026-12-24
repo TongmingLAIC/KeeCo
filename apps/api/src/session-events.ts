@@ -17,8 +17,9 @@ import type {
 import { MemoryCallError, memoryCallRoute, type MemoryCallReader } from '@keeco/execution-plane';
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes } from './host-routes.js';
-import { officeSessionActivity } from '@keeco/plugins/documents';
-import { readKleinSessionActivity } from '@keeco/plugins/klein';
+import readers, {
+  type ReadRecordedToolActivity
+} from '@keeco/plugins/composition/bindings/session.activity';
 import {
   SessionEventReader,
   readSessionItems,
@@ -30,7 +31,7 @@ import {
   type SessionProjectionStore,
   type SessionStore,
   type SessionTenantScope
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 
 /**
  * US06 session event surface (contract §12.8 / UX §12): the durable tail with
@@ -57,10 +58,7 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
       request: FastifyRequest,
       actor: { tenantId: string; userId: string }
     ) => import('@keeco/agent-runtime').ExecutionPrincipal | null;
-    interactions: Pick<
-      import('@keeco/plugins/interactions').GenuiConnectionInteractionsPort,
-      'listSession'
-    >;
+    interactions: Pick<import('@keeco/genui').GenuiConnectionInteractionsPort, 'listSession'>;
   };
   /** Read-only observation owned by a mounted adapter; never starts external work. */
   observeActivity?: (
@@ -549,7 +547,13 @@ export function registerSessionEventRoutes(
         reconcileMessages: () => reconcileMessages(scope, sessionId),
         refreshActivity: () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve(),
         hydrateItems: (items) => options.hydrateItems?.(scope, items) ?? Promise.resolve(items),
-        readActivity: (call) => officeSessionActivity(call) ?? readKleinSessionActivity(call)
+        readActivity(call) {
+          for (const read of readers as readonly ReadRecordedToolActivity[]) {
+            const activity = read(call);
+            if (activity) return activity;
+          }
+          return undefined;
+        }
       });
       if ('status' in result) return failure(request, reply, result);
       const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
@@ -901,7 +905,7 @@ export function registerSessionEventRoutes(
         close();
       }
     };
-    unsubscribe = hub.subscribe(sessionId, (frame) => {
+    unsubscribe = hub.subscribeWithMessageRecovery(sessionId, (frame) => {
       if (closed || applicationClosed) return;
       previewActiveUntil = Date.now() + 5_000;
       const key = JSON.stringify([
