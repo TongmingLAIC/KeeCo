@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { feishuWorkSources, type FeishuWorkSource as WorkSource } from '@keeco/contracts';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { FeishuPhoneAuthorization, phoneAuthorizationUrl } from './FeishuPhoneAuthorization';
-import { Button, CopyButton } from '@keeco/components/basic';
+import { Button, CopyButton, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import {
@@ -154,7 +154,7 @@ export function FeishuDisableDocumentsReview({
   busy: boolean;
   error: string;
   onCancel(): void;
-  onConfirm(): void;
+  onConfirm(): void | Promise<void>;
 }) {
   const title = copy('关闭文档访问？');
   return (
@@ -229,15 +229,17 @@ export function WorkScopeHelp({
   );
   return (
     <>
-      <details open={copyFailed || undefined}>
-        <summary>{copy('待补充 {{count}} 项读取权限', { count: missing.length })}</summary>
+      <Disclosure open={copyFailed || undefined}>
+        <Disclosure.Summary>
+          {copy('待补充 {{count}} 项读取权限', { count: missing.length })}
+        </Disclosure.Summary>
         <p className="feishu-permission-context">{note}</p>
         <ul>
           {missing.map((scope) => (
             <li key={scope}>{scope}</li>
           ))}
         </ul>
-      </details>
+      </Disclosure>
       <div>
         <CopyButton
           size="small"

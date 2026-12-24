@@ -100,6 +100,7 @@ function UploadTemplate({
   if (!empty)
     return (
       <Button
+        presentation="upload-tile"
         className="template-upload-tile"
         type="text"
         aria-label={label}
@@ -118,7 +119,7 @@ function UploadTemplate({
         <FileTypeIcon name="" extension="docx" size={48} />
         <FileTypeIcon name="" extension="xlsx" size={48} />
       </div>
-      <Button type="primary" loading={busy} onClick={onSelect}>
+      <Button presentation="catalog-primary" type="primary" loading={busy} onClick={onSelect}>
         {label}
       </Button>
       <small>{copy('可选择 .pptx、.docx 或 .xlsx 文件')}</small>

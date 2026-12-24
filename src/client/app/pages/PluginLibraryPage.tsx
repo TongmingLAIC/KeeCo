@@ -1126,6 +1126,7 @@ export function PluginLibraryPage({
     options.length || group || actions ? (
       <ListToolbar divided className="plugin-catalog-tag-bar" actions={actions}>
         <MarketplaceTagFilter
+          presentation={desktopPlugins ? 'catalog' : undefined}
           ariaLabel={copy('分类')}
           value={group ?? ''}
           options={[allCategories, ...options]}
@@ -2058,6 +2059,7 @@ export function PluginLibraryPage({
               actions={
                 <>
                   <MarketplaceTagFilter
+                    presentation={desktopPlugins ? 'catalog' : undefined}
                     ariaLabel={copy('状态')}
                     value={community || pluginRows ? '' : installedView ? 'installed' : status}
                     options={statusPills}
@@ -2079,6 +2081,7 @@ export function PluginLibraryPage({
             >
               {searchInToolbar && searchField}
               <MarketplaceTagFilter
+                presentation={desktopPlugins ? 'catalog' : undefined}
                 ariaLabel={copy('来源')}
                 value={
                   community
@@ -2441,7 +2444,7 @@ export function PluginLibraryPage({
                                 )}
                               {!pkg.platformState && !hasInstall && !enablement && (
                                 <IconButton
-                                  className="plugin-install-button"
+                                  presentation="catalog-install"
                                   label={copy('安装{{v0}}', { v0: name })}
                                   icon={<Plus size={18} />}
                                   disabled={busy || query.isError}

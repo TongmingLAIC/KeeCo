@@ -19,10 +19,13 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { skillHubApi } from './api/skillHub';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import type {
+  SkillHubAcquisitionFinding,
   SkillHubAcquisitionPreview,
   SkillHubAcquisitionView,
   SkillHubDetail
 } from '@keeco/shared/api/types/skillHub';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { formatFullDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -37,6 +40,19 @@ type Review = SkillHubAcquisitionView &
 
 function instructionsOnly(review: Review) {
   return review.findings.find((finding) => finding.code === 'instructions_only');
+}
+
+function findingMessage(t: TFunction, finding: SkillHubAcquisitionFinding) {
+  return t(
+    finding.code.startsWith('hub_')
+      ? `errors.${finding.code}`
+      : `skillHub.findings.${finding.code}`,
+    { defaultValue: finding.message, ...finding.details }
+  );
+}
+
+function failureMessage(t: TFunction, failure: { code: string; message: string }) {
+  return t(`errors.${failure.code}`, { defaultValue: failure.message });
 }
 
 function previewError(error: Error) {
@@ -94,6 +110,7 @@ export function SessionSkillInstall({
   onInstalled
 }: Props) {
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const [asset, setAsset] = useState<Asset | undefined>(
     typeof start === 'object' && 'sourceKey' in start ? start : undefined
   );
@@ -283,11 +300,11 @@ export function SessionSkillInstall({
                 {review.findings
                   .filter((f) => f.code !== 'skill_metadata' && f !== restriction)
                   .map((f, i) => (
-                    <p key={i}>{f.message}</p>
+                    <p key={i}>{findingMessage(t, f)}</p>
                   ))}
                 {review.failure && (
                   <StatusNotice as="p" tone="error" role="alert">
-                    {review.failure.message}
+                    {failureMessage(t, review.failure)}
                   </StatusNotice>
                 )}
                 {review.entryHead && (

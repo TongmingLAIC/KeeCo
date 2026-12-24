@@ -122,11 +122,6 @@
 }
 .connection-review footer .keeco-button:not([data-button-type='link'], [data-button-type='text']) {
   min-inline-size: 62px;
-  padding-inline: var(--keeco-space-3);
-}
-.connection-review footer .keeco-button[data-button-type='default']:enabled:not([data-danger]) {
-  color: var(--keeco-color-primary);
-  border-color: var(--keeco-color-border);
 }
 .connection-review footer > span {
   gap: var(--keeco-space-1);

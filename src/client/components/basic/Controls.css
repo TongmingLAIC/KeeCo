@@ -183,6 +183,29 @@
   padding-inline: 0;
   color: inherit;
 }
+.keeco-button.keeco-button-upload-tile {
+  padding: 0;
+  border: 1px dashed var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-primary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-upload-tile:enabled:hover {
+  background: var(--keeco-color-primary-soft);
+  border-color: currentColor;
+}
+.keeco-button.keeco-button-selectable-row {
+  padding-inline: var(--keeco-space-2);
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+}
+.keeco-button.keeco-button-selectable-row[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+}
 .keeco-button.keeco-button-workflow-step {
   min-height: 72px;
   padding: var(--keeco-space-4);

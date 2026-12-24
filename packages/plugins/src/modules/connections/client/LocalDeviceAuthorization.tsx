@@ -209,6 +209,7 @@ export function LocalDeviceAuthorization({
           <div className="local-device-enterprise-actions">
             <Button
               type="primary"
+              presentation="medium-text"
               mobileAction="primary"
               block
               disabled={checking || (busy && !!pending)}

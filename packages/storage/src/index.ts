@@ -243,9 +243,9 @@ let migrationManifest: Promise<{ name: string; checksum: string }[]> | undefined
 // Files that hosts applied under another number. The ledger keeps the name each
 // host recorded; the sequence runs the migration once, under its current name.
 const legacyMigrationAliases = new Map([
-  ['1118_approval_argument_json.sql', '1140_approval_argument_json.sql'],
-  ['1128_approval_argument_json.sql', '1140_approval_argument_json.sql'],
-  ['1135_approval_argument_json.sql', '1140_approval_argument_json.sql'],
+  ['1118_approval_argument_json.sql', '1146_approval_argument_json.sql'],
+  ['1128_approval_argument_json.sql', '1146_approval_argument_json.sql'],
+  ['1135_approval_argument_json.sql', '1146_approval_argument_json.sql'],
   ['1129_enterprise_resource_grants.sql', '1128_enterprise_resource_grants.sql'],
   ['1132_enterprise_resource_grants.sql', '1128_enterprise_resource_grants.sql'],
   ['1133_enterprise_resource_requests.sql', '1129_enterprise_resource_requests.sql'],
@@ -257,7 +257,7 @@ const legacyMigrationAliases = new Map([
 const reorderedMigrations = new Set([
   '1118_usage_rollup_zero_rows.sql',
   '1136_knowledge_linkee_delivery.sql',
-  '1140_approval_argument_json.sql'
+  '1146_approval_argument_json.sql'
 ]);
 // Shipped texts of files that later became repeatable. Both build the same schema.
 const shippedMigrationChecksums = new Map([
@@ -303,12 +303,14 @@ function releaseMigrations() {
       .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
       .sort();
     return Promise.all(
-      names.map(async (name) => ({
-        name,
-        checksum: createHash('sha256')
-          .update(await readFile(join(directory, name)))
-          .digest('hex')
-      }))
+      names
+        .filter((name) => !legacyMigrationAliases.has(name))
+        .map(async (name) => ({
+          name,
+          checksum: createHash('sha256')
+            .update(await readFile(join(directory, name)))
+            .digest('hex')
+        }))
     );
   })());
 }
@@ -381,12 +383,25 @@ export async function migrate(
       'ebdc7f0eef4aa0701ade0116ad859803b27ae44888253e6b974e75b4780c915b'
     ]
   ]);
-  const migrations = await Promise.all(
+  const allMigrations = await Promise.all(
     names.map(async (name) => {
       const sql = await readFile(join(directory, name), 'utf8');
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     })
   );
+  const allByName = new Map(allMigrations.map((migration) => [migration.name, migration]));
+  const activeMigrationAliases = new Map(
+    [...legacyMigrationAliases].filter(
+      ([legacyName, currentName]) => allByName.has(legacyName) && allByName.has(currentName)
+    )
+  );
+  for (const [legacyName, currentName] of activeMigrationAliases) {
+    const legacy = allByName.get(legacyName);
+    const current = allByName.get(currentName);
+    if (!legacy || !current || legacy.checksum !== current.checksum)
+      throw new Error(`Migration compatibility copy differs: ${legacyName}`);
+  }
+  const migrations = allMigrations.filter(({ name }) => !activeMigrationAliases.has(name));
   const shipped0383 = (migration: { name: string; checksum: string }) =>
     parallel0383.get(migration.name) === migration.checksum;
   for (const [i, current] of migrations.entries()) {
@@ -402,13 +417,22 @@ export async function migrate(
   if (
     throughVersion !== undefined &&
     (!/^\d{4}$/.test(throughVersion) ||
-      !migrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
+      !allMigrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
   )
     throw new Error('Migration throughVersion must name an existing four-digit version');
+  const aliasesThroughVersion = new Set(
+    throughVersion === undefined
+      ? []
+      : [...activeMigrationAliases]
+          .filter(([legacyName]) => legacyName.slice(0, 4) <= throughVersion)
+          .map(([, currentName]) => currentName)
+  );
   const selected =
     throughVersion === undefined
       ? migrations
-      : migrations.filter(({ name }) => name.slice(0, 4) <= throughVersion);
+      : migrations.filter(
+          ({ name }) => name.slice(0, 4) <= throughVersion || aliasesThroughVersion.has(name)
+        );
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

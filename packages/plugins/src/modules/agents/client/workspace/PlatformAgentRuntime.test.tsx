@@ -459,7 +459,7 @@ describe('PlatformAgentRuntime', () => {
       ...succeededExecution,
       id: 'execution-dead-letter',
       status: 'dead_letter',
-      failureCode: 'processor_rejected'
+      failureCode: 'budget_exhausted'
     };
     render(
       <PlatformAgentRuntime
@@ -474,7 +474,9 @@ describe('PlatformAgentRuntime', () => {
     );
 
     expect(screen.getByText('执行未完成')).toBeTruthy();
-    expect(screen.getByText('processor_rejected')).toBeTruthy();
+    // The failure code is a ledger enum; the status line names the reason.
+    expect(screen.getByText('本次执行已达到预算上限。')).toBeTruthy();
+    expect(screen.queryByText('budget_exhausted')).toBeNull();
     expect(screen.queryByText('执行中')).toBeNull();
   });
 });

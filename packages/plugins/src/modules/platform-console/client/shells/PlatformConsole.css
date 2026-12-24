@@ -149,10 +149,6 @@
   margin-inline-start: auto;
 }
 
-.keeco-platform-console .keeco-metric-grid :is(a, [role='button']):hover {
-  box-shadow: var(--keeco-shadow-card);
-  transform: translateY(calc(var(--keeco-motion-rise) / -3));
-}
 @container admin-content (min-width: 801px) {
   .keeco-platform-console .keeco-metric-grid .keeco-metric-card {
     padding: var(--console-nav-inset) calc(var(--keeco-space-5) + 1px);

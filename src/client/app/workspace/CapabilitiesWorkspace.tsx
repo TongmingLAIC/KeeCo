@@ -96,6 +96,7 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
     <>
       <SidebarItemButton
         kind="disclosure"
+        appearance="management"
         className="capability-manage"
         aria-expanded={expanded}
         aria-controls={id}
@@ -204,7 +205,11 @@ export function CapabilitiesWorkspace({
             ))}
           </nav>
           <div className="capability-installed" ref={setSlot} />
-          <SidebarLink className="capability-manage" to={marketPluginsPath + '?view=installed'}>
+          <SidebarLink
+            appearance="management"
+            className="capability-manage"
+            to={marketPluginsPath + '?view=installed'}
+          >
             <ManageInstalledLabel />
           </SidebarLink>
         </aside>

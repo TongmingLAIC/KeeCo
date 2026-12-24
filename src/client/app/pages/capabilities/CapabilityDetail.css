@@ -312,13 +312,6 @@
       }
     }
   }
-  .plugin-detail-header .keeco-button[data-button-type='primary']:enabled {
-    color: var(--capability-on-fill);
-    background: var(--capability-fill);
-    &:hover {
-      filter: brightness(1.08);
-    }
-  }
   .plugin-feature-overview > header,
   .plugin-detail-reading > .plugin-detail-section > .plugin-section-toolbar,
   .plugin-detail-metadata > h2,
@@ -353,8 +346,6 @@
   }
   .plugin-all-features {
     margin-inline-start: auto;
-    padding-inline: 0;
-    color: var(--keeco-color-primary);
   }
   .plugin-feature-overview > ul {
     display: grid;
@@ -376,11 +367,6 @@
     line-height: var(--keeco-leading-body);
     border: 1px solid var(--capability-line);
     border-radius: var(--keeco-radius-lg);
-    &:is(button):hover,
-    &:focus-visible {
-      border-color: var(--capability-accent);
-      background: var(--capability-panel);
-    }
     strong {
       display: flex;
       gap: 10px;
@@ -511,15 +497,6 @@
       flex: 1 1 10rem;
       text-align: start;
       font-size: var(--keeco-font-body);
-    }
-  }
-  :is(.plugin-account-empty, .plugin-access-summary) > .keeco-button:enabled {
-    min-width: 108px;
-    background: var(--keeco-color-bg-container);
-    color: var(--keeco-color-primary);
-    border: 1px solid var(--capability-line);
-    &:hover {
-      border-color: var(--keeco-color-primary);
     }
   }
   .plugin-access-summary > svg,

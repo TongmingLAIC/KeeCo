@@ -637,6 +637,7 @@ export default function IdentityAuditPage() {
           {related && (
             <div className="identity-audit-return">
               <Button
+                presentation="inline-inherit"
                 type="text"
                 icon={<ArrowLeft size={16} aria-hidden />}
                 onClick={restoreOrigin}

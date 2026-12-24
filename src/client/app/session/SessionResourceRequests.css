@@ -3,12 +3,6 @@
   container: sess-grant / inline-size;
   box-sizing: border-box;
   width: min(100%, 520px);
-  border-color: var(--message-line, var(--keeco-color-split));
-  border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-bg-container);
-  color: var(--message-ink, var(--keeco-color-text-body));
-  font-size: var(--keeco-font-content);
-  line-height: var(--keeco-leading-body);
   overflow-wrap: anywhere;
 }
 .sess-grant .keeco-system-card-heading,
@@ -130,23 +124,9 @@
   min-height: var(--keeco-touch-target);
   max-width: 100%;
 }
-.sess-grant-actions button.keeco-button:disabled {
-  border-color: var(--keeco-color-split);
-  color: var(--keeco-color-text-tertiary);
-  background: var(--keeco-color-bg-fill);
-  box-shadow: none;
-}
-@media (pointer: coarse) {
-  .sess-grant-purpose textarea {
-    font-size: max(16px, var(--keeco-font-control));
-  }
-}
 @container sess-grant (max-width: 360px) {
   .sess-grant-resources li {
     column-gap: var(--keeco-space-2);
-  }
-  .sess-grant-actions .keeco-button {
-    padding-inline: var(--keeco-space-2);
   }
   .sess-grant-actions > :nth-child(3) {
     width: 100%;

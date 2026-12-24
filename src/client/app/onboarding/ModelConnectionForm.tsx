@@ -231,6 +231,7 @@ export function ModelSetupWizard({
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
+  const discoveryMessage = interfaceCopy(discoveryNotice, { count: refreshedCount });
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -575,7 +576,7 @@ export function ModelSetupWizard({
   };
   const saveButton = (
     <PrimaryActionButton
-      className={welcome ? 'personal-welcome-primary' : undefined}
+      presentation={welcome ? 'onboarding' : undefined}
       mobileAction={mobile && embedded ? 'primary' : undefined}
       size="large"
       form={mobilePage ? formId : undefined}
@@ -967,14 +968,14 @@ export function ModelSetupWizard({
                   </Button>
                 </div>
               </div>
-              {discoveryNotice && (
+              {discoveryMessage && (
                 <StatusNotice
                   as="p"
                   tone={discoveryFailed ? 'error' : 'info'}
                   className="provider-model-list-notice"
                   role={discoveryFailed ? 'alert' : 'status'}
                 >
-                  {interfaceCopy(discoveryNotice, { count: refreshedCount })}
+                  {discoveryMessage}
                 </StatusNotice>
               )}
               <ul className="provider-model-list">
@@ -1140,7 +1141,7 @@ export function ModelSetupWizard({
                       className="model-setup-discovery-notice"
                       role={discoveryFailed ? 'alert' : 'status'}
                     >
-                      {interfaceCopy(discoveryNotice)}
+                      {discoveryMessage}
                     </StatusNotice>
                   )}
                 </>
@@ -1186,6 +1187,7 @@ export function ModelSetupWizard({
                 </Form.Item>
                 <Button
                   htmlType="button"
+                  presentation={welcome ? 'onboarding-soft' : undefined}
                   color="default"
                   variant="outlined"
                   size="large"

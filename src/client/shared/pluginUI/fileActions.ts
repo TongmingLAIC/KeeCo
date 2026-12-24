@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { FileEntry, DesktopFileControls } from '../api/types/files';
-import type { MenuProps } from 'antd/es/menu';
+import type { MenuProps } from '@keeco/components/basic';
 import { optionalContribution } from './discovery';
 
 export interface DocumentActions {

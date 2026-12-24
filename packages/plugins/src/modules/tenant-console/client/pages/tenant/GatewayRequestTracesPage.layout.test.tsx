@@ -976,9 +976,10 @@ describe('GatewayRequestTracesPage layout', () => {
     fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '模型与路由'));
 
     const routePanel = document.querySelector('.gateway-trace-route-decision');
-    expect(routePanel?.textContent).toContain('edge · 已选中');
-    expect(routePanel?.textContent).toContain('channel · 失败');
-    expect(routePanel?.textContent).toContain('provider_error');
+    expect(routePanel?.textContent).toContain('路由边 · 已选中');
+    expect(routePanel?.textContent).toContain('通道 · 失败');
+    expect(routePanel?.textContent).toContain('模型供应商返回错误');
+    expect(routePanel?.textContent).not.toContain('provider_error');
     expect(document.querySelector('.protocol-route-flow__edge-path--verify-failed')).toBeTruthy();
     expect(document.querySelector('.protocol-route-flow__deny')).toBeTruthy();
   });
@@ -1061,8 +1062,9 @@ describe('GatewayRequestTracesPage layout', () => {
 
     const timeline = screen.getByLabelText('请求阶段时间线');
     expect(timeline.querySelector('.ant-timeline')).toBeTruthy();
-    expect(screen.getByText('authentication')).toBeTruthy();
-    expect(screen.getByText('model_inference')).toBeTruthy();
+    expect(screen.getByText('身份认证')).toBeTruthy();
+    expect(screen.getByText('模型推理')).toBeTruthy();
+    expect(screen.queryByText(/authentication|model_inference/)).toBeNull();
     expect(screen.queryByRole('tree', { name: '执行链路步骤' })).toBeNull();
   });
 
@@ -1102,7 +1104,78 @@ describe('GatewayRequestTracesPage layout', () => {
 
     const alert = document.querySelector('.gateway-trace-error.ant-alert-error');
     expect(alert).toBeTruthy();
-    expect(alert?.textContent).toContain('upstream_timeout');
+    expect(alert?.textContent).toContain('上游响应超时');
     expect(alert?.textContent).toContain('上游模型在超时时间内未响应');
+    expect(alert?.textContent).not.toContain('upstream_timeout');
+  });
+
+  it('names trace failure reasons and identity codes in Chinese without leaking raw codes', () => {
+    const detail = {
+      requestId: '20260717120000rawcodes123456',
+      tenantId: 'Tenant123456',
+      clientKind: 'api_key',
+      clientDetection: 'header',
+      appKind: 'agent',
+      callerType: 'api_agent',
+      operation: 'chat.completions',
+      platformModel: 'sophnet/gpt-5.5',
+      streaming: false,
+      status: 'failed',
+      stage: 'provider',
+      statusCode: 502,
+      errorReason: 'model_input_count_failed',
+      errorMessage: 'model provider request failed',
+      createdAt: '2026-07-17T12:00:00Z',
+      updatedAt: '2026-07-17T12:00:01Z',
+      requestSnapshot: {},
+      responseSnapshot: {},
+      routeDecision: {},
+      spans: [
+        {
+          traceId: 'trace-raw',
+          spanId: 'span-raw',
+          name: 'provider',
+          kind: 'internal',
+          status: 'error',
+          startedAt: '2026-07-17T12:00:00Z',
+          endedAt: '2026-07-17T12:00:01Z',
+          durationMs: 1000,
+          errorReason: 'provider_timeout',
+          errorMessage: 'model provider timed out after 1000ms'
+        }
+      ],
+      stageEvents: []
+    };
+    traces.push(detail);
+    detailTrace.data = detail;
+
+    renderTraceStudio(
+      '/tenant/traces/detail?tid=Tenant123456&request=20260717120000rawcodes123456'
+    );
+
+    const alert = document.querySelector('.gateway-trace-error.ant-alert-error');
+    expect(alert?.textContent).toContain('输入 Token 计数失败');
+    expect(alert?.textContent).not.toContain('model_input_count_failed');
+    expect(alert?.textContent).not.toContain('model provider request failed');
+    const inspector = getElement('.gateway-waterfall-inspector');
+    expect(inspector.textContent).toContain('模型服务响应超时');
+    expect(inspector.textContent).not.toContain('provider_timeout');
+    expect(inspector.textContent).not.toContain('model provider timed out after 1000ms');
+
+    const moreInformation = getElement('.gateway-trace-more');
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '标识与状态'));
+    const identity = getElement('.gateway-trace-more [role="tabpanel"]:not([aria-hidden="true"])');
+    expect(identity.textContent).toContain('输入 Token 计数失败');
+    expect(identity.textContent).toContain('供应商响应');
+    expect(identity.textContent).not.toContain('model_input_count_failed');
+
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '调用方'));
+    const callerPanel = getElement(
+      '.gateway-trace-more [role="tabpanel"]:not([aria-hidden="true"])'
+    );
+    expect(callerPanel.textContent).toContain('API 密钥');
+    expect(callerPanel.textContent).toContain('智能体');
+    expect(callerPanel.textContent).toContain('显式标识');
+    expect(callerPanel.textContent).not.toMatch(/api_key|coding_agent|user_agent/);
   });
 });

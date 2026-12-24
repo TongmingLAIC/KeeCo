@@ -7,9 +7,9 @@
   container: knowledge / inline-size;
   max-width: 1440px;
   margin-inline: auto;
-  color: var(--keeco-catalog-body);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
+  color: var(--capability-text, var(--keeco-catalog-body));
+  --keeco-color-primary: var(--knowledge-accent);
+  --keeco-color-border: var(--keeco-catalog-border);
   overflow-wrap: anywhere;
 }
 .knowledge-workspace :where(h1, h2, h3, p),
@@ -211,11 +211,6 @@
 .knowledge-workspace .knowledge-source-options button {
   overflow-wrap: anywhere;
   max-width: 100%;
-  &:not(:disabled)[aria-pressed='true'] {
-    color: var(--keeco-color-primary-on-soft);
-    background: var(--keeco-color-primary-soft);
-    border-color: var(--keeco-color-primary-border);
-  }
 }
 .knowledge-report {
   white-space: pre-wrap;
@@ -232,7 +227,6 @@
   text-align: end;
 }
 .knowledge-values dd > button {
-  padding: 0;
   height: auto;
 }
 .knowledge-source-line b {
@@ -257,6 +251,8 @@
 }
 
 .knowledge-video {
+  --keeco-color-primary: var(--video-blue);
+  --keeco-color-border: var(--keeco-catalog-border);
   --video-ink: var(--keeco-catalog-heading);
   --video-blue: var(--keeco-catalog-accent);
   --video-muted: var(--keeco-catalog-secondary);
@@ -291,8 +287,6 @@
     min-height: 38px;
     min-width: 84px;
     margin: 0;
-    border-radius: var(--keeco-radius-md);
-    border-color: var(--keeco-catalog-border);
   }
   .keeco-overlay-modal .knowledge-video-actions [data-button-type='primary'] {
     min-width: 144px;
@@ -330,10 +324,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .video-select {
-    color: inherit;
+  .keeco-select {
     height: auto;
-    padding-inline-start: 0;
     min-width: 11em;
   }
 }
@@ -439,10 +431,7 @@
   .video-select {
     min-width: 0;
     width: 100%;
-    min-height: 44px;
-    font-weight: var(--keeco-weight-regular);
-    border-color: var(--keeco-catalog-border);
-    color: var(--video-ink);
+    height: 44px;
   }
 }
 .knowledge-video-state {
@@ -509,20 +498,13 @@
     grid-auto-rows: minmax(30px, auto);
     font-size: var(--keeco-font-body);
   }
-  .knowledge-values dd,
-  .knowledge-values dd > :is(button, a) {
+  .knowledge-values dd {
     color: var(--keeco-catalog-heading);
     font-weight: var(--keeco-weight-medium);
     white-space: normal;
   }
-  .knowledge-values dd > button:hover {
-    color: var(--keeco-color-primary-on-soft);
-  }
   .knowledge-columns > aside > button,
   .knowledge-columns footer button:nth-child(2) {
-    color: var(--keeco-color-primary-on-soft);
-    border-color: var(--keeco-color-primary-border);
-    background-color: var(--keeco-color-bg-container);
     min-height: 38px;
   }
   .knowledge-columns footer > button:nth-child(2) {
