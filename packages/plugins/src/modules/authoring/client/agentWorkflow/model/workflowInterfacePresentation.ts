@@ -36,7 +36,7 @@ function schemaTypeLabel(schema: { type: string; items?: { type: string } }): st
     return item ? interfaceCopy('{{v0}}列表', { v0: interfaceCopy(item) }) : interfaceCopy('列表');
   }
   const label = SCHEMA_TYPE_LABELS[schema.type];
-  return label ? interfaceCopy(label) : schema.type;
+  return label ? interfaceCopy(label) : interfaceCopy('未知类型');
 }
 
 export function presentWorkflowSchemaFields(spec: WorkflowSpec, schemaRef: string) {
@@ -55,7 +55,7 @@ export function presentWorkflowSchemaFields(spec: WorkflowSpec, schemaRef: strin
 export function presentWorkflowTriggers(spec: WorkflowSpec): string[] {
   if (spec.triggerContract.triggers.length === 0) return [interfaceCopy('尚未配置')];
   return spec.triggerContract.triggers.map((trigger) => {
-    const label = interfaceCopy(TRIGGER_LABELS[trigger.kind] ?? trigger.kind);
+    const label = interfaceCopy(TRIGGER_LABELS[trigger.kind] ?? '其他触发方式');
     if (trigger.kind === 'http') return `${label} · ${trigger.http.method} ${trigger.http.path}`;
     if (trigger.kind === 'schedule') return `${label} · ${trigger.schedule.cron}`;
     if (trigger.kind === 'webhook') return `${label} · ${trigger.webhook.path}`;

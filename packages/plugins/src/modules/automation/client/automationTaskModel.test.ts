@@ -141,6 +141,22 @@ describe('automation run reason projection', () => {
     expect(record.reason).not.toContain(reason);
   });
 
+  it('replaces an unknown English failure code with Chinese guidance', () => {
+    const record = fromAutomationRunWire(
+      {
+        id: 'run-3',
+        tenantId: 'tenant-1',
+        taskId: 'task-1',
+        status: 'failed',
+        scheduledAt: '2026-12-23T00:00:00Z',
+        reason: 'some_future_failure_code',
+        createdAt: '2026-12-23T00:00:00Z'
+      },
+      '每日简报'
+    );
+    expect(record.reason).toBe('本次运行未能完成，请查看运行会话。');
+  });
+
   it('keeps a human-readable reason the server already localized', () => {
     const record = fromAutomationRunWire(
       {

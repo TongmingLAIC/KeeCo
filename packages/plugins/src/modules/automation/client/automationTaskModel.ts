@@ -229,7 +229,10 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     executionId: run.agentExecutionId,
     sessionId: run.sessionId,
     pendingInteraction: run.pendingInteraction,
-    reason: run.reason ? (runReasonLabel(run.reason) ?? run.reason) : run.reason
+    reason: run.reason
+      ? (runReasonLabel(run.reason) ??
+        (/[\u4e00-\u9fff]/.test(run.reason) ? run.reason : '本次运行未能完成，请查看运行会话。'))
+      : run.reason
   };
 }
 
