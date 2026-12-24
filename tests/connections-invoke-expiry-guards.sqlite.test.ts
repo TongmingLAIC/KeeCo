@@ -28,6 +28,7 @@ afterEach(async () => {
 async function createInvokeHarness(options: {
   authorize: () => Promise<Decision>;
   withRefresh?: boolean;
+  now?: () => Date;
 }) {
   let upstreamCalls = 0;
   const server = createServer((_req, res) => {
@@ -150,6 +151,7 @@ async function createInvokeHarness(options: {
     egress,
     authorization: { authorize: options.authorize },
     hostFacts,
+    ...(options.now ? { now: options.now } : {}),
     ...(options.withRefresh
       ? {
           refresh: {
@@ -353,6 +355,26 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
       });
       expect(resolved.kind).toBe('required');
     }
+  });
+
+  it('excludes expiring connections from resolve when the clock is invalid, even if refreshable', async () => {
+    const harness = await createInvokeHarness({
+      authorize: async () => ({
+        effect: 'allow',
+        decisionId: newEntityId(),
+        policyVersion: 'v1',
+        expiresAt: null,
+        obligations: []
+      }),
+      withRefresh: true,
+      now: () => new Date(Number.NaN)
+    });
+
+    const resolved = await harness.service.resolve({
+      scope: harness.scope,
+      connectorId: 'demo-connector'
+    });
+    expect(resolved.kind).toBe('required');
   });
 
   it('succeeds on valid future and null expiries (positive control)', async () => {

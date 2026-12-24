@@ -1321,7 +1321,8 @@ export class ConnectionInvocationService {
       (record) =>
         record.status === 'active' &&
         (record.expiresAt === null ||
-          (Number.isFinite(Date.parse(record.expiresAt)) &&
+          (Number.isFinite(now) &&
+            Number.isFinite(Date.parse(record.expiresAt)) &&
             (refreshable || Date.parse(record.expiresAt) > now)))
     );
   }
