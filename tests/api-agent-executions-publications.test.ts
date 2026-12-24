@@ -244,6 +244,11 @@ describePg('agent execution plugin revisions surface (PostgreSQL)', () => {
       contract: 'plugin.invoke'
     });
     expect(firstBody.items[0].abilities).toEqual([{ id: 'probe', kind: 'tool' }]);
+    // The sealed-snapshot explanation is UI copy; the Chinese console must not
+    // show the raw English sentence from the wire.
+    expect(firstBody.items[0].statusDetail).toBe(
+      '本轮执行已密封；当前授权仍会在每次调用时重新校验。'
+    );
     expect(firstBody.availableItems).toEqual([]);
 
     // The in-flight run itself is untouched: its sealed closure still stands.
