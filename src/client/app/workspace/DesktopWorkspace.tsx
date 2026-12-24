@@ -263,14 +263,12 @@ function SurfacePanel({
           resetKey={surface.location.key}
           onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
-          loadingScope={home || surface.id === 'session' ? 'module' : 'initial'}
+          loadingScope='module'
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }
         >
-          {status === 'loading' ? (
-            <ContentState layout="fill" busy title={interfaceCopy('加载中')} />
-          ) : home ? (
+          {home ? (
             <DesktopHome unified background={!visible} openingText={openingText} />
           ) : (
             <RouteContent routes={routes} location={surface.location} />

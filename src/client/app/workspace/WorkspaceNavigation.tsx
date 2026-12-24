@@ -16,6 +16,7 @@ import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/Sideb
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
+import { warmWorkspaceRoute } from '../routes';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -423,6 +424,8 @@ export function WorkspaceNavigation({
                     to={retained?.location ?? href}
                     state={retained?.location.state}
                     aria-current={active ? 'page' : undefined}
+                    onMouseEnter={() => warmWorkspaceRoute(href)}
+                    onFocus={() => warmWorkspaceRoute(href)}
                   >
                     <NavigationIcon name={icon} active={active} />
                     <span>{title}</span>
@@ -447,6 +450,8 @@ export function WorkspaceNavigation({
                       state={retained?.location.state}
                       aria-label={title}
                       aria-current={active ? 'page' : undefined}
+                      onMouseEnter={() => warmWorkspaceRoute(href)}
+                      onFocus={() => warmWorkspaceRoute(href)}
                     >
                       <NavigationIcon name={icon} active={active} />
                     </SidebarLink>

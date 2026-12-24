@@ -1,4 +1,5 @@
 import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
+import { applicationCatalog } from '../shared/applications/catalog';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { PageErrorBoundary, RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
@@ -558,4 +559,23 @@ function LegacyManagementSurfaceRedirect() {
       actions={<a href="/">{interfaceCopy('返回首页')}</a>}
     />
   );
+}
+
+// 切换功能时的导航预热：悬停/聚焦侧栏入口即提前取回目标页面的路由模块，
+// 点击时目标 surface 直接同步渲染；页面内数据读取交给骨架与局部加载态，
+// 不再出现整面加载遮罩（SurfacePanel 的 loadingScope 已固定为 'module'）。
+const warmEntryModules: Array<[string, () => void]> = [
+  ['/market', () => capabilitiesRoute.warm()],
+  ['/automations', () => automationPage.warm()],
+  ['/projects', () => projectsRoute.warm()],
+  ['/knowledge', () => knowledgeRoute.warm()],
+  ['/files', () => filesRoute.warm()],
+  [applicationCatalog.kee.href, () => keeRoute.warm()]
+];
+
+export function warmWorkspaceRoute(href: string): void {
+  const hit = warmEntryModules.find(
+    ([prefix]) => href === prefix || href.startsWith(prefix + '/') || href.startsWith(prefix + '?')
+  );
+  hit?.[1]();
 }

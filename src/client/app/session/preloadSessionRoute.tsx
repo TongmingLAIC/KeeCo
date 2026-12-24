@@ -42,6 +42,7 @@ export function workspacePage<Props extends object>(
   const page = routeModule(load);
   return {
     Component: page.Component,
+    warm: page.warm,
     loader() {
       appLayoutRoute.warm();
       page.warm();
