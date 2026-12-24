@@ -43,7 +43,7 @@ const reapSkipReasonLabels: Record<string, string> = {
 };
 
 function reapSkipReasonLabel(reason: string) {
-  return interfaceCopy(reapSkipReasonLabels[reason] ?? reason);
+  return interfaceCopy(reapSkipReasonLabels[reason] ?? '其他跳过原因');
 }
 
 const statusReasonLabels: Record<string, string> = {
@@ -55,7 +55,11 @@ const statusReasonLabels: Record<string, string> = {
 const activationRefusedReasons: Record<string, string> = {
   'resource-closed': '资源已关闭',
   'resource-quarantined': '资源已隔离',
-  'activation-open': '已有进行中的激活'
+  'resource-unavailable': '资源不可用',
+  'activation-open': '已有进行中的激活',
+  'activation-missing': '激活记录缺失',
+  'quiescent-pending': '静默待确认',
+  'transfer-stale': '控制权转移已过期'
 };
 
 function statusReasonLabel(reason: string) {
@@ -65,11 +69,11 @@ function statusReasonLabel(reason: string) {
   if (prefix === 'cleanup-leftovers') return `${interfaceCopy('清理残留')}：${detail}`;
   if (prefix === 'activation-refused')
     return `${interfaceCopy('激活被拒绝')}：${interfaceCopy(
-      activationRefusedReasons[detail] ?? detail
+      activationRefusedReasons[detail] ?? '资源暂不可用'
     )}`;
   if (prefix === 'provider-open-failed') return `${interfaceCopy('打开资源失败')}：${detail}`;
   if (prefix === 'provider-close-failed') return `${interfaceCopy('关闭资源失败')}：${detail}`;
-  return interfaceCopy(statusReasonLabels[reason] ?? reason);
+  return interfaceCopy(statusReasonLabels[reason] ?? '状态原因未识别');
 }
 
 const labels: Record<string, string> = {
@@ -95,6 +99,18 @@ const labels: Record<string, string> = {
   error: '错误'
 };
 
+function resourceStatusLabel(status: string) {
+  return labels[status] ?? '未知状态';
+}
+
+function resourceKindLabel(kind: string) {
+  return labels[kind] ?? '其他资源类型';
+}
+
+function eventLevelLabel(level: string) {
+  return labels[level] ?? '未知级别';
+}
+
 function shortId(id: string) {
   return id.length > 16 ? id.slice(0, 8) + '…' + id.slice(-4) : id;
 }
@@ -118,10 +134,10 @@ const statusColors: Record<string, string> = {
   unavailable: 'error',
   closed: 'default'
 };
-const resourceName = (row: Resource) => (labels[row.kind] ?? row.kind) + '资源';
+const resourceName = (row: Resource) => resourceKindLabel(row.kind) + '资源';
 const statusTag = (row: Resource) => (
   <DeviceStatusTag color={statusColors[row.status] ?? 'default'}>
-    {labels[row.status] ?? row.status}
+    {resourceStatusLabel(row.status)}
   </DeviceStatusTag>
 );
 
@@ -258,7 +274,7 @@ function ResourceDetail({ row, owner }: { row: Resource; owner?: string }) {
         columns={1}
         items={[
           { label: '归属成员', value: owner || shortId(row.ownerAccountId) },
-          { label: '资源类型', value: labels[row.kind] ?? row.kind },
+          { label: '资源类型', value: resourceKindLabel(row.kind) },
           { label: '资源 ID', value: row.resourceId, copy: true },
           { label: '更新时间', value: formatFullDateTime(row.updatedAt) },
           { label: '资源状态', value: statusTag(row) },
@@ -462,7 +478,7 @@ function OpsSnapshot({
           unit="个"
           meta={
             resources.counts
-              .map(({ status, count }) => (labels[status] ?? status) + ' ' + count)
+              .map(({ status, count }) => resourceStatusLabel(status) + ' ' + count)
               .join(' · ') || '暂无资源'
           }
         />
@@ -473,7 +489,7 @@ function OpsSnapshot({
           unit="次"
           meta={
             operations.counts
-              .map(({ state, count }) => (labels[state] ?? state) + ' ' + count)
+              .map(({ state, count }) => resourceStatusLabel(state) + ' ' + count)
               .join(' · ') || '暂无操作'
           }
         />
@@ -526,7 +542,7 @@ function OpsSnapshot({
             <dt>执行驱动</dt>
             <dd>{sweep.providerComposed ? '已接入' : '未接入'}</dd>
             <dt>计入容量</dt>
-            <dd>{capacity.countedStatuses.map((s) => labels[s] ?? s).join('、')}</dd>
+            <dd>{capacity.countedStatuses.map(resourceStatusLabel).join('、')}</dd>
           </dl>
           {(lastScan || lastReap) && (
             <Disclosure className="device-ops-sweep">
@@ -593,7 +609,7 @@ function OpsSnapshot({
                   }
                   variant="filled"
                 >
-                  {labels[event.level] ?? event.level}
+                  {eventLevelLabel(event.level)}
                 </Tag>
                 <span title={event.name}>{event.message || event.name}</span>
                 <time dateTime={event.time} title={formatFullDateTime(event.time)}>
