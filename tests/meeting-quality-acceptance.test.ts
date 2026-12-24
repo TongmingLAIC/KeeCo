@@ -206,10 +206,10 @@ it('runs all four published skills, verifies full original evidence receipts and
       expect(item.skill?.readPositions).toEqual(item.transcript.map((source) => source.position));
       expect(item.skill?.readPositions.length).toBeGreaterThan(80);
       expect(item.skill?.output).toContain('固定答复仅测试协议');
-      expect(
-        item.skill?.messages.some((message) => message.text === '我先查找读取转写的工具。')
-      ).toBe(false);
-      expect(item.skill?.messages.at(-1)?.text).toContain('固定答复仅测试协议');
+      expect(item.skill?.messages.map((message) => message.text)).toEqual([
+        '我先查找读取转写的工具。',
+        item.skill?.output
+      ]);
       expect(JSON.stringify(item.skill?.messages)).not.toContain('内部推理不得写入验收报告。');
       const definition = meetingSkillDefinitions.find((skill) => skill.key === item.skill!.key)!;
       expect(instructions.get(item.skill!.revisionId)).toBe(definition.instruction);
