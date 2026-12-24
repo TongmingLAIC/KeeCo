@@ -5,6 +5,7 @@ import {
 } from '@keeco/agent-runtime/portable';
 
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { startHarnessTiming } from '@keeco/harness/core';
 import { parseResourceMemoryMaterials, type ResourceMemoryProvider } from '@keeco/memory/portable';
 
 export interface AgentMemoryContexts {
@@ -52,13 +53,19 @@ export async function readAgentMemory(
       throw new Error('Memory context owner mismatch');
     sessionId = outer.collaborationId;
   }
-  const materials = await memory.readMaterials({
-    ...actor,
-    sessionId,
-    ...(request.runId ? { runId: request.runId } : {}),
-    ...(principal.delegatedBy ? { delegated: true } : {}),
-    ...(request.signal ? { signal: request.signal } : {})
-  });
+  const endRead = startHarnessTiming('memory.read');
+  let materials;
+  try {
+    materials = await memory.readMaterials({
+      ...actor,
+      sessionId,
+      ...(request.runId ? { runId: request.runId } : {}),
+      ...(principal.delegatedBy ? { delegated: true } : {}),
+      ...(request.signal ? { signal: request.signal } : {})
+    });
+  } finally {
+    endRead?.();
+  }
   request.signal?.throwIfAborted();
   const result = parseResourceMemoryMaterials(materials);
   if (

@@ -19,6 +19,7 @@ import {
   LINKEEMEM_RECALL,
   PRIORITIZED_RECALL,
   sealModelDispatchInput,
+  startHarnessTiming,
   type ContextPolicyService,
   type StrategyPin
 } from '@keeco/harness';
@@ -204,102 +205,124 @@ export function selectingMemoryContributor(
       const result = await read(request);
       if (!result) return null;
       const { memory: original, policy, input } = result;
-      const chosen = await selection.select(
-        input,
-        request.signal ?? new AbortController().signal,
-        policy
-      );
-      // Rank governs admission. The retained materials keep their original source order.
-      return boundedMemoryReference(
-        original,
-        {
-          policy,
-          inputDigest: chosen.receipt.inputDigest,
-          sourceDigest: sourceDigest(original),
-          variant: result.variant,
-          queryDigest: result.queryDigest,
-          maxBytes,
-          materials: chosen.materials
-        },
-        chosen.ranked ?? chosen.selected,
-        maxReferenceBytes
-      );
+      const endSelect = startHarnessTiming('memory.select');
+      let chosen;
+      try {
+        chosen = await selection.select(
+          input,
+          request.signal ?? new AbortController().signal,
+          policy
+        );
+      } finally {
+        endSelect?.();
+      }
+      const endAssemble = startHarnessTiming('memory.assemble');
+      try {
+        // Rank governs admission. The retained materials keep their original source order.
+        return boundedMemoryReference(
+          original,
+          {
+            policy,
+            inputDigest: chosen.receipt.inputDigest,
+            sourceDigest: sourceDigest(original),
+            variant: result.variant,
+            queryDigest: result.queryDigest,
+            maxBytes,
+            materials: chosen.materials
+          },
+          chosen.ranked ?? chosen.selected,
+          maxReferenceBytes
+        );
+      } finally {
+        endAssemble?.();
+      }
     },
     async validate(request, content) {
       const result = await read(request);
-      if (!content) {
-        if (!result) return;
-        const { memory: current, policy } = result;
-        // Reassemble newly available memory only if the smallest receipt fits.
-        // All three strategy digests have the same encoded size.
-        const digest = sourceDigest(null);
-        const empty = emptyMemoryReference(
-          current,
-          {
-            policy,
-            maxBytes,
-            inputDigest: digest,
-            sourceDigest: digest,
-            variant: result.variant,
-            queryDigest: digest
-          },
-          current.materials.length
+      const endValidate = startHarnessTiming('memory.validate');
+      try {
+        if (!content) {
+          if (!result) return;
+          const { memory: current, policy } = result;
+          // Reassemble newly available memory only if the smallest receipt fits.
+          // All three strategy digests have the same encoded size.
+          const digest = sourceDigest(null);
+          const empty = emptyMemoryReference(
+            current,
+            {
+              policy,
+              maxBytes,
+              inputDigest: digest,
+              sourceDigest: digest,
+              variant: result.variant,
+              queryDigest: digest
+            },
+            current.materials.length
+          );
+          if (referenceBytes(JSON.stringify(empty)) > maxReferenceBytes) return;
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_selection_changed'
+          );
+        }
+        if (referenceBytes(content) > maxReferenceBytes)
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_reference_budget_changed'
+          );
+        const previous = parseResourceMemoryMaterials(JSON.parse(content));
+        const trace = previous.selection;
+        if (!result)
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_selection_changed'
+          );
+        const { memory: current, policy, input } = result;
+        if (
+          !trace ||
+          trace.sourceDigest !== sourceDigest(current) ||
+          trace.queryDigest !== result.queryDigest ||
+          trace.variant !== result.variant ||
+          trace.policy.id !== policy.id ||
+          trace.policy.version !== policy.version ||
+          trace.maxBytes !== maxBytes
+        )
+          throw new ReferenceMaterialChangedError(
+            'keeco.core-memory',
+            'core_memory_selection_changed'
+          );
+        // Do not rerun a paid/nondeterministic selector during dispatch validation.
+        const selected = new Set(
+          trace.materials.filter((m) => m.disposition === 'selected').map((m) => m.key)
         );
-        if (referenceBytes(JSON.stringify(empty)) > maxReferenceBytes) return;
-        throw new ReferenceMaterialChangedError(MEMORY_SOURCE.id, 'core_memory_selection_changed');
+        const expected = current.materials.filter((m) => selected.has(keyOf(m.source)));
+        const { materials } = input;
+        if (
+          expected.reduce((sum, m) => sum + utf8ByteLength(m.text), 0) > maxBytes ||
+          trace.inputDigest !== sealModelDispatchInput({ strategyInput: input }).requestDigest
+        )
+          throw new Error('core_memory_selection_invalid');
+        const sourceByKey = new Map(materials.map((m) => [m.key, m]));
+        if (
+          selected.size !== expected.length ||
+          trace.materials.length + (trace.omittedMaterialCount ?? 0) !== current.materials.length ||
+          (trace.omittedMaterialCount !== undefined && selected.size !== trace.materials.length) ||
+          new Set(trace.materials.map((m) => m.key)).size !== trace.materials.length ||
+          trace.materials.some((entry) => {
+            const source = sourceByKey.get(entry.key);
+            return !source || entry.revision !== source.revision || entry.digest !== source.digest;
+          })
+        )
+          throw new Error('core_memory_selection_invalid');
+        if (
+          sourceDigest(previous.materials) !== sourceDigest(expected) ||
+          sourceDigest(previous.scope) !== sourceDigest(current.scope)
+        )
+          throw new Error('core_memory_selection_invalid');
+        request.signal?.throwIfAborted();
+      } finally {
+        endValidate?.();
       }
-      if (referenceBytes(content) > maxReferenceBytes)
-        throw new ReferenceMaterialChangedError(
-          MEMORY_SOURCE.id,
-          'core_memory_reference_budget_changed'
-        );
-      const previous = parseResourceMemoryMaterials(JSON.parse(content));
-      const trace = previous.selection;
-      if (!result)
-        throw new ReferenceMaterialChangedError(MEMORY_SOURCE.id, 'core_memory_selection_changed');
-      const { memory: current, policy, input } = result;
-      if (
-        !trace ||
-        trace.sourceDigest !== sourceDigest(current) ||
-        trace.queryDigest !== result.queryDigest ||
-        trace.variant !== result.variant ||
-        trace.policy.id !== policy.id ||
-        trace.policy.version !== policy.version ||
-        trace.maxBytes !== maxBytes
-      )
-        throw new ReferenceMaterialChangedError(
-          'keeco.core-memory',
-          'core_memory_selection_changed'
-        );
-      // Do not rerun a paid/nondeterministic selector during dispatch validation.
-      const selected = new Set(
-        trace.materials.filter((m) => m.disposition === 'selected').map((m) => m.key)
-      );
-      const expected = current.materials.filter((m) => selected.has(keyOf(m.source)));
-      const { materials } = input;
-      if (
-        expected.reduce((sum, m) => sum + utf8ByteLength(m.text), 0) > maxBytes ||
-        trace.inputDigest !== sealModelDispatchInput({ strategyInput: input }).requestDigest
-      )
-        throw new Error('core_memory_selection_invalid');
-      const sourceByKey = new Map(materials.map((m) => [m.key, m]));
-      if (
-        selected.size !== expected.length ||
-        trace.materials.length + (trace.omittedMaterialCount ?? 0) !== current.materials.length ||
-        (trace.omittedMaterialCount !== undefined && selected.size !== trace.materials.length) ||
-        new Set(trace.materials.map((m) => m.key)).size !== trace.materials.length ||
-        trace.materials.some((entry) => {
-          const source = sourceByKey.get(entry.key);
-          return !source || entry.revision !== source.revision || entry.digest !== source.digest;
-        })
-      )
-        throw new Error('core_memory_selection_invalid');
-      if (
-        sourceDigest(previous.materials) !== sourceDigest(expected) ||
-        sourceDigest(previous.scope) !== sourceDigest(current.scope)
-      )
-        throw new Error('core_memory_selection_invalid');
-      request.signal?.throwIfAborted();
     }
   };
 }

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
   contextPolicyPlugin,
+  observeHarnessTimings,
   modelSelectionPlugin,
   StrategyRegistry,
   DEFAULT_CONTEXT_SELECTION,
@@ -297,6 +298,33 @@ describe('memory selection through its original resource owner', () => {
       text
     };
   }
+  it('records the memory stages and closes timings when a read or validation fails', async () => {
+    const { ctx, memory, request } = await memoryFixture();
+    const contributor = selectingMemoryContributor(ctx.contextPolicy, { memory });
+    const stages: string[] = [];
+    cleanup.push(
+      observeHarnessTimings(({ name }) => {
+        if (name.startsWith('memory.')) stages.push(name);
+      })
+    );
+
+    const content = await contributor.contribute(request);
+    expect(content).toBeTruthy();
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.select', 'memory.assemble']);
+
+    await contributor.validate!(request, content!);
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.validate']);
+
+    await expect(contributor.validate!(request, '{')).rejects.toThrow(SyntaxError);
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.validate']);
+
+    memory.readMaterials = async () => {
+      throw new Error('memory access revoked');
+    };
+    await expect(contributor.validate!(request, content!)).rejects.toThrow('memory access revoked');
+    expect(stages).toEqual(['memory.read']);
+  });
+
   it('recalls a matching preference beyond the first eight materials without exposing other scenes', async () => {
     const { ctx, data, memory, request } = await memoryFixture();
     const guide = preference('KeeBot · 试点复盘 · 引导思考\n\n只问一个问题。');
