@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -59,6 +60,7 @@ function fixture() {
     }
   });
   const execution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore: ledger,
     workspaceId: principal.workspaceId,

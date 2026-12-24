@@ -1,3 +1,4 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { CoreMemoryError } from '@keeco/memory/portable';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
@@ -16,7 +17,7 @@ import {
   SessionModelMessages,
   coreMemoryInputGuard,
   nativeSessionHistoryContext,
-  officeHistoryInputGuard,
+  recordedHistoryInputGuard,
   defineNativeToolDefinitions,
   type NativeToolSpec
 } from '@keeco/execution-plane';
@@ -323,7 +324,9 @@ describe('native tools use durable intent and receipt under the held writer', ()
         const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
         const reader = () => f.reader;
         composer.addInputGuard(coreMemoryInputGuard(runs, () => null, reader));
-        composer.addInputGuard(officeHistoryInputGuard(runs, reader, { runs, reader }));
+        composer.addInputGuard(
+          recordedHistoryInputGuard(recordedResultKind('office'), runs, reader, { runs, reader })
+        );
         const assembled = await nativeSessionHistoryContext(runs, composer).assemble({
           runId: f.run.id,
           snapshot: f.run.input.sessionContext!,

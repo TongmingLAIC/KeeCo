@@ -86,3 +86,41 @@ export interface ResourceView {
   readonly title: string;
   readonly text: string;
 }
+
+/**
+ * Which recorded results hold a plugin's resources. The kernel asks their owner before such a
+ * result is read again; a recorded result grants nothing by itself.
+ */
+export interface RecordedResultOwner {
+  /** Checks sealed into earlier runs name it, so it never changes. */
+  readonly kind: string;
+  /** Covers retired ids too: a ledger may still hold them. */
+  owns(tool: string): boolean;
+  /** A result that may hold them. The owner decides from the ledger and leaves the rest alone. */
+  mayOwn?(tool: string): boolean;
+  /** An old id whose results nobody proves any more. History keeps their locator and status. */
+  retired?(tool: string): boolean;
+  /** A failed call names no resource here, so what it said stays in history. */
+  readonly keepsFailures?: true;
+  /** Its results may reach the model in part, and the full one is proven again each time. */
+  shortens?(tool: string): boolean;
+  /** Successful calls that saved an object for the person. The conversation lists it as a result. */
+  readonly products?: {
+    /** The operation each tool performs, or null where the call names it. */
+    readonly tools: Readonly<Record<string, string | null>>;
+    readonly operations: readonly string[];
+    /** The version a result names. Whoever stores the object confirms it before it is listed. */
+    read(result: unknown): RecordedProduct | null;
+  };
+  /** Repeated beside the result in later turns: the saved object it names. */
+  reference?(
+    tool: string,
+    result: Readonly<Record<string, unknown>>
+  ): Readonly<Record<string, unknown>> | undefined;
+}
+export interface RecordedProduct {
+  readonly resourceId: string;
+  readonly versionRef: string;
+  /** SHA-256 of the saved bytes, in hex. */
+  readonly digest: string;
+}

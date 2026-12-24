@@ -1,3 +1,4 @@
+import { recordedResultProducts } from '@keeco/plugins/composition/recorded-results';
 import { openCodingDelivery, verifyLocalCodingFinish } from './local-coding-finish.js';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
@@ -36,7 +37,7 @@ import {
   createGoalCompletionPreflight,
   DocumentStoreRevisionSource,
   SessionArtifacts,
-  SqlOfficeCallEvidenceSource,
+  SqlSavingCallSource,
   sessionDeliveryChecks,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
@@ -408,7 +409,8 @@ export async function openLocalSessionCapabilities(options: {
     artifacts: new SessionArtifacts(
       resources,
       { describe: (input) => receiptAuthority.describe(input) },
-      new SqlOfficeCallEvidenceSource(sqliteEngine(db))
+      new SqlSavingCallSource(sqliteEngine(db)),
+      recordedResultProducts
     ),
     async recover() {
       await pump.pump();

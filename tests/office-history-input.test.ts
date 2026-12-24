@@ -4,7 +4,8 @@ import {
   nativeSessionHistoryContext,
   officeEvidenceAuthorizer,
   SessionEvidenceReader,
-  withCoreMemoryEvidence
+  recordedHistoryAuthorizer,
+  recordedHistoryInputGuard
 } from '@keeco/execution-plane';
 import {
   sessionToolEvidence,
@@ -13,10 +14,9 @@ import {
   type RunToolEvidence
 } from '@keeco/agent-runtime';
 import { expect, it, vi } from 'vitest';
+import { recordedResultOwner } from '@keeco/plugins/composition/recorded-results';
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { officeHistoryInputGuard } from '../apps/api/src/local-office-history-input.js';
-import { withOfficeHistoryEvidence } from '../apps/api/src/local-office-history-evidence.js';
-import { withDataHistoryEvidence } from '../apps/api/src/local-data-history-evidence.js';
 
 // Session and source-authority protocol tests; the native host suite covers
 // actual Office document bytes, permissions, cropper and production assembly.
@@ -50,7 +50,9 @@ async function world(tool = 'office.use') {
   };
   const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
   let reader: typeof f.reader | undefined = f.reader;
-  composer.addInputGuard(officeHistoryInputGuard(runs, () => reader));
+  composer.addInputGuard(
+    recordedHistoryInputGuard(recordedResultKind('office'), runs, () => reader)
+  );
   const history = nativeSessionHistoryContext(runs, composer);
   const assemble = (signal?: AbortSignal) =>
     history.assemble({
@@ -357,23 +359,21 @@ async function copyWorld(
   const reader: SessionEvidenceReader = new SessionEvidenceReader({
     store: w.store,
     messages: w.messages,
-    authorizeSources: withOfficeHistoryEvidence(
-      withCoreMemoryEvidence(
-        async (run, entries) =>
-          Promise.all(
-            entries.map((entry) =>
-              entry.tool === sourceTool ? w.authorizeSource(run, entry) : 'unsupported'
-            )
-          ),
-        () => null,
-        { runs, reader: () => reader }
-      ),
+    authorizeSources: recordedHistoryAuthorizer(
+      [
+        {
+          owner: recordedResultOwner(sourceTool)!,
+          history: async (run, entries) =>
+            Promise.all(entries.map((entry) => w.authorizeSource(run, entry)))
+        }
+      ],
       { runs, reader: () => reader }
     )
   });
   const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
   composer.addInputGuard(
-    officeHistoryInputGuard(
+    recordedHistoryInputGuard(
+      recordedResultKind('office'),
       runs,
       () => reader,
       withLineage ? { runs, reader: () => reader } : undefined
@@ -483,14 +483,10 @@ it.each(['office', 'data'] as const)(
         if (++reads === 2 && revoke) w.authorizeSource.mockResolvedValue(false);
         return entries.map(() => true);
       };
-    const authorize =
-      domain === 'office'
-        ? withOfficeHistoryEvidence(authorizeDirect, w.lineage)
-        : withDataHistoryEvidence(
-            async (_run, entries) => entries.map(() => 'unsupported'),
-            authorizeDirect,
-            w.lineage
-          );
+    const authorize = recordedHistoryAuthorizer(
+      [{ owner: recordedResultKind(domain), history: authorizeDirect }],
+      w.lineage
+    );
     expect(await authorize(w.run, [direct, copy])).toEqual([true, true]);
     reads = 0;
     revoke = true;

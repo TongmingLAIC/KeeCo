@@ -828,6 +828,11 @@
     },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
+    "./composition/recorded-results": {
+      "keeco-source": "./src/composition/recorded-results.ts",
+      "types": "./dist/composition/recorded-results.d.ts",
+      "import": "./dist/composition/recorded-results.js"
+    },
     "./composition/tool-results": {
       "keeco-source": "./src/composition/tool-results.ts",
       "types": "./dist/composition/tool-results.d.ts",

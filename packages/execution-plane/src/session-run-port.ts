@@ -300,6 +300,7 @@ export async function releasedFromHeldQueue(
 }
 
 export function createAgentRunSessionExecutionPort(options: {
+  recordedResults: import('@keeco/session').RecordedResultFacts;
   timing?: import('@keeco/contracts').MonitorTimingSink;
   refreshHistory?: SessionHistoryRefresh;
   runs: AgentRunService;
@@ -1691,6 +1692,7 @@ export function createAgentRunSessionExecutionPort(options: {
         );
         const context = new SessionContextService({
           ...options.session,
+          recordedResults: options.recordedResults,
           runs: {
             getRun: async (tenantId, runId) => {
               const run = await options.runStore.getRun(runId);

@@ -83,14 +83,11 @@ export * from './session-run-facts.js';
 // A04 exit facts (CloudExitService composition, §10): live/declared run counts
 // over RunStore.countActiveRunsBySession — read-only facts, never an authority.
 export type { OfficeCatalogHistoryReader } from '@keeco/plugins/composition/libraries/documents/host/preference-history';
-export * from './domain-history-evidence.js';
 export * from './harness/run-compaction.js';
 export * from './harness/runtime-diagnostics.js';
 export * from './office-combined-context.js';
 export * from './office-current-run-context.js';
 export * from './office-history-context.js';
-export * from './office-history-evidence.js';
-export * from './office-history-input.js';
 export * from './office-history-resources.js';
 export * from './office-run-evidence.js';
 export * from './office-working-context.js';
@@ -105,6 +102,8 @@ export * from './session-messages.js';
 export * from './session-preview.js';
 export * from './session-resource-authority.js';
 export * from './session-resource-context.js';
+export * from './recorded-history-input.js';
+export * from './recorded-results.js';
 export * from './session-result-history.js';
 export * from './session-run-port.js';
 export * from './session-scheduler.js';

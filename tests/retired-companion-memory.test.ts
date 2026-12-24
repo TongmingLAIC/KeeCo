@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -305,6 +306,7 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
     store: sessions,
     admission: localSessionAdmission(database, localAdmissionRunPort(database)),
     execution: createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       workspaceId,
       runStore: runs,
       runs: executor,

@@ -434,7 +434,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
           listCalls: (id) => store.listCalls(id),
           readToolEvidence: (id, callId) => store.readToolEvidence(id, callId)
         },
-        officeRunEvidence: () => originalOffice,
+        resourceRunEvidence: (_kind, ...args) => originalOffice.authorize(...args),
         catalog: { describeCapability: () => null }
       }).find((tool) => tool.id === 'agent.result')!;
       const indexArgs = resultTool.schema.parse(

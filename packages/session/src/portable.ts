@@ -76,7 +76,7 @@ export { encodeBase64UrlText, encodeBase64UrlBytes } from './codec.js';
 // and titles — the modules SessionAdvance/SessionScheduler and the
 // session-run-port lane compose. All Node-free (their former node:crypto /
 // Buffer seams are ported to the shared hash port / codec).
-export { SessionContextService } from './context.js';
+export { SessionContextService, type RecordedResultFacts } from './context.js';
 export { SessionEventReader, SessionPreviewHub, sessionRunPreviewVisibility } from './events.js';
 export { readSessionItems } from './items.js';
 export type { SessionEventAccess } from './events.js';

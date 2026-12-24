@@ -18,11 +18,12 @@ import {
 import {
   SessionEvidenceReader,
   type OfficeReceiptAttachmentMetadata,
-  type SessionMaintenanceSourceRequest
+  type SessionMaintenanceSourceRequest,
+  recordedMaintenanceAuthorizer
 } from '@keeco/execution-plane';
 import { createLocalOfficeMaintenanceAuthorizer } from '../apps/api/src/local-office-maintenance-evidence.js';
-import { withDataMaintenanceEvidence } from '../apps/api/src/local-data-history-evidence.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { refusing } from './helpers/recorded-results.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -143,7 +144,6 @@ async function world(outerData = true, attachmentMetadata?: OfficeReceiptAttachm
   const authorize = createLocalOfficeMaintenanceAuthorizer({
     db,
     runs,
-    reader: () => reader,
     documents,
     sourceScopes,
     ...(attachmentMetadata ? { attachmentMetadata } : {}),
@@ -154,15 +154,10 @@ async function world(outerData = true, attachmentMetadata?: OfficeReceiptAttachm
   const reader: SessionEvidenceReader = new SessionEvidenceReader({
     store: f.store,
     messages: f.messages,
-    authorizeMaintenanceSources: outerData
-      ? withDataMaintenanceEvidence(
-          authorize,
-          async () => {
-            throw new Error('unexpected_data_consumer');
-          },
-          { runs, reader: () => reader }
-        )
-      : authorize,
+    authorizeMaintenanceSources: recordedMaintenanceAuthorizer(
+      [...(outerData ? [refusing('data')] : []), { ...refusing('office'), maintenance: authorize }],
+      { runs, reader: () => reader }
+    ),
     authorizeSources: async () => {
       throw new Error('maintenance_must_not_borrow_run');
     }

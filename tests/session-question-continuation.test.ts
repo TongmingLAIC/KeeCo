@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunService,
@@ -135,6 +136,7 @@ async function fixture(omitRunId = false, responseMode: 'continue' | 'respond' =
   let recoverable = true;
   const listNativeDiscoveredTools = vi.fn(async (_runId: string) => ['recent.read', 'older.read']);
   const realPort = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     workspaceId: scope.workspaceId,
     nativeTools: ['different.default'],

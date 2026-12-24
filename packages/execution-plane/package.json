@@ -55,6 +55,7 @@
     "unicode-segmenter": "0.17.3",
     "zod": "4.6.6",
     "@keeco/harness": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/plugins": "0.1.0",

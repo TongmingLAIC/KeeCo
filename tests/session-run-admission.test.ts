@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,6 +100,7 @@ function host(
   } satisfies Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   const plugins = vi.fn(async () => []);
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs: fixture.service,
     workspaceId: principal.workspaceId,
     nativeTools: hostTools,
@@ -219,6 +221,7 @@ async function admittedSession(
       instructions: authority
     });
     const execution = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: SCOPE.workspaceId,

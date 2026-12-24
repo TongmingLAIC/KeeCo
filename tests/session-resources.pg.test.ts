@@ -1,3 +1,4 @@
+import { recordedResultProducts } from '@keeco/plugins/composition/recorded-results';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { SqlGenuiStore } from '@keeco/genui';
 import { GenuiSurfaces } from '@keeco/genui';
@@ -24,7 +25,7 @@ import {
 } from '../packages/execution-plane/src/session-resource-authority.js';
 import {
   SessionArtifacts,
-  SqlOfficeCallEvidenceSource
+  SqlSavingCallSource
 } from '../packages/execution-plane/src/session-artifacts.js';
 import { buildExecutionBinding, modelSemanticDigest } from '@keeco/agent-runtime';
 import { registerSessionSurfaceRoutes } from '../apps/api/src/session-surfaces.js';
@@ -446,7 +447,8 @@ describePg('US09 session resources (PG twin)', () => {
       const projection = new SessionArtifacts(
         resources,
         authority,
-        new SqlOfficeCallEvidenceSource(postgresEngine(pool))
+        new SqlSavingCallSource(postgresEngine(pool)),
+        recordedResultProducts
       );
       await projection.reconcile(scope, sessionId);
       await projection.reconcile(scope, sessionId);

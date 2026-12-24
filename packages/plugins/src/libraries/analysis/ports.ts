@@ -197,6 +197,7 @@ export interface AnalysisRuntime {
     sourceScope?: SessionEvidenceSourceScope
   ): Promise<readonly (boolean | 'unsupported')[]>;
   authorizeMaintenanceSources: SessionMaintenanceSourceAuthorizer;
+  authorizeRunResult(run: RunRecord, receipt: RunToolEvidence, signal?: AbortSignal): Promise<void>;
   catalog(actor: StandardActor, metadataOnly?: boolean): Promise<AnalysisProduct[]>;
   defaultSessionPlugins(
     principal: ExecutionPrincipal,
@@ -225,6 +226,9 @@ export interface AnalysisInfrastructure {
   createDataMaintenanceSourceAuthorizer(
     options: SourceOptions<DataMaintenanceSourceContext>
   ): AnalysisRuntime['authorizeMaintenanceSources'];
+  createDataRunResultAuthorizer(
+    ports: DataModelSourcePorts<RunRecord>
+  ): AnalysisRuntime['authorizeRunResult'];
   createNativeDataModelSourceValidator(
     ports: DataModelSourcePorts<RunRecord>
   ): AnalysisRuntime['validateModelSources'];

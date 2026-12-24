@@ -220,19 +220,33 @@ const CONTEXT_ACTOR = { type: 'service' as const, id: 'context-builder' };
 /** Inherited text a fork keeps in its session row. */
 const FORK_CONTEXT_CHARS = 200_000;
 
+/** What the owners of recorded tool results say about a call. The Session knows no tool of theirs. */
+export interface RecordedResultFacts {
+  /** Only the status of a failed call may stay in history. */
+  withholdsFailure(tool: string): boolean;
+  /** The locator kept beside a succeeded receipt. It names a resource and grants nothing. */
+  reference(
+    tool: string,
+    result: Readonly<Record<string, unknown>>
+  ): Readonly<Record<string, unknown>> | undefined;
+}
+
 export class SessionContextService {
   private readonly store: SessionStore & SessionProjectionStore;
   private readonly admission: SessionAdmissionStore;
   private readonly runs: ContextRunPort;
+  private readonly recordedResults: RecordedResultFacts;
 
   constructor(deps: {
     store: SessionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
     runs: ContextRunPort;
+    recordedResults: RecordedResultFacts;
   }) {
     this.store = deps.store;
     this.admission = deps.admission;
     this.runs = deps.runs;
+    this.recordedResults = deps.recordedResults;
   }
 
   /**
@@ -567,41 +581,18 @@ export class SessionContextService {
           });
         continue;
       }
-      const documentReference =
-        facts?.outcome === 'succeeded' &&
-        ['office.use', 'session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
-        typeof result?.documentId === 'string' &&
-        result.documentId.length <= 256 &&
-        typeof result?.sourceName === 'string' &&
-        result.sourceName.length <= 255
-          ? {
-              documentId: result.documentId,
-              sourceName: result.sourceName,
-              ...(typeof result.format === 'string' && result.format.length <= 16
-                ? { format: result.format }
-                : {}),
-              ...(typeof result.version === 'number' && Number.isFinite(result.version)
-                ? { version: result.version }
-                : {}),
-              ...(typeof result.digest === 'string' && result.digest.length <= 128
-                ? { digest: result.digest }
-                : {})
-            }
+      const tool = typeof facts.tool === 'string' ? facts.tool : undefined;
+      const reference =
+        tool !== undefined && facts.outcome === 'succeeded' && result
+          ? this.recordedResults.reference(tool, result)
           : undefined;
       // Unsuccessful resource calls have no readable result. Carry only their
       // status; arguments and error payloads must not become unverified history.
       const failedResourceCall =
-        typeof facts.tool === 'string' &&
-        (facts.tool.startsWith('data.') ||
-          facts.tool.startsWith('office.') ||
-          [
-            'session.office',
-            'plugin.keeco-office',
-            'memory.read',
-            'agent.result',
-            'session.evidence.read'
-          ].includes(facts.tool)) &&
-        (facts.outcome === 'failed' || facts.outcome === 'cancelled');
+        tool !== undefined &&
+        (facts.outcome === 'failed' || facts.outcome === 'cancelled') &&
+        (['agent.result', 'session.evidence.read'].includes(tool) ||
+          this.recordedResults.withholdsFailure(tool));
       const receipt: ContextSection = {
         role: 'notice',
         sourceItemId: item.itemId,
@@ -617,7 +608,7 @@ export class SessionContextService {
             ? { tool: facts.tool, outcome: facts.outcome, callId: payload.callId }
             : {
                 traceReference: item.itemId,
-                ...(documentReference ? { documentReference } : {}),
+                ...reference,
                 trace,
                 truncated: false
               }
@@ -628,14 +619,14 @@ export class SessionContextService {
         value && typeof value === 'object' && 'status' in value ? value.status : undefined;
       if (
         options.readHistory &&
-        typeof facts.tool === 'string' &&
-        options.readHistory.tools.has(facts.tool) &&
+        tool !== undefined &&
+        options.readHistory.tools.has(tool) &&
         facts.outcome === 'succeeded' &&
-        !documentReference &&
+        !reference &&
         result?.isError !== true &&
         (status === undefined || status === 'completed')
       ) {
-        reads.push({ tool: facts.tool, section: receipt });
+        reads.push({ tool, section: receipt });
       } else noticeSections.push(receipt);
     }
     if (reads.length && options.readHistory) {

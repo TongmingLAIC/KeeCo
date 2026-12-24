@@ -1,3 +1,4 @@
+import { withRecordedResultOwners } from '@keeco/plugins/composition/recorded-results';
 import { unmountedSourceValidators } from '../local-data-model-sources.js';
 import { profileEntries } from '@keeco/plugins/composition';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
@@ -17,6 +18,7 @@ import {
   boundModelToAgentOptions,
   catalogInvocationResolver,
   catalogRouteRegistration,
+  coreMemoryHistoryAuthority,
   createGoalModelBudgetResolver,
   createGovernedDispatchModelClient,
   createBridgedRunRouter,
@@ -29,8 +31,11 @@ import {
   nativeSessionHistoryContext,
   officeEvidenceAuthorizer,
   officeRunEvidenceAuthorizer,
-  workflowDecisionFor,
-  withCoreMemoryEvidence
+  recordedHistoryAuthorizer,
+  recordedHistoryInputGuard,
+  recordedMaintenanceAuthorizer,
+  type RecordedResultAuthority,
+  workflowDecisionFor
 } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
 import { type AuthorityCeilingFacts } from '@keeco/identity';
@@ -45,15 +50,8 @@ import { isDataSelection } from '../personal-analysis.js';
 import { SessionPreviewHub } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { resolveSealedSessionModule } from '../cordis-session-binding.js';
-import {
-  withDataHistoryEvidence,
-  withDataMaintenanceEvidence
-} from '../local-data-history-evidence.js';
-import { dataHistoryInputGuard } from '../local-data-history-input.js';
 import { localModelGovernance } from '../local-data-models.js';
 import { createLocalMemoryMaintenanceAuthorizer } from '../local-memory-maintenance-evidence.js';
-import { withOfficeHistoryEvidence } from '../local-office-history-evidence.js';
-import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
@@ -724,7 +722,6 @@ export async function composeRunRouting(
       ? createLocalOfficeMaintenanceAuthorizer({
           db: d.database,
           runs: runsLedger.store,
-          reader: lineage.reader,
           documents: d.sessionDocuments,
           sourceScopes: officeUseAuthorizer(sqliteEngine(d.database)),
           documentAccess,
@@ -744,72 +741,66 @@ export async function composeRunRouting(
           }
         })
       : undefined;
+    const memoryMaintenance = createLocalMemoryMaintenanceAuthorizer({
+      db: d.database,
+      runs: runsLedger.store,
+      owner: () => d.owners.current(),
+      memory: () => {
+        const host = d.runtime.context.get('memory');
+        return host && !host.closed && d.localMemory && host.core === d.localMemory.core
+          ? d.localMemory.provider
+          : null;
+      }
+    });
+    const dataService = () => {
+      const service = d.runtime.context.get('dataPluginHost')?.service;
+      if (!d.localData || service !== d.localData)
+        throw new Error('data_history_source_unavailable');
+      return d.localData;
+    };
+    const authorities = withRecordedResultOwners<Omit<RecordedResultAuthority, 'owner'>>({
+      data: {
+        history: (...args) => dataService().authorizeHistorySources(...args),
+        maintenance: async (...args) => {
+          const service = dataService();
+          const result = await service.authorizeMaintenanceSources(...args);
+          if (dataService() !== service) throw new Error('data_history_source_unavailable');
+          return result;
+        }
+      },
+      office:
+        officeSource && officeMaintenance
+          ? { history: officeSource, maintenance: officeMaintenance }
+          : undefined,
+      memory: {
+        history: coreMemoryHistoryAuthority(() => d.localMemory?.provider ?? null),
+        maintenance: memoryMaintenance
+      }
+    });
     d.localSessionEvidence = new SessionEvidenceReader({
       readInterval: (task) => d.database.withReadConsumerGuard(task),
       store: sessions.store,
       messages: sessionMessages,
-      authorizeMaintenanceSources: withDataMaintenanceEvidence(
-        createLocalMemoryMaintenanceAuthorizer({
-          db: d.database,
-          runs: runsLedger.store,
-          reader: lineage.reader,
-          owner: () => d.owners.current(),
-          memory: () => {
-            const host = d.runtime.context.get('memory');
-            return host && !host.closed && d.localMemory && host.core === d.localMemory.core
-              ? d.localMemory.provider
-              : null;
-          },
-          ...(officeMaintenance ? { fallback: officeMaintenance } : {})
-        }),
-        async (...args) => {
-          const service = d.runtime.context.get('dataPluginHost')?.service;
-          if (!d.localData || service !== d.localData)
-            throw new Error('data_history_source_unavailable');
-          const result = await d.localData.authorizeMaintenanceSources(...args);
-          if (d.runtime.context.get('dataPluginHost')?.service !== service)
-            throw new Error('data_history_source_unavailable');
-          return result;
-        },
-        lineage
-      ),
-      authorizeSources: withDataHistoryEvidence(
-        withOfficeHistoryEvidence(
-          withCoreMemoryEvidence(
-            officeSource ?? (async (_run, evidence) => evidence.map(() => 'unsupported' as const)),
-            () => d.localMemory?.provider ?? null,
-            lineage
-          ),
-          lineage
-        ),
-        async (...args) => {
-          const service = d.runtime.context.get('dataPluginHost')?.service;
-          if (!d.localData || service !== d.localData)
-            throw new Error('data_history_source_unavailable');
-          return d.localData.authorizeHistorySources(...args);
-        },
-        lineage
-      )
+      authorizeMaintenanceSources: recordedMaintenanceAuthorizer(authorities, lineage),
+      authorizeSources: recordedHistoryAuthorizer(authorities, lineage)
     });
-    d.runtime.context.effect(
-      () =>
-        d.runtime.agentContext.addInputGuard(
-          dataHistoryInputGuard(runsLedger.store, () => d.localSessionEvidence, lineage)
-        ),
-      'local-data-history-input'
-    );
-    d.runtime.context.effect(
-      () =>
-        d.runtime.agentContext.addInputGuard(
-          officeHistoryInputGuard(
-            runsLedger.store,
-            () => d.localSessionEvidence,
-            lineage,
-            officeOwner
-          )
-        ),
-      'local-office-history-input'
-    );
+    for (const { owner, current } of withRecordedResultOwners<{ current?: typeof officeOwner }>({
+      data: {},
+      office: { current: officeOwner }
+    }))
+      d.runtime.context.effect(
+        () =>
+          d.runtime.agentContext.addInputGuard(
+            recordedHistoryInputGuard(
+              owner,
+              runsLedger.store,
+              () => d.localSessionEvidence,
+              lineage,
+              current
+            )
+          ),
+        `local-${owner.kind}-history-input`
+      );
     if (d.sessionDocuments) {
       const officeWorkingResources = await createLocalOfficeWorkingResourceContributor({
         db: d.database,

@@ -1,3 +1,4 @@
+import { recordedResultCandidates } from '../../composition/recorded-results.js';
 import { toolReadback } from '../../composition/tool-readback.js';
 import { sessionAttachmentReader } from './attachment-tool.js';
 export { sessionAttachmentReader, sessionAttachmentReadSchema } from './attachment-tool.js';
@@ -762,16 +763,7 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
       }
       if (digest !== receipt.digest) throw new Error('resource_evidence_source_changed');
     }
-    if (owner === 'office') {
-      const authorizer = options.officeRunEvidence?.();
-      if (!authorizer) throw new Error('office_run_evidence_unavailable');
-      await authorizer.authorize(run, evidence, signal);
-    }
-    if (owner === 'memory') {
-      if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
-      await options.memoryEvidence(run, evidence, signal);
-    }
-    if (!['run', 'readback', 'office', 'memory', 'sessionResource'].includes(owner)) {
+    for (const owner of recordedResultCandidates(evidence.tool)) {
       if (!options.resourceRunEvidence) throw new Error('resource_evidence_unavailable');
       await options.resourceRunEvidence(owner, run, evidence, signal);
     }

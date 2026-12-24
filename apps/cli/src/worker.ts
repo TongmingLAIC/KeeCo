@@ -1,3 +1,7 @@
+import {
+  recordedResultFacts,
+  recordedResultProducts
+} from '@keeco/plugins/composition/recorded-results';
 import { KernelHost } from '@keeco/plugin-platform/kernel';
 import documentRuntimeEntries, {
   type DocumentRuntime
@@ -51,7 +55,7 @@ import {
   SessionModelMessages,
   SessionArtifacts,
   SqlSessionMessageEvidenceSource,
-  SqlOfficeCallEvidenceSource,
+  SqlSavingCallSource,
   recordSessionDecisions,
   createSessionModelReceiptProjector,
   describeSessionSkills,
@@ -584,6 +588,7 @@ export async function workerCommand(
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        recordedResults: recordedResultFacts,
         ...timings,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
@@ -916,7 +921,8 @@ export async function workerCommand(
                 ),
                 artifacts: sessionArtifacts
               }),
-              new SqlOfficeCallEvidenceSource(postgresEngine(bootstrapPool!, { detached: true }))
+              new SqlSavingCallSource(postgresEngine(bootstrapPool!, { detached: true })),
+              recordedResultProducts
             ),
             delegations: delegationStore,
             ...(steerPort ? { steer: steerPort } : {}),

@@ -232,7 +232,8 @@
     "apps/api/src/local-memory.ts": { "@keeco/highlights": 1, "@keeco/memory": 1 },
     "apps/api/src/local-office-maintenance-evidence.ts": {
       "@keeco/document": 1,
-      "@keeco/office": 1
+      "@keeco/office": 1,
+      "@keeco/plugins/libraries/documents": 1
     },
     "apps/api/src/local-office-publication-review.ts": { "@keeco/office": 1 },
     "apps/api/src/local-office-working-context.ts": {
@@ -789,12 +790,6 @@
     "packages/execution-plane/src/office-history-context.ts": {
       "@keeco/plugins/libraries/documents": 1
     },
-    "packages/execution-plane/src/office-history-evidence.ts": {
-      "@keeco/plugins/libraries/documents": 1
-    },
-    "packages/execution-plane/src/office-history-input.ts": {
-      "@keeco/plugins/libraries/documents": 1
-    },
     "packages/execution-plane/src/office-run-evidence.ts": {
       "@keeco/document": 1,
       "@keeco/plugins/libraries/documents": 1
@@ -848,10 +843,6 @@
     "packages/execution-plane/src/scoped-memory-lineage.ts": { "@keeco/memory": 1 },
     "packages/execution-plane/src/session-advance.ts": { "@keeco/document": 1 },
     "packages/execution-plane/src/session-agent-resolver.ts": { "@keeco/agent-platform": 1 },
-    "packages/execution-plane/src/session-artifacts.ts": {
-      "@keeco/document": 1,
-      "@keeco/plugins/libraries/documents": 1
-    },
     "packages/execution-plane/src/session-attachment-reader.ts": { "@keeco/document": 1 },
     "packages/execution-plane/src/session-evidence.ts": {
       "@keeco/plugins/composition/evidence-page": 1,
@@ -1202,14 +1193,10 @@
     "apps/api/src/interaction-compose.ts": { "browser": 1, "computer": 3 },
     "apps/api/src/local-authoring-browser.ts": { "browser": 1 },
     "apps/api/src/local-computer.ts": { "computer": 4 },
-    "apps/api/src/local-data-history-evidence.ts": { "agent": 1, "session": 1 },
-    "apps/api/src/local-data-history-input.ts": { "agent": 1, "session": 1 },
     "apps/api/src/local-data-history-refresh.ts": { "agent": 1, "session": 1 },
     "apps/api/src/local-delegation-sources.ts": { "office": 2 },
     "apps/api/src/local-delivered-documents.ts": { "office": 1 },
     "apps/api/src/local-documents-authority.ts": { "office": 1 },
-    "apps/api/src/local-memory-maintenance-evidence.ts": { "agent": 1, "session": 1 },
-    "apps/api/src/local-office-maintenance-evidence.ts": { "agent": 1, "session": 1 },
     "apps/api/src/local-peer-delegation.ts": { "session": 3 },
     "apps/api/src/local-revision-tasks.ts": { "session": 1 },
     "apps/api/src/local-session-scope.ts": { "projects": 4 },
@@ -1388,7 +1375,6 @@
     "packages/execution-plane/src/core-memory-input.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/delivery-review.ts": { "agent": 2 },
     "packages/execution-plane/src/document-declaration-scope.ts": { "office": 1 },
-    "packages/execution-plane/src/domain-history-evidence.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/harness/bridge-approvals.ts": { "agent": 1 },
     "packages/execution-plane/src/harness/capability-context.ts": { "tools": 1 },
     "packages/execution-plane/src/harness/catalog-followups.ts": { "tools": 1 },
@@ -1430,14 +1416,13 @@
     "packages/execution-plane/src/memory-evidence-lineage.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/native-agent-tools.ts": { "tools": 1 },
     "packages/execution-plane/src/office-current-run-context.ts": { "agent": 1 },
-    "packages/execution-plane/src/office-history-input.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/project-file-tools.ts": { "projects": 2 },
+    "packages/execution-plane/src/recorded-results.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/session-advance.ts": { "agent": 2, "tools": 1 },
     "packages/execution-plane/src/session-evidence.ts": { "agent": 1, "session": 1 },
     "packages/execution-plane/src/session-goal-completion.ts": {
       "agent": 4,
       "catalog": 1,
-      "office": 1,
       "session": 2,
       "tools": 1
     },
@@ -1464,7 +1449,7 @@
     "packages/notifications/src/service.ts": { "notifications": 2 },
     "packages/plugin-platform/src/run-ledger-store.ts": { "agent": 1 },
     "packages/session/src/activity.ts": { "downloads": 1, "session": 5 },
-    "packages/session/src/context.ts": { "agent": 3, "office": 1, "session": 1 },
+    "packages/session/src/context.ts": { "agent": 3, "session": 1 },
     "packages/session/src/process-projection.ts": {
       "agent": 3,
       "catalog": 1,

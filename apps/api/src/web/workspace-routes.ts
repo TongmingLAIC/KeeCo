@@ -1,3 +1,8 @@
+import {
+  recordedResultFacts,
+  withRecordedResultOwners,
+  recordedResultProducts
+} from '@keeco/plugins/composition/recorded-results';
 import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { defaultSessionTool } from '@keeco/plugins/composition/session-policy';
 import { webRepositoryProviders } from '../composition/web/connections-assembly.js';
@@ -15,13 +20,15 @@ import {
   SessionWorkflowProjection,
   automaticCodingContextStrategy,
   combineDevelopmentServices,
+  coreMemoryHistoryAuthority,
   coreMemoryInputGuard,
   createDebugRunQuota,
   createGoalCompletionPreflight,
   goalAttachmentFacts,
   createSessionAutoCompaction,
   memoryCallPlugin,
-  withCoreMemoryEvidence,
+  recordedHistoryAuthorizer,
+  recordedHistoryInputGuard,
   sessionCompactionEvents
 } from '@keeco/execution-plane';
 import {
@@ -44,8 +51,6 @@ import { registerCloudPeerSessions } from '../cloud-peer-sessions.js';
 import { feishuPermissionDirectory } from '../feishu-permission-directory.js';
 import { registerIntentRouterRoutes } from '../intent-router.js';
 import { browserCapabilityIds, computerCapabilityIds } from '../interaction-compose.js';
-import { withOfficeHistoryEvidence } from '../local-office-history-evidence.js';
-import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { LocalSessionHandoff, sessionHandoffCapture } from '../local-session-handoff.js';
 import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
 import { mountPgMeetingAgenda } from '../meeting-agenda-pg.js';
@@ -64,7 +69,7 @@ import {
   SessionArtifacts,
   SessionModelMessages,
   hydrateSessionMessages,
-  SqlOfficeCallEvidenceSource,
+  SqlSavingCallSource,
   SqlSessionMessageEvidenceSource,
   SessionAdvance,
   SessionEvidenceReader,
@@ -394,10 +399,10 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       ? new SessionEvidenceReader({
           store: unifiedSessionStore,
           messages: sessionMessages,
-          authorizeSources: withOfficeHistoryEvidence(
-            withCoreMemoryEvidence(officeSource, () => coreMemory, {
-              runs: runStore,
-              reader: () => sessionEvidence
+          authorizeSources: recordedHistoryAuthorizer(
+            withRecordedResultOwners({
+              office: { history: officeSource },
+              memory: { history: coreMemoryHistoryAuthority(() => coreMemory) }
             }),
             { runs: runStore, reader: () => sessionEvidence }
           )
@@ -414,18 +419,20 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         ),
       'core-memory-input'
     );
-    runtime.context.effect(
-      () =>
-        runtime.agentContext.addInputGuard(
-          officeHistoryInputGuard(
-            runStore,
-            () => sessionEvidence,
-            { runs: runStore, reader: () => sessionEvidence },
-            officeOwner
-          )
-        ),
-      'office-history-input'
-    );
+    for (const { owner, current } of withRecordedResultOwners({ office: { current: officeOwner } }))
+      runtime.context.effect(
+        () =>
+          runtime.agentContext.addInputGuard(
+            recordedHistoryInputGuard(
+              owner,
+              runStore,
+              () => sessionEvidence,
+              { runs: runStore, reader: () => sessionEvidence },
+              current
+            )
+          ),
+        `${owner.kind}-history-input`
+      );
     runtime.context.effect(
       () =>
         runtime.agentContext.addStrategy(
@@ -504,7 +511,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const sessionArtifacts = new SessionArtifacts(
       sessionSurfaceResources,
       sessionResourceAuthority,
-      new SqlOfficeCallEvidenceSource(postgresEngine(pool, { detached: true }))
+      new SqlSavingCallSource(postgresEngine(pool, { detached: true })),
+      recordedResultProducts
     );
     // US04/US08 steer delivery. Harness runs go through the orchestrator's
     // fenced bridged-run input path; legacy-loop runs — the default session
@@ -598,6 +606,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         await sessionEvidence.validateMaintenance(request, signal);
       };
     const sessionExecutionPort = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       timing: monitor.timing,
       ...(modelRouting
         ? {
@@ -903,6 +912,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const sessionContext = new SessionContextService({
       store: unifiedSessionStore,
       admission: unifiedSessionAdmission,
+      recordedResults: recordedResultFacts,
       runs: {
         getRun: async (tenantId, runId) => {
           const run = await runStore!.getRun(runId);
@@ -1810,7 +1820,10 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         workspace,
         operation: (run, capability, args) => service.sessionPlanOperation(run, capability, args)
       },
-      ...(d.meetingOwners ? { resourceRunEvidence: d.meetingOwners.evidence } : {}),
+      resourceRunEvidence: {
+        ...d.meetingOwners?.evidence,
+        ...(officeOwner ? { office: officeOwner.authorize } : {})
+      },
       ...workspaceManagement({
         pool,
         permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
@@ -1848,7 +1861,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       genui: runtime.context.genui,
       titles: sessionTitles,
       ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
-      ...(officeOwner ? { officeRunEvidence: officeOwner } : {}),
       // Phase 2 material tools: pinned reads + cross-session search, both
       // rechecking owner access per call. Without the document authority the
       // tools fail closed instead of guessing.

@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -499,6 +500,7 @@ it.each(['valid', 'reservation', 'revoked'] as const)(
     const sessions = await openSqliteSessionStore(f.db);
     const admission = localSessionAdmission(f.db, localAdmissionRunPort(f.db));
     const execution = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs: new AgentRunService({
         ...f.options,
         store: runs,

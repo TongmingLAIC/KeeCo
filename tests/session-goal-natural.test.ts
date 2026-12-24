@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { SessionGoalCompletionEvidence } from '@keeco/contracts';
@@ -421,6 +422,7 @@ describe('a natural goal', () => {
         message: 'capture only'
       });
       const execution = createAgentRunSessionExecutionPort({
+        recordedResults: recordedResultFacts,
         runs,
         runStore,
         workspaceId: scope.workspaceId,

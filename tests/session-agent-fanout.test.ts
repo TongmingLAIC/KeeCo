@@ -20,6 +20,7 @@
  *
  * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
@@ -369,6 +370,7 @@ function portHarness(options: {
     revalidateSessionRun: async () => ({ ok: true as const })
   } as Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore,
     workspaceId: WORKSPACE,

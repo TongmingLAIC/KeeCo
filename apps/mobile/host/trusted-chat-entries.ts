@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { MOBILE_ATTACHMENT_MAX_BYTES } from '@keeco/contracts/mobile-attachments';
 import { withFileReadPolicy } from '@keeco/files';
@@ -775,6 +776,7 @@ export async function openTrustedChatServices(
     // The lifecycle gate can close while lazy construction is pending.
     if (service === null || closing || suspended || service !== agent) return null;
     realPort = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs: service,
       runStore: stores.runs,
       workspaceId: 'personal',

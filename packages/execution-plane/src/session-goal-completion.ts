@@ -1,3 +1,4 @@
+import { isMetadataDiscovery } from './session-internal-tools.js';
 import { shippedSessionToolRole } from './session-tool-roles.js';
 import type { ToolExecutionResult } from '@keeco/harness/runtime/tools';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
@@ -184,7 +185,6 @@ const FRAMING_TOOLS = new Set([
   'tools.load',
   ...catalogDiscoveryTools,
   'catalog.result',
-  'office.capabilities',
   'session.evidence.read',
   'session.title'
 ]);
@@ -193,7 +193,13 @@ const RECENT_OBSERVATIONS = 128;
 function trackProgress(tools: RunTools['tools'], seen: Set<string>): boolean {
   let advanced = false;
   for (const call of tools) {
-    if (!call.succeeded || call.unproven || call.humanInput || FRAMING_TOOLS.has(call.tool))
+    if (
+      !call.succeeded ||
+      call.unproven ||
+      call.humanInput ||
+      FRAMING_TOOLS.has(call.tool) ||
+      isMetadataDiscovery(call.tool)
+    )
       continue;
     const tool = currentCapabilityId(call.tool);
     if (goalResultFailed(call.value, tool)) continue;

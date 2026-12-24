@@ -1,3 +1,4 @@
+import type { RecordedResultOwner } from '@keeco/kernel-api';
 import type {
   RunStore,
   RunRecord,
@@ -134,22 +135,15 @@ export interface AgentRuntimeToolHost {
   /** Lazy: the host resolves the authorizer at call time, never at wiring time. */
   resourceAccess?: () => Pick<SessionRuntimeHost, 'resources' | 'readProjectMaterial'> | null;
   planAccess?: () => SessionRuntimeHost | null;
-  officeRunEvidence?: () => {
-    authorize(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal): Promise<void>;
-  } | null;
   /** Session owner rechecks sealed history, membership and the original resource authority. */
   historicalResult?: (
     run: RunRecord,
     input: Record<string, unknown>,
     signal?: AbortSignal
   ) => Promise<Record<string, unknown> | null>;
-  memoryEvidence?: (
-    run: RunRecord,
-    evidence: RunToolEvidence,
-    signal?: AbortSignal
-  ) => Promise<void>;
+  /** Asks the owner of the resources a result of this run holds. */
   resourceRunEvidence?: (
-    owner: string,
+    owner: RecordedResultOwner,
     run: RunRecord,
     evidence: RunToolEvidence,
     signal?: AbortSignal

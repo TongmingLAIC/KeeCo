@@ -43,7 +43,9 @@ import { automaticCodingContextStrategy } from './coding-current-run-context.js'
 import {
   createBusinessToolContributions,
   mountBusinessCapabilities,
-  pluginKeyEnabled
+  pluginKeyEnabled,
+  recordedResultFacts,
+  withRecordedResultOwners
 } from '@keeco/plugins/composition';
 import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -116,11 +118,11 @@ import memoryContextEntries, {
 } from '@keeco/plugins/composition/bindings/memory.context';
 
 import { automationProvider } from '@keeco/plugins/composition/automation-provider';
-import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
+import { coreMemoryHistoryAuthority, coreMemoryInputGuard } from './core-memory-input.js';
 import { MemoryCallService } from './memory-call-records.js';
 import { memoryQueryFor, type MemoryFeedback } from './memory-query.js';
-import { officeHistoryInputGuard } from './office-history-input.js';
-import { withOfficeHistoryEvidence } from './office-history-evidence.js';
+import { recordedHistoryInputGuard } from './recorded-history-input.js';
+import { recordedHistoryAuthorizer } from './recorded-results.js';
 import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
 import { taskWorkingStateContributor } from './task-working-context.js';
 import { SqlWorkingCheckpointStore } from '@keeco/agent-runtime';
@@ -2233,10 +2235,10 @@ async function composeExecutionWorkerWithPool(
   const sessionEvidence: SessionEvidenceReader = new SessionEvidenceReader({
     store: nativeSessionStore,
     messages: sessionMessages,
-    authorizeSources: withOfficeHistoryEvidence(
-      withCoreMemoryEvidence(officeSource, () => memory ?? null, {
-        runs: runStore,
-        reader: () => sessionEvidence
+    authorizeSources: recordedHistoryAuthorizer(
+      withRecordedResultOwners({
+        office: { history: officeSource },
+        memory: { history: coreMemoryHistoryAuthority(() => memory ?? null) }
       }),
       { runs: runStore, reader: () => sessionEvidence }
     )
@@ -2254,18 +2256,20 @@ async function composeExecutionWorkerWithPool(
     'worker-core-memory-input'
   );
   const officeOwner = officeRunEvidenceAuthorizer(pool, documentHost.store, runStore, officeSource);
-  contextOwner.effect(
-    () =>
-      agentContextService.addInputGuard(
-        officeHistoryInputGuard(
-          runStore,
-          () => sessionEvidence,
-          { runs: runStore, reader: () => sessionEvidence },
-          officeOwner
-        )
-      ),
-    'worker-office-history-input'
-  );
+  for (const { owner, current } of withRecordedResultOwners({ office: { current: officeOwner } }))
+    contextOwner.effect(
+      () =>
+        agentContextService.addInputGuard(
+          recordedHistoryInputGuard(
+            owner,
+            runStore,
+            () => sessionEvidence,
+            { runs: runStore, reader: () => sessionEvidence },
+            current
+          )
+        ),
+      `worker-${owner.kind}-history-input`
+    );
   if (!options.trustedLocal)
     contextOwner.effect(
       () =>
@@ -2310,6 +2314,7 @@ async function composeExecutionWorkerWithPool(
     })
   });
   const nativeSessionExecution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     ...(options.timing ? { timing: options.timing } : {}),
     ...(sessionModelCall && catalogStore && modelPolicy
       ? {
@@ -2505,7 +2510,7 @@ async function composeExecutionWorkerWithPool(
       admission: nativeSessionAdmission,
       goals: nativeSessionStore
     }),
-    ...(sessionMeetingTools ? { resourceRunEvidence: sessionMeetingTools.evidence } : {}),
+    resourceRunEvidence: { ...sessionMeetingTools?.evidence, office: officeOwner.authorize },
     ...(automationProvider
       ? {
           automations: automationProvider.sessionTools({
@@ -2526,7 +2531,6 @@ async function composeExecutionWorkerWithPool(
         }
       : {}),
     evidence: sessionEvidence,
-    officeRunEvidence: officeOwner,
     // Phase 2 material tools share the API's document authority, so a
     // worker-dispatched run reads the same pinned versions.
     projects: projectTools,

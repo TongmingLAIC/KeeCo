@@ -8,6 +8,7 @@
  *
  * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
 import { sessionToolEvidence } from '@keeco/agent-protocol';
 import {
@@ -76,6 +77,7 @@ function ctx(): Ctx {
   const projection = new SessionItemProjection({ store });
   const runOutputs = new Map<string, string>();
   const context = new SessionContextService({
+    recordedResults: recordedResultFacts,
     store,
     admission,
     runs: {
@@ -614,6 +616,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
     }));
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {
@@ -693,6 +696,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       content: [{ type: 'text', text: JSON.stringify(indexPage) }]
     };
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {
@@ -751,6 +755,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     const receipts = new Map<string, unknown>();
     const reads: string[] = [];
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {

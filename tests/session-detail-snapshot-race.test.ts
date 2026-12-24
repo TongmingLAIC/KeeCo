@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { allowedSessionApplication } from './helpers/session-application.js';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
@@ -257,6 +258,7 @@ it('requires send for a manual context summary and restores the same operation a
     }
   ]);
   const context = new SessionContextService({
+    recordedResults: recordedResultFacts,
     store: parts.store,
     admission: parts.admission,
     runs: { getRun: async () => null }

@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
@@ -464,6 +465,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             // agent() needs to construct).
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
+              recordedResults: recordedResultFacts,
               timing: d.runtime.monitor.timing,
               refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
               ...(d.localModelRouting
@@ -862,6 +864,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   const sessionContext = new SessionContextService({
     store: sessions.store,
     admission: sessions.admission,
+    recordedResults: recordedResultFacts,
     runs: {
       getRun: async (tenantId, runId) => {
         const run = await runsLedger?.store.getRun(runId);

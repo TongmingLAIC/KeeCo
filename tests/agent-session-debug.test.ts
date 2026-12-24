@@ -22,6 +22,7 @@
 //   observed once per episode).
 // - T8 快照清理: expired unreferenced debug snapshots purge; referenced and
 //   younger rows retain.
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -1581,6 +1582,7 @@ describe('debug plugin full chain (T3)', () => {
     const f = fullChainFixture();
     try {
       const port = createAgentRunSessionExecutionPort({
+        recordedResults: recordedResultFacts,
         runs: f.api,
         graphRuns: () => f.api,
         runStore: f.store,

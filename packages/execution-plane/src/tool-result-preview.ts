@@ -278,6 +278,13 @@ function declaredResultView(
   return fits(page) ? page : null;
 }
 
+/** The tool states that this result may reach the model in part. */
+export const canPreviewResult = (
+  tool: string,
+  value: unknown,
+  invocation?: { args: unknown }
+): boolean => toolResultPolicy(tool)?.canPreview?.(value, invocation) === true;
+
 export function initialRunResultView(
   tool: string,
   callId: string,

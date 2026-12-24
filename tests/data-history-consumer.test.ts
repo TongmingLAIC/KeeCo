@@ -30,6 +30,8 @@ import {
   SqliteCapabilityPermissionStorage,
   DocumentHostAttachments,
   SessionEvidenceReader,
+  recordedHistoryAuthorizer,
+  recordedMaintenanceAuthorizer,
   assertSessionEvidenceSourceScope,
   assertSessionMaintenanceEvidenceScope,
   type SessionMaintenanceSourceRequest,
@@ -40,10 +42,7 @@ import { mountLocalDataChat } from '../apps/api/src/local-data-chat.js';
 import { dataPluginEntry, type DataPluginBinding } from '@keeco/plugins/data/host/plugin-binding';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import {
-  withDataMaintenanceEvidence,
-  withDataHistoryEvidence
-} from '../apps/api/src/local-data-history-evidence.js';
+import { recordedResultKind, refusing } from './helpers/recorded-results.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -432,16 +431,20 @@ async function world(
       })
     },
     authorizeSources: routed
-      ? withDataHistoryEvidence(
-          (...args) => historyFallback(...args),
-          host.authorizeHistorySources,
+      ? recordedHistoryAuthorizer(
+          [
+            { owner: recordedResultKind('data'), history: host.authorizeHistorySources },
+            { owner: recordedResultKind('office'), history: (...args) => historyFallback(...args) }
+          ],
           { runs, reader: () => reader }
         )
       : host.authorizeHistorySources,
     authorizeMaintenanceSources: routed
-      ? withDataMaintenanceEvidence(
-          (...args) => fallback(...args),
-          host.authorizeMaintenanceSources,
+      ? recordedMaintenanceAuthorizer(
+          [
+            { ...refusing('data'), maintenance: host.authorizeMaintenanceSources },
+            { ...refusing('office'), maintenance: (...args) => fallback(...args) }
+          ],
           { runs, reader: () => reader }
         )
       : host.authorizeMaintenanceSources

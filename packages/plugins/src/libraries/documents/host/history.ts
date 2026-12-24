@@ -1,4 +1,3 @@
-import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import {
   historyContentDigest,
@@ -14,7 +13,11 @@ import {
   type OfficeCatalogHistoryReader
 } from './preference-history.js';
 import type { OfficeHistoryAuthority } from './history-authority.js';
-import { committedOfficeReceipt, isOfficeCommittedTool } from './history-tools.js';
+import {
+  committedOfficeReceipt,
+  isOfficeCommittedTool,
+  isOfficeHistoryTool
+} from './history-tools.js';
 export {
   OFFICE_COMMITTED_RECEIPT_OPERATIONS,
   type OfficeCommittedReceiptOperation,
@@ -176,7 +179,7 @@ export function createOfficeEvidenceAuthorizer(
     const principal = run.input.principal;
     if (
       principal?.subject.kind !== 'user' ||
-      !run.binding?.tools.some((tool) => isRecordedOfficeUseTool(tool.capability))
+      !run.binding?.tools.some((tool) => isOfficeHistoryTool(tool.capability))
     )
       return evidence.map(() => 'unsupported');
     const scopes = await authorize({

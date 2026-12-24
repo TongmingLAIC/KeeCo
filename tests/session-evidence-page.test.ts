@@ -45,7 +45,7 @@ function resultTool() {
       })
     },
     catalog: { describeCapability: () => null },
-    memoryEvidence: authorize
+    resourceRunEvidence: authorize
   }).find((entry) => entry.id === 'agent.result')!;
   const schema = evidenceInputSchema(tool.id, tool.schema);
   const read = (range: Record<string, unknown>) =>

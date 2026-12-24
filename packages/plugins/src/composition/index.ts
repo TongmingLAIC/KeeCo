@@ -6,6 +6,7 @@ export { profileEntries } from './profiles/contributions.js';
 export { openNotificationDelivery } from './notification-delivery.js';
 export { coreSessionToolIds } from './local-host.js';
 export { matchesNativeBinding } from './native-binding.js';
+export { recordedResultFacts, withRecordedResultOwners } from './recorded-results.js';
 
 export { resolvePluginStdioContributions } from './stdio-contributions.js';
 export { createLocalPluginContributions, sessionPluginSelectionPolicy } from './local-host.js';

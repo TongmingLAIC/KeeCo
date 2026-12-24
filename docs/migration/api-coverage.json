@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-24T05:53:29.773Z",
+  "updatedAt": "2026-12-24T07:40:16.705Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -17153,7 +17153,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:343",
+        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:344",
         "route": "GET /api/v1/data/settings"
       },
       "evidence": [],
@@ -17183,7 +17183,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:370",
+        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:371",
         "route": "POST /api/v1/data/settings"
       },
       "evidence": [],
@@ -17213,7 +17213,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:289",
+        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:290",
         "route": "GET /api/v1/data/sources"
       },
       "evidence": [
@@ -17248,7 +17248,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:300",
+        "locator": "packages/plugins/src/modules/data/host/local-data-chat.ts:301",
         "route": "POST /api/v1/data/sources/remove"
       },
       "evidence": [],

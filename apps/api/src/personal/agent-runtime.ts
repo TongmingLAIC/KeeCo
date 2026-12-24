@@ -2900,27 +2900,33 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                 operation: async (run, capability, args) =>
                   (await runs.agent())?.sessionPlanOperation(run, capability, args) ?? null
               },
-              ...(meetingOwners ? { resourceRunEvidence: meetingOwners.evidence } : {}),
               titles: later.sessionTitles,
               ...(d.localSessionEvidence ? { evidence: d.localSessionEvidence } : {}),
-              ...(d.sessionDocuments
-                ? {
-                    officeRunEvidence: officeRunEvidenceAuthorizer(
-                      null,
-                      d.sessionDocuments,
-                      runs.store,
-                      officeEvidenceAuthorizer(
+              resourceRunEvidence: {
+                ...meetingOwners?.evidence,
+                ...(d.sessionDocuments
+                  ? {
+                      office: officeRunEvidenceAuthorizer(
                         null,
                         d.sessionDocuments,
-                        officeUseAuthorizer(sqliteEngine(d.database)),
-                        documentAccess,
                         runs.store,
-                        d.sessionAttachments.metadata,
-                        localDocuments.readCatalogHistory
-                      )
-                    )
-                  }
-                : {}),
+                        officeEvidenceAuthorizer(
+                          null,
+                          d.sessionDocuments,
+                          officeUseAuthorizer(sqliteEngine(d.database)),
+                          documentAccess,
+                          runs.store,
+                          d.sessionAttachments.metadata,
+                          localDocuments.readCatalogHistory
+                        )
+                      ).authorize
+                    }
+                  : {}),
+                data: async (...args) => {
+                  if (!d.localData) throw new Error('data_history_source_unavailable');
+                  await d.localData.authorizeRunResult(...args);
+                }
+              },
               attachments: createLocalFileSessionAttachmentReader({
                 documentAccess,
                 invocation: () => d.localApplicationInvocation,

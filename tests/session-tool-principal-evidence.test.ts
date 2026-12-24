@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -155,6 +156,7 @@ it('the original Session preflight preserves peer-device source and its exact ev
     }
   });
   const execution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore: ledger,
     workspaceId: principal.workspaceId,

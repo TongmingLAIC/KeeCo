@@ -1,3 +1,4 @@
+import { recordedResultProducts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
 import {
   buildExecutionBinding,
@@ -16,14 +17,14 @@ import {
   SessionModelMessages,
   SessionResourceArtifactRetainer,
   SessionResourceAuthority,
-  SqlOfficeCallEvidenceSource,
+  SqlSavingCallSource,
   projectLegacySessionModelMessage,
   projectSessionModelMessage,
   readLegacySessionModelMessage,
   readSessionModelMessage,
   type DocumentRevisionSource,
-  type OfficeCallEvidence,
-  type OfficeCallEvidenceSource,
+  type SavingCall,
+  type SavingCallSource,
   type SessionMessageEvidenceSource,
   type SessionMessageLegacyCall
 } from '@keeco/execution-plane';
@@ -103,9 +104,9 @@ const pluginOfficeTool = (
 });
 
 const officeCall = (
-  overrides: Partial<OfficeCallEvidence> = {},
+  overrides: Partial<SavingCall> = {},
   seal = binding([nativeOfficeTool()])
-): OfficeCallEvidence => ({
+): SavingCall => ({
   id: 'call-1',
   runId: 'run-1',
   capabilityId: 'office.use',
@@ -144,15 +145,16 @@ const linkRecorder = () => {
   return { calls, resources };
 };
 
-const reconcile = (call: OfficeCallEvidence, options: { digest?: string } = {}) => {
+const reconcile = (call: SavingCall, options: { digest?: string } = {}) => {
   const { calls, resources } = linkRecorder();
-  const evidence: OfficeCallEvidenceSource = {
+  const evidence: SavingCallSource = {
     listSucceededCalls: async () => [call]
   };
   const artifacts = new SessionArtifacts(
     resources,
     options.digest === undefined ? authorize() : authorize(options.digest),
-    evidence
+    evidence,
+    recordedResultProducts
   );
   return { artifacts, calls, resources };
 };
@@ -488,9 +490,12 @@ describe('SessionArtifacts (neutral office evidence reconciler)', () => {
     expect(unprovable.calls).toEqual([]);
     // A capability absent from the sealed tool face has no evidence either.
     const unsealed = reconcile(officeCall(), {});
-    const withoutTool = new SessionArtifacts(unsealed.resources, authorize(), {
-      listSucceededCalls: async () => [officeCall({}, binding([]))]
-    });
+    const withoutTool = new SessionArtifacts(
+      unsealed.resources,
+      authorize(),
+      { listSucceededCalls: async () => [officeCall({}, binding([]))] },
+      recordedResultProducts
+    );
     await withoutTool.reconcile({ tenantId: TENANT }, SESSION);
     expect(unsealed.calls).toEqual([]);
   });
@@ -851,7 +856,7 @@ const allEvidenceTables = evidenceTables(
   'session_resource_links'
 );
 
-describe('SqlOfficeCallEvidenceSource', () => {
+describe('SqlSavingCallSource', () => {
   const call = officeCall();
 
   it.each(['office.use', 'office.create'])(
@@ -877,7 +882,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
         })
       };
       let row = native;
-      const source = new SqlOfficeCallEvidenceSource({
+      const source = new SqlSavingCallSource({
         query: async (sql) => ({
           rows: sql.includes('FROM agent_call_correlations') ? [row] : [],
           changes: 0
@@ -885,7 +890,12 @@ describe('SqlOfficeCallEvidenceSource', () => {
         describe: allEvidenceTables
       });
       const { calls, resources } = linkRecorder();
-      const artifacts = new SessionArtifacts(resources, authorize(), source);
+      const artifacts = new SessionArtifacts(
+        resources,
+        authorize(),
+        source,
+        recordedResultProducts
+      );
       await artifacts.reconcile({ tenantId: TENANT }, SESSION);
       expect(calls).toHaveLength(1);
       expect(calls[0]?.input.sourceRef).toBe('call:native:run-1:call-1');
@@ -914,8 +924,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
         const page = await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
           afterId: '',
           limit: 100,
-          capabilityIds: [capability],
-          operations: ['create']
+          capabilityIds: [capability]
         });
         expect(page[0]?.id).toBe(nativeId);
         expect(page[0]?.capabilityVersion).toBeNull();
@@ -925,7 +934,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
 
   it('returns no evidence before either owner has created its tables', async () => {
     const queries: string[] = [];
-    const source = new SqlOfficeCallEvidenceSource({
+    const source = new SqlSavingCallSource({
       query: async (sql) => {
         queries.push(sql);
         return { rows: [], changes: 0 };
@@ -936,8 +945,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
       await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
         afterId: '',
         limit: 100,
-        capabilityIds: ['office.use', 'plugin.keeco-office'],
-        operations: ['create']
+        capabilityIds: ['office.use', 'plugin.keeco-office']
       })
     ).toEqual([]);
     // A missing links table means the reconciler must not invent links either.
@@ -946,7 +954,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
 
   it('maps rows and passes the scope, cursor and capability filters through', async () => {
     const seen: { sql: string; params?: unknown[] }[] = [];
-    const source = new SqlOfficeCallEvidenceSource({
+    const source = new SqlSavingCallSource({
       describe: allEvidenceTables,
       query: async (sql, params) => {
         seen.push(params ? { sql, params: [...params] } : { sql });
@@ -972,8 +980,7 @@ describe('SqlOfficeCallEvidenceSource', () => {
     const rows = await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
       afterId: 'call-0',
       limit: 50,
-      capabilityIds: ['office.use', 'plugin.keeco-office'],
-      operations: ['create', 'compose']
+      capabilityIds: ['office.use', 'plugin.keeco-office']
     });
     expect(rows).toEqual([
       {
