@@ -49,6 +49,21 @@
   max-width: 100%;
   object-fit: contain;
 }
+/* The lockup swaps to its dark asset under the theme roots, the same
+   pairing the app sidebar renders. */
+.workspace-sidebar-lockup-dark {
+  display: none;
+}
+.theme-dark .workspace-sidebar-lockup-light,
+.self-theme.theme-dark .workspace-sidebar-lockup-light,
+.app-theme.theme-dark .workspace-sidebar-lockup-light {
+  display: none;
+}
+.theme-dark .workspace-sidebar-lockup-dark,
+.self-theme.theme-dark .workspace-sidebar-lockup-dark,
+.app-theme.theme-dark .workspace-sidebar-lockup-dark {
+  display: block;
+}
 .workspace-sidebar-brand .workspace-sidebar-mark {
   width: 24px;
   height: 24px;

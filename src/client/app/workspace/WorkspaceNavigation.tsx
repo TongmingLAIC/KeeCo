@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { Tooltip } from '@keeco/components/basic';
+import { KeeCoLogo, Tooltip } from '@keeco/components/basic';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
@@ -341,10 +341,18 @@ export function WorkspaceNavigation({
                 aria-label={interfaceCopy('返回主页')}
                 aria-current={homeActive ? 'page' : undefined}
               >
+                {/* The lockup follows the theme through the paired dark
+                    asset, the same way the app sidebar does. */}
                 <img
-                  className="workspace-sidebar-lockup"
+                  className="workspace-sidebar-lockup workspace-sidebar-lockup-light"
                   src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
                   alt={branding.productName}
+                  draggable={false}
+                />
+                <img
+                  className="workspace-sidebar-lockup workspace-sidebar-lockup-dark"
+                  src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+                  alt=""
                   draggable={false}
                 />
               </Link>
@@ -367,12 +375,18 @@ export function WorkspaceNavigation({
               aria-expanded={false}
               onClick={() => changeExpanded(true)}
             >
-              <img
-                className="workspace-sidebar-mark"
-                src={resolveBrandingAsset(branding, 'logo_mark', '/keeco.png')}
-                alt=""
-                draggable={false}
-              />
+              {/* The bundled mark inverts with the theme; a customized
+                  logo_mark keeps its own asset. */}
+              {branding.assets.logo_mark ? (
+                <img
+                  className="workspace-sidebar-mark"
+                  src={resolveBrandingAsset(branding, 'logo_mark')}
+                  alt=""
+                  draggable={false}
+                />
+              ) : (
+                <KeeCoLogo className="workspace-sidebar-mark" draggable={false} />
+              )}
               <PanelLeft size={16} className="workspace-sidebar-expand-glyph" aria-hidden />
             </button>
           )}

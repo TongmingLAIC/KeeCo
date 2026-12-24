@@ -146,11 +146,13 @@ function MemoryEntryDialog({
 function MemoryCard({
   entry,
   date,
-  select
+  select,
+  readOnly = false
 }: {
   entry: PersonalMemoryEntry;
   date: Intl.DateTimeFormat;
   select: (value: Selection) => void;
+  readOnly?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
@@ -184,24 +186,35 @@ function MemoryCard({
               onToggle={() => setExpanded(!expanded)}
             />
           )}
-          <KeeActionButton
-            label={copy('更正')}
-            icon={<Pencil size={16} aria-hidden />}
-            onClick={() => select({ entry, operation: 'correct' })}
-          />
-          <KeeActionButton
-            label={copy('撤销')}
-            icon={<Undo2 size={16} aria-hidden />}
-            danger
-            onClick={() => select({ entry, operation: 'revoke' })}
-          />
+          {!readOnly && (
+            <>
+              <KeeActionButton
+                label={copy('更正')}
+                icon={<Pencil size={16} aria-hidden />}
+                onClick={() => select({ entry, operation: 'correct' })}
+              />
+              <KeeActionButton
+                label={copy('撤销')}
+                icon={<Undo2 size={16} aria-hidden />}
+                danger
+                onClick={() => select({ entry, operation: 'revoke' })}
+              />
+            </>
+          )}
         </div>
       </div>
     </li>
   );
 }
 
-export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemoryEntries> }) {
+export function KeeMemories({
+  entries,
+  readOnly = false
+}: {
+  entries: ReturnType<typeof useKeeMemoryEntries>;
+  /** The tool-panel view lists the entries; editing stays in 记忆空间. */
+  readOnly?: boolean;
+}) {
   const language = useInterfaceLanguage();
   const [selection, setSelection] = useState<Selection>();
   const [kind, setKind] = useState<PersonalMemoryEntry['kind'] | 'all'>('all');
@@ -224,12 +237,14 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
         {!entries.isError && entries.data && (
           <KeeBadge>{copy('{{count}} 条记忆', { count: entries.data.length })}</KeeBadge>
         )}
-        <div className="kee-section-action kee-memory-create">
-          <Button onClick={() => setSelection({ operation: 'create', collaboration: true })}>
-            {copy('协作偏好')}
-          </Button>
-          {add}
-        </div>
+        {!readOnly && (
+          <div className="kee-section-action kee-memory-create">
+            <Button onClick={() => setSelection({ operation: 'create', collaboration: true })}>
+              {copy('协作偏好')}
+            </Button>
+            {add}
+          </div>
+        )}
       </div>
       <QueryState
         isLoading={entries.isPending}
@@ -286,7 +301,13 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
               {visible.length ? (
                 <ul className="kee-card-grid">
                   {visible.map((entry) => (
-                    <MemoryCard key={entry.id} entry={entry} date={date} select={setSelection} />
+                    <MemoryCard
+                      key={entry.id}
+                      entry={entry}
+                      date={date}
+                      select={setSelection}
+                      readOnly={readOnly}
+                    />
                   ))}
                 </ul>
               ) : (
@@ -313,7 +334,7 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
         <span className="kee-settings-value">{copy('管理记忆')}</span>
         <ChevronRight size={16} aria-hidden />
       </Link>
-      {selection && (
+      {!readOnly && selection && (
         <MemoryEntryDialog
           selection={selection}
           close={() => setSelection(undefined)}

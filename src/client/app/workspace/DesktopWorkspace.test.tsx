@@ -465,7 +465,9 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
-    expect(screen.getByRole('link', { name: '开始新会话' })).toBeTruthy();
+    // The new-session entry stays only at the top of the sidebar.
+    expect(screen.getByRole('link', { name: '新会话' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '开始新会话' })).toBeNull();
     expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
   });
 

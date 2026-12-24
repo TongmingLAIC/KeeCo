@@ -328,21 +328,11 @@ export function WorkspaceSidebarHistory({
         {!loading && !error && !visible.length ? (
           unified ? (
             <div className="sess-history-empty-state">
+              {/* The new-session entry stays only at the top of the sidebar. */}
               <p>
                 <strong>{interfaceCopy('暂无会话')}</strong>
               </p>
-              <SidebarLink
-                kind="create"
-                to="/"
-                state={{ newConversation: true }}
-                className="sess-history-empty-action"
-                onClick={() => {
-                  if (mobile) onClose?.();
-                }}
-              >
-                <Plus size={16} />
-                {interfaceCopy('开始新会话')}
-              </SidebarLink>
+              <p className="sess-muted">{interfaceCopy('使用上方“新会话”开始对话')}</p>
             </div>
           ) : (
             <StatusNotice as="p" tone="neutral" className="sess-muted">

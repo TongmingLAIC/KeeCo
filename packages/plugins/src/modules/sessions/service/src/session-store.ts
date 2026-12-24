@@ -961,8 +961,10 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     const params: EngineValue[] = [...subjectValues, scope.workspaceId, ...subjectValues];
     let filters = '';
     if (options?.historyOnly && (await this.hasTable('resident_agents')))
-      filters += ` AND (s.next_input_seq>1 OR s.next_event_seq>0 OR NOT EXISTS
-        (SELECT 1 FROM resident_agents r WHERE r.home_session_id=s.id AND r.tenant_id=s.tenant_id))`;
+      // The resident home conversation is the KeeBot entity surface (/kee),
+      // never a thread row of the history list, whatever it contains.
+      filters += ` AND NOT EXISTS
+        (SELECT 1 FROM resident_agents r WHERE r.home_session_id=s.id AND r.tenant_id=s.tenant_id)`;
     if (options?.runningOnly)
       filters += ` AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r
         WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation')

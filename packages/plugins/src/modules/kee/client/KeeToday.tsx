@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BellRing } from 'lucide-react';
 import { ownerItemDue, type OwnerItem } from '@keeco/contracts';
@@ -135,6 +135,100 @@ function DueItems({
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Status-card digest of the sessions waiting for the owner's decision; the
+ * 「跟进中」 tool-panel tab opens with it above the detailed follow-up lists.
+ */
+export function KeeWaitingDigest({
+  waiting,
+  waitingSessions,
+  action
+}: {
+  waiting: Count;
+  waitingSessions: WaitingSession[];
+  action?: ReactNode;
+}) {
+  return (
+    <KeeCard title={copy('等你决定')} action={action}>
+      {waiting.value !== undefined ? (
+        waitingSessions.length || !waiting.partial ? (
+          <KeeWaitingList sessions={waitingSessions.slice(0, 5)} />
+        ) : (
+          <p className="kee-card-state">{copy('部分会话的待处理事项暂时无法读取')}</p>
+        )
+      ) : (
+        <p className="kee-card-state" role={waiting.failed ? undefined : 'status'}>
+          {copy(waiting.failed ? '待处理事项暂时无法加载' : '正在读取跟进事项')}
+        </p>
+      )}
+    </KeeCard>
+  );
+}
+
+/**
+ * Status-card digest of the background replies that still await the owner's
+ * judgement; the 「近况」 tool-panel tab opens with it above the run feed.
+ */
+export function KeeReminderDigest({
+  resident,
+  activity,
+  activityFailed,
+  refresh,
+  action
+}: {
+  resident: KeeBinding;
+  activity: KeeActivityPage | undefined;
+  activityFailed: boolean;
+  refresh: () => unknown;
+  action?: ReactNode;
+}) {
+  const language = useInterfaceLanguage();
+  const reminderHeadingId = useId();
+  const time = new Intl.DateTimeFormat(language, {
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+  const unanswered = activity
+    ? reminders(activity, resident.homeSessionId)
+        .filter(({ rating }) => !rating)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    : [];
+  const activityState = activityFailed ? (
+    <KeeLoadFailure title={copy('近况暂时无法加载')} retry={refresh} />
+  ) : activity ? null : (
+    <p role="status" className="kee-card-state">
+      {copy('正在读取近况')}
+    </p>
+  );
+  return (
+    <section className="kee-card" aria-labelledby={reminderHeadingId}>
+      <div className="kee-card-header">
+        <h2 id={reminderHeadingId}>{copy('提醒')}</h2>
+        {action}
+      </div>
+      {activityState ??
+        (unanswered.length ? (
+          <ul className="kee-card-grid kee-reminder-grid">
+            {unanswered.slice(0, 5).map((reminder) => (
+              <ReminderCard
+                key={reminder.id}
+                reminder={reminder}
+                time={time}
+                refresh={refresh}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="kee-card-state">
+            {copy(resident.status === 'paused' ? '后台运行已暂停' : '暂无新的提醒')}
+          </p>
+        ))}
     </section>
   );
 }
