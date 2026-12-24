@@ -99,7 +99,7 @@ function parseGeminiBody(
 }
 
 async function consumeGeminiSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
   callId: (wireId: unknown) => string,
   _wireBody?: Record<string, unknown>,
