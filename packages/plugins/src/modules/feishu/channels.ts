@@ -1,6 +1,7 @@
 export { knowledgeConsentCard } from './knowledge-actions.js';
 import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
+export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';
 import { feishuMessagingApplication } from './messaging.js';
 import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';

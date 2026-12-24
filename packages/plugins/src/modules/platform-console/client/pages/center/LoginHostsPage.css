@@ -35,10 +35,8 @@
   white-space: normal;
   text-align: start;
   overflow-wrap: anywhere;
-  font-weight: var(--keeco-weight-medium);
 }
 .login-hosts-name.keeco-button[aria-pressed='true'] {
-  color: var(--keeco-color-primary);
 }
 .login-hosts-conflict {
   display: flex;
@@ -115,7 +113,6 @@
 }
 .login-hosts-fields dd .keeco-button {
   justify-content: space-between;
-  padding-inline: 0;
 }
 .login-hosts-fields > div:last-child,
 .login-hosts-drawer-form .login-hosts-fields > div:nth-child(-n + 2) {

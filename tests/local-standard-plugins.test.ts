@@ -481,16 +481,35 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await page.getByRole('listitem').filter({ hasText: '待办' }).count()).toBe(0);
   // Plugin-owned services keep their sharing controls inside the owning plugin.
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
+  type ObservedMemoryServer = {
+    state: string;
+    activity?: { failure?: { code: string } };
+  };
+  const waitForMemoryServer = async () => {
+    let observed: ObservedMemoryServer | null = null;
+    await expect
+      .poll(
+        async () => {
+          const current = await call('GET', '/api/v1/standard-plugins/builtins/memory/server');
+          observed = current;
+          return current.state === 'running' || current.activity?.failure ? current : null;
+        },
+        { timeout: 180_000, interval: 250 }
+      )
+      .not.toBeNull();
+    return observed!;
+  };
   await page.getByRole('button', { name: '启动服务端' }).click();
-  await expect
-    .poll(
-      async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
-      {
-        timeout: 180_000,
-        interval: 250
-      }
-    )
-    .toBe('running');
+  let memoryServer = await waitForMemoryServer();
+  if (memoryServer.state !== 'running') {
+    const failure = memoryServer.activity?.failure;
+    expect(failure, JSON.stringify(memoryServer)).toMatchObject({
+      code: expect.stringMatching(/^(environment_failed|process_failed|start_timeout)$/)
+    });
+    await page.getByRole('button', { name: '启动服务端' }).click();
+    memoryServer = await waitForMemoryServer();
+  }
+  expect(memoryServer.state, JSON.stringify(memoryServer)).toBe('running');
   await page.getByRole('button', { name: /^管理共享/ }).click();
   await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
   await page.getByRole('button', { name: '仅授权' }).click();

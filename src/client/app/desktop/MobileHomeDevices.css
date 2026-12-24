@@ -5,10 +5,6 @@
   max-width: 100%;
   gap: 5px;
   min-height: 44px;
-  background: transparent;
-  color: var(--keeco-mobile-ink);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
   height: auto;
 }
 .mobile-device-trigger .mobile-device-online {

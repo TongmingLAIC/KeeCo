@@ -209,11 +209,6 @@
     margin-inline-start: auto;
     min-width: 6.75rem;
     min-height: 36px;
-    border-color: var(--capability-line);
-    background: var(--keeco-color-bg-container);
-    &:hover {
-      border-color: var(--keeco-color-primary);
-    }
   }
 }
 .plugin-guide-badge {
@@ -283,69 +278,6 @@
   line-height: var(--keeco-leading-body);
   align-items: flex-start;
   padding-block-start: var(--keeco-space-2);
-}
-.plugin-info-modal {
-  --keeco-modal-compact-width: 34rem;
-  --keeco-modal-standard-width: 37.5rem;
-  color: var(--capability-text);
-  p {
-    line-height: var(--keeco-leading-content);
-    margin: 0;
-  }
-}
-.plugin-info-modal:has(.plugin-guide-title) {
-  .plugin-guide-surface {
-    .plugin-guide-body {
-      color: var(--capability-text);
-    }
-    &:not(:has(.plugin-guide-list, .plugin-guide-purpose)) .plugin-guide-body {
-      font-size: var(--keeco-font-content);
-    }
-    padding: var(--keeco-space-6) 28px 28px;
-    border-radius: var(--keeco-radius-lg);
-  }
-  .plugin-guide-heading:not(:empty) {
-    margin-block-end: var(--keeco-space-5);
-    padding: 0;
-    border: 0;
-  }
-  .plugin-guide-close {
-    inset: 23px 26px auto auto;
-    color: var(--capability-muted);
-  }
-  .plugin-guide-surface:has(.plugin-guide-operations) {
-    padding-block: 22px 10px;
-    .plugin-guide-heading {
-      margin-block-end: 7px;
-      min-height: 36px;
-      display: grid;
-      align-content: center;
-    }
-  }
-  .plugin-guide-surface:has(.plugin-guide-subtitle) {
-    padding: 0 26px;
-    .plugin-guide-heading {
-      display: grid;
-      align-content: center;
-      min-height: 91px;
-      margin: 0;
-      border-bottom: 1px solid var(--capability-line);
-    }
-    .plugin-guide-close {
-      inset-block-start: 27px;
-    }
-    .plugin-guide-footer {
-      margin: 0;
-      padding-block: var(--keeco-space-4) var(--keeco-space-6);
-      border: 0;
-      button {
-        min-width: 92px;
-      }
-    }
-    .plugin-guide-list {
-      margin-block-end: 10px;
-    }
-  }
 }
 .plugin-guide-purpose {
   padding-block: 22px 28px;

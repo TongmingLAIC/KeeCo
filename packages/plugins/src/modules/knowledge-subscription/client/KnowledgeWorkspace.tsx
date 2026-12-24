@@ -473,6 +473,8 @@ export function KnowledgeWorkspace({
                     return (
                       <Button
                         key={name}
+                        color={active ? 'primary' : 'default'}
+                        variant={active ? 'filled' : 'outlined'}
                         aria-pressed={active}
                         disabled={!active && selected.length >= 12}
                         onClick={() =>

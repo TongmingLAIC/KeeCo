@@ -30,6 +30,12 @@ export function RemoteSessionList({
     const pairingId = session.pairingId ?? group.pairingId;
     return {
       ...session,
+      lifecycle:
+        session.lifecycle === 'open' || session.lifecycle === 'active'
+          ? (session.lifecycle as 'open' | 'active')
+          : session.lifecycle === 'archived' || session.lifecycle === 'tombstoned'
+            ? (session.lifecycle as 'archived' | 'tombstoned')
+            : undefined,
       project: session.project && projectEntry(session.project),
       href: remoteSessionLink({
         pairingId,

@@ -207,11 +207,6 @@
 .knowledge-workspace .knowledge-source-options button {
   overflow-wrap: anywhere;
   max-width: 100%;
-  &:not(:disabled)[aria-pressed='true'] {
-    color: var(--keeco-color-primary-on-soft);
-    background: var(--keeco-color-primary-soft);
-    border-color: var(--keeco-color-primary-border);
-  }
 }
 .knowledge-report {
   white-space: pre-wrap;
