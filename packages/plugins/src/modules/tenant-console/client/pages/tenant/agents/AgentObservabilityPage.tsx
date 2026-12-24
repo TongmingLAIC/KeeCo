@@ -1143,7 +1143,7 @@ function SessionFailureDetail({
               { label: '取消状态', value: cancelFact(status) },
               failure && {
                 label: '失败原因',
-                value: `${failure.title}（${run.failureCode}）`
+                value: failure.title
               },
               { label: '运行 ID', value: run.id, copy: true },
               { label: '会话 ID', value: run.sessionId, copy: true }
@@ -1559,7 +1559,7 @@ function WorkflowFailureDetail({
               },
               failure && {
                 label: '失败原因',
-                value: `${failure.title}（${execution.failureCode}）`
+                value: failure.title
               },
               { label: '运行 ID', value: execution.id, copy: true },
               execution.sessionId && { label: '会话 ID', value: execution.sessionId, copy: true }
