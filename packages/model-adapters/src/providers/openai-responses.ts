@@ -15,6 +15,7 @@ import {
   usageFromUnknown
 } from './parse.js';
 import type { JsonSseFrame } from './sse.js';
+import { openAiToolNameRestorer } from './transcript.js';
 import { responsesInput } from './request-input.js';
 import type {
   AdapterGenerateRequest,
@@ -71,6 +72,7 @@ class ResponseSummary {
 function parseResponsesBody(
   body: Record<string, unknown>,
   callId: (wireId: unknown) => string,
+  restoreName: (wireName: string) => string,
   summary = new ResponseSummary(),
   streamedText = ''
 ): ProviderTurn {
@@ -96,7 +98,7 @@ function parseResponsesBody(
       if (typeof item['name'] === 'string')
         toolCalls.push({
           id: callId(wireCallId(item)),
-          name: item['name'] as string,
+          name: restoreName(item['name']),
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : '{}'
         });
       continue;
@@ -144,7 +146,8 @@ function parseResponsesBody(
 async function consumeResponsesSse(
   frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
-  callId: (wireId: unknown) => string
+  callId: (wireId: unknown) => string,
+  restoreName: (wireName: string) => string
 ): Promise<ProviderTurn> {
   let content = '';
   const summary = new ResponseSummary(onDelta);
@@ -207,7 +210,12 @@ async function consumeResponsesSse(
           itemIds.set(index, item.id);
         if (call.id && call.name)
           onDelta?.({
-            toolCall: { index, id: call.id, name: call.name, arguments: call.arguments }
+            toolCall: {
+              index,
+              id: call.id,
+              name: restoreName(call.name),
+              arguments: call.arguments
+            }
           });
         else ordered = false;
       }
@@ -244,7 +252,7 @@ async function consumeResponsesSse(
           toolCallComplete: {
             index,
             id: call.id,
-            name: call.name,
+            name: restoreName(call.name),
             arguments: call.arguments
           }
         });
@@ -279,6 +287,7 @@ async function consumeResponsesSse(
       const nested = parseResponsesBody(
         type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response,
         callId,
+        restoreName,
         summary,
         canUseStreamedText && ordered && !calls.size ? content : ''
       );
@@ -292,7 +301,7 @@ async function consumeResponsesSse(
   }
   const toolCalls = [...calls.values()]
     .filter((call) => call.id && call.name)
-    .map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
+    .map(({ id, name, arguments: args }) => ({ id, name: restoreName(name), arguments: args }));
   return settleTurn(
     {
       content: content || null,
@@ -317,6 +326,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const restoreName = openAiToolNameRestorer(rendered.tools, rendered.transcript);
     const callId = toolCallIds(rendered.transcript, newCallId);
     const body: Record<string, unknown> = {
       ...responsesInput(rendered, this.options.model),
@@ -329,8 +339,8 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response) => parseResponsesBody(response, callId),
-      consumeSse: (frames, onDelta) => consumeResponsesSse(frames, onDelta, callId)
+      parseJson: (response) => parseResponsesBody(response, callId, restoreName),
+      consumeSse: (frames, onDelta) => consumeResponsesSse(frames, onDelta, callId, restoreName)
     });
   }
 }
