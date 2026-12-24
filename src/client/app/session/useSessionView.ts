@@ -571,6 +571,9 @@ export function useSessionView(
       )
         reloadRequested.current = true;
       initialSnapshotReady.current = true;
+      // A later authorized snapshot clears a standing denial (retry leaves the
+      // trap the archived-project hatch offers).
+      setLoadDenied(undefined);
       const buffered = initialEnvelopes.current.entries;
       initialEnvelopes.current = openingBuffer();
       for (const envelope of buffered) applyTailEnvelope(envelope);

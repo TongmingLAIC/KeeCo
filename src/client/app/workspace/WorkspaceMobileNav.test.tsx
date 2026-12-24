@@ -143,10 +143,9 @@ it('keeps project and conversation switching distinct from the home shortcuts', 
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '能力市场', '自动化']) {
-    expect(screen.getAllByRole('link', { name })).toHaveLength(1);
-  }
-  for (const name of ['应用商店', '考拉', '授权']) {
+  // The phone switcher keeps home shortcuts out of the conversation switcher:
+  // entry links live in the app menu, not next to the session list.
+  for (const name of ['资料', '能力市场', '自动化', '应用商店', '考拉', '授权']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });

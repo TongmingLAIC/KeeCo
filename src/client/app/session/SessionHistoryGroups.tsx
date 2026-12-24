@@ -86,12 +86,15 @@ export function ScheduledHistory<T extends ScheduledRun>({
   entries,
   renderEntry,
   activeId,
-  id
+  id,
+  defaultExpanded = false
 }: {
   entries: T[];
   renderEntry: (entry: T, taskName: string) => ReactNode;
   activeId?: string | null | undefined;
   id?: string;
+  /** The phone home list reads at a glance; only the session sidebar collapses. */
+  defaultExpanded?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -108,7 +111,7 @@ export function ScheduledHistory<T extends ScheduledRun>({
       {...(id ? { id } : {})}
       title={interfaceCopy('定时任务运行记录')}
       className="sess-history-group sess-scheduled-history"
-      defaultExpanded={false}
+      defaultExpanded={defaultExpanded}
     >
       {Array.from(tasks, ([key, task]) => {
         task.runs.sort((a, b) => (b.scheduledAt ?? '').localeCompare(a.scheduledAt ?? ''));

@@ -154,6 +154,7 @@ export function SessionDirectory({
         entries={scheduled}
         activeId={scheduled.find((s) => s.active)?.id}
         renderEntry={renderSession}
+        defaultExpanded
       />
       {(ungrouped.length > 0 || (recentsOnly && actions)) && (
         <HistorySection

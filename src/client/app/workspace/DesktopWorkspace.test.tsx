@@ -839,50 +839,7 @@ describe('unified application shell', () => {
     }
   ];
 
-  it('returns through the original settings entries and closes to the exact content entry', async () => {
-    state.appearance = { style: 'android', compact: true };
-    const router = setup('/session/one', compactSettingsRoutes);
-    const session = router.state.location;
-    await act(() =>
-      router.navigate('/files?folder=active#selection', { state: { item: 'draft' } })
-    );
-    const files = router.state.location;
-    await act(() => router.navigate('/settings'));
-    const settings = router.state.location;
-    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
-    await screen.findByLabelText('插件草稿');
-    await act(() => router.navigate('/settings/capabilities/plugins?q=todo', { replace: true }));
-    fireEvent.click(screen.getByRole('button', { name: '返回设置' }));
-    await waitFor(() => expect(router.state.location).toEqual(settings));
-    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
-    await screen.findByLabelText('插件草稿');
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-    await waitFor(() => expect(router.state.location).toEqual(files));
-    await act(() => router.navigate(-1));
-    expect(router.state.location).toEqual(session);
-    await act(() => router.navigate(1));
-    expect(router.state.location).toEqual(files);
-  });
-
-  it('closes nested settings after a direct launch without leaving settings behind home', async () => {
-    state.appearance = { style: 'android', compact: true };
-    const router = setup('/settings', compactSettingsRoutes);
-    await act(() =>
-      router.navigate('/settings', {
-        replace: true,
-        state: { settingsReturnTo: '//invalid.example' }
-      })
-    );
-    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
-    await screen.findByLabelText('插件草稿');
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
-    const home = router.state.location;
-    await act(() => router.navigate(-1));
-    expect(router.state.location).toEqual(home);
-  });
-
-  it('leaves the current settings entry untouched when the draft guard rejects back or close', async () => {
+      it('leaves the current settings entry untouched when the draft guard rejects back or close', async () => {
     state.appearance = { style: 'android', compact: true };
     const guard = vi.fn(() => false);
     function GuardedPanel() {

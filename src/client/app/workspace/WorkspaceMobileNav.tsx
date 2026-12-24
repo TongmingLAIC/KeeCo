@@ -136,8 +136,12 @@ export function WorkspaceMobileNav({
                             onClick={(event) => {
                               event.preventDefault();
                               if (!beforeNavigate()) return;
-                              if (retained) activateApplication(retained.id, entry.href);
-                              else navigate(entry.href);
+                              if (retained)
+                                activateApplication(
+                                  retained.id,
+                                  entryDestination(entry.key, entry.href)
+                                );
+                              else navigate(entryDestination(entry.key, entry.href));
                             }}
                           >
                             {entry.label}
