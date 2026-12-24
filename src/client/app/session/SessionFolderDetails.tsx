@@ -2,8 +2,8 @@ import { Button, Modal, StatusNotice } from '@keeco/components/basic';
 import type { ProjectAuxiliaryFolder } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { FolderAccessBadge } from './FolderAccessBadge';
-import { ProjectFolderLocation } from './ProjectAuxiliaryFolders';
+import { FolderAccessBadge } from '@keeco/components/advanced/FolderAccessBadge';
+import { sessionProjects } from '../plugins/sessionProjects';
 import type { GrantedFolder } from './useSessionGrantedFolders';
 
 export function SessionFolderDetails({
@@ -40,7 +40,11 @@ export function SessionFolderDetails({
             <div className="sess-project-field-label">{interfaceCopy('主文件夹')}</div>
             <div className="sess-project-folder-list">
               <div className="sess-project-folder-selection-value">
-                <ProjectFolderLocation path={mainPath} primary />
+                {sessionProjects ? (
+                  <sessionProjects.FolderLocation path={mainPath} primary />
+                ) : (
+                  mainPath
+                )}
               </div>
             </div>
           </section>
@@ -51,7 +55,11 @@ export function SessionFolderDetails({
             <div className="sess-project-folder-list">
               {auxiliaryFolders.map((folder) => (
                 <div key={folder.id} className="sess-project-folder-selection-value">
-                  <ProjectFolderLocation path={folder.path} />
+                  {sessionProjects ? (
+                    <sessionProjects.FolderLocation path={folder.path} />
+                  ) : (
+                    folder.path
+                  )}
                   <FolderAccessBadge access={folder.access} />
                 </div>
               ))}
@@ -64,7 +72,11 @@ export function SessionFolderDetails({
             <div className="sess-project-folder-list">
               {grants.map((folder) => (
                 <div key={folder.id} className="sess-project-folder-selection-value">
-                  <ProjectFolderLocation path={folder.path} />
+                  {sessionProjects ? (
+                    <sessionProjects.FolderLocation path={folder.path} />
+                  ) : (
+                    folder.path
+                  )}
                   <FolderAccessBadge access={folder.access} />
                   <Button
                     type="text"

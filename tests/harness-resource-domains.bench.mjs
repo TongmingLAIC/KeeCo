@@ -18,7 +18,6 @@ const domains = {
 const names = Object.keys(domains);
 const foreignTenant = 'untrusted-scope-override';
 const rounds = [
-  [['tools.load', { names }]],
   names.map((name) => [name, { source: 'host', limit: 5 }]),
   [['model.search', { tenantId: foreignTenant }]]
 ];
@@ -65,21 +64,22 @@ const report = await runEfficiency({
   verify({ turns, tools }) {
     assert.equal(turns[0].status, 'succeeded');
     assert.equal(turns[0].final.trim(), 'CHECKED');
-    assert.equal(schemas.length, 4);
-    assert.equal(tools.length, names.length + 2);
-    const [load, ...reads] = tools;
-    const refused = reads.pop();
-    assert(load.ok && load.dispatched && load.name === 'tools.load');
-    assert.deepEqual(load.loadedTools.toSorted(), names.toSorted());
-    assert.deepEqual(JSON.parse(receipts.get(load.callId)).loadedTools, load.loadedTools);
+    assert.equal(schemas.length, 3);
+    assert.equal(tools.length, names.length + 1);
+    const reads = tools.slice(0, -1);
+    const refused = tools.at(-1);
     const counts = {};
     for (const [name, kind] of Object.entries(domains)) {
-      assert(!schemas[0].has(wireName(name)));
-      const schema = schemas[1].get(wireName(name));
+      const schema = schemas[0].get(wireName(name));
       assert.equal(schema.additionalProperties, false);
-      assert.deepEqual(Object.keys(schema.properties).sort(), ['limit', 'query', 'source']);
+      assert.deepEqual(Object.keys(schema.properties).sort(), [
+        'limit',
+        'query',
+        'reviewRequests',
+        'source'
+      ]);
       const read = reads.find((row) => row.name === name);
-      assert(read.ok && read.dispatched && read.sideEffect === 'none' && read.searchRound === 2);
+      assert(read.ok && read.dispatched && read.sideEffect === 'none' && read.searchRound === 1);
       const wire = receipts.get(read.callId);
       assert(!privateFields.test(wire));
       const view = JSON.parse(wire);
@@ -94,8 +94,8 @@ const report = await runEfficiency({
       counts[kind] = view.items.length;
     }
     assert(counts.plugin > 0 && counts.agent > 0);
-    // Looking up a resource cannot load any of its executable operations.
-    assert.deepEqual(new Set(schemas[2].keys()), new Set(schemas[1].keys()));
+    // Browsing a category does not select a specific resource's operations.
+    assert.deepEqual(new Set(schemas[1].keys()), new Set(schemas[0].keys()));
     assert.equal(refused.name, 'model.search');
     assert.equal(refused.dispatched, false);
     assert(!refused.ok && !refused.catalogItems && refused.failure.message.includes('tenantId'));

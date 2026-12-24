@@ -2,10 +2,17 @@ import type {
   ResourceInstallationProvider,
   ResourceInstallationView
 } from '@keeco/shared/pluginUI/resourceInstallation';
-import { feishuResourceInstallation } from '@keeco/plugins/feishu/client/resourceInstallation';
+import { discoverContributions } from '@keeco/shared/pluginUI/discovery';
 
 // Installation, configuration and removal are available before or after activation.
-const providers: ResourceInstallationProvider[] = [feishuResourceInstallation];
+const providers = discoverContributions<ResourceInstallationProvider>(
+  'resource.installation',
+  import.meta.glob(
+    '../../../../../packages/plugins/src/modules/**/client/contributions/resource.installation.ts',
+    { eager: true, import: 'default' }
+  )
+);
+
 export function resourceInstallationView(
   context: Parameters<ResourceInstallationProvider>[0]
 ): ResourceInstallationView {

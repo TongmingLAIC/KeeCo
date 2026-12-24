@@ -7,6 +7,7 @@ import { NativeAgentTools } from '@keeco/execution-plane';
 import { PgMirroringSessionLedgerQueries, SqliteRunStore } from '@keeco/agent-runtime';
 import { createPool } from '@keeco/storage';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
@@ -72,7 +73,7 @@ try {
     if (input.desktop) throw Error('Expected isolated PostgreSQL');
     const pool = createPool(input.config.database, () => {}, input.config.runtime.authority);
     try {
-      const ledger = new PgRunLedgerPort(pool);
+      const ledger = new PgRunLedgerPort(pool, { canCommitResource });
       const claim = await ledger.claimQueuedRun(input.ownership, { leaseMs: 300000 });
       if (!claim.claimed) throw Error('Recovery claim refused');
       const holder = await ledger.resolveRunForSession(input.ownership.runtimeSessionId);

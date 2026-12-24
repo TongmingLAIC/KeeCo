@@ -1,7 +1,7 @@
 import { PeerTrustError } from '@keeco/identity';
 import type { SyncDomainQuery, SyncScope } from '@keeco/session';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
-import type { CoreMemoryPort } from '@keeco/plugins/memory';
+import type { CoreMemoryPort } from '@keeco/memory';
 
 /** Storage projection only: scope visibility is resolved by the current neutral memory owner. */
 export function localPeerMemorySync(options: {

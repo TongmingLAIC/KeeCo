@@ -9,6 +9,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { RepositoryCloneView } from '@keeco/contracts';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { LocalRepositoryClones } from '../packages/plugins/src/modules/project-files/local-repository-clones.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 const execute = promisify(execFile);
 let root: string, parent: string, source: string, host: PersonalLocalRuntime;
@@ -514,7 +515,7 @@ it('marks unresolved durable jobs interrupted on startup without replaying Git',
     row.id!
   ]);
   const count = starts;
-  await host.runtime.context.localRepositoryClones.initialize();
+  await (host.runtime.context.localRepositoryClones as LocalRepositoryClones).initialize();
   const job = await terminal(String(row.id));
   expect(job.status).toBe('interrupted');
   expect(job.error).toContain('不会自动重复克隆');
@@ -522,7 +523,7 @@ it('marks unresolved durable jobs interrupted on startup without replaying Git',
 });
 it('runs actual Git through the IPC worker and stops a worker whose host disconnects', async () => {
   const workerPath = resolve(
-    'packages/plugins/dist/modules/project-files/repository-clone-process.js'
+    'packages/plugins/dist/libraries/repository/repository-clone-process.js'
   );
   const worker = fork(workerPath, ['--keeco-git-worker'], {
     env: { PATH: process.env.PATH },

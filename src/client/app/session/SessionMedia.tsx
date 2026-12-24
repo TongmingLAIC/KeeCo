@@ -10,9 +10,10 @@ import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactPayload';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
-import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
+import { mediaId, isFileImage, fileImages, deviceImages } from './sessionImageSources';
+import { canSaveDeviceAttachment, saveDeviceAttachment } from '../plugins/deviceAttachments';
 import { useRemoteSession } from './SessionAccess';
-import { createRemoteSessionAttachments } from './remoteSessionAttachments';
+import { createRemoteSessionAttachments } from '../plugins/sessionTransport';
 import './sessionMedia.css';
 import { hostCapability } from '../../shared/host/hostCapabilities';
 
@@ -26,17 +27,16 @@ export interface DeliveryMedia extends Partial<PluginDeliveryAttachment> {
 export const attachmentDownloadUrl = (id: string) =>
   '/api/v1/agent-attachments/download?attachmentId=' + encodeURIComponent(id);
 export function attachmentLinkId(href?: string) {
-  const match =
-    /^\/api\/(?:self\/)?v1\/agent-attachments\/download\?attachmentId=([\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/.exec(
-      href ?? ''
-    );
-  return match?.[1];
+  const id = /^\/api\/(?:self\/)?v1\/agent-attachments\/download\?attachmentId=(.+)$/.exec(
+    href ?? ''
+  )?.[1];
+  return id && mediaId.test(id) ? id : undefined;
 }
 const nativeAttachments = {
   get: getAgentAttachment,
   readBlob: readAgentAttachmentBlob,
-  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id }),
-  savePhoto: (id: string) => performMobileDeviceAction('photo.save', { attachmentId: id })
+  download: (id: string) => saveDeviceAttachment('download', id),
+  savePhoto: (id: string) => saveDeviceAttachment('savePhoto', id)
 };
 
 export function useMediaTransport() {
@@ -46,7 +46,7 @@ export function useMediaTransport() {
 }
 export function useMediaUrl(
   id: string | undefined,
-  transport: ReturnType<typeof useMediaTransport>,
+  transport: { readBlob(id: string, signal: AbortSignal): Promise<Blob> } | null,
   requested: boolean | number
 ): { url?: string; error?: string } {
   const [result, setResult] = useState<{
@@ -60,24 +60,42 @@ export function useMediaUrl(
     if (!transport || !id || !requested) return;
     const controller = new AbortController();
     let url: string | undefined;
-    void transport
-      .readBlob(id, controller.signal)
-      .then((blob) => {
+    let loading = false;
+    const read = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const blob = await transport.readBlob(id, controller.signal);
         if (controller.signal.aborted) return;
+        if (url) URL.revokeObjectURL(url);
         url = URL.createObjectURL(blob);
         setResult({ id, transport, requested, url });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setResult({
-            id,
-            transport,
-            requested,
-            error: error instanceof Error ? error.message : copy('附件读取失败')
-          });
-      });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (url) URL.revokeObjectURL(url);
+        url = undefined;
+        setResult({
+          id,
+          transport,
+          requested,
+          error: error instanceof Error ? error.message : copy('附件读取失败')
+        });
+      } finally {
+        loading = false;
+      }
+    };
+    const refresh = () => {
+      if (!document.hidden) void read();
+    };
+    void read();
+    if (transport === fileImages || transport === deviceImages) {
+      window.addEventListener('focus', refresh);
+      document.addEventListener('visibilitychange', refresh);
+    }
     return () => {
       controller.abort();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, transport, requested]);
@@ -142,8 +160,6 @@ export function AttachmentDownload({
   );
 }
 
-/** Save a viewed image to the phone album. Only offered when the native bridge
- * reports photo.save; the bytes never leave the authorized attachment flow. */
 export function PhotoSave({ id, children }: { id: string; children?: ReactNode }) {
   const transport = useMediaTransport();
   const [available, setAvailable] = useState(false);
@@ -152,9 +168,9 @@ export function PhotoSave({ id, children }: { id: string; children?: ReactNode }
   useEffect(() => {
     if (!hostCapability('deviceActions')) return;
     const controller = new AbortController();
-    void mobileDeviceCapabilities(controller.signal)
-      .then((actions) => {
-        if (!controller.signal.aborted) setAvailable(actions.includes('photo.save'));
+    void canSaveDeviceAttachment('savePhoto', controller.signal)
+      .then((allowed) => {
+        if (!controller.signal.aborted) setAvailable(allowed);
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -226,10 +242,27 @@ export function SessionLinkCard({
   );
 }
 
-// A Markdown image embedded in a sentence must use the same paired-session transport.
-export function InlineAttachmentImage({ id, alt }: { id: string; alt: string }) {
+export function useSessionImageUrl(
+  src: string,
+  id = attachmentLinkId(src),
+  skip = false
+): ReturnType<typeof useMediaUrl> {
   const transport = useMediaTransport();
-  const { url, error } = useMediaUrl(id, transport, true);
+  const file = isFileImage(src);
+  // A paired Session may never resolve a host file ID against the viewing device.
+  const blocked = file && transport;
+  const resolved = useMediaUrl(
+    blocked || skip ? undefined : file ? src : id,
+    file ? fileImages : transport,
+    true
+  );
+  if (skip) return {};
+  if (blocked) return { error: copy('附件无法打开') };
+  return file || id ? resolved : { url: src };
+}
+
+export function InlineAttachmentImage({ src, alt }: { src: string; alt: string }) {
+  const { url, error } = useSessionImageUrl(src);
   if (!url)
     return (
       <StatusNotice as="span" tone={error != null ? 'error' : 'info'}>
@@ -239,17 +272,57 @@ export function InlineAttachmentImage({ id, alt }: { id: string; alt: string }) 
   return <img src={url} alt={alt} loading="lazy" />;
 }
 
-export function SessionImage({ src, caption }: { src: string; caption: string }) {
-  const transport = useMediaTransport();
+export function DeviceImage({ src, caption }: { src: string; caption: string }) {
+  const remote = useRemoteSession();
+  const available = !remote && hostCapability('deviceActions');
+  const [attempt, setAttempt] = useState(0);
+  // An assistant message may describe a device resource, but cannot start a native read.
+  const { url, error } = useMediaUrl(available ? src : undefined, deviceImages, attempt);
+  if (!available)
+    return (
+      <StatusNotice as="span" tone="warning">
+        {caption} · {copy('在手机上预览')}
+      </StatusNotice>
+    );
+  if (url) return <SessionImage src={url} caption={caption} inline />;
+  return (
+    <>
+      <Button
+        inline
+        type="link"
+        disabled={!!attempt && !error}
+        onClick={() => setAttempt(attempt + 1)}
+      >
+        {caption} · {copy(error ? '重试' : attempt ? '正在读取附件…' : '在手机上预览')}
+      </Button>
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+    </>
+  );
+}
+
+export function SessionImage({
+  src,
+  caption,
+  inline
+}: {
+  src: string;
+  caption: string;
+  inline?: boolean;
+}) {
+  const Frame = inline ? 'span' : 'figure';
   const id = attachmentLinkId(src);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
-  const resolved = useMediaUrl(id, transport, true);
-  const url = id ? resolved.url : src;
+  const resolved = useSessionImageUrl(src);
+  const url = resolved.url;
   const status =
     resolved.error ?? (failed ? copy('图片无法显示') : !url ? copy('正在读取附件…') : undefined);
   return (
-    <figure className="sess-media-card sess-photo">
+    <Frame className="sess-media-card sess-photo">
       <ConversationContentButton
         kind="file"
         compact
@@ -272,7 +345,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
       {(failed || resolved.error) &&
         (id ? (
           <AttachmentDownload id={id}>{copy('下载图片')}</AttachmentDownload>
-        ) : (
+        ) : inline || isFileImage(src) ? null : (
           <a href={src} rel="noopener noreferrer" target="_blank">
             {copy('打开原图')}
           </a>
@@ -295,7 +368,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
           <img className="sess-photo-original" src={url} alt={caption} />
         </Modal>
       )}
-    </figure>
+    </Frame>
   );
 }
 

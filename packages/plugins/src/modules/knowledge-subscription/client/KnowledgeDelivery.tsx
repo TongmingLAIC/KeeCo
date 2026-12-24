@@ -1,22 +1,73 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BriefGlyph as Glyph } from './BriefGlyph';
-import type { PluginDeliveryDocument, SubscriptionPlan } from '@keeco/contracts';
-import { Button, StatusNotice } from '@keeco/components/basic';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Ellipsis } from 'lucide-react';
+import type { PluginDeliveryDocument } from '@keeco/contracts';
+import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
+import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { currentBrief, type Delivery } from './deliveredBrief';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { briefCover } from './briefCover';
+import { BriefGlyph } from './BriefGlyph';
+import type { Delivery } from './deliveredBrief';
 import { useKnowledgePlans } from './KnowledgeSubscriptionPlans';
-import { VideoComposer } from './KnowledgeWorkspace';
 import './KnowledgeDelivery.css';
 
-const cover = new URL('./personal-brief.webp', import.meta.url).href;
-const plugin =
-  marketPluginsPath + '?plugin=' + encodeURIComponent('@keeco/plugins/knowledge-subscription');
+const plans =
+  marketPluginsPath +
+  '?plugin=' +
+  encodeURIComponent('@keeco/plugins/knowledge-subscription') +
+  '&knowledgeView=plans';
+
+function BriefOptions({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const label = copy('更多操作');
+  return (
+    <PickerPopover
+      placement="bottomRight"
+      trigger="click"
+      open={open}
+      onOpenChange={setOpen}
+      destroyOnHidden
+      afterOpenChange={(visible) => {
+        if (visible) panel.current?.querySelector<HTMLElement>('button, a')?.focus();
+      }}
+      content={
+        <PickerPopoverDialog
+          id={id}
+          aria-label={label}
+          onDismiss={() => {
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+        >
+          <div className="brief-options" ref={panel}>
+            {children}
+          </div>
+        </PickerPopoverDialog>
+      }
+    >
+      <IconButton
+        ref={trigger}
+        label={label}
+        hoverStyle="highlight"
+        icon={<Ellipsis size={18} aria-hidden />}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        active={open}
+      />
+    </PickerPopover>
+  );
+}
+
 export function KnowledgeDelivery({
   delivery,
   document,
+  cover,
   controls,
   downloads,
   citations,
@@ -24,195 +75,121 @@ export function KnowledgeDelivery({
 }: {
   delivery: Delivery;
   document: PluginDeliveryDocument;
+  cover?: ReactNode;
   controls: ReactNode;
   downloads: ReactNode;
   citations: ReactNode;
   children: ReactNode;
 }) {
-  const directory = useKnowledgePlans();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const directory = useKnowledgePlans(!!delivery.planId);
   const plan = directory.data?.plans.find((row) => row.id === delivery.planId);
-  const [showSources, setSources] = useState(false);
-  const [video, setVideo] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const check = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => check.current?.abort(),
-    [delivery.artifactId, delivery.archived, location.key]
-  );
-  const [error, setError] = useState('');
-  const date = delivery.time ? new Date(delivery.time) : undefined;
-  const valid = date && Number.isFinite(date.getTime()) ? date : undefined;
-  const plans = plugin + '&knowledgeView=plans';
-  const submit = async (orientation: SubscriptionPlan['orientation']) => {
-    if (checking || delivery.archived) return;
-    const controller = new AbortController();
-    check.current = controller;
-    setChecking(true);
-    setVideo(false);
-    setError('');
-    try {
-      const current = await currentBrief(delivery, controller.signal);
-      if (controller.signal.aborted) return;
-      if (!current) {
-        setError(copy('请在本会话最新交付的简报上制作视频。'));
-        return;
-      }
-      const launchPrompt = copy(
-        orientation === 'portrait'
-          ? '将本会话最近交付的简报制作成竖版视频，保留配音、字幕和来源。'
-          : orientation === 'landscape'
-            ? '将本会话最近交付的简报制作成横版视频，保留配音、字幕和来源。'
-            : '将本会话最近交付的简报制作成视频，保留配音、字幕和来源。'
-      );
-      navigate(location.pathname + location.search, {
-        state: {
-          launchPrompt,
-          sessionPlugins: [
-            {
-              cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
-              operations: ['knowledge.video'],
-              ...(plan && { config: { planId: plan.id } })
-            }
-          ],
-          sessionReturnTo: location.state?.sessionReturnTo
-        }
-      });
-    } catch {
-      if (!controller.signal.aborted) setError(copy('无法确认最新简报，请重试。'));
-    } finally {
-      setChecking(false);
-    }
-  };
+  const masthead = delivery.planId
+    ? null
+    : /^([^｜|]{1,16}报)\s*[｜|]\s*(.+)$/.exec(document.title);
+  const edition = /^\d{4}-\d{2}-\d{2}/.exec(document.date ?? '')?.[0];
+  const date = new Date(edition ? edition + 'T00:00:00' : (delivery.time ?? ''));
+  const day =
+    Number.isFinite(date.getTime()) &&
+    date.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' });
+  const single = document.items.length === 1;
+  const subject = cover
+    ? null
+    : [document.title, document.deck, ...document.items.map((item) => item.headline)].join('\n');
+  const issue = [document.date, delivery.artifactId].join('\n');
+  const print = useMemo(() => subject && briefCover(subject, issue), [subject, issue]);
   return (
-    <>
-      <div className="knowledge-delivery">
-        <header className="brief-byline">
-          <Glyph name="book-small" />
-          <strong>{copy('KeeCo快内容生成')}</strong>
-          {valid && (
-            <time dateTime={delivery.time}>
-              {valid.toLocaleTimeString(interfaceLocale(), {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: false
-              })}
-            </time>
-          )}
-          {plan && (
-            <Link
-              to={plans + '&knowledgePlan=' + encodeURIComponent(plan.id)}
-              state={
-                delivery.archived
-                  ? undefined
-                  : {
-                      knowledgeBrief: {
-                        sessionId: delivery.sessionId,
-                        planId: plan.id,
-                        artifactId: delivery.artifactId
-                      }
-                    }
-              }
-            >
-              {copy('查看方案')}
-              <Glyph name="chevron" />
-            </Link>
-          )}
-        </header>
-        <div className="brief-publication">
-          <div className="brief-name">
-            <strong>{plan?.name ?? copy('图文简报')}</strong>
-            <span>
-              {[
-                document.date?.slice(0, 10) ||
-                  valid?.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' }),
-                document.items.length
-                  ? copy('{{v0}} 条', { v0: document.items.length })
-                  : undefined,
-                document.sources.length
-                  ? copy('{{v0}} 篇原文', { v0: document.sources.length })
-                  : undefined
-              ]
-                .filter(Boolean)
-                .join('　·　')}
+    <article className="knowledge-delivery">
+      <header
+        className="brief-cover"
+        data-illustration={print ? true : undefined}
+        data-photo={cover ? true : undefined}
+      >
+        {cover}
+        {print && (
+          <img
+            className="brief-print"
+            src={print}
+            alt=""
+            width={960}
+            height={400}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+          />
+        )}
+        <div className="brief-byline">
+          <div className="brief-edition">
+            <span className="brief-name" title={copy('KeeCo 内容订阅')}>
+              <BriefGlyph name="book-small" />
+              {plan ? (
+                <Link
+                  to={plans + '&knowledgePlan=' + encodeURIComponent(plan.id)}
+                  title={copy('查看方案')}
+                  state={
+                    delivery.archived
+                      ? undefined
+                      : {
+                          knowledgeBrief: {
+                            sessionId: delivery.sessionId,
+                            planId: plan.id,
+                            artifactId: delivery.artifactId
+                          }
+                        }
+                  }
+                >
+                  {plan.name}
+                </Link>
+              ) : (
+                (masthead?.[1] ?? copy('图文简报'))
+              )}
             </span>
-          </div>
-          <div className="brief-banner">
-            <div>
-              <h3>{document.title}</h3>
-              {document.deck && <p>{document.deck}</p>}
-            </div>
-            <img src={cover} width="142" height="106" alt="" />
-          </div>
-          {children}
-          <footer>
-            {downloads && (
+            {(day || document.items.length > 0 || document.sources.length > 1) && (
               <span>
-                <Glyph name="download" />
-                {downloads}
+                {day && (
+                  <time dateTime={edition || delivery.time} title={delivery.time}>
+                    {day}
+                  </time>
+                )}
+                {day && document.items.length > 0 && ' · '}
+                {document.items.length > 0 && copy('{{v0}} 条', { v0: document.items.length })}
+                {(day || document.items.length > 0) && document.sources.length > 1 && ' · '}
+                {document.sources.length > 1 &&
+                  copy('{{v0}} 篇原文', { v0: document.sources.length })}
               </span>
             )}
-            <Button
-              type="link"
-              inline
-              icon={<Glyph name="source" />}
-              aria-expanded={showSources}
-              onClick={() => setSources(!showSources)}
-            >
-              {copy(showSources ? '收起来源' : '查看来源')}
-            </Button>
-            {!delivery.archived && (
-              <Button
-                presentation="secondary-surface"
-                className="brief-make-video"
-                disabled={!directory.data || directory.isError || checking}
-                loading={checking}
-                onClick={() => setVideo(true)}
-              >
-                {copy('制作视频')}
-              </Button>
+          </div>
+          <BriefOptions>
+            {!single && (
+              <div className="brief-layout">
+                {copy('版式')}
+                {controls}
+              </div>
             )}
-          </footer>
-          {showSources && <div className="brief-references">{citations}</div>}
-          {error && <StatusNotice tone="warning">{error}</StatusNotice>}
-          {directory.isError && !delivery.archived && (
-            <StatusNotice
-              tone="warning"
-              actions={<Button onClick={() => void directory.refetch()}>{copy('重试')}</Button>}
-            >
-              {copy('暂时无法读取订阅方案')}
-            </StatusNotice>
-          )}
+            {downloads}
+            {document.sources.length > 0 && (
+              <div className="brief-references">
+                <strong>{copy('来源')}</strong>
+                {citations}
+              </div>
+            )}
+          </BriefOptions>
         </div>
-        <div className="brief-after">
-          {controls}
-          <Link to={plans}>
-            {copy('返回快内容生成')}
-            <Glyph name="return" />
-          </Link>
+        <div className="sess-pub-head">
+          <h3 className="sess-pub-title" aria-label={masthead ? document.title : undefined}>
+            {masthead?.[2] ?? document.title}
+          </h3>
+          {document.deck && <p className="sess-pub-deck">{document.deck}</p>}
         </div>
-      </div>
-      {video && (
-        <VideoComposer
-          fixedBrief
-          latest={{
-            id: delivery.artifactId,
-            sessionId: delivery.sessionId,
-            scheduledAt: delivery.time ?? ''
-          }}
-          plan={{
-            name: plan?.name ?? copy('图文简报'),
-            orientation: plan?.orientation ?? 'follow',
-            sources: document.sources.map((s) => s.id),
-            focus: document.title
-          }}
-          details={plugin}
-          available={directory.data?.videoAvailable === true}
-          close={() => setVideo(false)}
-          openSession={({ orientation }) => void submit(orientation)}
-        />
+      </header>
+      {children}
+      {delivery.planId && directory.isError && !delivery.archived && (
+        <StatusNotice
+          tone="warning"
+          actions={<Button onClick={() => void directory.refetch()}>{copy('重试')}</Button>}
+        >
+          {copy('暂时无法读取订阅方案')}
+        </StatusNotice>
       )}
-    </>
+    </article>
   );
 }

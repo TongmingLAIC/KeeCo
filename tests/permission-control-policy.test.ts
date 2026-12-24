@@ -196,6 +196,7 @@ describe('a tool is asked about for what it can change', () => {
   });
 
   it.each([
+    'agent.executePlan',
     'browser.open',
     'browser.close',
     'computer.close',

@@ -7,8 +7,8 @@ import {
 } from '@keeco/components/advanced/market/CapabilityList';
 import { Button, CopyButton, Modal } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { writingSkills } from '@keeco/plugins/work-methods/public';
 import { details } from './catalog-workspace';
+import { writingSkills } from './writing';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 type WritingSkill = ReturnType<typeof writingSkills>[number];
@@ -68,9 +68,7 @@ export function WritingSkills({
         controls={pluginLink}
         notice={
           <p className="work-method-meta">
-            {copy(
-              '安装后不会自动套用。在未绑定智能体的普通会话中，打开「技能」选择或移除写作技能。'
-            )}
+            {copy('插件启用后，会话写到这些内容时会采用对应的写法。可在这里查看适用场景和样文。')}
           </p>
         }
       >
@@ -83,7 +81,7 @@ export function WritingSkills({
               icon={<Icon size={20} />}
               status={
                 skills.includes(skill.key) && (
-                  <span className="work-method-badge">{copy('会话可选')}</span>
+                  <span className="work-method-badge">{copy('已安装')}</span>
                 )
               }
               description={skill.description}
@@ -118,11 +116,11 @@ export function WritingSkills({
             <strong>{copy('样文')}</strong>
             <blockquote className="work-method-steps">{selected.example}</blockquote>
             <ProofreadingPrompt />
-            <p className="work-method-meta">
-              {skills.includes(selected.key)
-                ? copy('在普通会话的「技能」中选择「{{v0}}」，可随时移除。', { v0: selected.name })
-                : copy('这项技能暂不可用，请在插件详情中检查启用状态。')}
-            </p>
+            {!skills.includes(selected.key) && (
+              <p className="work-method-meta">
+                {copy('这项技能暂不可用，请在插件详情中检查启用状态。')}
+              </p>
+            )}
           </div>
         </Modal>
       )}

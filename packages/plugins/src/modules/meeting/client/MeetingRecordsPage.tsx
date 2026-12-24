@@ -16,8 +16,8 @@ import { queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
-import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import type { ProjectDirectory } from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 
 function dateBoundary(value: string, nextDay = false): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
@@ -53,10 +53,12 @@ export default function MeetingRecordsPage() {
     pendingParams.current = next;
     setParams(next, { replace: true });
   };
+  const listProjects =
+    optionalWorkspaceService<ProjectDirectory>('project.directory')?.listProjects;
   const projects = useQuery({
     queryKey: ['meeting-projects', authSubjectId(user), user?.tenantId],
     queryFn: listProjects,
-    enabled: !!user,
+    enabled: !!listProjects && !!user,
     retry: false
   });
   const projectOptions =
@@ -71,7 +73,7 @@ export default function MeetingRecordsPage() {
   ) {
     projectOptions.push({
       value: projectId,
-      label: interfaceCopy(projects.isPending ? '读取中' : '所选项目不可用')
+      label: interfaceCopy(projects.isLoading ? '读取中' : '所选项目不可用')
     });
   }
   const query = useInfiniteQuery({
@@ -90,7 +92,6 @@ export default function MeetingRecordsPage() {
     enabled: !!user && !invalidDates,
     retry: false
   });
-  useRecordHomeWorkspace(user, 'meeting-records', !invalidDates && query.isSuccess);
   const items = invalidDates ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
   const filters = (
     <div className="meeting-records-filters">

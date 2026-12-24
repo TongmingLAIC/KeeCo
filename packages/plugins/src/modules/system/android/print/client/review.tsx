@@ -1,5 +1,5 @@
-import { type Reviews, standard, jobResult } from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/print';
+import { type Reviews, standard, jobResult } from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/print/client/review';
 export default {
   ...common,
   'print.jobs': {

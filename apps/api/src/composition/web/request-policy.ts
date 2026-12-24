@@ -4,6 +4,18 @@
  * proof. Data only — the composition root wires the enforcement hooks.
  */
 
+import loginProviders, {
+  type WebLoginProvider
+} from '@keeco/plugins/composition/bindings/web.login';
+
+export const webLoginProviders: readonly WebLoginProvider[] = loginProviders;
+const ids = new Set<string>();
+for (const { provider, mode, complete } of webLoginProviders) {
+  if (!/^[a-z][a-z0-9-]*$/.test(provider) || ids.has(provider) || (complete && mode !== 'browser'))
+    throw new Error('Invalid web login provider: ' + provider);
+  ids.add(provider);
+}
+
 export const isLoopbackAddress = (address: string | undefined): boolean =>
   address === '127.0.0.1' ||
   address === '::1' ||
@@ -40,8 +52,8 @@ const independentRoutes = new Set([
   'POST /api/center/v1/auth/email-otp/send',
   'POST /api/center/v1/auth/email-otp/verify',
   'POST /api/center/v1/auth/forgot-password',
-  'POST /api/center/v1/auth/feishu/complete',
-  ...['feishu', 'wecom', 'dingtalk'].flatMap((provider) => [
+  ...webLoginProviders.flatMap(({ provider, complete }) => [
+    ...(complete ? [`POST /api/center/v1/auth/${provider}/complete`] : []),
     `GET /api/center/v1/auth/${provider}/config`,
     `GET /api/center/v1/auth/${provider}/authorize`,
     `POST /api/center/v1/auth/${provider}/callback`

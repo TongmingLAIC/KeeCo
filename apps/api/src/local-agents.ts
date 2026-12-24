@@ -1,4 +1,4 @@
-import { AgentPublicationSource, type PluginResourceServices } from '@keeco/plugins/composition';
+import { type PluginResourceServices } from '@keeco/plugins/composition';
 import { agentStorePublisher } from './agent-store-publication.js';
 import { registerWorkflowCatalogRoutes } from './workflow-catalog.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
@@ -30,7 +30,7 @@ import {
   CandidatePluginResolutionService,
   type AgentAuthoringAuthorization,
   openSqliteAgentPlatformStore
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import {
   agentPinAuthorityOf,
   modelPublicationResolver,
@@ -41,7 +41,7 @@ import {
 import type { openLocalSkills } from './local-skills.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import type { SessionStore } from '@keeco/session/portable';
 import { assertLocalGraphPlan } from './local-graph.js';
 import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { mountLocalAgentDirectory } from './local-agent-directory.js';
@@ -257,40 +257,44 @@ export async function openLocalAgents(options: {
     creationPrincipalOf: (request) =>
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null
   });
-  const agentSource = options.pluginResources
-    ? new AgentPublicationSource(
-        options.pluginResources.catalog,
-        store,
-        {
-          authorize: async (principal, agent) =>
-            principal.kind === 'local-owner' && authorize(principal.scope, agent),
-          async owner(creation, agent) {
-            const current = await options.actor();
-            return current &&
-              creation.creator.kind === 'local-owner' &&
-              creation.creator.id === current.ownerId &&
-              creation.scope.tenantId === current.tenantId &&
-              creation.scope.userId === current.userId &&
-              agent.createdBy === current.userId
-              ? creation.creator
-              : null;
-          }
-        },
-        {
-          verifyDependency: (...args) => options.pluginResources!.verifySkillDependency(...args),
-          verifyInstalledDependency: (...args) =>
-            options.pluginResources!.verifyInstalledSkillDependency(...args)
-        },
-        // Personal-local host: the session runtime resolves graph releases with
-        // allowGraph (a2a / agent-runtime-sessions / resolveReleaseConfig), so
-        // the publication gate admits the same graph builds here. Model pins are
-        // resolved from the same locally sealed candidate configuration, so they
-        // need no store binding either. Web and cloud hosts keep the store
-        // closure and graph-rejection publication semantics.
-        { allowGraphPublication: true, allowLocalModelDependencies: true }
-      )
-    : null;
-  if (agentSource) options.pluginResources!.attachAgentSource(agentSource);
+  const agentSource =
+    options.pluginResources?.attachAgentSource && options.pluginResources.AgentPublicationSource
+      ? new options.pluginResources.AgentPublicationSource(
+          options.pluginResources.catalog,
+          store,
+          {
+            authorize: async (principal, agent) =>
+              principal.kind === 'local-owner' && authorize(principal.scope, agent),
+            async owner(creation, agent) {
+              const current = await options.actor();
+              return current &&
+                creation.creator.kind === 'local-owner' &&
+                creation.creator.id === current.ownerId &&
+                creation.scope.tenantId === current.tenantId &&
+                creation.scope.userId === current.userId &&
+                agent.createdBy === current.userId
+                ? creation.creator
+                : null;
+            }
+          },
+          {
+            verifyDependency: (...args) =>
+              options.pluginResources!.verifySkillDependency?.(...args) ??
+              Promise.reject(new Error('app_store_host_unavailable')),
+            verifyInstalledDependency: (...args) =>
+              options.pluginResources!.verifyInstalledSkillDependency?.(...args) ??
+              Promise.reject(new Error('app_store_host_unavailable'))
+          },
+          // Personal-local host: the session runtime resolves graph releases with
+          // allowGraph (a2a / agent-runtime-sessions / resolveReleaseConfig), so
+          // the publication gate admits the same graph builds here. Model pins are
+          // resolved from the same locally sealed candidate configuration, so they
+          // need no store binding either. Web and cloud hosts keep the store
+          // closure and graph-rejection publication semantics.
+          { allowGraphPublication: true, allowLocalModelDependencies: true }
+        )
+      : null;
+  if (agentSource) options.pluginResources!.attachAgentSource?.(agentSource);
   options.product.agentLifecycle({
     lifecycle,
     admission,

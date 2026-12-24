@@ -1,3 +1,5 @@
+import type { StandardPluginService, StandardResourceContext } from '@keeco/plugin-platform';
+import type { PluginCapabilityRequirement } from '@keeco/contracts';
 import type { declaredBundleAccess } from './declared-bundle-access.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { InvocationContext, ModelClient, ToolCapability } from '@keeco/agent-runtime';
@@ -103,13 +105,52 @@ export function nativeHostServices(
   tenantId: string,
   client: () => ModelClient | null,
   registerCapability?: () => () => void,
-  declared?: ReturnType<typeof declaredBundleAccess>
+  declared?: ReturnType<typeof declaredBundleAccess>,
+  dependencies?: { context: StandardResourceContext; platform: () => StandardPluginService }
 ): readonly Plugin[] {
   return [
     {
       name: 'keeco-installed-services',
       inject: ['llm'],
       async apply(ctx) {
+        if (dependencies) {
+          const { context, platform } = dependencies;
+          const binding = {
+            installationId: context.installationId,
+            controlVersion: context.controlVersion,
+            digest: context.revisionDigest
+          };
+          ctx.provide('pluginCapabilities', {
+            async resolve(kind: PluginCapabilityRequirement['kind'], id: string) {
+              const scope = nativeInvocation.getStore();
+              const call = admittedTool.getStore();
+              if (
+                !scope ||
+                !call ||
+                call.input.signal.aborted ||
+                scope.signal.aborted ||
+                scope.invocation.principal.tenantId !== tenantId ||
+                scope.installationId !== binding.installationId ||
+                scope.publicationId !== request.publicationId ||
+                call.installationId !== scope.installationId ||
+                call.publicationId !== scope.publicationId ||
+                call.tenantId !== tenantId
+              )
+                throw Error('native_operation_not_admitted');
+              const { subjectId, subjectKind, workspaceId } = scope.invocation.principal;
+              const result = await platform().resolveRuntimeCapability(
+                { tenantId, subjectId, subjectKind },
+                binding,
+                kind,
+                id,
+                workspaceId
+              );
+              call.input.signal.throwIfAborted();
+              scope.signal.throwIfAborted();
+              return result;
+            }
+          });
+        }
         if (declared) await declared.activate(ctx);
         if (registerCapability) ctx.effect(registerCapability);
         const approval: ApprovalService = {

@@ -1,5 +1,5 @@
 import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
-import type { SessionAdmissionStore, SessionInputRecord } from '@keeco/plugins/sessions';
+import type { SessionAdmissionStore, SessionInputRecord } from '@keeco/session';
 import type { RunFacts } from './session-advance.js';
 
 /**

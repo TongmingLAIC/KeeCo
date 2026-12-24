@@ -35,7 +35,7 @@ import {
   type ConnectorAdapter,
   type ConnectorAttachments,
   type ConnectorRegistry,
-  type ConnectionsService,
+  type ConnectionOperations,
   type ConnectorOperation
 } from '@keeco/connections';
 
@@ -92,7 +92,7 @@ export interface ConnectorToolTargetOptions {
    * entrypoints compose the target before (or independently of) the credential
    * composition, and absence must fail closed, never guess.
    */
-  connections: () => ConnectionsService | null;
+  connections: () => ConnectionOperations | null;
   /**
    * 新模型调用面（2026-10-30 设计 §4.4/§7.4）：未绑定引脚经统一授权
    * 端口逐次解析并调用；缺席时未绑定引脚如实拒绝（fail closed）。
@@ -168,6 +168,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         id: capabilityId,
         version: native.version,
         sideEffect: native.effect,
+        title: native.title,
         description: native.description ?? native.title,
         ...(native.activity ? { activity: native.activity } : {}),
         // Fixed-operation native tools must register the same sealed schema
@@ -176,6 +177,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
           capability: capabilityId,
           operations: [parsed.operationId]
         }),
+        ...(native.outputSchema ? { outputSchema: native.outputSchema } : {}),
         async run() {
           throw new Error('Connector operations require sealed dispatch');
         }
@@ -698,7 +700,7 @@ export function describeAdapterCapability(
  * authority answers `connector_unauthorized` at admission.
  */
 export async function resolveSessionConnectors(
-  connections: () => ConnectionsService | null,
+  connections: () => ConnectionOperations | null,
   principal: ExecutionPrincipal,
   selections: readonly SessionConnectorSelection[]
 ): Promise<readonly BoundTool[]> {

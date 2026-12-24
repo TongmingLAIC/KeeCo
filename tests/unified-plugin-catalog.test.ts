@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { officeScopeProfile, personalLocalProfile, platformProfile } from '@keeco/plugins';
 import type { OfficeUseDatabase } from '@keeco/plugins/documents';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
@@ -36,6 +37,56 @@ const principal: ExecutionPrincipal = {
 };
 
 describe('shared store/session plugin admission', () => {
+  it('uses the owning manifest for mentions across platform modules and shipped bundles', () => {
+    const bundled = bundledPluginCatalog(
+      [...platformProfile, ...personalLocalProfile, ...officeScopeProfile].map((row) => ({
+        ...row,
+        active: true
+      }))
+    );
+    const items = cordisSessionItems(bundled);
+    expect(Object.fromEntries(items.map((item) => [item.packageKey, item.at]))).toMatchObject({
+      monitor: false,
+      foundation: false,
+      websearch: false,
+      'keeco-creation': true,
+      'knowledge-subscription': true,
+      appweave: true,
+      klein: true,
+      meeting: true,
+      office: true,
+      memory: true
+    });
+  });
+
+  it('shows only the localized operation copy without changing the executable selection', () => {
+    const operation = '查看文档';
+    const summary = '查看当前文档的内容。';
+    const en = { operation: 'View document', summary: 'View the current document.' };
+    const display = {
+      provider: '文档',
+      operation,
+      summary,
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { ...en, provider: 'Documents' } } }
+    };
+    const tool = { ...capability, inputSchema: {}, description: 'Model instructions', display };
+    const catalog = withSessionExecutions(documents, [], [tool]);
+    const original = withSessionExecutions(
+      documents,
+      [],
+      [{ ...tool, display: { ...display, operation: '读取文档' } }]
+    );
+    expect(catalog[1]!.sessionExecution?.version).toEqual(original[1]!.sessionExecution?.version);
+    expect(cordisSessionItems(catalog)[1]!.abilities).toEqual([
+      {
+        id: tool.id,
+        kind: 'tool',
+        effect: 'execute',
+        display: { operation, summary, i18n: { defaultLocale: 'zh-CN', translations: { en } } }
+      }
+    ]);
+  });
+
   it('derives selection from a plugin-owned adapter without recognizing a product name', async () => {
     const renamed = documents.map((doc) => ({
       ...doc,

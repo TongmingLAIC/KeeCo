@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { suiteInputSchema } from '../packages/plugins/src/modules/skills/service/src/optimization/types.js';
+import { suiteInputSchema } from '../packages/skills/src/optimization/types.js';
 const root = new URL('../docs/evaluations/deepresearch-v1/', import.meta.url);
 const sources = JSON.parse(readFileSync(new URL('sources.json', root), 'utf8')) as {
   id: string;

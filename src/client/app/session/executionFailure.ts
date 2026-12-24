@@ -1,4 +1,4 @@
-import { officeCallFailure } from '@keeco/plugins/documents/client/callFailure';
+import { recordedTools } from '../plugins/recordedTools';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { providerFailure, type FailurePayload } from '@keeco/shared/modelFailure';
 
@@ -56,11 +56,9 @@ export function isApplicationAuthorizationFailure(error: unknown, failureCode?: 
 
 /** Only known diagnostic codes become product copy; arbitrary provider errors may contain secrets. */
 export function toolFailureText(error: unknown, failureCode?: string): string | undefined {
-  const raw = toolErrorMessage(error);
-  // The legacy Session Office bridge appended argument guidance to every review error.
-  const message = raw.replace(/\. Supply correct parameters before retrying\.$/, '');
-  const officeFailure = officeCallFailure(message, failureCode);
-  if (officeFailure) return officeFailure;
+  const message = toolErrorMessage(error);
+  const pluginFailure = recordedTools.failure(message, failureCode);
+  if (pluginFailure) return pluginFailure;
   if (message === 'Error: Native tool owner closed' || message === 'Native tool owner closed')
     return interfaceCopy('工具服务已关闭，本次操作结果未确认。');
   // Native schema refinements can arrive as a serialized Zod issue list.
@@ -99,14 +97,6 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
       return interfaceCopy('读取资料时发现版本不一致。请在当前会话继续，以重新核对来源。');
     case 'native_history_context_timed_out':
       return interfaceCopy('读取会话历史超时。');
-    case 'office_catalog_history_source_changed':
-      return interfaceCopy(
-        '会话引用的主题或模板版本未通过校验。可在新会话中打开已保存的文档继续。'
-      );
-    case 'office_history_source_unavailable':
-    case 'office_history_evidence_unverifiable':
-    case 'office_preference_history_ledger_unavailable':
-      return interfaceCopy('历史文档操作记录未通过校验。已保存的文档仍保留。');
     case 'project_session_required':
       return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
     case 'memory_history_envelope_unsupported':
@@ -116,10 +106,6 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');
     case 'capability_permission_denied':
       return interfaceCopy('此操作未通过权限检查。请核对资源访问权限和会话审批设置。');
-    case '此文档或来源文件权限已关闭。':
-      return interfaceCopy(
-        '文档或来源文件的授权校验未通过。请先查看文档当前状态，避免重复创建或重复写入。'
-      );
     case 'invalid arguments':
     case 'INVALID_ARGS':
     case 'invalid_request':

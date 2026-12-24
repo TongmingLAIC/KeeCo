@@ -8,9 +8,11 @@ vi.mock('../../shared/api', async () => ({
 }));
 import { ApiError } from '../../shared/api';
 import { liveRemoteActions } from './remoteSessionActions';
+import { resolveSessionTransport } from '../plugins/sessionTransport';
 import {
   createRemoteSessionApi,
   remoteSessionKey,
+  remoteSessionLink,
   type RemoteSessionTarget
 } from './SessionAccess';
 
@@ -24,6 +26,18 @@ const target: RemoteSessionTarget = {
 beforeEach(() => {
   command.mockReset();
 });
+it('never falls back to local access for an incomplete device link', () => {
+  const { searchParams } = new URL(remoteSessionLink(target), 'https://example.test');
+  expect(resolveSessionTransport(searchParams.toString(), target.sessionId)).toMatchObject({
+    target
+  });
+  searchParams.delete('grant');
+  expect(resolveSessionTransport(searchParams.toString(), target.sessionId)).toEqual({
+    error: '设备会话地址无效'
+  });
+  expect(resolveSessionTransport('', target.sessionId)).toMatchObject({ target: null });
+});
+
 it('keeps original drafts and receipts bound to the explicit device and grant', async () => {
   const api = createRemoteSessionApi(target);
   command.mockResolvedValueOnce({ status: 201, body: { submissionToken: 'original-token' } });

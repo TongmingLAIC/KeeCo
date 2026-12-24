@@ -1,3 +1,5 @@
+import type { AgentDirectory } from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -23,7 +25,6 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 
 import { automationSections, type AutomationSection } from './sections';
 import { AutomationEditorPage } from './AutomationEditorPage';
@@ -43,6 +44,9 @@ import {
   type FrequencyKind
 } from './automationTaskModel';
 import { automationConversationPath, automationTaskFromTemplate } from './automationTemplates';
+
+const useAgentCatalog =
+  optionalWorkspaceService<AgentDirectory>('agent.catalog')?.useAgentCatalog ?? (() => undefined);
 
 const { Text } = Typography;
 
@@ -130,8 +134,8 @@ export default function AutomationPage() {
     )
   );
   const agentNames = useMemo(
-    () => new Map((agentsQuery.data ?? []).map((agent) => [agent.id, agent.name])),
-    [agentsQuery.data]
+    () => new Map((agentsQuery?.data ?? []).map((agent) => [agent.id, agent.name])),
+    [agentsQuery?.data]
   );
   const tasks = useMemo(
     () =>
@@ -421,9 +425,9 @@ export default function AutomationPage() {
     </Button>
   );
   const avatar = (task: AutomationTask) =>
-    agentsQuery.isError
+    agentsQuery?.isError
       ? undefined
-      : agentsQuery.data?.find((agent) => agent.id === task.agentId)?.avatarUrl;
+      : agentsQuery?.data?.find((agent) => agent.id === task.agentId)?.avatarUrl;
   const taskDetails = (task: AutomationTask) => (
     <AutomationTaskDetail
       key={task.id}

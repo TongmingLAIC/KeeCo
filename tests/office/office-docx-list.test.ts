@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 const partText = (content: Uint8Array, part: string) =>

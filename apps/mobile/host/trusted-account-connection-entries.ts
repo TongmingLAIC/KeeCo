@@ -40,11 +40,7 @@
  * connection lane honestly unavailable, never a plaintext credential path.
  */
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
-import {
-  accountResourceRoute,
-  requestAccountResource,
-  type AccountResourceRouteContext
-} from '@keeco/plugins/enterprise-link/flow';
+import { runtimeEntries } from './trusted-runtime.js';
 import {
   AccountConnections,
   openSqliteAccountConnections,
@@ -362,33 +358,12 @@ export function buildTrustedAccountConnectionEntries(
 
   return new Map<string, TrustedEntryHandler>([
     ...connectionEntries,
-    [
-      accountResourceRoute.operation,
-      trustedRouteEntry<AccountResourceRouteContext>(accountResourceRoute, {
-        payload: {
-          safeParse: (raw) =>
-            raw && typeof raw === 'object' && !Array.isArray(raw)
-              ? { success: true, data: raw as Record<string, unknown> }
-              : { success: false }
-        },
-        invalid: refused(new RouteError(400, 'invalid_resource_request', '资源请求格式无效。')),
-        failure(error) {
-          throw error;
-        },
-        async context() {
-          if (!(await resolveCurrent())) throw accountConnectionUnauthenticated();
-          return {
-            request: (command) =>
-              requestAccountResource(
-                {
-                  ...requireServices(),
-                  owner: async () => (await resolveCurrent())?.ownerId ?? null
-                },
-                command
-              )
-          };
-        }
+    ...runtimeEntries((extension) =>
+      extension.resourceEntries?.({
+        resolveOwner: resolveCurrent,
+        unauthenticated: accountConnectionUnauthenticated,
+        services: requireServices
       })
-    ]
+    )
   ]);
 }

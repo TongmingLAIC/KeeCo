@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { runSubmitSchema } from '@keeco/contracts';
 import { MemoryBudgetReservations } from '@keeco/quota';
 import {
   createProviderModelClient,
@@ -249,7 +250,12 @@ describe('goal model token reservations', () => {
   });
 });
 
-it('uses accepted goal provenance for root and child runs, stops the goal on insufficient budget, and ignores ordinary user text', async () => {
+it.each(['tokens', 'spend'] as const)(
+  'shares accepted goal %s across children, stops the goal on exhaustion and ignores ordinary user text',
+  checkAcceptedGoalBudget
+);
+
+async function checkAcceptedGoalBudget(limit: 'tokens' | 'spend') {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -275,12 +281,14 @@ it('uses accepted goal provenance for root and child runs, stops the goal on ins
     }
   });
   const engine = new SessionGoalContinuation({ store, goals: store, sessions: service });
+  const modelSpend = { currency: 'USD', maxMicros: 1000 };
+  const limits = limit === 'tokens' ? { maxTokens: 100 } : { modelSpend };
   const goal = await engine.createGoal(scope, sessionId, {
     goalId: newEntityId(),
     actor,
     objective: 'Finish coding',
     stopEpoch: 0,
-    quota: { maxWakes: 10, maxTokens: 100 },
+    quota: { maxWakes: 10, ...limits },
     continuationPolicy: { intervalMs: 1000 },
     nextWake: new Date(0),
     now: new Date()
@@ -315,7 +323,8 @@ it('uses accepted goal provenance for root and child runs, stops the goal on ins
     admission,
     goals: store
   });
-  expect(await resolve(invocation(childId))).toMatchObject({ goalId: goal.id, maxTokens: 100 });
+  const childGrant = await resolve(invocation(childId));
+  expect(childGrant).toMatchObject({ goalId: goal.id, ...limits });
   await expect(resolve({ ...invocation(runId), sessionId: newEntityId() })).rejects.toMatchObject({
     code: 'goal_token_budget_invalid'
   });
@@ -338,21 +347,25 @@ it('uses accepted goal provenance for root and child runs, stops the goal on ins
     await resolve({ ...invocation(runId), sessionId, bindingDigest: 'retained' })
   ).toMatchObject({ goalId: goal.id });
   runs.set(runId, run);
-  const f = await upstream();
-  const client = withGoalModelBudget(f.client, binding, {
-    resolve,
-    reservations: new MemoryBudgetReservations()
-  });
-  await client.generate(request(invocation(runId)));
-  await client.generate(request(invocation(childId)));
-  await expect(client.generate(request(invocation(runId)))).rejects.toMatchObject({
-    code: 'goal_token_budget_exhausted'
-  });
+  if (limit === 'tokens') {
+    const f = await upstream();
+    const client = withGoalModelBudget(f.client, binding, {
+      resolve,
+      reservations: new MemoryBudgetReservations()
+    });
+    await client.generate(request(invocation(runId)));
+    await client.generate(request(invocation(childId)));
+    await expect(client.generate(request(invocation(runId)))).rejects.toMatchObject({
+      code: 'goal_token_budget_exhausted'
+    });
+  } else {
+    await childGrant!.exhausted!('spend');
+  }
   expect((await store.getGoal(scope, sessionId, goal.id))?.status).toBe('budget_exhausted');
   expect(
     (await store.listEvents(scope, sessionId, {})).events.find((e) => e.type === 'goal.stopped')
       ?.payload
-  ).toMatchObject({ reason: 'quota_model_tokens', maxTokens: 100 });
+  ).toMatchObject({ reason: `quota_model_${limit}`, ...limits });
   const token = await service.createDraft(scope.tenantId, actor);
   const human = await service.submit(scope, actor, {
     sessionId,
@@ -366,4 +379,177 @@ it('uses accepted goal provenance for root and child runs, stops the goal on ins
   await expect(
     resolve({ ...invocation(childId), principal: { ...invocation().principal, tenantId: 'other' } })
   ).rejects.toMatchObject({ code: 'goal_token_budget_invalid' });
+}
+
+it('shares a submitted lifetime limit across subagents and explicit continuations only', async () => {
+  const root = newEntityId(),
+    child = newEntityId(),
+    continuation = newEntityId(),
+    later = newEntityId();
+  const sessionId = newEntityId();
+  const submission = runSubmitSchema.parse({
+    idempotencyKey: 'root-limit',
+    prompt: 'Review',
+    budget: { maxModelTokens: 100 }
+  });
+  const run = (id: string, ancestry: object, ownerId = 'local-owner') =>
+    ({
+      id,
+      tenantId: 'tenant',
+      workspaceId: 'workspace',
+      binding: null,
+      input: {
+        sessionContext: { sessionId, ...ancestry },
+        principal: { subject: { kind: 'user', id: 'owner' }, localOwnerAuthentication: { ownerId } }
+      },
+      budget: id === root ? submission.budget : {}
+    }) as unknown as RunRecord;
+  const runs = new Map([
+    [root, run(root, {})],
+    [child, run(child, { parentRunId: root })],
+    [continuation, run(continuation, { continuationRunId: child })],
+    [later, run(later, {})]
+  ]);
+  const core = createMemorySessionCore();
+  const resolve = createGoalModelBudgetResolver({
+    runs: { getRun: async (id) => runs.get(id) ?? null },
+    admission: new InMemorySessionAdmission(core),
+    goals: new InMemorySessionStore(core)
+  });
+  const reservations = new MemoryBudgetReservations();
+  const f = await upstream();
+  const client = withGoalModelBudget(f.client, binding, { resolve, reservations });
+  await client.generate(request(invocation(root)));
+  await client.generate(request(invocation(child)));
+  await expect(client.generate(request(invocation(continuation)))).rejects.toMatchObject({
+    code: 'run_token_budget_exhausted'
+  });
+  expect(await reservations.usage('tenant', `run:${root}:tokens`)).toEqual({
+    charged: 80,
+    reserved: 0
+  });
+  expect(await resolve(invocation(later))).toBeNull();
+  runs.set(child, run(child, { parentRunId: root }, 'other-owner'));
+  await expect(resolve(invocation(continuation))).rejects.toMatchObject({
+    code: 'goal_token_budget_invalid'
+  });
+  runs.set(child, run(child, { parentRunId: root, sessionId: 'other-session' }));
+  await expect(resolve(invocation(continuation))).rejects.toMatchObject({
+    code: 'goal_token_budget_invalid'
+  });
+  runs.set(child, run(child, { parentRunId: root }));
+  runs.get(root)!.input.principal = {
+    subject: { kind: 'user', id: 'owner' },
+    accountAuthentication: { accountId: 'local-owner' }
+  } as unknown as NonNullable<RunRecord['input']['principal']>;
+  await expect(resolve(invocation(continuation))).rejects.toMatchObject({
+    code: 'goal_token_budget_invalid'
+  });
+  expect(f.bodies).toHaveLength(2);
+});
+
+it('atomically shares inference count across children and leaves one request to the root', async () => {
+  const root = newEntityId(),
+    child = newEntityId();
+  const runs = new Map(
+    [root, child].map((id) => [
+      id,
+      {
+        id,
+        tenantId: 'tenant',
+        workspaceId: 'workspace',
+        binding: null,
+        input: {
+          sessionContext: { sessionId: 'session', ...(id === child ? { parentRunId: root } : {}) }
+        },
+        budget: id === root ? { maxModelCalls: 3 } : {}
+      } as unknown as RunRecord
+    ])
+  );
+  const core = createMemorySessionCore();
+  const resolve = createGoalModelBudgetResolver({
+    runs: { getRun: async (id) => runs.get(id) ?? null },
+    admission: new InMemorySessionAdmission(core),
+    goals: new InMemorySessionStore(core)
+  });
+  const reservations = new MemoryBudgetReservations();
+  const f = await upstream();
+  const client = withGoalModelBudget(f.client, binding, { resolve, reservations });
+  await client.generate(request(invocation(root)));
+  const attempts = await Promise.allSettled(
+    [1, 2].map(() => client.generate(request(invocation(child))))
+  );
+  expect(attempts.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  await client.generate(request(invocation(root)));
+  await expect(client.generate(request(invocation(root)))).rejects.toMatchObject({
+    code: 'run_model_calls_exhausted'
+  });
+  expect(await reservations.usage('tenant', `run:${root}:calls`)).toEqual({
+    charged: 3,
+    reserved: 0
+  });
+  expect(f.bodies).toHaveLength(3);
+});
+
+it('counts calls again from a retry the user starts but keeps the token limit of the task', async () => {
+  const root = newEntityId(),
+    retry = newEntityId(),
+    resumed = newEntityId();
+  const budget = { maxModelCalls: 1, maxModelTokens: 1000 };
+  const run = (id: string, ancestry: object) =>
+    ({
+      id,
+      tenantId: 'tenant',
+      workspaceId: 'workspace',
+      binding: null,
+      input: { sessionContext: { sessionId: 'session', ...ancestry } },
+      budget
+    }) as unknown as RunRecord;
+  const runs = new Map([
+    [root, run(root, {})],
+    [retry, run(retry, { continuationRunId: root, answeringInputSeq: 2 })],
+    [resumed, run(resumed, { continuationRunId: root, answeringInputSeq: 3 })]
+  ]);
+  const inputs = [
+    { inputSeq: 2, actorType: 'human', authorityCeiling: { recoveryRunId: root } },
+    { inputSeq: 3, actorType: 'service', authorityCeiling: { recoveryRunId: root } }
+  ];
+  const resolve = createGoalModelBudgetResolver({
+    runs: { getRun: async (id) => runs.get(id) ?? null },
+    admission: {
+      listInputs: async (_scope: unknown, _session: string, query: { afterSeq?: number }) =>
+        inputs.filter((input) => input.inputSeq === query.afterSeq! + 1)
+    } as never,
+    goals: new InMemorySessionStore(createMemorySessionCore())
+  });
+  const reservations = new MemoryBudgetReservations();
+  const f = await upstream();
+  const client = withGoalModelBudget(f.client, binding, { resolve, reservations });
+  await client.generate(request(invocation(root)));
+  const refused = { code: 'run_model_calls_exhausted' };
+  await expect(client.generate(request(invocation(resumed)))).rejects.toMatchObject(refused);
+  await client.generate(request(invocation(retry)));
+  await expect(client.generate(request(invocation(retry)))).rejects.toMatchObject(refused);
+  expect(await reservations.usage('tenant', `run:${root}:tokens`)).toEqual({
+    charged: 80,
+    reserved: 0
+  });
+});
+
+it('does not retain a run reservation when the concurrent goal ceiling refuses dispatch', async () => {
+  const f = await upstream();
+  const reservations = new MemoryBudgetReservations();
+  const root = { runId: newEntityId(), maxModelTokens: 100 };
+  const client = withGoalModelBudget(f.client, binding, {
+    resolve: async () => ({ ...grant, maxTokens: 59, root }),
+    reservations
+  });
+  await expect(client.generate(request())).rejects.toMatchObject({
+    code: 'goal_token_budget_exhausted'
+  });
+  expect(await reservations.usage('tenant', `run:${root.runId}:tokens`)).toEqual({
+    charged: 0,
+    reserved: 0
+  });
+  expect(f.bodies).toHaveLength(0);
 });

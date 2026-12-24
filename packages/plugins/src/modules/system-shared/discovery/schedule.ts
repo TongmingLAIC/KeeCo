@@ -1,5 +1,5 @@
-export const alarm = /闹钟|闹铃|叫醒我|叫我起床|\b(?:alarms?|wake me up)\b/iu;
-export const timer = /倒计时|计时器|计时\s*[\d一二两三四五六七八九十]|\b(?:timers?|countdown)\b/iu;
+import { alarm, timer } from '../../../libraries/devices/clock/request.js';
+export { alarm, timer };
 export const manage =
   /查看|查询|查查|看看|列出|显示|已有|现有|取消|关闭|删除|停止|修改|\b(?:list|read|show|check|existing|cancel|stop|delete|change|turn off)\b/iu;
 export const legacy = new Set([

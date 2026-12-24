@@ -3,7 +3,7 @@ import { assetLocalization } from '@keeco/contracts';
 import { Button, IconButton, InlineTabs, Input, Typography } from '@keeco/components/basic';
 import { Check, PencilLine, Settings2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
-import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import { WORKFLOW_PLACEHOLDER_DESCRIPTION } from '../model/workflowListPresentation';
 import {
   presentWorkflowSchemaFields,

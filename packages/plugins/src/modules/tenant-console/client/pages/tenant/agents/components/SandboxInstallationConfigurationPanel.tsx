@@ -1,3 +1,5 @@
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { SaveButton } from '@keeco/components/basic/Controls';
@@ -22,10 +24,6 @@ import type {
   InstallationConfigurationBinding,
   InstallationOperatorConfigDeclaration
 } from '@keeco/shared/api/types/agentLifecycle';
-import {
-  useInstallationConfiguration,
-  useUpdateInstallationConfiguration
-} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 
 const { Text } = Typography;
 
@@ -47,6 +45,9 @@ export function SandboxInstallationConfigurationPanel({
   installationId,
   disabled
 }: SandboxInstallationConfigurationPanelProps) {
+  if (!agentAuthoring) return <UnavailableSurface />;
+  const { useInstallationConfiguration, useUpdateInstallationConfiguration } = agentAuthoring;
+
   const { message } = App.useApp();
   const query = useInstallationConfiguration(installationId);
   const update = useUpdateInstallationConfiguration();

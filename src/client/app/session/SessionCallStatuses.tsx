@@ -1,3 +1,4 @@
+import type { SessionCallActions } from '../plugins/useSessionResources';
 import type { SessionCallOwner } from '@keeco/client-ui';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { presentCall, record } from './callPresentation';
@@ -31,10 +32,10 @@ export function latestStatusCalls(items: readonly SessionItemView[]): SessionCal
 
 export default function SessionCallStatuses({
   calls,
-  openBrowserResource
+  callActions
 }: {
   calls: readonly SessionCallOwner[];
-  openBrowserResource?: SessionCallOwner['openBrowserResource'];
+  callActions?: SessionCallActions;
 }) {
   return (
     <>
@@ -42,7 +43,7 @@ export default function SessionCallStatuses({
         <SlotOutlet
           key={`${call.sessionId}:${call.itemId}`}
           name="session.call.status"
-          owner={{ ...call, ...(openBrowserResource ? { openBrowserResource } : {}) }}
+          owner={{ ...call, ...callActions }}
         />
       ))}
     </>

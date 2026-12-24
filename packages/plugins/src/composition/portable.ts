@@ -1,6 +1,7 @@
 /** Trusted portable hosts use the same Loader composition without Node assembly barrels. */
 export { openComposition, type Composition, type PluginRegistration } from './mount.js';
 export { mobileProfile } from './profiles/index.js';
+export { matchesNativeBinding } from './native-binding.js';
 export {
   createUIPluginStateReader,
   uiPluginStateRoute,
@@ -24,3 +25,5 @@ export {
 export { hostRosters } from './host-rosters.generated.js';
 
 export { createCordisInventory } from './cordis-inventory.js';
+
+export { trustedRouteEntry, refused, type TrustedRouteMount } from './mobile-route.js';

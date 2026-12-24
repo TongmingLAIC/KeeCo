@@ -1,3 +1,4 @@
+import { memoryContextProvider } from './agent-context-assembly.js';
 import { AsrService, SqlAsrStore, asrAccountDirectory } from '@keeco/asr';
 import type { AppConfig } from '@keeco/config';
 import {
@@ -6,8 +7,8 @@ import {
   createDocumentPlugin
 } from '@keeco/document';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
-import { createKnowledgeService } from '@keeco/plugins/knowledge';
-import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
+import { knowledgeProvider } from '@keeco/plugins/composition/knowledge-provider';
+import { openNotificationDelivery } from '@keeco/plugins/composition';
 import type { createGatewayTraceSink } from '@keeco/traces';
 import { postgresEngine, type createPool } from '@keeco/storage';
 import { EnterpriseSpeechBinding } from '../../enterprise-speech-binding.js';
@@ -39,9 +40,10 @@ export interface ContentServicesAssembly {
   readonly documentFiber: Awaited<ReturnType<PlatformRuntime['composition']['mount']>> | null;
   readonly documentPluginHost: PlatformRuntime['context']['document'] | null;
   readonly documentStore: NonNullable<PlatformRuntime['context']['document']>['store'] | null;
-  readonly notifications: NotificationService | null;
+  readonly notifications: ReturnType<typeof openNotificationDelivery>;
   readonly coreMemory: PgCoreMemoryProvider | null;
-  readonly knowledge: ReturnType<typeof createKnowledgeService> | null;
+  readonly knowledge:
+    import('@keeco/plugins/composition/knowledge-provider').KnowledgeSource | null;
   readonly asr: AsrService | null;
   readonly enterpriseSpeechBinding: EnterpriseSpeechBinding | undefined;
   readonly speechModels: CatalogSpeechModels | undefined;
@@ -75,17 +77,15 @@ export async function assembleContentServices(
   if (documentPluginHost) startupCleanup.borrow('document', () => documentPluginHost.close());
   const documentStore = documentPluginHost?.store ?? null;
   // Notifications: database-backed only, owner-scoped self reads.
-  const notifications = pool
-    ? new NotificationService(new SqlNotificationStore(postgresEngine(pool)))
-    : null;
+  const notifications = pool ? openNotificationDelivery(postgresEngine(pool)) : null;
   // Core memory: the memory Cordis plugins mount after collaboration access
   // exists; the fibers are disposed on shutdown before the pool ends.
-  const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
+  const coreMemory = pool && memoryContextProvider() ? new PgCoreMemoryProvider(pool) : null;
   // Knowledge bases: the builtin module owns construction — the engine
   // assembles from configuration (unset = degraded mode; an unknown type
   // fails configuration parsing rather than silently degrading).
   const knowledge = pool
-    ? createKnowledgeService(postgresEngine(pool, { detached: true }), deps.knowledge)
+    ? (knowledgeProvider?.open(postgresEngine(pool, { detached: true }), deps.knowledge) ?? null)
     : null;
   // ASR bridging: settings/preferences persist sealed provider credentials,
   // so the surface needs both the database and the secrets box.

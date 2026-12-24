@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/calendar';
+export { default } from '../../../../../libraries/devices/calendar/client/failures';

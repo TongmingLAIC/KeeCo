@@ -10,7 +10,7 @@ import type {
   OfficeWorkingResources,
   OfficeWorkingResourceSource
 } from './office-working-context.js';
-import { officeReceipt } from './office-history-context.js';
+import { isOfficeCommittedTool, officeReceipt } from './office-history-context.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
 
 /** A shared eight-resource budget. Current receipts win; history only fills unused slots.
@@ -56,7 +56,8 @@ export function sessionOfficeWorkingResourceSource(
           return live;
       }
       const source = checked(run, await runs.getHistorySource(run.id));
-      if (!source.binding?.tools.some((tool) => tool.capability === 'office.use')) return live;
+      if (!source.binding?.tools.some((tool) => isOfficeCommittedTool(tool.capability)))
+        return live;
       const liveIds = new Set(live.resources.map((item) => item.documentId));
       const latest = new Map<string, ReturnType<typeof sessionToolEvidence>[number]>();
       for (const item of sessionToolEvidence(source.input.sessionContext!.sections)) {

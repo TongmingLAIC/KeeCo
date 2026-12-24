@@ -15,7 +15,7 @@ KeeCo 直接复用 [DSH Conversation 核心（固定版本 e8f7b93）](https://g
   → Chat：稳定节点位置、过程组、公开回复、审批与完成收束
 ```
 
-`packages/contracts/src/session-process.ts` 是共享契约。`@keeco/session/conversation` 是浏览器可用的纯投影入口；不导入数据库或宿主服务。现有内建事实在宿主 `projectSessionProcess` 中解释，前端不再靠文本相等、工具名模式或 Office 回执猜测过程分组和最终答复。
+`packages/contracts/src/session-process.ts` 是共享契约。`@keeco/interaction-view/conversation` 是浏览器可用的纯投影入口；不导入数据库或宿主服务。现有内建事实在宿主 `projectSessionProcess` 中解释，前端不再靠文本相等、工具名模式或 Office 回执猜测过程分组和最终答复。
 
 - `itemId` 沿用可信宿主签发的身份；一次操作的开始、进展、结束更新同一个条目。
 - `runId`、`inputSeq`、`groupId`、`parentItemId` 和 `continuationRunId` 由生产者给出。分组只使用明确关系，不制造执行身份。

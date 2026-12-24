@@ -1,4 +1,4 @@
-import { type DevicePlugin, paged, untrusted } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, paged, untrusted } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'systemNotifications.read': {

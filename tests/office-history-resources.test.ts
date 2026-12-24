@@ -12,7 +12,9 @@ import {
 } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
-async function fixture() {
+const presentationWrites = ['startgeneration', 'generatepage', 'updateoutline'] as const;
+
+async function fixture(format: 'docx' | 'pptx' = 'docx') {
   const f = await evidenceFixture();
   Object.assign(f.run, {
     status: 'running',
@@ -37,7 +39,7 @@ async function fixture() {
         version,
         digest: version === 2 ? 'a'.repeat(64) : 'b'.repeat(64),
         content: Buffer.from('large document'),
-        format: 'docx',
+        format,
         sourceName: 'doc'
       }
     );
@@ -73,18 +75,11 @@ describe('cross-Run Office resource restoration', () => {
     expect(f.runs.getHistorySource).toHaveBeenCalledWith(run.id);
   });
 
-  it.each([
-    'open',
-    'export',
-    'render',
-    'startgeneration',
-    'generatepage',
-    'updateoutline',
-    'applybrand'
-  ] as const)(
+  it.each(['open', 'export', 'render', ...presentationWrites, 'applybrand'] as const)(
     'refuses %s resources without the authorized historical source reference',
     async (operation) => {
-      const f = await fixture();
+      const writing = presentationWrites.some((name) => name === operation);
+      const f = await fixture(writing ? 'pptx' : 'docx');
       f.live.totalResources = 1;
       f.live.resources.push({
         callId: 'current',
@@ -92,7 +87,7 @@ describe('cross-Run Office resource restoration', () => {
         documentId: 'document',
         version: 2,
         digest: 'a'.repeat(64),
-        recordedAt: new Date(0).toISOString()
+        recordedAt: writing ? null : new Date(0).toISOString()
       });
       await expect(f.contributor.contribute(f.request)).rejects.toThrow(
         'office_working_context_invalid_source'
@@ -100,15 +95,7 @@ describe('cross-Run Office resource restoration', () => {
     }
   );
 
-  it.each([
-    'open',
-    'export',
-    'render',
-    'startgeneration',
-    'generatepage',
-    'updateoutline',
-    'applybrand'
-  ])(
+  it.each(['open', 'export', 'render', ...presentationWrites, 'applybrand'])(
     'restores the authorized %s historical revision without invalidating working context',
     async (operation) => {
       const f = await fixture();
@@ -204,27 +191,30 @@ describe('cross-Run Office resource restoration', () => {
     await expect(f.contributor.validate!(f.request, content)).rejects.toThrow('source_denied');
   });
 
-  it('uses current observations for duplicate documents without re-reading historical payloads', async () => {
-    const f = await fixture();
-    f.live.totalResources = 1;
-    f.live.resources.push({
-      callId: 'current-call',
-      operation: 'inspect',
-      documentId: 'document',
-      version: 3,
-      digest: 'b'.repeat(64),
-      recordedAt: new Date(1).toISOString()
-    });
-    const content = (await f.contributor.contribute(f.request))!;
-    expect(JSON.parse(content).resources).toMatchObject([
-      {
-        observed: { runId: 'current', callId: 'current-call', version: 3 },
-        state: 'observed-current'
-      }
-    ]);
-    expect(f.getCall).not.toHaveBeenCalled();
-    expect(f.authorizeSource).not.toHaveBeenCalled();
-  });
+  it.each(['inspect', ...presentationWrites] as const)(
+    'uses the current %s observation without re-reading historical payloads',
+    async (operation) => {
+      const f = await fixture(operation === 'inspect' ? 'docx' : 'pptx');
+      f.live.totalResources = 1;
+      f.live.resources.push({
+        callId: 'current-call',
+        operation,
+        documentId: 'document',
+        version: 3,
+        digest: 'b'.repeat(64),
+        recordedAt: new Date(1).toISOString()
+      });
+      const content = (await f.contributor.contribute(f.request))!;
+      expect(JSON.parse(content).resources).toMatchObject([
+        {
+          observed: { runId: 'current', callId: 'current-call', operation, version: 3 },
+          state: 'observed-current'
+        }
+      ]);
+      expect(f.getCall).not.toHaveBeenCalled();
+      expect(f.authorizeSource).not.toHaveBeenCalled();
+    }
+  );
 
   it('shares the eight-resource budget and chooses the final snapshot observation per document', async () => {
     const f = await fixture();

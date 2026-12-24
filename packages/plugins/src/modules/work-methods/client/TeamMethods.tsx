@@ -1,18 +1,17 @@
 import './WorkMethods.css';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import MemoryPage from '@keeco/plugins/memory/client/MemoryPage';
-import type { MemoryDocumentBlocks } from '@keeco/plugins/memory/client/MemoryDocument';
-import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { MemoryPage, type MemoryDocumentBlocks } from '@keeco/shared/pluginUI/memoryDocument';
+import type { ListMemoryScopes } from '@keeco/shared/pluginUI/workspaceDirectory';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Button, IconButton, MultilineInput, TextInput } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
-import { splitScenes, teamMethodBlock, teamMethodBlocks } from '@keeco/plugins/memory/public';
+import { memoryMethods, type MethodBlock as Block } from '@keeco/shared/pluginUI/memoryMethods';
 
-type Block = ReturnType<typeof teamMethodBlocks>[number];
 export type TeamMethodDraft = {
   original?: Block;
   remove?: boolean;
@@ -22,7 +21,7 @@ export type TeamMethodDraft = {
 };
 
 function teamMemoryView(text: string, keyword: string) {
-  const blocks = teamMethodBlocks(text);
+  const blocks = memoryMethods?.teamMethodBlocks(text) ?? [];
   let body = '';
   let from = 0;
   for (const block of blocks) {
@@ -38,6 +37,8 @@ function teamMemoryView(text: string, keyword: string) {
 }
 
 function patchTeamMethod(text: string, draft: TeamMethodDraft) {
+  if (!memoryMethods) return;
+  const { teamMethodBlock, splitScenes } = memoryMethods;
   const { original, remove, name, scenes, steps } = draft;
   const block = remove
     ? ''
@@ -60,9 +61,10 @@ function rebaseTeamMethod(draft: TeamMethodDraft, text: string, latest: string) 
   if (!original) return draft;
   const previous = text.slice(original.start, original.end);
   if (text.indexOf(previous) !== text.lastIndexOf(previous)) return;
-  const matches = teamMethodBlocks(latest).filter(
-    (block) => latest.slice(block.start, block.end) === previous
-  );
+  if (!memoryMethods) return;
+  const matches = memoryMethods
+    .teamMethodBlocks(latest)
+    .filter((block) => latest.slice(block.start, block.end) === previous);
   if (matches.length === 1) return { ...draft, original: matches[0]! };
 }
 
@@ -199,13 +201,14 @@ const blocks: MemoryDocumentBlocks<TeamMethodDraft> = {
     )
 };
 
+const listScopes = optionalWorkspaceService<ListMemoryScopes>('memory.scopes');
 export function TeamWorkspace() {
   const { user } = useAuth();
   const owner = authSubjectId(user);
   const scopes = useQuery({
     queryKey: ['memory-scopes', user?.tenantId, owner],
-    queryFn: ({ signal }) => scopedMemoryApi.scopes({ signal }),
-    enabled: !!owner,
+    queryFn: listScopes ? ({ signal }) => listScopes({ signal }) : undefined,
+    enabled: !!listScopes && !!owner && !!MemoryPage && !!memoryMethods,
     select: (items) => items.filter(({ kind }) => kind === 'team')
   });
   return (
@@ -214,14 +217,18 @@ export function TeamWorkspace() {
         <ArrowLeft size={15} aria-hidden />
         {copy('工作方法库')}
       </Link>
-      <MemoryPage
-        inPlugin
-        scopes={scopes}
-        blocks={blocks}
-        href={(_, id) =>
-          '/market/methods?section=team' + (id ? '&scope=' + encodeURIComponent(id) : '')
-        }
-      />
+      {listScopes && MemoryPage && memoryMethods ? (
+        <MemoryPage
+          inPlugin
+          scopes={scopes}
+          blocks={blocks}
+          href={(_, id) =>
+            '/market/methods?section=team' + (id ? '&scope=' + encodeURIComponent(id) : '')
+          }
+        />
+      ) : (
+        <div role="status">{copy('当前入口不可用。')}</div>
+      )}
     </>
   );
 }

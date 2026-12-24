@@ -3,7 +3,7 @@ import { useDirectoryReturn } from './useDirectoryReturn';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { ContentState, LoadFailure } from '@keeco/components/basic';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
+import { agentDirectory } from '../../plugins/agentCatalog';
 import type { AgentCatalogView } from '@keeco/shared/api';
 import sparkles from '@keeco/shared/assets/mobile/capabilities/catalog/sparkles.svg';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
@@ -47,7 +47,7 @@ function MissingItem({ path }: { path: string }) {
   );
 }
 
-function NativeAgents() {
+function NativeAgents({ useAgentCatalog }: NonNullable<typeof agentDirectory>) {
   const location = useLocation();
   const [params] = useSearchParams();
   const agents = useAgentCatalog(undefined, { retry: false });
@@ -272,12 +272,12 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
   const catalog = usePluginCatalog(null, false, category !== 'agents');
   const needsSessionGrant = useSessionGrantRequired(category === 'plugins');
   if (category === 'agents')
-    return user?.unavailableFeatures?.includes('agentCatalog') ? (
+    return !agentDirectory || user?.unavailableFeatures?.includes('agentCatalog') ? (
       <CapabilityScreen title={copy('智能体')} fallback={marketRootPath}>
         <ContentState title={copy('当前入口不可用。')} />
       </CapabilityScreen>
     ) : (
-      <NativeAgents />
+      <NativeAgents {...agentDirectory} />
     );
   const entries = !catalog.data
     ? []

@@ -1,6 +1,6 @@
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { type Review, type Reviews } from '../../../../system-shared/client/reviews/core';
+import { type Review, type Reviews } from '../../../../../libraries/devices/client/core';
 
 const readingList: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('添加到 Safari 阅读列表');

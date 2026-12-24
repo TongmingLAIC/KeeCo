@@ -45,7 +45,8 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/authoring/client/hooks/agentLifecycle')>()),
   useInstallationConfiguration: () => ({
     data: desired,
     isLoading: false,

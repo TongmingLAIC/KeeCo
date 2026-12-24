@@ -1,4 +1,4 @@
-import { type Reviews, standard } from '../../../../system-shared/client/reviews/core';
+import { type Reviews, standard } from '../../../../../libraries/devices/client/core';
 
 export default {
   'maps.lookup': {

@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { permissionsForDeviceActions } from '@keeco/contracts/mobile-device';
 import { formatFullDateTime } from '@keeco/shared/format';
-import { deviceApproval, deviceOutcome } from './deviceApproval';
+import {
+  deviceApproval,
+  deviceOutcome
+} from '../../../../packages/plugins/src/modules/system-shared/client/deviceApproval';
 const startAt = '2026-12-16T03:00:00.000Z',
   endAt = '2026-12-16T04:00:00.000Z';
 const interval = { startAt, endAt };

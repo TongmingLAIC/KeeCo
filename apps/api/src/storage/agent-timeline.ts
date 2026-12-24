@@ -5,13 +5,15 @@ import {
   type MonitorStep,
   type MonitorTimeline
 } from '@keeco/contracts';
-import {
-  audienceOfRole,
-  readSessionTaskEvents,
-  visibleSessionTitle
-} from '@keeco/plugins/sessions';
+import { audienceOfRole, readSessionTaskEvents, visibleSessionTitle } from '@keeco/session';
 import { reportedCosts } from '@keeco/usage/money';
-import { isMonitorRead, monitorRunMetrics } from '@keeco/monitor';
+import {
+  isMonitorRead,
+  monitorRunMetrics,
+  observeHarnessStep,
+  monitorToolError,
+  monitorTimingError
+} from '@keeco/monitor';
 import type { EngineValue, StorageEngine } from '@keeco/storage';
 import type { HostPrincipal } from '../host.js';
 import {
@@ -139,30 +141,6 @@ const statuses = new Set([
   'superseded',
   'completed',
   'expired'
-]);
-
-// A plugin can put arbitrary text in an error code. Only known protocol codes are public.
-const toolErrors = new Set([
-  'ABORTED',
-  'ABORTED_BEFORE_DISPATCH',
-  'DISPATCH_REFUSED',
-  'EXTERNAL_UNKNOWN',
-  'INVALID_ARGS',
-  'TOOL_APPROVAL_REJECTED',
-  'APPLICATION_CALL_DECLARATION_REQUIRED',
-  'invalid_tool_input',
-  'native_tool_failed',
-  'authentication_error',
-  'invalid_request',
-  'policy_denied',
-  'rate_limited',
-  'semantic_violation',
-  'dlp_violation',
-  'upstream_error',
-  'unavailable',
-  'cancelled',
-  'deadline_exceeded',
-  'queue_full'
 ]);
 
 function safeName(value: EngineValue | undefined) {
@@ -298,8 +276,8 @@ function describeStep(row: Row, run: Row, attempts: Map<string, string>): Monito
         }
       } else {
         step.name = safeName(row.capability_id ?? row.capability) ?? 'tool';
-        if (row.is_error === 'true' && toolErrors.has(String(row.tool_code)))
-          step.errorCode = String(row.tool_code);
+        const code = monitorToolError(row.tool_code, step.name);
+        if (row.is_error === 'true' && code) step.errorCode = code;
         if (dispatched && row.effect === 'none' && isMonitorRead(String(row.activity), step.name)) {
           step.read = true;
           step.repeatedRead = Number(row.occurrence) > 1;
@@ -313,8 +291,9 @@ function describeStep(row: Row, run: Row, attempts: Map<string, string>): Monito
       if (step.phase === 'context' && version) step.name = version;
       const elapsed = count(row.elapsed_ms);
       if (elapsed !== undefined) step.elapsedMs = elapsed;
-      if (typeof row.error_code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(row.error_code)) {
-        step.errorCode = row.error_code;
+      const code = monitorTimingError(row.error_code);
+      if (code) {
+        step.errorCode = code;
         if (step.phase !== 'retry') step.status = 'failed';
       }
       break;
@@ -389,6 +368,7 @@ export async function readAgentTimeline(
         if (process.kind === 'assistant') step.phase = 'output';
       }
     }
+    step.harness = observeHarnessStep(step);
     return step;
   });
   if (attempts.size) {

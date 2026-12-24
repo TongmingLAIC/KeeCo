@@ -1,5 +1,6 @@
 import {
   bundleEntryCatalog,
+  bundleEntryPackages,
   moduleCatalog,
   type CatalogCopy
 } from '@keeco/plugins/composition/catalog-metadata';
@@ -24,7 +25,12 @@ export function bundledProductKey(entryId: string) {
   return keyByEntryId[entryId] ?? entryId.replace(/^keeco-/, '');
 }
 
-const publicCopy = ({ name, summary, tags }: CatalogCopy) => ({ name, summary, tags });
+/** The package a bundled product comes from. Its other components carry this key. */
+export const bundledProductPackages: ReadonlyMap<string, string> = new Map(
+  [...bundleEntryPackages].map(([entryId, packageKey]) => [bundledProductKey(entryId), packageKey])
+);
+
+const publicCopy = ({ name, summary, tags, at }: CatalogCopy) => ({ name, summary, tags, at });
 /** Catalog copy comes only from keeco.yaml. Shipped Bundles are indexed by entry id
  * and read from their sealed manifest; every other entry is indexed by the catalog key
  * its document is named after. */

@@ -3,13 +3,12 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { lookupInstalledSkill } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
-import { hasSkillContext } from '@keeco/plugins/memory/portable';
 import {
   readSkillOffers,
   shippedSkillDigest,
@@ -21,36 +20,9 @@ import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { installedSessionSkillProvider } from '../apps/api/src/session-skill-providers.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 import { skillAuthorityOf } from '@keeco/execution-plane';
-import {
-  activeSkillContexts,
-  memorySkillContinuity
-} from '../packages/plugins/src/composition/skill-context.js';
-import { shippedSkillContexts } from '../packages/plugins/src/composition/skill-contexts.generated.js';
-import { bindingOf, makeAuthority, submit } from './execution-binding/fixtures.js';
+import { makeAuthority, submit } from './execution-binding/fixtures.js';
 
 const workMethodsOffer = shippedSkillOffers.find((offer) => offer.key === 'work-methods')!;
-
-it('loads only selected contexts and drops missing code without hiding access failures', async () => {
-  const digest = shippedSkillDigest('work-methods', 'work-method-matching')!;
-  const entry = shippedSkillContexts.find((source) => source.digest === digest)!;
-  const load = vi.spyOn(entry, 'load');
-  const resolve = (skillEntries: string[]) =>
-    activeSkillContexts({ prompt: '分析经营方案', previous: [], skillEntries });
-  try {
-    expect(await resolve([])).toEqual([]);
-    expect(await resolve([shippedSkillDigest('work-methods', 'decision-brief')!])).toEqual([]);
-    expect(load).not.toHaveBeenCalled();
-    load.mockRejectedValue(Object.assign(new Error('absent'), { code: 'ERR_MODULE_NOT_FOUND' }));
-    expect(await resolve([digest])).toEqual([]);
-    const previous = { id: entry.id, version: entry.version, content: '{}' };
-    expect(await memorySkillContinuity([digest], [previous])).toBeUndefined();
-    expect(load).toHaveBeenCalledTimes(2);
-    load.mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
-    await expect(resolve([digest])).rejects.toThrow('denied');
-  } finally {
-    load.mockRestore();
-  }
-});
 
 it('can start without optional skill bundles and rejects aliases outside the declared package', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-distribution-'));
@@ -71,19 +43,19 @@ it('can start without optional skill bundles and rejects aliases outside the dec
 
 it('pins invocation metadata to the shipped release, member and skill bytes', () => {
   const release = workMethodsOffer.agentPlugin;
-  const id = 'skill:work-method-matching';
-  const digest = shippedSkillDigest('work-methods', 'work-method-matching')!;
+  const id = 'skill:decision-brief';
+  const digest = shippedSkillDigest('work-methods', 'decision-brief')!;
   const other = shippedSkillDigest('work-methods', 'customer-letter')!;
   expect(shippedSkillInvocation(release, id, digest)?.invocation).toEqual({
     user: true,
-    model: false
+    model: true
   });
   expect(shippedSkillInvocation({ ...release, digest: other }, id, digest)).toBeUndefined();
   expect(shippedSkillInvocation(release, 'skill:customer-letter', digest)).toBeUndefined();
   expect(shippedSkillInvocation(release, id, other)).toBeUndefined();
 });
 
-it('enables work methods for explicit selection only by their installing user and fences revoked skills', async () => {
+it('keeps work methods under their plugin and withdraws the installed revisions on disable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-method-offer-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   const app = Fastify();
@@ -145,26 +117,24 @@ it('enables work methods for explicit selection only by their installing user an
     const current = await catalog(owner);
     const available = await session(owner);
     expect((await catalog({ ...owner, userId: newEntityId() })).data).toEqual([]);
-    expect(current.data).toHaveLength(4);
-    for (const slug of [
-      'decision-brief',
-      'field-brief',
-      'customer-letter',
-      'work-method-matching'
-    ]) {
-      const entry = lookupInstalledSkill(current, slug, 'user')!;
+    expect(current.data).toHaveLength(3);
+    const member = (slug: string) =>
+      current.data.find(({ source }) => source.kind === 'standard' && source.slug === slug)!;
+    for (const slug of ['decision-brief', 'field-brief', 'customer-letter']) {
+      const entry = member(slug);
       expect(entry).toMatchObject({
         origin: 'builtin',
-        source: { kind: 'standard', packageKey: 'work-methods', slug },
-        invocation: { user: true, model: false }
+        source: { packageKey: 'work-methods', standalone: false },
+        invocation: { user: false, model: true }
       });
-      expect(lookupInstalledSkill(available, slug, 'user')?.versions).toEqual(entry.versions);
-      expect(() => lookupInstalledSkill(available, slug, 'model')).toThrow(
-        'skill_selection_unavailable'
-      );
+      expect(entry.versions[0]?.selections).toHaveLength(1);
+      for (const rows of [current, available])
+        expect(() => lookupInstalledSkill(rows, slug, 'user')).toThrow(
+          'skill_selection_unavailable'
+        );
+      expect(lookupInstalledSkill(available, slug, 'model')?.versions).toEqual(entry.versions);
     }
-    const selected = lookupInstalledSkill(available, 'work-method-matching', 'user')!.versions[0]!
-      .selections;
+    const selected = member('decision-brief').versions[0]!.selections;
     const scope = { tenantId: actor.tenantId, workspaceId: newEntityId() };
     const principal = {
       ...scope,
@@ -175,31 +145,26 @@ it('enables work methods for explicit selection only by their installing user an
     const adapter = skillAuthorityOf(skills.service, undefined, standard);
     const fixture = makeAuthority({ deps: () => ({ scope, skills: adapter }) });
     fixture.state.accounts.set(principal.subject.id, 'active');
-    const binding = bindingOf(await submit(fixture, { principal, scope, skills: selected }));
-    expect(binding.skills).toHaveLength(1);
-    const matching = workMethodsOffer.agentPlugin.files.find(
-      (file) => file.path === 'skills/work-method-matching/SKILL.md'
+    expect(await submit(fixture, { principal, scope, skills: selected })).toMatchObject({
+      ok: false,
+      reason: 'skill_selection_unauthorized'
+    });
+    const { skillId, revisionId } = selected[0]!;
+    const revision = await adapter.getRevision(actor.tenantId, revisionId);
+    const shipped = workMethodsOffer.agentPlugin.files.find(
+      (file) => file.path === 'skills/decision-brief/SKILL.md'
     )!;
-    expect(binding.skills[0]).toMatchObject({
-      ...selected[0],
-      entryContentDigest: matching.digest,
+    expect(revision).toMatchObject({
+      skillId,
+      sourceDigest: shipped.digest,
+      entryContentDigest: shipped.digest,
       manifestDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/)
     });
-    const pin = binding.skills[0]!;
-    expect(pin.revisionSourceDigest).toBe(pin.entryContentDigest);
-    expect(pin.entryContentDigest).toBe(shippedSkillDigest('work-methods', 'work-method-matching'));
-    expect(hasSkillContext([pin.entryContentDigest!])).toBe(true);
-    expect(
-      hasSkillContext(
-        workMethodsOffer.agentPlugin.files
-          .filter((file) => file.path.endsWith('/SKILL.md') && file !== matching)
-          .map((file) => file.digest)
-      )
-    ).toBe(false);
-    expect(await fixture.authority.instructionsFor(binding)).toMatchObject({ ok: true });
+    const authorize = () => standard.authorizeSkillRevision(actor, scope.workspaceId, revisionId);
+    expect(await authorize()).toMatchObject({ installationId: installed.id });
     await post(url + '/disable', { expectedControlVersion: active.controlVersion });
     expect((await session(owner)).data.every((entry) => !entry.versions.length)).toBe(true);
-    expect(await fixture.authority.instructionsFor(binding)).toMatchObject({ ok: false });
+    await expect(authorize()).rejects.toThrow();
   } finally {
     await app.close();
     await db.close();

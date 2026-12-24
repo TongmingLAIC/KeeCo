@@ -39,7 +39,7 @@ export function PluginAccessPanel({
       ref={trigger}
       {...(triggerMode === 'link'
         ? { type: 'link' as const, inline: true }
-        : { presentation: 'secondary-surface' as const, variant: 'outlined' as const })}
+        : { variant: 'outlined' as const })}
       size="small"
       aria-haspopup="dialog"
       aria-label={`${title} · ${action}`}

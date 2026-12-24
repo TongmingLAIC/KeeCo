@@ -83,7 +83,6 @@ function OpenStarmap() {
       href={href}
       onClick={open}
       className={devicesPage ? undefined : 'starmap-launch'}
-      presentation={!devicesPage ? 'catalog-primary' : undefined}
       type={devicesPage ? 'default' : 'primary'}
       icon={devicesPage ? <Network size={16} /> : undefined}
     >

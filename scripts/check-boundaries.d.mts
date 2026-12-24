@@ -7,6 +7,46 @@ export interface BoundaryViolation {
 
 export interface BoundaryResult {
   violations: BoundaryViolation[];
+  frameworkDependencies: Array<{
+    file: string;
+    line: number;
+    specifier: string;
+    kind: string;
+    symbols: string[];
+    scope: string;
+    access: string;
+  }>;
+  pluginRemovals: Array<{
+    owner: string;
+    rebuiltSlots: string[];
+    removedExports: string[];
+    emptiedSlots: string[];
+    optional: Array<{
+      file: string;
+      line: number;
+      consumer: string;
+      capability: string;
+      kind: 'optional';
+    }>;
+    regenerated: Array<{ file: string; line: number; capability: string }>;
+    blockers: Array<{
+      file: string;
+      line: number;
+      consumer: string;
+      capability: string;
+      kind: 'required' | 'lazy' | 'type' | 'build';
+    }>;
+  }>;
+  pluginDependencies: Array<{
+    consumer: string;
+    symbols: string[];
+    capability: string;
+    providers: string[];
+    binding: 'service' | 'contributions' | 'workspace';
+    kind: 'required' | 'optional' | 'type' | 'lazy';
+    file: string;
+    line: number;
+  }>;
   matchedKnown: string[];
   stats: {
     graphFiles: number;

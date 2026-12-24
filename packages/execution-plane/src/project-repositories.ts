@@ -13,7 +13,7 @@ import {
   pgProjects,
   readOwnedProject,
   type ProjectGitIndexPort
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import {
   NativeRepositoryPushTransport,
   RepositoryPush,
@@ -24,7 +24,7 @@ import {
   RepositoryIntegration,
   type RepositoryPushAccess,
   type RepositoryPushTransportFactory
-} from '@keeco/plugins/project-files';
+} from '@keeco/plugins/composition/libraries/repository/index';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
 import { ProjectWorkspaceManager, type WorkspaceSyncReport } from './project-workspace.js';
 

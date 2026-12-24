@@ -113,6 +113,12 @@
           "type": "string",
           "format": "date-time",
           "description": "结束时间（不含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）；必须晚于 from，且跨度不超过 31 天。"
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "范围内某场日程的 externalId。填写后，这一场会带上参与者 participants。"
         }
       },
       "required": ["calendarId", "from", "to"],

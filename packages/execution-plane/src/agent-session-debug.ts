@@ -7,7 +7,7 @@ import {
   parseAgentSpec,
   type AgentDebugPluginSealRecord,
   type AgentPlatformStore
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { compileGraphSource } from '@keeco/agent-runtime/graph';
 import type {
   AgentDebugAuthority,
@@ -17,7 +17,7 @@ import type {
   GraphConfigurationView
 } from '@keeco/agent-runtime';
 import type { ModelPublicationRevisionService } from '@keeco/model-gateway';
-import type { SkillPublicationService } from '@keeco/plugins/skills';
+import type { SkillPublicationService } from '@keeco/skills';
 import {
   assertExecutableGraphPlan,
   graphRuntimeRequirements,

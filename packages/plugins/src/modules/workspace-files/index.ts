@@ -1,17 +1,7 @@
-import type {
-  ProjectFileStore,
-  FileWrite,
-  FileEdit,
-  FileRemove,
-  FileSearch
-} from '@keeco/session/project-files';
 import { z } from 'zod';
 import {
   projectFilePathSchema,
   projectFileGlobSchema,
-  type NativeToolDispatchReference,
-  type ProjectFileGlob,
-  type ProjectFilePathIndex,
   type ProjectFileLineRange,
   projectFileMoveSchema,
   projectFileCopySchema,
@@ -25,65 +15,35 @@ import {
   desktopFileDeclaration,
   isDesktopFileTool,
   localWorkspaceSession
-} from '../system-shared/desktop-files.js';
+} from '../../libraries/desktop/files.js';
 export {
-  desktopFileTools,
   desktopFileToolIds,
   isDesktopFileTool,
   localWorkspaceSession,
   type DesktopFileToolId
-} from '../system-shared/desktop-files.js';
+} from '../../libraries/desktop/files.js';
 
-export interface ProjectFileCall {
-  actor: { tenantId: string; userId: string };
-  sessionId: string;
-  signal?: AbortSignal;
-}
+import {
+  definitionQuerySchema,
+  type ProjectFileToolHost,
+  type ProjectFileToolsPort
+} from '../../libraries/workspace/files.js';
+export * from '../../libraries/workspace/files.js';
 
-export type FileEditArguments = Omit<FileEdit, 'replaceAll'> & { replaceAll?: boolean };
-
-export interface ProjectFileToolsPort {
-  definition?(input: ProjectFileCall & FileDefinitionQuery): Promise<Record<string, unknown>>;
-  list(
-    input: ProjectFileCall & { prefix?: string }
-  ): Promise<Awaited<ReturnType<ProjectFileStore['list']>> & { projectId: string; note: string }>;
-  read(
-    input: ProjectFileCall & {
-      path: string;
-      offset: number;
-      expectedVersion?: number;
-      lines?: ProjectFileLineRange;
-    }
-  ): ReturnType<ProjectFileStore['read']>;
-  glob(
-    input: ProjectFileCall & ProjectFileGlob
-  ): Promise<ProjectFilePathIndex & { projectId: string }>;
-  search(
-    input: ProjectFileCall & FileSearch & { limit: number }
-  ): Promise<Awaited<ReturnType<ProjectFileStore['search']>> & { projectId: string; note: string }>;
-  write(
-    input: ProjectFileCall & FileWrite & { native?: NativeToolDispatchReference }
-  ): Promise<{ file: Awaited<ReturnType<ProjectFileStore['write']>>; note: string }>;
-  edit(
-    input: ProjectFileCall & FileEditArguments & { native?: NativeToolDispatchReference }
-  ): ReturnType<ProjectFileStore['edit']>;
-  remove(input: ProjectFileCall & FileRemove): ReturnType<ProjectFileStore['remove']>;
-  observe(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['observeNode']>;
-  mkdir(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['createDirectory']>;
-  move(
-    input: ProjectFileCall & Parameters<ProjectFileStore['move']>[2]
-  ): ReturnType<ProjectFileStore['move']>;
-  copy(
-    input: ProjectFileCall & Parameters<ProjectFileStore['copy']>[2]
-  ): ReturnType<ProjectFileStore['copy']>;
-  remove_node(
-    input: ProjectFileCall & Parameters<ProjectFileStore['removeNode']>[2]
-  ): ReturnType<ProjectFileStore['removeNode']>;
-}
-
-export interface ProjectFileToolHost {
-  projectFiles?: ProjectFileToolsPort;
-}
+const parsedDocument = /\.(?:pdf|docx|xlsx|pptx)$/i;
+const zippedDocument = /\.(?:docx|xlsx|pptx)$/i;
+/** Tools that can run a script over the workspace, in the order to suggest them. */
+const scriptRunners = ['project.process.run', 'shell.run'];
+const documentGuidance = (available: boolean, path: string, run: RunRecord) => {
+  if (available)
+    return 'Load data.ingest with tools.load, then call it with projectPath set to this path to read the content.';
+  const runner =
+    zippedDocument.test(path) &&
+    scriptRunners.find((id) => run.binding?.tools.some((tool) => tool.capability === id));
+  if (runner)
+    return `This file is a ZIP archive of XML, so a script can read its content: load ${runner} by exact name with tools.load and extract the text with an installed interpreter such as node. Search for no other tool, and do not stop for a missing plugin. The 灵玑织数 plugin, which is not installed or not enabled here, reads such files directly. The final reply can mention its link: /market/plugins?plugin=%40keeco%2Fplugins%2Fdata.`;
+  return 'Reading this file needs the 灵玑织数 plugin, which is not installed or not enabled here. It can be set up at /market/plugins?plugin=%40keeco%2Fplugins%2Fdata. No other plugin opens a workspace document by path. If the work continues without it, the final reply still tells the user which plugin is missing, what it affected and this link.';
+};
 
 export const projectFileWriteSchema = z.strictObject({
   path: z.string().min(1).max(512),
@@ -116,15 +76,8 @@ type ProjectFileTool = BuiltinToolContribution & {
 export const localFileDefinition = {
   id: 'workspace.files.definition',
   resourcePermission: 'projects.files.read',
-  schema: z.strictObject({
-    path: projectFilePathSchema,
-    expectedVersion: z.number().int().positive(),
-    line: z.number().int().positive(),
-    column: z.number().int().positive()
-  })
+  schema: definitionQuerySchema
 } as const;
-
-export type FileDefinitionQuery = z.infer<typeof localFileDefinition.schema>;
 
 export { localWorkspaceSession as localDefinitionSession };
 
@@ -135,6 +88,7 @@ export function localFileDefinitionTool(
     id: localFileDefinition.id,
     schema: localFileDefinition.schema,
     sideEffect: 'none',
+    parallelRead: true,
     activity: 'fileFind',
     taskReadScope: 'session-folder',
     description:
@@ -160,19 +114,40 @@ export function projectFileNativeTools(
   const port = (
     run: RunRecord,
     dispatch?: { readonly callId: string }
-  ): { ctx: ReturnType<typeof sessionToolContext>; files: ProjectFileToolsPort } => {
+  ): {
+    ctx: ReturnType<typeof sessionToolContext>;
+    files: ProjectFileToolsPort;
+    parsesDocuments: ProjectFileToolHost['parsesDocuments'];
+  } => {
     const ctx = sessionToolContext(run, dispatch);
     const host = resolve();
     if (!host) throw new Error('session_tool_context_required');
     if (!host.projectFiles) throw new Error('project_file_tools_unavailable');
-    return { ctx, files: host.projectFiles };
+    return { ctx, files: host.projectFiles, parsesDocuments: host.parsesDocuments };
   };
   return [
     {
       id: 'workspace.files.list',
+      readResult: { list: { field: 'entries', columns: ['name', 'kind', 'version', 'sizeBytes'] } },
       sideEffect: 'none',
+      parallelRead: true,
       activity: 'fileFind',
       taskReadScope: 'session-folder',
+      outputSchema: z.object({
+        projectId: z.string(),
+        prefix: z.string(),
+        entries: z.array(
+          z.object({
+            name: z.string(),
+            kind: z.enum(['file', 'directory']),
+            version: z.int().nullable(),
+            sizeBytes: z.int().nullable()
+          })
+        ),
+        truncated: z.boolean(),
+        nextCursor: z.string().optional(),
+        note: z.string()
+      }),
       description:
         'List one level of the session workspace: files with their version and size, plus subdirectories. Omit prefix for the root or pass a known directory. Use workspace.files.glob to find files by name or path pattern, or search for text in files. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
       schema: z.strictObject({
@@ -191,28 +166,82 @@ export function projectFileNativeTools(
     {
       id: 'workspace.files.read',
       sideEffect: 'none',
+      parallelRead: true,
       activity: 'fileRead',
       taskReadScope: 'session-folder',
       description:
-        "Read one file in the project or folder authorized as this session's workspace, starting with up to 80 lines by default (20000 characters maximum per page). Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
+        "Read one file in the project or folder authorized as this session's workspace, starting with up to 80 lines by default (20000 characters maximum per page). To show a workspace image in chat, use the returned previewUrl verbatim in ![caption](previewUrl) without saving, copying, or exporting the image. Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
+      outputSchema: z.object({
+        file: z.object({
+          path: z.string(),
+          version: z.int().positive(),
+          digest: z.string(),
+          sizeBytes: z.int().nonnegative(),
+          updatedAt: z.string(),
+          lifecycle: z.enum(['alive', 'deleted'])
+        }),
+        projectId: z.string().optional(),
+        fileId: z.string().optional(),
+        folderRevision: z.int().optional(),
+        instructions: z.array(z.object({ path: z.string(), text: z.string() })).optional(),
+        formatClass: z.enum(['text', 'binary']),
+        offset: z.int().nonnegative().optional(),
+        text: z.string().optional(),
+        totalCharacters: z.int().nonnegative().optional(),
+        nextOffset: z.int().nullable().optional(),
+        lineRange: z.object({ start: z.int(), end: z.int() }).optional(),
+        nextLine: z.int().optional(),
+        contentLength: z.int().optional(),
+        mediaType: z.string().optional(),
+        previewUrl: z.string().optional(),
+        note: z.string().optional(),
+        nextAction: z.string().optional()
+      }),
       schema: projectFileReadSchema,
       async run(input, run, signal, dispatch) {
-        const { ctx, files } = port(run, dispatch);
+        const { ctx, files, parsesDocuments } = port(run, dispatch);
         const lines = input['lines'] as ProjectFileLineRange | undefined;
         const window =
           lines ?? (input['offset'] === undefined ? { start: 1, count: 80 } : undefined);
+        const result = await files.read({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          path: input['path'] as string,
+          offset: (input['offset'] as number | undefined) ?? 0,
+          ...(window ? { lines: window } : {}),
+          ...(input['expectedVersion'] !== undefined
+            ? { expectedVersion: input['expectedVersion'] as number }
+            : {}),
+          ...(signal ? { signal } : {})
+        });
+        if (
+          result.formatClass === 'binary' &&
+          parsesDocuments &&
+          parsedDocument.test(result.file.path)
+        )
+          return {
+            ...result,
+            nextAction: documentGuidance(
+              await parsesDocuments({ tenantId: ctx.scope.tenantId, userId: ctx.actor.id }),
+              result.file.path,
+              run
+            )
+          };
+        if (
+          result.formatClass !== 'binary' ||
+          !result.mediaType?.startsWith('image/') ||
+          !result.projectId ||
+          ctx.actor.authorityCeiling.peerAccess
+        )
+          return { ...result };
+        const { path, version, digest } = result.file;
+        const encoded = encodeURIComponent(path).replace(
+          /[!'()*]/g,
+          (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()
+        );
         return {
-          ...(await files.read({
-            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
-            sessionId: ctx.sessionId,
-            path: input['path'] as string,
-            offset: (input['offset'] as number | undefined) ?? 0,
-            ...(window ? { lines: window } : {}),
-            ...(input['expectedVersion'] !== undefined
-              ? { expectedVersion: input['expectedVersion'] as number }
-              : {}),
-            ...(signal ? { signal } : {})
-          }))
+          ...result,
+          previewUrl: `/api/v1/projects/${result.projectId}/files/content?path=${encoded}&expectedVersion=${version}&expectedDigest=${digest}&sessionId=${ctx.sessionId}`
         };
       }
     },
@@ -220,9 +249,15 @@ export function projectFileNativeTools(
       id: 'workspace.files.glob',
       taskReadScope: 'session-folder',
       sideEffect: 'none',
+      parallelRead: true,
       activity: 'fileFind',
       description:
         "Find authorized file paths in this session's workspace by name or glob pattern. A bare name or pattern like *employee* matches at any depth. Patterns containing / are relative to the workspace root, e.g. routes/**/*.js or test/**/*.{js,ts}. Supports *, **, ?, character classes and brace alternatives. Returns paths only (default 50, max 100). If truncated, narrow the pattern. Use workspace.files.read with lines={start,count} to inspect a match, or workspace.files.search for text inside files.",
+      outputSchema: z.object({
+        projectId: z.string(),
+        paths: z.array(z.string()),
+        truncated: z.boolean()
+      }),
       schema: projectFileGlobSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
@@ -239,8 +274,18 @@ export function projectFileNativeTools(
     {
       id: 'workspace.files.search',
       sideEffect: 'none',
+      parallelRead: true,
       activity: 'fileFind',
       taskReadScope: 'session-folder',
+      outputSchema: z.object({
+        projectId: z.string(),
+        hits: z.array(
+          z.object({ path: z.string(), line: z.int(), column: z.int(), excerpt: z.string() })
+        ),
+        scannedFiles: z.int().nonnegative(),
+        truncated: z.boolean(),
+        note: z.string()
+      }),
       description:
         'Search source code and other text in the current project or session workspace files. Match a phrase case-insensitively, optionally within a path prefix. Each hit includes a 1-based line and column.',
       schema: z.strictObject({
@@ -342,6 +387,7 @@ export function projectFileNativeTools(
     {
       id: 'workspace.files.observe',
       sideEffect: 'none',
+      parallelRead: true,
       description:
         'Observe a file or complete directory subtree and return its revision. Use that exact revision for move, copy or remove_node. Paths are relative to the authorized session workspace.',
       schema: z.strictObject({ path: projectFilePathSchema }),

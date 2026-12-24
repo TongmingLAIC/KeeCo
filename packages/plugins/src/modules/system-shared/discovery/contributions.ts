@@ -1,5 +1,5 @@
 import { systemDevicePlugins } from '../../../composition/system-device.generated.js';
-import type { DeviceDiscovery } from '../device/index.js';
+import type { DeviceDiscovery } from '../../../libraries/devices/define.js';
 
 const contributions = Object.values(systemDevicePlugins).flatMap(({ discovery, actions }) => {
   if (!discovery) return [];

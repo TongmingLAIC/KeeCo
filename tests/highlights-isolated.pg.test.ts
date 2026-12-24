@@ -1,3 +1,4 @@
+import { sessionItemVisibleSql } from '@keeco/session';
 import {
   boundedTestDatabase,
   dropTestSchema,
@@ -115,6 +116,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         }
       };
       const discovery = new HighlightsDiscovery(pool, highlights, {
+        sessionItemVisibleSql,
         analyzer,
         logger: { warn: () => undefined }
       });
@@ -1004,7 +1006,11 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         ).rows[0]?.status
       ).toBe('pending');
       await discovery.configure(sessionId, true);
-      const restarted = new HighlightsDiscovery(pool, highlights, { analyzer, semanticBudget: 50 });
+      const restarted = new HighlightsDiscovery(pool, highlights, {
+        sessionItemVisibleSql,
+        analyzer,
+        semanticBudget: 50
+      });
       await restarted.tick();
       expect(
         (

@@ -15,6 +15,7 @@ import {
   type SkillMetadataPort
 } from './session-advance.js';
 import { hasEnteredMemory } from './session-memory-event.js';
+import { goalAttachmentFacts } from './goal-completion-preflight.js';
 
 export interface LedgerRunFactsOptions {
   readonly runs: Pick<RunStore, 'getRun' | 'listCalls'>;
@@ -118,6 +119,7 @@ export function createLedgerRunFactsPort(options: LedgerRunFactsOptions): RunFac
         ...(run.input.sessionContext
           ? {
               sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+              ...goalAttachmentFacts(run.input.sessionContext),
               answeringInputSeq: run.input.sessionContext.answeringInputSeq,
               ...(run.input.sessionContext.executionOptions?.taskMode
                 ? { taskMode: run.input.sessionContext.executionOptions.taskMode }

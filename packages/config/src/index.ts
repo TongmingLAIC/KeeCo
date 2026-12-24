@@ -4,9 +4,16 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { downloadPublisherSchema } from '@keeco/contracts/download-publisher';
+import { defaultEnterpriseNameSchema } from './default-enterprise.js';
+import { evaluationKeys } from './evaluation-keys.generated.js';
 import { PlatformPluginConfiguration } from './plugin-configuration.js';
-import { calendarProductAppsSchema } from './calendar-product-apps.js';
-export { calendarProductAppsSchema, resolveCalendarProductApps } from './calendar-product-apps.js';
+import { calendarProductAppsSchema, mailProductAppsSchema } from './desktop-product-apps.js';
+export {
+  calendarProductAppsSchema,
+  mailProductAppsSchema,
+  resolveCalendarProductApps,
+  resolveMailProductApps
+} from './desktop-product-apps.js';
 export {
   platformPluginConfiguration,
   platformPluginSettings,
@@ -155,6 +162,9 @@ export const knowledgeConfigSchema = z
     message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
   });
 
+const evaluationFields = Object.fromEntries(
+  evaluationKeys.map((key) => [key, z.unknown().optional()])
+) as Record<(typeof evaluationKeys)[number], z.ZodOptional<z.ZodUnknown>>;
 export const configSchema = z.strictObject({
   /** One business storage engine for the complete application. */
   storage: z.strictObject({ engine: z.enum(['sqlite', 'postgresql']) }).optional(),
@@ -193,8 +203,9 @@ export const configSchema = z.strictObject({
     .optional(),
   /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
   calendarConnections: calendarProductAppsSchema.optional(),
+  mailConnections: mailProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
-  evaluation: z.strictObject({ skillsbench: z.unknown().optional() }).optional(),
+  evaluation: z.strictObject(evaluationFields).optional(),
   /** Deployment environment for role behavior that must differ in production
    * (e.g. online plugin-configuration persistence). Services read this from
    * YAML — never from NODE_ENV. */
@@ -1296,6 +1307,8 @@ export const configSchema = z.strictObject({
   personal: z
     .strictObject({
       codingSandbox: z.enum(['auto', 'native', 'docker']).optional(),
+      defaultEnterpriseOrigin: downloadPublisherSchema.shape.origin.max(2048).optional(),
+      defaultEnterpriseName: defaultEnterpriseNameSchema.optional(),
       dataRoot: z
         .string()
         .trim()
@@ -1501,6 +1514,10 @@ export const configSchema = z.strictObject({
           noProxy: z.string().trim().max(4096).default('')
         })
         .optional()
+    })
+    .refine((value) => !value.defaultEnterpriseName || !!value.defaultEnterpriseOrigin, {
+      path: ['defaultEnterpriseName'],
+      message: 'personal.defaultEnterpriseName requires personal.defaultEnterpriseOrigin'
     })
     .nullable()
     .default(null)

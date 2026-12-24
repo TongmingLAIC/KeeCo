@@ -1,3 +1,5 @@
+import type { SessionCallActions } from '../plugins/useSessionResources';
+import { callPresenters, toolMetadata } from '../plugins/sessionCalls';
 import { CallSummaries, RecordedCallDetail } from '../plugins/recordedCalls';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
@@ -23,13 +25,12 @@ import {
   directCallChildren,
   callVerb,
   presentCall,
-  officeTargetName,
   formatCallValue,
   record,
-  externalActivityName,
   hasPendingApproval,
   parallelDelegations
 } from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
 import { callFile, callOutputText } from './callFilePresentation';
 import { SessionAttachment } from './SessionAttachment';
 import HostToolRow from './dsh/HostToolRow';
@@ -57,7 +58,7 @@ interface RunTreeProps {
   /** Sub-tasks running side by side; only their steps branch off the baseline. */
   parallel?: ReadonlySet<string>;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
-  openBrowserResource?: SessionCallOwner['openBrowserResource'];
+  callActions?: SessionCallActions;
   /** Plugins may show their own view below a call row. The page turns this off like its other
    * plugin contributions, for remote sessions and revoked connections. */
   callExtensions?: boolean;
@@ -133,7 +134,7 @@ function ToolCallTree({
   renderInteraction,
   executionRelation,
   onOpenArtifact,
-  openBrowserResource,
+  callActions,
   callExtensions
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
@@ -150,9 +151,7 @@ function ToolCallTree({
   // is the row's subject, in the conversation as in the relation view.
   const file =
     linkedFile &&
-    (linkedFile.reportId ||
-      linkedFile.documentId ||
-      (linkedFile.resourceId && linkedFile.versionRef))
+    (linkedFile.links || linkedFile.documentId || (linkedFile.resourceId && linkedFile.versionRef))
       ? linkedFile
       : undefined;
   const fileTarget = linkedFile && !file ? linkedFile : undefined;
@@ -162,13 +161,9 @@ function ToolCallTree({
       ? view.subject
       : (linkedFile?.name ??
         (view.activity || !summaryOnly ? view.subject : undefined) ??
-        officeTargetName(item, descendants));
+        recordedTools.targetName(item, descendants));
   if (view.role === 'internal') return null;
-  if (
-    view.role === 'skill-context' ||
-    view.identity === 'skill.read' ||
-    view.identity === 'skills-admin.get_skill_revision'
-  ) {
+  if (view.role === 'skill-context' || toolMetadata(view.identity)?.skill) {
     const receipt = record(view.technical);
     const parameters = record(receipt?.parameters);
     const args = record(parameters?.arguments) ?? parameters;
@@ -253,6 +248,7 @@ function ToolCallTree({
     );
   }
   const payload = record(item.payload) ?? {};
+  const activityNotice = expanded ? callPresenters.activityNotice(payload, 'call') : undefined;
   const category = view.rowDisplay?.category ?? view.category;
   const technical = record(view.technical);
   const changedPath = fileTarget?.projectChangePath;
@@ -278,7 +274,7 @@ function ToolCallTree({
           identity: view.identity,
           expanded,
           status: view.status,
-          ...(openBrowserResource ? { openBrowserResource } : {}),
+          ...callActions,
           ...(view.callResult != null ? { result: view.callResult } : {})
         }
       : undefined;
@@ -476,14 +472,7 @@ function ToolCallTree({
       ) : null}
       {expanded ? (
         <div className={css.bodyWrap}>
-          {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (
-            <p className="sess-notice-item">
-              {externalActivityName(payload)} {interfaceCopy('报告的工具活动')}
-            </p>
-          ) : null}
-          {record(payload.externalActivity)?.evidence === 'keeco-observed' ? (
-            <p className="sess-notice-item">{interfaceCopy('KeeCo 已观察到的资源操作')}</p>
-          ) : null}
+          {activityNotice ? <p className="sess-notice-item">{activityNotice}</p> : null}
           {view.renderPreview ? (
             <div className={`sess-tool-preview ${css.imageBody}`}>
               <SessionAttachment
@@ -620,7 +609,7 @@ function ToolCallTree({
               descendants={descendants}
               renderInteraction={renderInteraction}
               callExtensions={callExtensions}
-              openBrowserResource={openBrowserResource}
+              callActions={callActions}
               executionRelation={executionRelation}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}

@@ -29,11 +29,11 @@ import {
 } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import { usageMetricIcons } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/analysisMetrics';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
-import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/libraries/console/client/pages/shared/UsageInsightHelpers';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
+import { EnterpriseUsageTrend } from '@keeco/plugins/libraries/console/client/pages/shared/analysis/EnterpriseUsageTrend';
 import { formatDuration } from '../ops/services/service-metric';
 import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import { PlatformUsageExport, UsageDialogTitle } from './PlatformUsageExport';

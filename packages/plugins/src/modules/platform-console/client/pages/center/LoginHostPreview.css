@@ -65,6 +65,7 @@
 .login-host-preview-card small:has(.branding-host-select) {
   margin-block-end: var(--keeco-space-6);
 }
+.login-host-preview-card .login-host-preview-option,
 .login-host-preview-card .login-host-preview-sample {
   min-height: var(--keeco-touch-target);
   border-radius: var(--keeco-radius-lg);

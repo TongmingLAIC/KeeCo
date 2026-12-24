@@ -6,19 +6,24 @@ import { executionValueDigest, type RunRecord, type RunStore } from '@keeco/agen
 import type {
   AuthorizationRequest,
   NativeToolDispatchReference,
+  PlanReadDispatchReference,
   Principal
 } from '@keeco/contracts';
 import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { CapabilityPermissions } from './capability-permissions-core.js';
 import { applicationDomain, isApplicationPermission } from './application-permission-port.js';
+import { observePlanRead } from './session-plan-read.js';
 import {
   driverCommitFences,
   type CommitGuard,
   type GuardCommitFence
 } from './application-commit-fence.js';
 
-type InvocationRuns = Pick<RunStore, 'getRun' | 'readNativeToolDispatch'> & {
+type InvocationRuns = Pick<
+  RunStore,
+  'getRun' | 'isDispatchCurrent' | 'listCalls' | 'readNativeToolDispatch' | 'revalidateSessionRun'
+> & {
   nativeUseGuards(
     reference: NativeToolDispatchReference,
     subjectPolicy?: (run: RunRecord) => Promise<readonly CommitGuard[] | null>
@@ -36,18 +41,34 @@ export class ApplicationInvocation {
     private readonly withBindingCommitGuard?: AgentBindingUseGuard,
     private readonly withGoalOperation?: <T>(run: RunRecord, action: () => Promise<T>) => Promise<T>
   ) {}
+  /** What the ledger shows this request's call to be: a native dispatch, or a read of a session plan. */
+  private async observe(request: AuthorizationRequest, run: RunRecord) {
+    const { nativeTool, capabilityId, callId, attemptId, generation } = request.context ?? {};
+    if (nativeTool)
+      return nativeTool.runId === run.id &&
+        nativeTool.callId === callId &&
+        nativeTool.attemptId === attemptId
+        ? this.runs.readNativeToolDispatch(nativeTool)
+        : null;
+    if (!capabilityId || !callId || !attemptId || generation === undefined || !run.binding)
+      return null;
+    return observePlanRead(this.runs, run, capabilityId, {
+      kind: 'plan-read',
+      runId: run.id,
+      callId,
+      attemptId,
+      generation,
+      bindingDigest: run.binding.closureDigest
+    });
+  }
   async evaluate(request: AuthorizationRequest, run: RunRecord): Promise<boolean> {
-    const context = request.context,
-      reference = context?.nativeTool;
+    const context = request.context;
     if (
       request.action !== 'application.invoke' ||
       request.resource.type !== applicationDomain(context?.capabilityId ?? '') ||
       !context?.capabilityId ||
       !isApplicationPermission(context.capabilityId) ||
-      !reference ||
-      reference.runId !== run.id ||
-      context.callId !== reference.callId ||
-      context.attemptId !== reference.attemptId ||
+      !context.callId ||
       context.generation !== run.leaseGeneration ||
       request.resource.id !== run.input.principal?.localOwnerAuthentication?.ownerId
     )
@@ -61,7 +82,7 @@ export class ApplicationInvocation {
         context.argumentsDigest !== operation.argumentsDigest)
     )
       return false;
-    const observed = await this.runs.readNativeToolDispatch(reference);
+    const observed = await this.observe(request, run);
     const definition = this.permissions.definition(dispatchCapability, run);
     const pin = run.binding?.tools.find((tool) => tool.capability === dispatchCapability);
     if (
@@ -82,8 +103,9 @@ export class ApplicationInvocation {
       observed.capabilityVersion !== pin.capabilityVersion ||
       !('sideEffect' in definition) ||
       observed.sideEffect !== definition.sideEffect ||
-      observed.schemaDigest !==
-        `sha256:${createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')}` ||
+      ('schemaDigest' in observed &&
+        observed.schemaDigest !==
+          `sha256:${createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')}`) ||
       context.argumentsDigest !== executionValueDigest(observed.arguments)
     )
       return false;
@@ -91,7 +113,7 @@ export class ApplicationInvocation {
       run,
       dispatchCapability,
       observed.arguments,
-      reference.callId.slice(5)
+      context.callId.slice(5)
     );
     return true;
   }
@@ -99,7 +121,7 @@ export class ApplicationInvocation {
     run: RunRecord,
     capability: string,
     args: Record<string, unknown>,
-    reference: NativeToolDispatchReference | undefined
+    reference: NativeToolDispatchReference | PlanReadDispatchReference | undefined
   ) {
     if (!reference || !isApplicationPermission(capability))
       throw new Error('application_native_dispatch_required');
@@ -115,7 +137,7 @@ export class ApplicationInvocation {
       callId: reference.callId,
       attemptId: reference.attemptId,
       generation: reference.generation,
-      nativeTool: reference,
+      ...(reference.kind === 'native-tool' ? { nativeTool: reference } : {}),
       ...(pin.component ? { pluginComponent: structuredClone(pin.component) } : {}),
       argumentsDigest: executionValueDigest(args)
     };
@@ -138,6 +160,24 @@ export class ApplicationInvocation {
         principal,
         context,
         withCommitGuard: async <T>(action: () => Promise<T>) => {
+          if (reference.kind === 'plan-read') {
+            // Nothing is committed, so the read is checked on both sides instead of fenced.
+            const check = async () => {
+              const live = await this.runs.getRun(run.id);
+              if (!live || !(await this.evaluate(request, live)))
+                throw new Error('application_dispatch_invalid');
+              return live;
+            };
+            const result = await withAgentBindingUse(
+              (await check()).binding,
+              this.withBindingCommitGuard,
+              action,
+              'none',
+              capability
+            );
+            await check();
+            return result;
+          }
           const fence = this.fence;
           if (!fence) throw new Error('application_commit_fence_unavailable');
           const guards: CommitGuard[] = await this.runs.nativeUseGuards(reference, (live) =>

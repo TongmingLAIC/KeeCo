@@ -48,7 +48,7 @@ const modelWire = createServer(async (req, res) => {
   if (JSON.stringify(body.messages).includes('隔离等待记录')) await heldModel;
   res.setHeader('content-type', 'text/event-stream');
   if (seen.filter((r) => r.stream).length === 1) {
-    const read = body.tools?.find((t) => t.function?.name === 'catalog_search');
+    const read = body.tools?.find((t) => t.function?.name === 'plugins_search');
     if (read) {
       res.end(
         `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'isolated-discovery', type: 'function', function: { name: read.function.name, arguments: '{}' } }] }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`

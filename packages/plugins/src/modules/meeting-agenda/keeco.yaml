@@ -2,7 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: agenda
-  version: 1.0.0
+  version: 1.0.1
   icon: icon.svg
   title: 日程
   description: 把你已连接日历里的会议汇总成一份日程，并管理本机日程。连接飞书或腾讯会议账号后，会同步最近一天和未来 30 天的会议；也可以把一段文字整理成日程，设置起止时间、地点、参与人和提醒。每场会议可以关联一条 KeeCo 会话，开始前会收到本机提醒。
@@ -25,6 +25,32 @@ spec:
       - id: keeco-meeting-agenda
         name: '@keeco/plugins/agenda'
   platforms: [windows, macos, linux, web, ios, android]
+  requires:
+    - kind: application
+      id: calendar.list-calendars
+      version: '^1.0.0'
+      packageKey: '@keeco/plugins/feishu'
+      optional: true
+    - kind: application
+      id: calendar.read-events
+      version: '^1.0.0'
+      packageKey: '@keeco/plugins/feishu'
+      optional: true
+    - kind: connector
+      id: tencent-meeting-cli.read-events
+      version: '^1.1.0'
+      packageKey: '@keeco/plugins/tencent-meeting'
+      optional: true
+    - kind: connector
+      id: tencent-meeting-calendar.list-calendars
+      version: '^1.0.0'
+      packageKey: '@keeco/plugins/tencent-meeting'
+      optional: true
+    - kind: connector
+      id: tencent-meeting-calendar.read-events
+      version: '^1.1.0'
+      packageKey: '@keeco/plugins/tencent-meeting'
+      optional: true
   operations:
     agenda.snapshot:
       kind: application

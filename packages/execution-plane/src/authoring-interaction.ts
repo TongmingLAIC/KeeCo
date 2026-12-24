@@ -1,16 +1,14 @@
 import { newEntityId } from '@keeco/ids';
 import {
-  BROWSER_TOOL_WHITELIST,
-  createBrowserUseToolAccess,
-  type BrowserUseService,
+  browserIntegration,
   type BrowserToolContext
-} from '@keeco/plugins/browser';
+} from '@keeco/plugins/composition/libraries/browser-integration';
 import {
-  COMPUTER_TOOL_WHITELIST,
-  createComputerUseToolAccess,
-  type ComputerUseService,
+  computerIntegration,
   type ComputerToolContext
-} from '@keeco/plugins/computer-use';
+} from '@keeco/plugins/composition/libraries/computer-integration';
+import type { BrowserUseService } from '@keeco/browser-use';
+import type { ComputerUseService } from '@keeco/computer-use';
 import type { AuthoringExecutionPort, AuthoringToolSession } from './authoring-execution.js';
 
 type IsolatedInteraction = {
@@ -41,9 +39,8 @@ export function createAuthoringInteractionExecution(options: {
   authorize: AuthoringExecutionPort['validate'];
   open(input: Parameters<AuthoringExecutionPort['open']>[0]): Promise<IsolatedInteraction>;
 }): AuthoringExecutionPort {
-  const definitions = (
-    options.family === 'browser' ? BROWSER_TOOL_WHITELIST : COMPUTER_TOOL_WHITELIST
-  )
+  const integration = options.family === 'browser' ? browserIntegration : computerIntegration;
+  const definitions = (integration?.tools ?? [])
     .filter((tool) => !options.tools || options.tools.includes(tool.id))
     .map((tool) => {
       const schema = structuredClone(tool.schema);
@@ -99,7 +96,7 @@ export function createAuthoringInteractionExecution(options: {
     await options.authorize(actor, policy);
     if (policy.tools.some((id) => !definitions.some((tool) => tool.id === id)))
       throw new Error('authoring_tool_unavailable');
-    if (!(await options.ready()))
+    if (!integration || !(await options.ready()))
       throw new Error(`authoring_${options.family}_isolation_unavailable`);
   };
   return {
@@ -109,7 +106,7 @@ export function createAuthoringInteractionExecution(options: {
         tools: definitions.map((tool) => tool.id),
         maxToolCalls: 24
       });
-      const ready = await options.ready();
+      const ready = integration && (await options.ready());
       return {
         tools: ready ? definitions : [],
         limitations: ready
@@ -129,8 +126,9 @@ export function createAuthoringInteractionExecution(options: {
           throw new Error('authoring_isolation_required');
         const access =
           lane.family === 'browser'
-            ? createBrowserUseToolAccess(lane.service)
-            : createComputerUseToolAccess(lane.service);
+            ? browserIntegration?.bind(lane.service)
+            : computerIntegration?.bind(lane.service);
+        if (!access) throw new Error('authoring_tool_unavailable');
         const session: AuthoringToolSession = {
           id: newEntityId(),
           tools: definitions.filter((tool) => input.policy.tools.includes(tool.id)),

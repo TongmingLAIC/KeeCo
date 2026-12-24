@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/host-service: mobile
   name: documents
   version: 1.0.0
   icon: icon.svg
@@ -11,14 +13,14 @@ metadata:
         en:
           title: Using Office documents
   title: KeeCo Office
-  description: 在会话里创建、检查和修改 Word、Excel 和 PowerPoint 文件。可以按模板或主题生成汇报 PPT、公文、项目材料和带公式的数据表，也可以对已有文件提出修改提案，由你逐项确认或驳回后再生效。文件保留修改历史，可以撤销、重做和导出；生成的文档会渲染成页面逐页检查版式后再交付。
+  description: 在会话里创建、检查和修改 Word、Excel 和 PowerPoint 文件。可以按模板或主题生成汇报 PPT、公文、项目材料和带公式的数据表，也可以对已有文件提出修改提案，由你逐项确认或驳回后再生效。写入时可在同一份文件中编辑，或选中内容让智能体调整。文件保留修改历史，支持撤销、重做和导出。
   purpose: content
   section: builtin
   i18n:
     en:
       title: KeeCo Office
 
-      description: Create, inspect and edit Word, Excel and PowerPoint files in a conversation. Generate presentation decks, official documents, project papers and formula-driven tables from templates and themes, or propose edits to an existing file that take effect only after you confirm or reject each one. Files keep a revision history you can undo, redo and export, and generated documents are rendered and checked page by page before delivery.
+      description: Create, inspect and edit Word, Excel and PowerPoint files in a conversation. Generate presentation decks, official documents, project papers and formula-driven tables from templates and themes, or propose edits to an existing file that take effect only after you confirm or reject each one. Edit the same file while the agent works or select content to request a change. Review the revision history, undo, redo or export the file.
   tags:
     zh-CN:
       - 办公文档
@@ -27,6 +29,7 @@ metadata:
       - Office documents
       - Document editing
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-office
@@ -35,6 +38,7 @@ spec:
     skills:
       - report-pptx
       - word-report
+      - work-report
       - excel-table
       - cross-document-review
       - goal-decision-review
@@ -531,6 +535,23 @@ metadata:
       - Documents
 spec:
   path: skills/word-report/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: work-report
+  title: 工作汇报
+  description: 写日报、周报、月报、工作总结，或准备例会和经营分析会材料。按汇报周期核对本期事实，延续上期结构，标明缺口。
+  i18n:
+    en:
+      title: Work report
+      description: Write daily, weekly or monthly reports, status updates and work summaries, or prepare material for a review meeting. Verify facts for the reporting period, keep the previous structure and state the gaps.
+  tags:
+    zh-CN: [办公, 汇报]
+    en: [Office, Reports]
+spec:
+  path: skills/work-report/SKILL.md
   hostEntry: keeco-office
 ---
 apiVersion: keeco.dev/v1alpha1

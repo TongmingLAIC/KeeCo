@@ -1,7 +1,11 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { SlotOutlet } from './PluginSurface';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
+import type {
+  AgentInputComposerCommand,
+  AgentInputComposerModelSource,
+  AgentInputComposerPluginOption
+} from '@keeco/shared/pluginUI/composer';
 import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { SessionPluginReferenceStrip, type DraftPluginReference } from './SessionPluginReference';
@@ -238,7 +242,11 @@ const defaultFeatures: AgentInputComposerFeatures = {
   submit: true
 };
 
-export type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
+export type {
+  AgentInputComposerCommand,
+  AgentInputComposerModelSource,
+  AgentInputComposerPluginOption
+} from '@keeco/shared/pluginUI/composer';
 
 interface AgentInputComposerModelOption {
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
@@ -353,16 +361,6 @@ export interface AgentInputComposerExecution {
   stop?: AgentInputComposerExecutionAction;
 }
 
-export interface AgentInputComposerPluginOption {
-  id: string;
-  name: string;
-  description: string;
-  searchText?: string;
-  selected?: boolean;
-  disabled?: boolean;
-  onSelect(): void;
-}
-
 export type AgentInputComposerPluginControl = {
   count: number;
   accessibleLabel?: string;
@@ -376,7 +374,6 @@ export type AgentInputComposerPluginControl = {
   selectionPrompt?: string;
   palette?: {
     plugins: readonly AgentInputComposerPluginOption[];
-    operations: readonly AgentInputComposerPluginOption[];
     loading: boolean;
     error?: string;
     onBrowse(visible: boolean): void;
@@ -385,24 +382,6 @@ export type AgentInputComposerPluginControl = {
 } & (
   { onOpen: () => void; capabilityGroupId?: never } | { capabilityGroupId: string; onOpen?: never }
 );
-
-export interface AgentInputComposerCommand {
-  id: string;
-  command?: string;
-  searchText?: string;
-  name: string;
-  description: string;
-  disabled?: boolean;
-  pending?: boolean;
-  pendingName?: string;
-  selected?: boolean;
-  icon?: LucideIcon;
-  packageIcon?: string;
-  /** Local UI action: execute without admitting a human message. */
-  onExecute?: () => void;
-  /** Session commands are admitted only at the start of a human message. */
-  placement?: 'leading';
-}
 
 export type AgentInputComposerSlotAction = import('@keeco/client-ui').ComposerAction;
 
@@ -665,7 +644,7 @@ export function AgentInputComposer({
   modelParameters = {},
   onModelParameterChange,
   onAttachmentPreview,
-  onAttachmentRemove,
+  onAttachmentRemove: removeDraftAttachment,
   onContentReferenceItemChange,
   onContentReferenceItemCommit,
   onContentReferenceItemRemove,
@@ -722,6 +701,7 @@ export function AgentInputComposer({
   const inset = useContext(InsetComposerContext);
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
+  const onAttachmentRemove = submitPending ? undefined : removeDraftAttachment;
   const mobile = useMobileForm();
   const mobileSurface = useContext(MobileHomeComposerContext);
   const mobileHome = Boolean(mobileSurface && mobile);
@@ -1176,13 +1156,7 @@ export function AgentInputComposer({
 
   const detectedComposerTrigger =
     enabled.extensions && !plusMenuOpen
-      ? findComposerTrigger(
-          value,
-          caretRef.current || value.length,
-          commands,
-          pluginControl?.palette?.operations,
-          folderMentions
-        )
+      ? findComposerTrigger(value, caretRef.current || value.length, commands, folderMentions)
       : undefined;
   const selectedCapabilities = capabilities.flatMap((group) => {
     const chips = new Map<
@@ -1249,28 +1223,26 @@ export function AgentInputComposer({
     ? folderMentions.filter((path) => matchesComposerQuery(normalizedTriggerQuery, path))
     : [];
   const pluginPalette = pluginControl?.palette;
-  // `$` only picks skills, so the plugin operations stay with `@` and `/`.
-  const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
   const pluginPaletteRef = useRef(pluginPalette);
   pluginPaletteRef.current = pluginPalette;
-  const browsingPlugins = Boolean(showsPluginPalette && pluginPalette);
+  const browsingPlugins = composerPaletteKind === 'mention' && !!pluginPalette;
   useEffect(() => {
     const onBrowse = pluginPaletteRef.current?.onBrowse;
     onBrowse?.(browsingPlugins);
     return () => onBrowse?.(false);
   }, [browsingPlugins]);
-  const pluginOptions = (
-    !showsPluginPalette
-      ? []
-      : composerPaletteKind === 'mention'
-        ? (pluginPalette?.plugins ?? [])
-        : (pluginPalette?.operations ?? [])
-  ).filter((option) =>
-    matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
-  );
+  const pluginOptions = browsingPlugins
+    ? pluginPalette.plugins.filter((option) =>
+        matchesComposerQuery(
+          normalizedTriggerQuery,
+          option.name,
+          option.description,
+          option.searchText
+        )
+      )
+    : [];
   const showPluginSection =
-    pluginPalette !== undefined &&
-    showsPluginPalette &&
+    browsingPlugins &&
     (!folderPalette || pluginPalette.loading || !!pluginPalette.error || pluginOptions.length > 0);
   const shortcutPanelOpen =
     composerPaletteKind === 'plus' ||
@@ -1502,12 +1474,7 @@ export function AgentInputComposer({
         caret,
         trigger: plusMenuOpen
           ? undefined
-          : findComposerTrigger(
-              value,
-              caretRef.current || caret || value.length,
-              commands,
-              pluginControl?.palette?.operations
-            )
+          : findComposerTrigger(value, caretRef.current || caret || value.length, commands)
       });
       if (pendingSkillInsertions.current.size > 8)
         pendingSkillInsertions.current.delete(pendingSkillInsertions.current.keys().next().value!);
@@ -1559,7 +1526,6 @@ export function AgentInputComposer({
           value,
           caretRef.current || caret || value.length,
           commands,
-          pluginControl?.palette?.operations,
           folderMentions
         );
     const next = insertComposerToken(value, caret, token, trigger);
@@ -1842,33 +1808,26 @@ export function AgentInputComposer({
       }}
     />
   ));
-  // `$` names one skill on its own, so it leaves out what only serves a plugin or a person cannot invoke.
-  const skillGroups = (composerPaletteKind === 'skill' ? capabilities : [])
-    .filter((group) => group.id === 'skill')
-    .flatMap((group) => {
-      const items = group.items.filter((item) => item.userInvocable !== false);
-      return items.length ||
-        !group.items.length ||
-        group.loading ||
-        group.error ||
-        group.disabledReason
-        ? [{ ...group, items }]
-        : [];
-    });
-  const capabilitySection = (group: AgentInputComposerCapabilityGroup) =>
-    !normalizedTriggerQuery ||
-    group.items.some((item) =>
-      matchesComposerQuery(normalizedTriggerQuery, item.name, item.description, item.group)
-    ) ? (
+  const capabilitySection = (group: AgentInputComposerCapabilityGroup) => {
+    // Restored skills still count toward the limit and can be removed from the draft.
+    const matches = group.items.filter(
+      (item) =>
+        (group.id !== 'skill' || item.userInvocable !== false) &&
+        matchesComposerQuery(normalizedTriggerQuery, item.name, item.description, item.group)
+    );
+    const showStatus = !group.items.length || group.loading || group.error || group.disabledReason;
+    if (!matches.length && (normalizedTriggerQuery || !showStatus)) return null;
+    return (
       <section key={group.id} aria-label={group.label}>
         <h3>{group.label}</h3>
         <ComposerCapabilityList
           group={group}
-          query={normalizedTriggerQuery}
+          matches={matches}
           onPick={(item) => pickCapability(group, item, true)}
         />
       </section>
-    ) : null;
+    );
+  };
   const quickSkillSection = skillCommandSuggestions.length ? (
     <section key="quick-skills" aria-label={interfaceCopy('技能')}>
       <h3>{interfaceCopy('技能')}</h3>
@@ -1885,9 +1844,23 @@ export function AgentInputComposer({
       </div>
     </section>
   ) : null;
-  const skillSections = [...skillGroups.map(capabilitySection), quickSkillSection].filter(
-    (section) => section !== null
-  );
+  const capabilitySections = capabilities
+    .filter((group) => showCommands || (composerPaletteKind === 'skill' && group.id === 'skill'))
+    .map(capabilitySection)
+    .filter((section) => section !== null);
+  const showAgentSection =
+    enabled.agents && (!normalizedTriggerQuery || agentsLoading || mentionSuggestions.length > 0);
+  const noCommandMatches =
+    composerPaletteKind === 'slash' &&
+    normalizedTriggerQuery &&
+    !visibleExtensionActions.length &&
+    !fileOptionVisible &&
+    !commandSuggestions.length &&
+    !showAgentSection &&
+    !capabilitySections.length &&
+    !(enabled.runtimeModes && runtimeModes) &&
+    !orchestrationModeSuggestions.length &&
+    !quickSkillSection;
 
   function acceptComposerFiles(files: File[]) {
     if (!enabled.files || !onFilesSelected || files.length === 0) return;
@@ -3293,7 +3266,7 @@ export function AgentInputComposer({
       return {
         key: `attachment:${failedAttachment.localId}:${failedAttachment.error ?? ''}`,
         message:
-          failedAttachment.error || interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name }),
+          failedAttachment.error || interfaceCopy('未能添加 {{v0}}', { v0: failedAttachment.name }),
         actionLabel: interfaceCopy('重新选择文件'),
         onAction:
           enabled.files && onFilesSelected && onAttachmentRemove && !onSelectFiles && !mediaDisabled
@@ -3359,7 +3332,7 @@ export function AgentInputComposer({
     mobile &&
     (hasMobileOptions || mobileHome) &&
     Boolean(
-      (enabled.model && permissionStatus === 'remote') ||
+      (mobileSurface !== 'home' && enabled.model && permissionStatus === 'remote') ||
       (mobileHome &&
         (mobileSurface === 'home'
           ? hasComposerContent || execution?.busy
@@ -4010,13 +3983,9 @@ export function AgentInputComposer({
                   {showPluginSection && (
                     <section
                       className="agent-home-palette-groups"
-                      aria-label={interfaceCopy(
-                        composerPaletteKind === 'mention' ? '插件' : '插件操作'
-                      )}
+                      aria-label={interfaceCopy('插件')}
                     >
-                      <h3>
-                        {interfaceCopy(composerPaletteKind === 'mention' ? '插件' : '插件操作')}
-                      </h3>
+                      <h3>{interfaceCopy('插件')}</h3>
                       {pluginPalette.loading ? (
                         <ContentState
                           busy
@@ -4092,8 +4061,11 @@ export function AgentInputComposer({
                     ) : null
                   ) : composerPaletteKind === 'skill' ? (
                     <div className="agent-home-palette-groups">
-                      {skillSections.length ? (
-                        skillSections
+                      {capabilitySections.length || quickSkillSection ? (
+                        <>
+                          {capabilitySections}
+                          {quickSkillSection}
+                        </>
                       ) : (
                         <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
                           {interfaceCopy(
@@ -4105,6 +4077,11 @@ export function AgentInputComposer({
                     </div>
                   ) : (
                     <div className="agent-home-palette-groups">
+                      {noCommandMatches && (
+                        <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+                          {interfaceCopy('没有匹配的结果')}
+                        </StatusNotice>
+                      )}
                       {addMenu ? (
                         fileOptionVisible || visibleExtensionActions.length ? (
                           <div className="agent-home-palette-options compact">
@@ -4160,10 +4137,7 @@ export function AgentInputComposer({
                           </div>
                         </section>
                       ) : null}
-                      {enabled.agents &&
-                      (!pluginPalette ||
-                        !normalizedTriggerQuery ||
-                        mentionSuggestions.length > 0) ? (
+                      {showAgentSection ? (
                         <section aria-label={interfaceCopy('智能体')}>
                           <h3>{interfaceCopy('智能体')}</h3>
                           {agentsLoading ? (
@@ -4205,7 +4179,7 @@ export function AgentInputComposer({
                           )}
                         </section>
                       ) : null}
-                      {capabilities.map(capabilitySection)}
+                      {capabilitySections}
                       {enabled.runtimeModes && runtimeModes ? (
                         <section aria-label={interfaceCopy('执行机制')}>
                           <RuntimeModeMenu
@@ -4496,21 +4470,17 @@ function capabilityPickable(
   return group.limit === undefined || selected < group.limit;
 }
 
-/** Toggleable capability items, sub-grouped by provider; shared by `+` and `/`. */
 function ComposerCapabilityList({
   group,
-  query = '',
+  matches = group.items,
   onPick
 }: {
   group: AgentInputComposerCapabilityGroup;
-  query?: string;
+  matches?: readonly AgentInputComposerCapabilityItem[];
   onPick: (item: AgentInputComposerCapabilityItem) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const matches = group.items.filter((item) =>
-    matchesComposerQuery(query, item.name, item.description, item.group)
-  );
   const sections: Array<{ title?: string; items: AgentInputComposerCapabilityItem[] }> = [];
   for (const item of matches) {
     const section = sections.find((entry) => entry.title === item.group);
@@ -4536,7 +4506,7 @@ function ComposerCapabilityList({
           ) : null}
         </StatusNotice>
       ) : null}
-      {group.loading && !group.items.length ? (
+      {group.loading && !matches.length ? (
         <ContentState
           busy
           title={interfaceCopy('正在加载…')}
@@ -4544,9 +4514,7 @@ function ComposerCapabilityList({
         />
       ) : !matches.length && !group.error ? (
         <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
-          {query
-            ? interfaceCopy('没有匹配的{{v0}}', { v0: group.label })
-            : (group.emptyText ?? interfaceCopy('暂无可用的{{v0}}', { v0: group.label }))}
+          {group.emptyText ?? interfaceCopy('暂无可用的{{v0}}', { v0: group.label })}
         </StatusNotice>
       ) : (
         sections.map((section) => (
@@ -4633,7 +4601,6 @@ function findComposerTrigger(
   value: string,
   caret = value.length,
   commands: readonly AgentInputComposerCommand[] = [],
-  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = [],
   folderMentions: readonly string[] = []
 ): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
@@ -4650,13 +4617,13 @@ function findComposerTrigger(
         start: folder.index + folder[1].length,
         end: caret
       };
-    // Command and plugin option names may contain spaces. Keep recognized names
+    // Command names may contain spaces. Keep recognized names
     // open, so text following an inserted /command remains an ordinary requirement.
     const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);
     if (
       !named ||
       named.index === undefined ||
-      ![...commands, ...pluginOptions].some((option) =>
+      !commands.some((option) =>
         [option.name, option.searchText ?? ''].some((name) =>
           name.toLocaleLowerCase().includes(named[2].toLocaleLowerCase())
         )
@@ -4812,15 +4779,15 @@ function ComposerAttachmentList({
           const displayName = truncateAttachmentName(item.name);
           const referenceLabel =
             item.state === 'uploading'
-              ? interfaceCopy('{{v0}} · 正在上传', { v0: displayName })
+              ? interfaceCopy('{{v0}} · 正在添加', { v0: displayName })
               : item.state === 'error'
-                ? interfaceCopy('{{v0}} 上传失败', { v0: displayName })
+                ? interfaceCopy('未能添加 {{v0}}', { v0: displayName })
                 : displayName;
           const referenceAccessibleLabel =
             item.state === 'uploading'
-              ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
+              ? interfaceCopy('{{v0}} · 正在添加', { v0: item.name })
               : item.state === 'error'
-                ? interfaceCopy('{{v0}} 上传失败', { v0: item.name })
+                ? interfaceCopy('未能添加 {{v0}}', { v0: item.name })
                 : item.name;
           const referenceTitle = displayName !== item.name ? item.name : undefined;
           if (variant === 'reference') {
@@ -4853,6 +4820,7 @@ function ComposerAttachmentList({
                   type="button"
                   className="agent-home-attachment-remove"
                   aria-label={interfaceCopy('移除附件 {{v0}}', { v0: item.name })}
+                  disabled={!onAttachmentRemove}
                   onClick={() => onAttachmentRemove?.(item.localId)}
                 >
                   <X size={16} aria-hidden />
@@ -4899,6 +4867,7 @@ function ComposerAttachmentList({
                   type="button"
                   className="agent-home-attachment-remove"
                   aria-label={interfaceCopy('移除附件 {{v0}}', { v0: item.name })}
+                  disabled={!onAttachmentRemove}
                   onClick={() => onAttachmentRemove?.(item.localId)}
                 >
                   <X size={12} aria-hidden />

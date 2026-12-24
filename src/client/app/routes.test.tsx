@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   createMemoryRouter,
   matchRoutes,
@@ -125,6 +125,35 @@ describe('application routes', () => {
     const matches = matchRoutes(router.routes, '/knowledge');
 
     expect(matches?.some((match) => match.route.path === '/knowledge')).toBe(true);
+  });
+
+  it('mounts plugin pages under their requested session, workspace or standalone layout', () => {
+    expect(matchRoutes(router.routes, '/session/agenda')?.at(-1)?.route.path).toBe('agenda');
+    expect(matchRoutes(router.routes, '/session/123')?.at(-1)?.route.path).toBe(':sessionId');
+    expect(matchedSurfaces('/files/meetings')).toContain('app');
+    for (const path of ['/device/authorize', '/connections/result', '/agent-cards/example']) {
+      expect(matchRoutes(router.routes, path)?.at(-1)?.route.element).toBeTruthy();
+      expect(matchedSurfaces(path)).toEqual([]);
+    }
+  });
+
+  it('preserves the conversation and template when opening legacy automation links', async () => {
+    const app = createMemoryRouter(
+      [
+        ...applicationRoutes.filter((route) => route.path === '/automations/create/*'),
+        { path: '/', element: <span /> }
+      ],
+      { initialEntries: ['/automations/create/template/daily-brief?cid=first%20run'] }
+    );
+    render(
+      <Suspense fallback={null}>
+        <RouterProvider router={app} />
+      </Suspense>
+    );
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() => expect(app.state.location.pathname).toBe('/'));
+    expect(app.state.location.search).toBe('?purpose=automation&cid=first+run');
+    expect(app.state.location.state).toMatchObject({ initialPrompt: expect.any(String) });
   });
 
   it('registers the global settings page route', () => {

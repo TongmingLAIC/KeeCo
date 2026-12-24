@@ -20,8 +20,12 @@ import {
 } from '@keeco/execution-plane';
 import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
-import { localWhiteboardAuthority } from '../apps/api/src/local-whiteboard-authority.js';
-import { localWhiteboardMaterial } from '../apps/api/src/local-whiteboard-material.js';
+import { localWhiteboardAuthority } from '../packages/plugins/src/modules/whiteboard/host/authority.js';
+import {
+  localMaterialPublication,
+  localMaterialAccess
+} from '../apps/api/src/local-material-access.js';
+import { localWhiteboardMaterial } from '../packages/plugins/src/modules/whiteboard/host/material.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('fences late whiteboard artifact publication, retained multi-source reads and original scope expiry', async () => {
@@ -91,14 +95,15 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
         await db.query('SELECT 1');
       }
     });
-    const material = localWhiteboardMaterial({
-      db,
-      artifacts,
-      meta,
+    const currentOwner = () => host.owners.current();
+    const { guard, publish } = localWhiteboardMaterial({
+      ...localMaterialPublication('whiteboard', db, artifacts, meta, currentOwner),
       service: () => host.runtime.context.whiteboard,
-      owner: () => host.owners.current(),
       application: authority
     });
+    const access = (guards: Map<string, typeof guard>) =>
+      localMaterialAccess({ db, meta, owner: currentOwner, guards });
+    const material = { publish, ...access(new Map([['whiteboard', guard]])) };
     let service = host.runtime.context.whiteboard;
     const human = { ownerId: owner.ownerId, source: 'human' as const };
     let board = await service.create(human, 'Snapshot');
@@ -200,6 +205,13 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
     expect((await material.publish(owner, board.id, selection)).attachmentId).toBe(
       published.attachmentId
     );
+    const removed = access(new Map());
+    await expect(
+      removed.read(owner, published.attachmentId, async () => 'never disclosed')
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(removed.assertTransferable(owner, published.attachmentId)).rejects.toMatchObject({
+      statusCode: 403
+    });
     expect(await material.read(owner, published.attachmentId, async () => 'visible')).toBe(
       'visible'
     );

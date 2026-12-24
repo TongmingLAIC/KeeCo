@@ -1,0 +1,1 @@
+export { SpeechComposerAction } from '../SpeechComposerAction';

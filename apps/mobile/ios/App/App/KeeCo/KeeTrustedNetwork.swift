@@ -551,7 +551,7 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
   }
 }
 
-/// The byte owner is confined to the current trusted database's private artifact root.
+/// Project folders and artifact bytes have disjoint roots under the app's private container.
 final class KeeTrustedFiles {
   private let root: URL
   private var readers: [Int: FileHandle] = [:]
@@ -645,6 +645,28 @@ final class KeeTrustedFiles {
       return value
     }
     switch operation {
+    case "workspace.supported":
+      return true
+    case "workspace.prepare", "workspace.discard":
+      let owner = try text("owner"), leaf = try text("leaf")
+      guard owner.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+        leaf.range(of: "\\A[\\p{L}\\p{N}_.-]{1,48}-\(uuid)\\z", options: .regularExpression) != nil
+      else { throw Failure.invalid }
+      var directory = root.deletingLastPathComponent()
+      var info = stat()
+      for part in ["Projects", owner, leaf] {
+        directory.appendPathComponent(part, isDirectory: true)
+        if operation == "workspace.prepare", mkdir(directory.path, 0o700) != 0,
+          errno != EEXIST || part == leaf { throw Failure.invalid }
+        guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+          throw Failure.invalid
+        }
+      }
+      let device = String(info.st_dev), inode = String(info.st_ino)
+      if operation == "workspace.prepare" { return ["device": device, "inode": inode] }
+      guard try text("device") == device, try text("inode") == inode, rmdir(directory.path) == 0
+      else { throw Failure.invalid }
+      return true
     case "begin":
       let target = try file(stage(text("stagingId")))
       try FileManager.default.createDirectory(

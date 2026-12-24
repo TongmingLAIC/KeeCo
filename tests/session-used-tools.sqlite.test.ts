@@ -213,4 +213,13 @@ it('returns only committed native call names by last use without reading argumen
   expect(bytes[0]).toBeLessThan(128);
   for (const id of ['legacy', 'remote', 'missing'])
     expect(await store.listNativeUsedTools(id)).toEqual([]);
+  expect(await store.listNativeDiscoveredTools('active')).toEqual(['unused']);
+  await call('full', {
+    second: 4,
+    tool: 'tools.load',
+    result: {
+      value: { toolDiscovery: 'catalog-v2', loadedTools: ['wide'], releasedTools: ['unused'] }
+    }
+  });
+  expect(await store.listNativeDiscoveredTools('active')).toEqual(['wide']);
 });

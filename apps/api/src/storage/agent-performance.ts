@@ -10,15 +10,12 @@ import {
   type MonitorRunRecord,
   type MonitorRunSource
 } from '@keeco/monitor';
-import {
-  audienceOfRole,
-  readSessionTaskResults,
-  visibleSessionTitle
-} from '@keeco/plugins/sessions';
+import { audienceOfRole, readSessionTaskResults, visibleSessionTitle } from '@keeco/session';
 import { ownsExecution, type EngineValue, type StorageEngine } from '@keeco/storage';
 import type { HostPrincipal } from '../host.js';
 import { monitorCost } from './monitor-model.js';
 import { readDecisionCounts } from './monitor-decisions.js';
+import { readTaskEffort } from './task-effort.js';
 
 type Options = { limit: number; since: string; includeUsage: boolean; cursor?: string };
 type Row = Record<string, EngineValue>;
@@ -522,6 +519,14 @@ export async function readMonitorRecords(
   if (includeUsage) await applyUsage(engine, actor, attempts);
   await readWaits(engine, headers, runs);
   await readDecisionCounts(engine, headers, runs, callLimit);
+  await readTaskEffort(
+    engine,
+    actor,
+    workspaceId,
+    runs,
+    includeUsage,
+    new Map(headers.map((row) => [String(row.id), Number(row.history_start)]))
+  );
   const admitted = new Map(
     headers.map((row) => [
       String(row.id),

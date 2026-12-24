@@ -3,7 +3,8 @@ import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { attachmentDownloadUrl, SessionMediaFile } from './SessionMedia';
 import { singleImageFit } from '@keeco/components/advanced/conversation/dsh/single-image-fit';
 import { useRemoteSession } from './SessionAccess';
-import { createRemoteSessionAttachments } from './remoteSessionAttachments';
+import { attachmentReadFailure } from './sessionReadRecovery';
+import { createRemoteSessionAttachments } from '../plugins/sessionTransport';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,38 +17,35 @@ import { artifactImageType, artifactKind } from '../../shared/domain/artifactPay
 
 const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 
-/** Reads the stored bytes once; images become an object URL, HTML becomes text. */
-function useAttachmentContent(
+function useThumbnail(
   attachmentId: string | undefined,
-  as: 'url' | 'text',
+  digest: string | undefined,
   mediaType?: string,
   readBlob: typeof readAgentAttachmentBlob = readAgentAttachmentBlob
-): { url?: string; text?: string; error?: string } {
-  const [state, setState] = useState<{ url?: string; text?: string; error?: string }>({});
+): { url?: string; error?: string } {
+  const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
-    if (!attachmentId) return;
+    if (!attachmentId) {
+      setState({});
+      return;
+    }
     const controller = new AbortController();
     let url: string | undefined;
     setState({});
     void readBlob(attachmentId, controller.signal)
-      .then(async (blob) => {
+      .then((blob) => {
         if (controller.signal.aborted) return;
-        if (as === 'text') {
-          const text = await blob.text();
-          if (!controller.signal.aborted) setState({ text });
-          return;
-        }
         url = URL.createObjectURL(mediaType ? new Blob([blob], { type: mediaType }) : blob);
         setState({ url });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ error: '附件读取失败，请下载后查看。' });
+      .catch((error) => {
+        if (!controller.signal.aborted) setState({ error: attachmentReadFailure(error, '') });
       });
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [attachmentId, as, mediaType, readBlob]);
+  }, [attachmentId, digest, mediaType, readBlob]);
   return state;
 }
 
@@ -58,7 +56,7 @@ function attachmentEntry(attachment: AgentAttachmentView): FileEntry {
     name: attachment.name,
     mediaType: attachment.mediaType,
     sizeBytes: attachment.sizeBytes,
-    preview: attachment.preview,
+    preview: attachment.originalFile ? undefined : attachment.preview,
     version: null,
     updatedAt: ''
   };
@@ -182,55 +180,82 @@ export function SessionAttachment({
   const localOpen = useFileOpen();
   const openFile = remote ? null : localOpen;
   const [attachment, setAttachment] = useState<AgentAttachmentView>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let active = true;
+    let original = false;
+    let reading = false;
     setAttachment(undefined);
-    setFailed(false);
-    void (transport ? transport.get(attachmentId) : getAgentAttachment(attachmentId))
-      .then((value) => {
+    setFailure(undefined);
+    const read = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const value = await (transport
+          ? transport.get(attachmentId)
+          : getAgentAttachment(attachmentId));
         if (!active) return;
         if (
           contentDigest &&
           (value.id !== attachmentId ||
-            value.contentDigest.replace(/^sha256:/, '') !== contentDigest ||
-            value.sizeBytes !== sizeBytes ||
-            value.mediaType !== mediaType)
+            value.mediaType !== mediaType ||
+            ((!value.originalFile || transport) &&
+              (value.contentDigest.replace(/^sha256:/, '') !== contentDigest ||
+                value.sizeBytes !== sizeBytes)))
         ) {
-          setFailed(true);
+          setAttachment(undefined);
+          setFailure('附件不可读取');
           return;
         }
+        if (value.originalFile && !original && !transport) {
+          original = true;
+          window.addEventListener('focus', refresh);
+          document.addEventListener('visibilitychange', refresh);
+        }
+        setFailure(undefined);
         setAttachment(value);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+      } catch (error) {
+        if (active) {
+          setAttachment(undefined);
+          setFailure(attachmentReadFailure(error, '附件不可读取'));
+        }
+      } finally {
+        reading = false;
+      }
+    };
+    const refresh = () => {
+      if (!document.hidden) void read();
+    };
+    void read();
     return () => {
       active = false;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [attachmentId, transport, contentDigest, sizeBytes, mediaType]);
   const kind = attachment ? artifactKind(attachment.name, attachment.mediaType) : 'other';
   const thumbnail =
     !!attachment && (kind === 'image' || kind === 'svg') && attachment.sizeBytes <= THUMBNAIL_LIMIT;
-  const { url } = useAttachmentContent(
+  const { url, error: previewError } = useThumbnail(
     thumbnail ? attachment.id : undefined,
-    'url',
+    thumbnail ? attachment.contentDigest : undefined,
     thumbnail ? artifactImageType(attachment.name, attachment.mediaType) : undefined,
     transport?.readBlob
   );
   const image = kind === 'image' || kind === 'svg';
   useEffect(() => {
-    if (!registerImage || !attachment || !image) return;
+    if (!registerImage || !attachment || !image || previewError) return;
     registerImage(attachmentId, {
       id: attachment.id,
       src: attachmentDownloadUrl(attachment.id),
       caption: attachment.name,
       sizeBytes: attachment.sizeBytes,
-      ...(url ? { previewUrl: url } : {})
+      ...(attachment.originalFile && { contentDigest: attachment.contentDigest }),
+      ...(url && !attachment.originalFile ? { previewUrl: url } : {})
     });
     return () => registerImage(attachmentId);
-  }, [registerImage, attachment, attachmentId, image, url]);
+  }, [registerImage, attachment, attachmentId, image, previewError, url]);
   const openAttachment = () => {
     if (attachment && image && onBrowse) onBrowse(attachment.id);
     else if (attachment && openFile) openFile(attachmentEntry(attachment));
@@ -263,7 +288,7 @@ export function SessionAttachment({
         kind="attachment"
         className={onBrowse && image ? 'sess-attachment sess-gallery-tile' : 'sess-attachment'}
         data-visual={url ? true : undefined}
-        disabled={!attachment}
+        disabled={!attachment || !!previewError}
         onClick={openAttachment}
       >
         {url ? (
@@ -291,7 +316,7 @@ export function SessionAttachment({
           <FileTypeIcon name={attachment?.name ?? ''} mediaType={attachment?.mediaType} />
         )}
         <span className="sess-attachment-name" title={attachment?.name}>
-          {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}
+          {previewError || attachment?.name || failure || '正在读取附件…'}
         </span>
       </ConversationContentButton>
       {preview}

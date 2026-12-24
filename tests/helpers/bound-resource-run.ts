@@ -4,6 +4,7 @@ import { PgSessionAdmission } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import type { AccountAuthentication } from '@keeco/identity';
 import type { cloudCredentialWorld } from './cloud-credentials.js';
 import { postgresEngine } from '@keeco/storage';
@@ -85,7 +86,7 @@ export async function bindResourceRun(
       }),
     { newAdmission: true }
   );
-  const ledger = new PgRunLedgerPort(w.pool),
+  const ledger = new PgRunLedgerPort(w.pool, { canCommitResource }),
     runtimeSessionId = newEntityId();
   const claimed = await ledger.claimQueuedRun(
     {

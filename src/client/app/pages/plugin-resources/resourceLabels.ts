@@ -1,7 +1,15 @@
-import { connectionPermissionLabel } from '@keeco/plugins/connections/client/catalogProviders';
-import { calendarConfigurationLabel } from '@keeco/plugins/feishu/client/resourceInstallation';
+import { discoverContributions } from '@keeco/shared/pluginUI/discovery';
+import type { ResourceLabels } from '@keeco/shared/pluginUI/resourceInstallation';
 import type { AppStoreManifest } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+
+const providers = discoverContributions<ResourceLabels>(
+  'resource.labels',
+  import.meta.glob(
+    '../../../../../packages/plugins/src/modules/**/client/contributions/resource.labels.ts',
+    { eager: true, import: 'default' }
+  )
+);
 
 export function resourceConfigurationLabel(
   field: NonNullable<AppStoreManifest['configuration']>[number]
@@ -10,8 +18,11 @@ export function resourceConfigurationLabel(
     return interfaceCopy('外部授权');
   if (field.kind === 'secret-reference' && field.key === 'applicationCredential')
     return interfaceCopy('应用身份授权');
-  const label = calendarConfigurationLabel(field);
-  return label ? interfaceCopy(label) : field.key;
+  for (const provider of providers) {
+    const label = provider.configuration?.(field);
+    if (label) return interfaceCopy(label);
+  }
+  return field.key;
 }
 
 export function resourceSettingLabel(manifest: AppStoreManifest, key: string) {
@@ -20,6 +31,9 @@ export function resourceSettingLabel(manifest: AppStoreManifest, key: string) {
 }
 
 export function resourcePermissionLabel(permission: string) {
-  const label = connectionPermissionLabel(permission);
-  return label ? interfaceCopy(label) : permission;
+  for (const provider of providers) {
+    const label = provider.permission?.(permission);
+    if (label) return interfaceCopy(label);
+  }
+  return permission;
 }

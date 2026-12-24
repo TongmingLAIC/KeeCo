@@ -260,8 +260,8 @@ export function registerFeishuCalendarSources(
       const result = await options.read({ principal, installationId: id, request: input });
       const parsed = (
         input.operation === 'list-calendars'
-          ? appStoreFeishuCalendarsSchema
-          : z.strictObject({ events: z.array(systemCalendarEvent).max(5000) })
+          ? appStoreFeishuCalendarsSchema.strip()
+          : z.object({ events: z.array(systemCalendarEvent).max(5000) })
       ).safeParse(result);
       if (!parsed.success) throw new AppStoreError('app_store_host_unavailable');
       return parsed.data;

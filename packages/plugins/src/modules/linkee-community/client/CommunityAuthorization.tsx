@@ -25,7 +25,7 @@ import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts'
 import {
   ConnectionReview,
   ConnectionReviewDialog
-} from '../../connections/client/ConnectionReview';
+} from '@keeco/shared/pluginUI/connectionAccounts';
 import mark from '../icon.svg';
 import { communityPath, connectionPhase } from './connection';
 import './community.css';

@@ -8,17 +8,6 @@ import { SecretsBox } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { isProviderHttpError } from '@keeco/model-adapters';
 import {
-  CreatorRegistry,
-  CreatorService,
-  MemoryCreatorStore,
-  creatorDigest
-} from '@keeco/creator-runtime';
-import { agentCreatorContribution, creatorAgentSpec } from '@keeco/agent-creator';
-import { skillCreatorContribution } from '@keeco/skill-creator';
-import { OptimizationRegistry } from '@keeco/optimization-runtime';
-import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { skillOptimizerContribution } from '@keeco/skill-optimizer';
-import {
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   resolveAuthorizedModel,
@@ -27,6 +16,18 @@ import {
   SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { createCreatorCandidateTests } from '../../packages/execution-plane/dist/creator-candidate-tests.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const {
+  CreatorRegistry,
+  CreatorService,
+  MemoryCreatorStore,
+  creatorDigest,
+  agentCreatorContribution,
+  creatorAgentSpec,
+  skillCreatorContribution
+} = await pluginTool('authoring.creators');
+const { OptimizationRegistry, agentOptimizerContribution, skillOptimizerContribution } =
+  await pluginTool('authoring.optimizers');
 if (!process.argv.includes('--execute')) {
   console.log(
     'Use --execute --tenant <tenant> --user <authorized user> --model <model ID>. Bounded paid calls; no library publication.'

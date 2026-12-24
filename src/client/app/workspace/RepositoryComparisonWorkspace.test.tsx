@@ -3,7 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
 import { RepositoryComparisonWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryComparisonWorkspace';
-import { repositoryComparisonTab, repositoryComparisonFromSearch } from './repositoryComparisonTab';
+import {
+  repositoryComparisonTab,
+  repositoryComparisonFromSearch
+} from '@keeco/plugins/projects/client/workspace/repositoryComparisonTab';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn() }));
 vi.mock('../../components/advanced/fileExplorer/ProjectDiffViewer', () => ({

@@ -1,2 +1,1 @@
-export { createNotificationsPlugin } from '../../modules/notifications/plugin.js';
-export * from '../../modules/notifications/tools.js';
+export * from '../../composition/bindings/compatibility.notifications.js';

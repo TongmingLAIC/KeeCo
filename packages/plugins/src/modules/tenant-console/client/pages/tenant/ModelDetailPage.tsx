@@ -1667,20 +1667,13 @@ export function modalityText(values: readonly string[] | undefined) {
 }
 
 function modelTagText(record: CatalogView) {
-  const labels = modelDisplayTags(record)
-    .map((tag) => (typeof tag === 'string' ? tag : tag.label))
-    .filter(Boolean);
-  return labels.join(' · ') || '—';
-}
-
-function modelDisplayTags(record: CatalogView) {
   const nonSourceTagRefs = record.tagRefs?.filter(
     (tag) => tag.type !== 'source' && tag.type !== 'context'
   );
-  if (nonSourceTagRefs?.length) return nonSourceTagRefs;
-  return [...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])].filter(
-    (tag): tag is string => Boolean(tag)
-  );
+  const labels = nonSourceTagRefs?.length
+    ? nonSourceTagRefs.map((tag) => tag.label).filter(Boolean)
+    : catalogCapabilityLabels(record);
+  return labels.join(' · ') || '—';
 }
 
 function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {

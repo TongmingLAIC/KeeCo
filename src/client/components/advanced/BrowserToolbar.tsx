@@ -176,6 +176,7 @@ function BrowserAddress({
       : interfaceCopy('打开网页');
   return (
     <form
+      data-workspace-address=""
       className="workspace-browser-location"
       data-has-address={Boolean(address)}
       onBlur={(event) => {

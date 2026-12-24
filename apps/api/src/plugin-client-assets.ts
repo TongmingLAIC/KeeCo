@@ -4,6 +4,8 @@ import type { ArtifactService } from '@keeco/artifacts';
 import {
   StandardPluginError,
   type StandardActor,
+  type StandardRevision,
+  type StandardControl,
   type StandardResourceContext,
   type StandardResourceOwner,
   type StandardPluginService
@@ -24,6 +26,7 @@ export class PluginClientAssets implements StandardResourceOwner {
     private readonly options: {
       service(): StandardPluginService;
       artifacts: Pick<ArtifactService, 'openReader'>;
+      ownsAlias?(revision: StandardRevision, control: StandardControl): boolean;
       approved(context: StandardResourceContext): Promise<boolean>;
     }
   ) {}
@@ -81,6 +84,7 @@ export class PluginClientAssets implements StandardResourceOwner {
       ? [await service.inspect(actor, installationId)]
       : await service.listInstallations(actor, 'client-module');
     const contexts: StandardResourceContext[] = [];
+    const replacements = new Set<string>();
     for (const { installation, revision, control } of rows) {
       if (
         !['active', 'partially_active'].includes(installation.observedState) ||
@@ -93,7 +97,7 @@ export class PluginClientAssets implements StandardResourceOwner {
         const acquisition = control.acquisitions.find(
           (value) => value.componentId === component.id && !value.released && value.resourceId
         );
-        if (!acquisition) continue;
+        if (!acquisition || component.descriptor.moduleId !== revision.packageKey) continue;
         try {
           const context = await service.authorizeComponent(
             actor,
@@ -102,7 +106,11 @@ export class PluginClientAssets implements StandardResourceOwner {
             installation.controlVersion,
             revision.digest
           );
-          if (await this.options.approved(context)) contexts.push(context);
+          if (await this.options.approved(context)) {
+            contexts.push(context);
+            if (!installationId && this.options.ownsAlias?.(revision, control))
+              replacements.add(context.installationId);
+          }
         } catch (error) {
           // A stale or broken installation can be omitted from discovery only.
           if (
@@ -120,7 +128,7 @@ export class PluginClientAssets implements StandardResourceOwner {
         }
       }
     }
-    return contexts;
+    return { contexts, replacements };
   }
 
   private project(context: StandardResourceContext): PluginClientModule {
@@ -139,8 +147,9 @@ export class PluginClientAssets implements StandardResourceOwner {
     });
   }
 
-  async snapshot(actor: StandardActor): Promise<PluginClientModule[]> {
-    return (await this.contexts(actor)).map((context) => this.project(context));
+  async snapshot(actor: StandardActor) {
+    const { contexts, replacements } = await this.contexts(actor);
+    return { modules: contexts.map((context) => this.project(context)), replacements };
   }
 
   register(
@@ -156,7 +165,7 @@ export class PluginClientAssets implements StandardResourceOwner {
         const actor = await resolveActor(request);
         if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
         try {
-          const contexts = await this.contexts(actor, request.params.installation);
+          const { contexts } = await this.contexts(actor, request.params.installation);
           const context = contexts.find(
             (entry) =>
               this.project(entry).generation === request.params.generation &&
@@ -167,7 +176,7 @@ export class PluginClientAssets implements StandardResourceOwner {
           const asset = context.assets.find((entry) => entry.artifactId === request.params.asset)!;
           const content = await this.bytes(context, asset.artifactId);
           // A disable or trust withdrawal during IO must also close this response.
-          const current = await this.contexts(actor, request.params.installation);
+          const { contexts: current } = await this.contexts(actor, request.params.installation);
           if (!current.some((entry) => entry.acquisitionKey === context.acquisitionKey))
             return reply.code(404).send({ error: { code: 'client_asset_unavailable' } });
           const type = /\.[cm]?js$/.test(asset.path)

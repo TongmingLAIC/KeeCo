@@ -1,6 +1,15 @@
+import recordProviders, {
+  type SessionRecordProvider
+} from '@keeco/plugins/composition/bindings/session.records';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+export const recordProvider = () =>
+  optionalProvider<SessionRecordProvider>(recordProviders, 'session.records');
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { MeetingActor, MeetingService } from '@keeco/plugins/meeting';
+import type {
+  MeetingActor,
+  SessionRecordAccess as MeetingService
+} from '@keeco/plugins/composition/libraries/recordings';
 import { DocumentError } from '@keeco/document';
 import type { MeetingActionSelection } from '@keeco/contracts';
 import { RouteError } from '@keeco/contracts/host-route';

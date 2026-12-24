@@ -1,19 +1,15 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { nativeElement } from '../../packages/plugins/src/modules/office/kernel/src/package-ops.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
-import {
-  elementsByNs,
-  attr,
-  NS
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render-tree.js';
+import { nativeElement } from '../../packages/office-kernel/src/package-ops.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
+import { elementsByNs, attr, NS } from '../../packages/office-kernel/src/xml.js';
 import { capture, testHost } from './host.js';
 
 /** Insert an editable text box and return the reopened deck plus its elementId. */

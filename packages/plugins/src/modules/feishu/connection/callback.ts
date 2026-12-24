@@ -1,12 +1,8 @@
-import { createHash } from 'node:crypto';
+import { authorizationResultPage } from '@keeco/connections';
 
-/** Plugin-owned callback presentation. No provider input is interpolated into HTML. */
 export function calendarCallbackPage(_provider: 'feishu', success: boolean) {
-  const label = '飞书日历';
-  const script = 'history.replaceState(null,"",location.pathname)';
-  return {
-    html: `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${label}</title><script>${script}</script><main><h1>${success ? '授权完成' : '授权未完成'}</h1><p>${success ? '可返回 KeeCo 选择日历。' : '请返回 KeeCo 重新连接。'}</p></main></html>`,
-    csp: `default-src 'none'; script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
-  };
+  return success
+    ? authorizationResultPage('success', '飞书授权完成', '请返回 KeeCo 选择要同步的日历。')
+    : authorizationResultPage('error', '飞书授权未完成', '请返回 KeeCo，重新连接飞书日历。');
 }
 export const feishuCallbackPage = (success: boolean) => calendarCallbackPage('feishu', success);

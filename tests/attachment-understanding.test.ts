@@ -1,15 +1,57 @@
 import { PDFDocument } from 'pdf-lib';
-import { PdfFormatEngine } from '../packages/plugins/src/modules/office/service/src/pdf-format.js';
+import { PdfFormatEngine } from '../packages/office/src/pdf-format.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { prepareAttachmentInput } from '../packages/execution-plane/src/attachment-understanding.js';
 import { sessionAttachmentOptions } from '../packages/execution-plane/src/attachment-text-window.js';
 import { createSessionAttachmentReader } from '../packages/execution-plane/src/session-attachment-reader.js';
-import { understandingFromInspection } from '../packages/plugins/src/modules/office/service/src/attachment-understanding.js';
+import { documentModelMediaReader } from '../packages/execution-plane/src/model-media.js';
+import { understandingFromInspection } from '../packages/office/src/attachment-understanding.js';
 
 const content = Buffer.from('test bytes');
 const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
 const attachment = { id: 'owned', name: 'source.pdf', mediaType: 'application/pdf', content };
+
+it('follows edits for original files in both text and native media reads', async () => {
+  const actor = { tenantId: 't', userId: 'owner' };
+  const latest = Buffer.from('current file');
+  const read = createSessionAttachmentReader(
+    {
+      read: async () => ({
+        ...attachment,
+        mediaType: 'text/plain',
+        content: latest,
+        originalFile: true
+      })
+    },
+    {}
+  );
+  const run = {
+    input: { principal: { tenantId: 't', subject: { kind: 'user', id: 'owner' } } }
+  } as never;
+  expect(
+    await read(run, { attachmentId: attachment.id, digest: contentDigest, mode: 'structure' })
+  ).toMatchObject({
+    text: 'current file',
+    contentDigest: 'sha256:' + createHash('sha256').update(latest).digest('hex')
+  });
+  const source = {
+    kind: 'attachment' as const,
+    attachmentId: attachment.id,
+    mediaType: 'image/png',
+    digest: contentDigest
+  };
+  const file = { ...attachment, mediaType: source.mediaType, content: latest };
+  const media = documentModelMediaReader({
+    read: vi
+      .fn()
+      .mockResolvedValueOnce({ ...file, originalFile: true })
+      .mockResolvedValueOnce(file),
+    publish: vi.fn()
+  });
+  await expect(media(actor, source)).resolves.toMatchObject({ data: latest.toString('base64') });
+  await expect(media(actor, source)).rejects.toThrow('model_attachment_version_changed');
+});
 
 it.each(['text/plain; charset=utf-8', 'application/json'])(
   'rereads %s by verified byte digest with bounded text coverage',

@@ -29,11 +29,6 @@ export const defaultMemoryOrganizer: MemoryOrganizer = {
     return parts.join('');
   }
 };
-declare module '@keeco/cordis' {
-  interface Context {
-    memoryOrganization: MemoryOrganizationService;
-  }
-}
 export class MemoryOrganizationService extends Service {
   private readonly strategies: StrategyRegistry<{ text: string }, string>;
   constructor(ctx: Context) {

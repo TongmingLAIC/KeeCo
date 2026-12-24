@@ -286,12 +286,12 @@ export class OrgSyncService {
           }
         }
       }
-      await this.verifyFeishuMembers(client, input, memberIds);
+      await this.verifyMappedMembers(client, input, memberIds);
       const replacementPlan =
         input.strategy === 'replace'
           ? await this.readReplacementPlan(client, input, desiredMemberships)
           : null;
-      this.checkFeishuReplacement(input, snapshot, replacementPlan);
+      this.checkReplacement(snapshot, replacementPlan);
       const snapshotDigest = this.replacementDigest(sourceDigest, replacementPlan);
       await this.verifyTeams(client, input, observed, mapped);
       await saveSnapshot(client);
@@ -395,7 +395,7 @@ export class OrgSyncService {
       const proof = this.sourceProof(input, snapshot);
       const replacementPlan =
         input.strategy === 'replace' ? this.parseReplacementPlan(snapshot.replacementPlan) : null;
-      this.checkFeishuReplacement(input, snapshot, replacementPlan);
+      this.checkReplacement(snapshot, replacementPlan);
       if (
         this.replacementDigest(provenOrgSnapshotDigest(input, snapshot), replacementPlan) !==
         input.snapshotDigest
@@ -507,8 +507,8 @@ export class OrgSyncService {
             await client.query(
               `UPDATE teams SET name=$3,parent_team_id=$4,updated_at=now()
                WHERE id=$1 AND tenant_id=$2
-                 AND ($5 <> 'feishu' OR name IS DISTINCT FROM $3 OR parent_team_id IS DISTINCT FROM $4)`,
-              [teamId, input.tenantId, department.name, parentId, input.provider]
+                 AND (name IS DISTINCT FROM $3 OR parent_team_id IS DISTINCT FROM $4)`,
+              [teamId, input.tenantId, department.name, parentId]
             );
           }
           summary.departmentsUpdated++;
@@ -567,8 +567,8 @@ export class OrgSyncService {
         } else {
           await client.query(
             `UPDATE identity_users SET display_name=$2,email=$3,updated_at=now()
-             WHERE id=$1 AND ($4 <> 'feishu' OR display_name IS DISTINCT FROM $2 OR email IS DISTINCT FROM $3)`,
-            [account.id, user.name, email, input.provider]
+             WHERE id=$1 AND (display_name IS DISTINCT FROM $2 OR email IS DISTINCT FROM $3)`,
+            [account.id, user.name, email]
           );
           summary.usersUpdated++;
         }
@@ -659,7 +659,7 @@ export class OrgSyncService {
       );
       await this.verifySource(client, input, proof, 'apply');
       await this.verifyTeams(client, input, destinations, teams);
-      await this.verifyFeishuMembers(client, input, memberIds);
+      await this.verifyMappedMembers(client, input, memberIds);
       if (
         removalSubjects.size &&
         (
@@ -679,13 +679,8 @@ export class OrgSyncService {
     });
   }
 
-  private checkFeishuReplacement(
-    input: OrgSyncInput,
-    snapshot: OrgSnapshot,
-    plan: ReplacementPlan | null
-  ) {
+  private checkReplacement(snapshot: OrgSnapshot, plan: ReplacementPlan | null) {
     if (
-      input.provider === 'feishu' &&
       plan?.entries.length &&
       snapshot.warnings?.some(
         ({ kind }) => kind === 'member_without_email' || kind === 'duplicate_email'
@@ -693,19 +688,19 @@ export class OrgSyncService {
     )
       throw new OrgSyncError(
         'org_directory_incomplete',
-        '飞书有成员因邮箱缺失或重复被跳过，无法确认应移除的成员关系。请改用合并更新，或补齐邮箱后重新预览。',
+        '来源中有成员因邮箱缺失或重复被跳过，无法确认应移除的成员关系。请改用合并更新，或补齐邮箱后重新预览。',
         409
       );
   }
 
-  // A mapped member can change email in Feishu. Looking up only the new
+  // A mapped member can change email at the source. Looking up only the new
   // address would miss a suspended member or revoked account association.
-  private async verifyFeishuMembers(
+  private async verifyMappedMembers(
     client: PoolClient,
     input: OrgSyncInput,
     members: ReadonlySet<string>
   ) {
-    if (input.provider !== 'feishu' || !members.size) return;
+    if (!members.size) return;
     const ids = [...members];
     const active = await client.query(
       `SELECT id FROM identity_users WHERE tenant_id=$1 AND id=ANY($2) AND status='active' FOR SHARE`,
@@ -732,7 +727,7 @@ export class OrgSyncService {
     )
       throw new OrgSyncError(
         'org_email_conflict',
-        '飞书成员对应的账号或企业成员关系已停用，请核验后重新预览。',
+        '来源成员对应的账号或企业成员关系已停用，请核验后重新预览。',
         409
       );
   }

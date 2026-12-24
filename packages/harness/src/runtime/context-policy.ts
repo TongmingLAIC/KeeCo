@@ -38,6 +38,38 @@ export interface ContextSelection {
     disposition: 'selected' | 'budget' | 'policy';
   }[];
 }
+export interface NativeCompactionResult {
+  policy?: StrategyReceipt;
+  /** Advisory failures suppress duplicate summary charges only for this exact input. */
+  failedAttemptDigest?: string;
+  sourceDigest: string;
+  sourceBytes: number;
+  projectedSourceBytes: number;
+  receiptIndexBytes: number;
+  summaryLimitBytes: number;
+  summaryBytes: number;
+  replacementBytes: number | null;
+  parts: number;
+  completedParts: number;
+  elapsedMs: number;
+  auditRequestIds: string[];
+  reason:
+    | 'committed'
+    | 'pruned'
+    | 'mandatory_receipts'
+    | 'history_budget'
+    | 'too_many_parts'
+    | 'insufficient_reduction'
+    | 'empty_summary'
+    | 'oversized_summary'
+    | 'unexpected_tools'
+    | 'timeout'
+    | 'provider_failure'
+    | 'source_changed'
+    | 'input_too_large'
+    | 'budget_refused';
+}
+
 export interface ContextPressure {
   readonly estimatedInputTokens: number;
   readonly availableInputTokens: number;
@@ -82,6 +114,7 @@ function validateBinding(binding: ContextPolicyBinding) {
 declare module './session.js' {
   interface SessionEventMap {
     'context-policy/bound': ContextPolicyBinding;
+    'compaction/result': NativeCompactionResult;
   }
 }
 

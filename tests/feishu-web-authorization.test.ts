@@ -13,7 +13,7 @@ import {
   createFeishuAuth,
   createFeishuCalendarConnector
 } from '@keeco/plugins/feishu';
-import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
+import { mountFeishuConnection } from '../packages/plugins/src/modules/feishu/host/connection-routes.js';
 import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];

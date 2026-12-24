@@ -1,39 +1,47 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { lazy, Suspense, type ComponentType } from 'react';
-import { TerminalSquare } from 'lucide-react';
-import type { TerminalTarget } from '@keeco/contracts';
-import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
-import { TerminalLauncher } from './terminal/TerminalLauncher';
-// Trusted built-in contribution; lazy renderer keeps terminal code out of initial UI loading.
-const TerminalPanel = lazy(() => import('./terminal/TerminalPanel'));
-const contributions: {
-  id: string;
-  Icon: typeof TerminalSquare;
-  Launcher?: typeof TerminalLauncher;
-  View: ComponentType<{
-    id: string;
-    onTitle: (title: string) => void;
-    onAsk?: (text: string) => void;
-  }>;
-}[] = [{ id: 'terminal', Icon: TerminalSquare, Launcher: TerminalLauncher, View: TerminalPanel }];
-export function workspaceResourceContribution(id: string) {
-  return contributions.find((item) => item.id === id);
-}
-export function WorkspaceResourceLaunchers(props: {
-  target: TerminalTarget;
+import { Suspense } from 'react';
+import type { WorkspaceResourceLauncherProps } from '@keeco/shared/pluginUI/workspaceResource';
+import { useAppSitePreferences } from '../sitePreferences';
+import { useWorkspaceTabVisible } from './WorkspaceTabVisibility';
+import {
+  readResourceTab,
+  workspaceResourcePolicy,
+  workspaceResources,
+  type WorkspaceResourceTab
+} from './workspaceResourceRegistry';
+
+export function WorkspaceResourceLaunchers({
+  target,
+  onOpen
+}: {
+  target: WorkspaceResourceLauncherProps['target'];
   onOpen: (tab: WorkspaceResourceTab) => boolean;
 }) {
-  useInterfaceLanguage();
   return (
     <>
-      {contributions.map((item) =>
-        item.Launcher ? <item.Launcher key={item.id} {...props} /> : null
+      {workspaceResources.map(({ id, Launcher }) =>
+        Launcher ? (
+          <Launcher
+            key={id}
+            target={target}
+            onOpen={(resource) => {
+              const tab = readResourceTab({
+                version: 1,
+                provider: id,
+                resourceId: resource.id,
+                title: resource.title
+              });
+              return tab ? onOpen(tab) : false;
+            }}
+          />
+        ) : null
       )}
     </>
   );
 }
+
 export function WorkspaceResourceView({
   tab,
   onTitle,
@@ -44,10 +52,21 @@ export function WorkspaceResourceView({
   onAsk?: (text: string) => void;
 }) {
   useInterfaceLanguage();
-  const provider = workspaceResourceContribution(tab.provider);
+  const provider = workspaceResourcePolicy(tab.provider);
+  const visible = useWorkspaceTabVisible();
+  const { fontSize, resolvedThemeMode, themePackageId, customThemeColor } = useAppSitePreferences();
   return provider ? (
     <Suspense fallback={<ContentState layout="fill" busy title={interfaceCopy('正在加载…')} />}>
-      <provider.View id={tab.resourceId} onTitle={onTitle} {...(onAsk ? { onAsk } : {})} />
+      <provider.View
+        id={tab.resourceId}
+        visible={visible}
+        fontSize={fontSize}
+        resolvedThemeMode={resolvedThemeMode}
+        themePackageId={themePackageId}
+        customThemeColor={customThemeColor}
+        onTitle={onTitle}
+        {...(onAsk ? { onAsk } : {})}
+      />
     </Suspense>
   ) : (
     <StatusNotice as="p" tone="warning">

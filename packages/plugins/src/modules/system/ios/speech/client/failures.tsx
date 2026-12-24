@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/failures/speech';
+export { default } from '../../../../../libraries/devices/speech/client/failures';

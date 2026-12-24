@@ -229,6 +229,37 @@ describe('native run compaction', () => {
       await fiber.dispose();
     }
   });
+  it('counts definitions loaded since the last request and reports the input capacity', async () => {
+    const f = await fixture();
+    const ctx = new Context();
+    const fiber = ctx.plugin(contextPolicyPlugin);
+    await fiber;
+    try {
+      const pin = { id: 'fixture.no-pressure', version: '1' };
+      const seen: number[] = [];
+      ctx.contextPolicy.registerReduction({
+        ...pin,
+        evaluate: (pressure) => {
+          seen.push(pressure.estimatedInputTokens);
+          return 'none';
+        }
+      });
+      ctx.contextPolicy.configure({ selection: DEFAULT_CONTEXT_SELECTION, reduction: pin });
+      const onInputCapacity = vi.fn();
+      const compact = createNativeRunCompaction(f.runs, f.call, capacity);
+      for (const toolDefinitionGrowth of [0, 40_000])
+        await compact({
+          ...f.input,
+          contextPolicy: ctx.contextPolicy,
+          toolDefinitionGrowth,
+          onInputCapacity
+        });
+      expect(seen[1]! - seen[0]!).toBe(10_000);
+      expect(onInputCapacity).toHaveBeenLastCalledWith((32_768 - 4_096) * 4);
+    } finally {
+      await fiber.dispose();
+    }
+  });
   const evidenceReader = (session: Session) => {
     const messages = session.deriveMessages();
     return vi.fn(async (_run: string, id: string): Promise<RunToolEvidence | null> => {
@@ -1577,14 +1608,48 @@ describe('native run compaction', () => {
     }
   });
 
-  it('does not pay for the same failed source again', async () => {
+  it('does not pay again for a failed summary on takeover until the user supplies new input', async () => {
     const f = await fixture();
     const call = vi.fn(async () => {
       throw new Error('provider unavailable');
     });
+    const { session } = f;
     expect(await createNativeRunCompaction(f.runs, call, capacity)(f.input)).toBe(false);
-    expect(await createNativeRunCompaction(f.runs, call, capacity)(f.input)).toBe(false);
-    expect(call).toHaveBeenCalledTimes(1);
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+    session.append('turn/start', { turn: 2 });
+    const original = session.deriveMessages();
+    for (const restored of [
+      session,
+      Session.create(session.id, JSON.parse(JSON.stringify(session.workingEvents()))),
+      Session.fromCheckpoint(
+        session.id,
+        session.checkpoint(),
+        session.header,
+        session.inheritedEventCount
+      )
+    ]) {
+      const compact = createNativeRunCompaction(f.runs, f.call, capacity);
+      const input = { ...f.input, session: restored };
+      expect(await compact(input)).toBe(false);
+      expect(restored.deriveMessages()).toEqual(original);
+      expect(f.call).not.toHaveBeenCalled();
+      restored.append('user/message', user('Resume the review.'), { surfaceOp: 'append' });
+      expect(await compact(input)).toBe(true);
+      expect(f.call).toHaveBeenCalled();
+      f.call.mockClear();
+    }
+    expect(call).toHaveBeenCalledOnce();
+  });
+
+  it('permits a new advisory attempt after a change to the model binding', async () => {
+    const f = await fixture();
+    const compact = createNativeRunCompaction(f.runs, f.call, capacity);
+    f.call.mockRejectedValueOnce(new Error('provider unavailable'));
+    expect(await compact(f.input)).toBe(false);
+    expect(await compact(f.input)).toBe(false);
+    expect(f.call).toHaveBeenCalledOnce();
+    f.run.binding = { ...f.run.binding!, closureDigest: 'rebound' };
+    expect(await compact(f.input)).toBe(true);
   });
 
   it('responds to stop even if the model ignores its signal', async () => {

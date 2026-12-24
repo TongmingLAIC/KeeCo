@@ -1,9 +1,18 @@
 import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { AgentAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
-import { createAuthoringActorGate, type AuthoringIdentityPort } from '../authoring/gate.js';
-import { createCreatorNativeTools, type CreatorMcpOptions } from '../authoring/creator.js';
-import { createOptimizationNativeTools, type OptimizationHost } from '../authoring/optimization.js';
+import {
+  createAuthoringActorGate,
+  type AuthoringIdentityPort
+} from '../../libraries/authoring/gate.js';
+import {
+  createCreatorNativeTools,
+  type CreatorMcpOptions
+} from '../../libraries/authoring/creator.js';
+import {
+  createOptimizationNativeTools,
+  type OptimizationHost
+} from '../../libraries/authoring/optimization.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { agentAuthoringTools, type AgentCreationProvenanceReader } from './tools.js';
 

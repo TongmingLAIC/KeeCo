@@ -25,13 +25,14 @@ import {
 } from '@keeco/plugin-platform';
 import {
   mountSessionCommands,
+  bundleCommands,
+  independentCommands,
   sessionCommandDefinitions,
   sessionCommandPlugins,
   type SessionCommandPorts,
   type CommandCompactionInput
-} from '@keeco/plugins/session-commands';
+} from '@keeco/plugins/composition/session-commands';
 import type { SessionCommandDefinition } from '@keeco/contracts';
-import { permissionCommandDefinition } from '@keeco/plugins/permission-control';
 
 const hash = (value: string | Uint8Array) =>
   `sha256:${createHash('sha256').update(value).digest('hex')}`;
@@ -111,24 +112,27 @@ function catalogCopy(definition: SessionCommandDefinition) {
 }
 
 // Both revisions execute the same trusted command. Existing installations stay pinned.
-const commands = sessionCommandDefinitions
-  .filter(({ id }) => id !== permissionCommandDefinition.id)
-  .map((definition) => {
-    const icon = readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')));
-    return {
-      definition,
-      display: {
-        ...definition,
-        ...catalogCopy(definition),
-        icon: 'data:image/svg+xml;base64,' + icon.toString('base64')
-      },
-      current: commandSupply(definition, icon),
-      previous: commandSupply(definition)
-    };
-  });
-const permissionCommandIcon = readFileSync(
-  new URL(import.meta.resolve(permissionCommandDefinition.plugin + '/command.svg'))
-).toString('base64');
+const commands = independentCommands.map((definition) => {
+  const icon = readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')));
+  return {
+    definition,
+    display: {
+      ...definition,
+      ...catalogCopy(definition),
+      icon: 'data:image/svg+xml;base64,' + icon.toString('base64')
+    },
+    current: commandSupply(definition, icon),
+    previous: commandSupply(definition)
+  };
+});
+const hosted = bundleCommands.map((definition) => ({
+  definition,
+  icon:
+    'data:image/svg+xml;base64,' +
+    readFileSync(new URL(import.meta.resolve(definition.plugin + '/command.svg'))).toString(
+      'base64'
+    )
+}));
 
 type CommandComponent = StandardPackageSupply['components'][number];
 
@@ -191,7 +195,7 @@ type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[numbe
 export class SessionCommandPlugins implements StandardResourceOwner {
   constructor(
     private readonly hostContext: Context,
-    private readonly permissionControlReady?: (
+    private readonly bundleReady?: (
       installationId: string,
       row: Awaited<ReturnType<StandardPluginService['installationContext']>>[number]
     ) => boolean
@@ -386,32 +390,31 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         if (!(error instanceof StandardPluginError)) throw error;
       }
     }
-    if (this.permissionControlReady) {
+    if (this.bundleReady && hosted.length) {
       const service = this.platform();
       const bundles = await service.installationContext(actor, 'bundle-host');
-      for (const row of bundles) {
-        const { installation, revision } = row;
-        if (
-          revision.packageKey !== permissionCommandDefinition.plugin ||
-          !this.permissionControlReady(installation.id, row)
-        )
-          continue;
-        try {
-          await service.authorizeComponent(
-            actor,
-            installation.id,
-            'host',
-            installation.controlVersion,
-            revision.digest
-          );
-          if (!this.permissionControlReady(installation.id, row)) continue;
-          result.push({
-            ...permissionCommandDefinition,
-            icon: 'data:image/svg+xml;base64,' + permissionCommandIcon
-          });
-          break;
-        } catch (error) {
-          if (!(error instanceof StandardPluginError)) throw error;
+      for (const { definition, icon } of hosted) {
+        for (const row of bundles) {
+          const { installation, revision } = row;
+          if (revision.packageKey !== definition.plugin || !this.bundleReady(installation.id, row))
+            continue;
+          try {
+            await service.authorizeComponent(
+              actor,
+              installation.id,
+              'host',
+              installation.controlVersion,
+              revision.digest
+            );
+            if (!this.bundleReady(installation.id, row)) continue;
+            result.push({
+              ...definition,
+              icon
+            });
+            break;
+          } catch (error) {
+            if (!(error instanceof StandardPluginError)) throw error;
+          }
         }
       }
     }

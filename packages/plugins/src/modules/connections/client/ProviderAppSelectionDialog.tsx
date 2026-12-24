@@ -8,7 +8,8 @@ import {
   PrimaryActionButton,
   Radio,
   Skeleton,
-  TextArea
+  TextArea,
+  Typography
 } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -28,6 +29,8 @@ import { connectionScopes, connectionScopeTitles } from './connectionRows';
 /** 登记选项在单选组里的值；不与真实 appId 冲突。 */
 const REGISTER_CHOICE = '__register_personal_app__';
 
+import type { OAuthRegistration } from '@keeco/shared/pluginUI/connectionDialog';
+export type { OAuthRegistration };
 export const methodTitles: Record<AuthMethodId, string> = {
   'device-code': '设备码授权',
   'oauth-pkce': '浏览器授权',
@@ -246,6 +249,7 @@ export function ProviderAppSelectionDialog({
   open,
   contentOnly = false,
   allowRegistration = true,
+  registration,
   onClose,
   provider,
   apps,
@@ -261,6 +265,7 @@ export function ProviderAppSelectionDialog({
   /** Reuse the same form inside an already open shared connection modal. */
   contentOnly?: boolean;
   allowRegistration?: boolean;
+  registration?: OAuthRegistration;
   onClose(): void;
   provider: ProviderCatalogEntry;
   /** 本主体可见的应用（服务端已过滤）；重新打开时从 API 重新加载。 */
@@ -311,7 +316,7 @@ export function ProviderAppSelectionDialog({
         ? REGISTER_CHOICE
         : '');
   const registerNow = effectiveChoice === REGISTER_CHOICE;
-  const redirectLines = redirectUris
+  const redirectLines = (registration?.redirectUri ?? redirectUris)
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
@@ -398,6 +403,19 @@ export function ProviderAppSelectionDialog({
   };
 
   const appsFailed = appsError !== undefined && appsError !== false && !appsLoading;
+  if (
+    open &&
+    !appsLoading &&
+    !appsFailed &&
+    !authTarget &&
+    !activeApps.length &&
+    !choice &&
+    registration?.renderUnavailable
+  ) {
+    return registration.renderUnavailable(
+      registerable ? () => setChoice(REGISTER_CHOICE) : undefined
+    );
+  }
   const nothingSelectable = !appsLoading && !appsFailed && apps.length === 0 && !registerable;
   const content = (
     <form
@@ -469,6 +487,22 @@ export function ProviderAppSelectionDialog({
           )}
           {registerNow ? (
             <div className="provider-app-selection-fields">
+              {usesRedirectUris && registration && (
+                <>
+                  <p className="provider-app-selection-hint">
+                    <a href={registration.url} target="_blank" rel="noopener noreferrer">
+                      {registration.label}
+                    </a>{' '}
+                    {registration.help}
+                  </p>
+                  <div className="provider-app-selection-field">
+                    <span>{interfaceCopy('回调地址')}</span>
+                    <Typography.Text copyable={{ text: registration.redirectUri }}>
+                      {registration.redirectUri}
+                    </Typography.Text>
+                  </div>
+                </>
+              )}
               {allowedTypes.length > 1 ? (
                 <div className="provider-app-selection-field">
                   <span>{interfaceCopy('客户端类型')}</span>
@@ -498,7 +532,7 @@ export function ProviderAppSelectionDialog({
                   }}
                 />
               </label>
-              {usesRedirectUris ? (
+              {usesRedirectUris && !registration ? (
                 <label className="provider-app-selection-field">
                   <span>{interfaceCopy('回调地址（OAuth 用，每行一个）')}</span>
                   <TextArea

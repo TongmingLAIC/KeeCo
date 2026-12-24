@@ -1,18 +1,20 @@
 import type {
   DiscoveredMcpService,
   LocalMcpInventory,
+  ManagedMcpConnection,
   McpClientInstallations,
   McpConfiguredPeer,
   McpFramework,
   McpRegistryEntry
 } from '@keeco/contracts';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { McpRegistryProjection } from '@keeco/plugins/composition/mcp-registry';
+import type { McpRegistryContribution } from '@keeco/plugins/composition/mcp-registry';
 import type { HostBundle } from './builtin-bundles.js';
 import { isStandaloneMcpInstallation } from './custom-mcp-connector.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 
 export interface McpRegistrySources {
+  contributions?: readonly McpRegistryContribution[];
   listeners?: readonly DiscoveredMcpService[];
   discovery?: readonly DiscoveredMcpService[] | undefined;
   outbound?(actor: StandardActor): Promise<import('@keeco/contracts').McpOutboundCall[]>;
@@ -29,6 +31,22 @@ type Ready = {
   controlVersion: number;
   componentId: string;
 };
+
+export async function managedMcpConnections(
+  actor: StandardActor,
+  installations: Installation[],
+  sources?: McpRegistrySources
+) {
+  const connections = new Map<string, ManagedMcpConnection>();
+  for (const contribution of sources?.contributions ?? []) {
+    const selected = await contribution.managedConnection?.(actor, installations);
+    if (!selected) continue;
+    const { installationId, ...management } = selected;
+    if (connections.has(installationId)) throw new Error('Conflicting MCP connection owners');
+    connections.set(installationId, management);
+  }
+  return connections;
+}
 
 export function connectedComponentIds(
   { installation, revision }: Installation,
@@ -48,7 +66,6 @@ export async function mcpRegistry(
   actor: StandardActor,
   options: {
     service: StandardPluginService;
-    registryProjections?: readonly McpRegistryProjection[];
     mcpRegistry?: McpRegistrySources;
     sharedMcpPackages?: readonly string[] | undefined;
     hostBundles?: readonly HostBundle[] | undefined;
@@ -153,7 +170,7 @@ export async function mcpRegistry(
   }
   entries.push(...embedded);
   let projected = entries;
-  for (const project of options.registryProjections ?? [])
+  for (const { project } of options.mcpRegistry?.contributions ?? [])
     projected = await project({
       actor,
       installations,

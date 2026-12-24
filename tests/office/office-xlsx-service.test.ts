@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
-import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../../packages/office/src/xlsx-format.js';
 import { ComputeHost, OfficeService, type OfficeServiceOptions } from '@keeco/office';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'spreadsheet-writer' };

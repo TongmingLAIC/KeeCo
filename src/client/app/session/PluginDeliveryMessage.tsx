@@ -5,7 +5,7 @@ import type { AgentAttachmentView } from '../../shared/api/types';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import { useRemoteSession } from './SessionAccess';
-import { createRemoteSessionAttachments } from './remoteSessionAttachments';
+import { createRemoteSessionAttachments } from '../plugins/sessionTransport';
 import {
   AttachmentDownload,
   attachmentDownloadUrl,
@@ -15,7 +15,8 @@ import {
 } from './SessionMedia';
 import { SessionImageGallery } from './SessionImageGallery';
 import SessionMessageText from './SessionMessageText';
-import { DeliveryDocument, deliveryPublication, type LocalDelivery } from './DeliveryDocument';
+import { DeliveryDocument, deliveryPublication } from './DeliveryDocument';
+import type { LocalDelivery, PublicationMedia } from '@keeco/shared/pluginUI/timelinePresentation';
 
 /** Only host delivery events and authorized attachment references produce players. */
 export function PluginDeliveryMessage({
@@ -27,13 +28,7 @@ export function PluginDeliveryMessage({
 }: {
   title: string;
   text: string;
-  media?: DeliveryMedia & {
-    operation?: string;
-    packageKey?: string;
-    installationId?: string;
-    subscriptionPlanId?: string;
-    partial?: boolean;
-  };
+  media?: PublicationMedia;
   localDelivery?: LocalDelivery;
   /** The structured copy of the delivered document, when the plugin supplied one. */
   document?: unknown;
@@ -103,23 +98,7 @@ export function PluginDeliveryMessage({
           document={publication}
           title={title}
           {...(media ? { media } : {})}
-          {...(localDelivery &&
-          publication.kind === 'brief' &&
-          media?.packageKey === 'knowledge-subscription' &&
-          media.operation === 'knowledge.brief' &&
-          media.partial === false &&
-          media.mediaType === 'text/markdown' &&
-          media.installationId &&
-          media.evidenceId
-            ? {
-                brief: {
-                  ...localDelivery,
-                  installationId: media.installationId,
-                  planId: media.subscriptionPlanId,
-                  artifactId: media.artifactId
-                }
-              }
-            : {})}
+          localDelivery={localDelivery}
         />
         {rest.length > 0 && (
           <div className="sess-pub-extras">{rest.map((file) => renderFile(file))}</div>

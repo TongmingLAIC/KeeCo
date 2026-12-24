@@ -9,7 +9,6 @@ import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { CapabilityPermissions, createSessionToolApprovalPolicy } from '@keeco/execution-plane';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -124,8 +123,7 @@ async function fixture(lane: ReceiptLane) {
   };
   const policy = createSessionToolApprovalPolicy({
     runs: new PgRunStore(pool),
-    officeUse: (invocation) =>
-      authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+    engine: postgresEngine(pool, { detached: true }),
     permissions: new CapabilityPermissions(pool)
   });
   const waiver = (tenantId = TENANT) =>

@@ -9,7 +9,7 @@ import {
   requirePath,
   validateProjectRootTransfer,
   type ProjectTreeTransfer
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { reservedWorkspacePath } from './project-workspace-paths.js';
 
 /** Only runs after the download executor has exited, inside an unpublished,

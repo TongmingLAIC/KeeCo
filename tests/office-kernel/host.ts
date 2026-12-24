@@ -1,5 +1,5 @@
-import type { KernelHost } from '../../packages/plugins/src/modules/office/kernel/src/host.js';
-import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+import type { KernelHost } from '../../packages/office-kernel/src/host.js';
+import { createNodeHost } from '../../packages/office-kernel/src/node-host.js';
 
 /** Bounded Node host: sha256 via node:crypto, inflate capped at MAX_PART_BYTES. */
 export const testHost: KernelHost = createNodeHost();

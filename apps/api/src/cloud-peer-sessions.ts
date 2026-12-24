@@ -2,7 +2,7 @@ import { peerSessionActivities, peerSessionOverview } from './peer-session-overv
 import { peerSessionComposer, type PeerSessionCatalog } from './peer-session-composer.js';
 import { createPeerSession } from './peer-session-creation.js';
 import { PeerSessionProjectFiles } from './peer-session-project-files.js';
-import type { ProjectActor, ProjectFileStore } from '@keeco/plugins/sessions';
+import type { ProjectActor, ProjectFileStore } from '@keeco/session';
 import { sessionApplicationFailureOf } from './session-application-policy.js';
 import { peerSessionActions } from './peer-session-permissions.js';
 import {

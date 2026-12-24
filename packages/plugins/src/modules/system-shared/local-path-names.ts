@@ -1,6 +1,6 @@
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import { localPathQuery, type LocalPathQuery } from './local-path-search.js';
+import { localPathQuery, type LocalPathQuery } from '../../libraries/desktop/path-query.js';
 
 const skip = new Set(['node_modules', 'Library', 'AppData', '$RECYCLE.BIN']);
 

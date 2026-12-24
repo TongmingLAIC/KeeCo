@@ -1,6 +1,6 @@
-import { playback } from '../../../system-shared/device/playback.js';
-import { type DevicePlugin, confirmed } from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/music.js';
+import { playback } from '../../../../libraries/devices/playback/actions.js';
+import { type DevicePlugin, confirmed } from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/music/actions.js';
 export default {
   ...shared,
   actions: {

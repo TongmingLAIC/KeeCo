@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/attachments/share';
+export { default } from '../../../../../libraries/devices/share/client/attachments';

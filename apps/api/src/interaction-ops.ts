@@ -24,7 +24,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RuntimeEvent } from '@keeco/contracts';
 import type { RecoveryReport, ReapReport } from '@keeco/interaction-runtime';
 import type { InteractionStore, ResourceStatus } from '@keeco/interaction-runtime';
-import { CAPACITY_OCCUPYING_STATUSES } from '@keeco/plugins/browser';
+import { CAPACITY_OCCUPYING_STATUSES } from '@keeco/browser-use';
 
 /** Live-for-attribution statuses: everything that is not provably finished. */
 const NON_CLOSED_STATUSES: readonly ResourceStatus[] = [

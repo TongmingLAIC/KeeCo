@@ -89,16 +89,11 @@
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
 }
-.capabilities-workspace .capabilities-content .plugin-detail-document,
-.capabilities-workspace .capabilities-content .plugin-settings-record {
-  width: min(100%, max(var(--keeco-width-reading), 72%));
-  max-width: none;
-  margin-inline: auto;
-}
-.capabilities-workspace .capabilities-content .plugin-settings-record .plugin-detail-document {
+.capabilities-workspace
+  .capabilities-content
+  :is(.market-detail-loading, .plugin-detail-document, .plugin-settings-record) {
   width: 100%;
   max-width: none;
-  margin-inline: 0;
 }
 .capabilities-content .plugin-detail-document {
   padding-inline: 0;

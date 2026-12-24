@@ -4,9 +4,20 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
 import { useHostStatus } from '@keeco/shared/host/useHostStatus';
 import { useLocalRuntimeStatus } from '../../shared/host/localRuntimeStatus';
-import { useConnections } from '@keeco/plugins/connections/client/host/connectionsStatus';
+import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
+import type { ComponentType } from 'react';
 import { useSyncStatusView, type SyncStatusIdentity } from '../../shared/host/syncStatus';
 import './SystemOverview.css';
+
+const indicators = contributionEntries<
+  ComponentType<{ signedIn: boolean; identity?: SyncStatusIdentity | undefined }>
+>(
+  'system.indicators',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/system.indicators.ts',
+    { eager: true, import: 'default' }
+  )
+);
 
 export function SystemOverview({
   signedIn,
@@ -45,10 +56,6 @@ export function SystemOverview({
   // renders nothing; an unavailable/locked domain is named with its reason
   // instead of being hidden or upgraded.
   const runtime = useLocalRuntimeStatus(signedIn);
-  // Paired-source facts from the identity authority. A cloud node that has no
-  // connection surface answers 404 and this renders nothing; a failed source
-  // is named here only as its own scope (never a global sign-out).
-  const connections = useConnections(signedIn, identity);
   return (
     <section
       className="system-overview"
@@ -98,24 +105,9 @@ export function SystemOverview({
           {sync.data.summary.label}
         </StatusNotice>
       ) : null}
-      {connections.data !== undefined ? (
-        <StatusNotice
-          as="span"
-          tone="info"
-          className="system-overview-connections"
-          data-tone={connections.data.summary.tone}
-          role="status"
-          aria-label={interfaceCopy('连接来源：{{v0}}', { v0: connections.data.summary.label })}
-          title={
-            connections.data.failureBanner === null
-              ? connections.data.summary.detail
-              : `${connections.data.failureBanner.label} · ${connections.data.failureBanner.detail}`
-          }
-        >
-          <i aria-hidden="true" />
-          {connections.data.summary.label}
-        </StatusNotice>
-      ) : null}
+      {indicators.map(({ owner, value: Indicator }) => (
+        <Indicator key={owner} signedIn={signedIn} identity={identity} />
+      ))}
       {runtime.data !== undefined ? (
         <StatusNotice
           as="span"

@@ -19,6 +19,7 @@ const row = (name: string, inject: string[], provide: string[], configurable = f
   id: name,
   name,
   summary: `${name} Cordis 插件`,
+  at: true,
   selectable: true,
   abilities: [],
   selection: { cordis: { sourceNamespace: 'test', packageKey: name }, operations: [] },
@@ -62,7 +63,7 @@ describe('shared Cordis composition entry', () => {
   for (const home of [true, false])
     it(`${home ? 'home' : 'session'} combines dependency plugins, retains local config and submits the same plan`, async () => {
       api.get.mockResolvedValue({
-        items: [row('格式', [], ['format'], true), row('报告', ['format'], [])]
+        items: [{ ...row('格式', [], ['format'], true), at: false }, row('报告', ['format'], [])]
       });
       api.command.mockResolvedValue({ entries: [] });
       const submit = vi.fn();
@@ -207,7 +208,7 @@ it('uses shared search and text save controls, and confirms removal before chang
 
 it('keeps the conversation default out of manual selections while other plugins remain selectable', async () => {
   api.get.mockResolvedValue({
-    items: [{ ...row('DataMind', [], []), defaultForSession: true }, row('报告', [], [])]
+    items: [{ ...row('DataMind', [], []), at: false, defaultForSession: true }, row('报告', [], [])]
   });
   api.command.mockResolvedValue({ entries: [] });
   const submit = vi.fn();
@@ -228,26 +229,75 @@ it('keeps the conversation default out of manual selections while other plugins 
   );
 });
 
+it('omits internal plugins from manual choices but keeps their saved references', async () => {
+  const search = row('联网检索', [], []);
+  const selection = { ...search.selection, operations: ['web.search'] };
+  const disabled = row('翻译', [], []);
+  api.get.mockResolvedValue({
+    items: [
+      { ...row('运行监测', [], ['monitor']), at: undefined },
+      { ...search, selection, at: false },
+      { ...row('内置数据', [], []), defaultForSession: true },
+      {
+        ...disabled,
+        selectable: false,
+        selection: undefined,
+        cordisDocument: { product: disabled.selection.cordis },
+        statusDetail: '翻译插件已停用'
+      },
+      row('报告', [], [])
+    ]
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home={false} initialSelection={[selection, disabled.selection]} onSubmit={vi.fn()} />
+    </QueryClientProvider>
+  );
+  await screen.findByRole('button', { name: '插件：联网检索' });
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  fireEvent.change(input, { target: { value: '@' } });
+  expect(screen.getByRole('option', { name: /报告/ })).toBeTruthy();
+  expect(screen.queryAllByRole('option', { name: /运行监测|联网检索|翻译|内置数据/ })).toHaveLength(
+    0
+  );
+  fireEvent.change(input, { target: { value: '/web.search' } });
+  expect(screen.getByText('没有匹配的结果')).toBeTruthy();
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(pluginAction(false, 2));
+  const catalog = within(await screen.findByRole('region', { name: '插件目录' }));
+  expect(catalog.getByRole('button', { name: '加入组合 报告' })).toBeTruthy();
+  expect(catalog.queryByText(/运行监测|联网检索|翻译/)).toBeNull();
+  expect(screen.getByRole('button', { name: '移除 联网检索' })).toBeTruthy();
+  expect(screen.getByText('翻译插件已停用')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '移除 翻译' })).toBeTruthy();
+});
+
 it('offers KeeCo Creation in @ while preserving existing authoring references and third-party plugins', async () => {
-  const catalogRow = (name: string, packageKey: string, sourceNamespace = 'bundled') => {
+  const catalogRow = (
+    name: string,
+    packageKey: string,
+    at: boolean,
+    sourceNamespace = 'bundled'
+  ) => {
     const cordis = { sourceNamespace, packageKey };
     return {
       ...row(name, [], []),
       packageKey,
+      at,
       cordisDocument: { product: cordis },
-      selection: { cordis, operations: [] }
+      selection: { cordis, operations: ['read'] }
     };
   };
-  const agent = catalogRow('智能体创建', 'agent-creator');
-  const skill = catalogRow('技能创建', 'skill-creator');
-  const agentOptimizer = catalogRow('智能体优化', 'agent-optimizer');
-  const skillOptimizer = catalogRow('技能优化', 'skill-optimizer');
-  const creation = catalogRow('KeeCo 创作', 'keeco-creation');
+  const agent = catalogRow('智能体创建', 'agent-creator', false);
+  const skill = catalogRow('技能创建', 'skill-creator', false);
+  const agentOptimizer = catalogRow('智能体优化', 'agent-optimizer', false);
+  const skillOptimizer = catalogRow('技能优化', 'skill-optimizer', false);
+  const creation = catalogRow('KeeCo 创作', 'keeco-creation', true);
   const imported = {
-    ...catalogRow('团队创建助手', 'agent-creator', 'enterprise'),
+    ...catalogRow('团队创建助手', 'agent-creator', true, 'enterprise'),
     selection: { installationId: 'custom-agent-creator', controlVersion: 1, operations: [] }
   };
-  const importedOptimizer = catalogRow('团队优化助手', 'skill-optimizer', 'enterprise');
+  const importedOptimizer = catalogRow('团队优化助手', 'skill-optimizer', true, 'enterprise');
   api.get.mockResolvedValue({
     items: [agent, skill, agentOptimizer, skillOptimizer, creation, imported, importedOptimizer]
   });
@@ -271,10 +321,53 @@ it('offers KeeCo Creation in @ while preserving existing authoring references an
   fireEvent.change(input, { target: { value: '请帮我 @优化' } });
   expect(screen.getByRole('option', { name: /团队优化助手/ })).toBeTruthy();
   expect(screen.queryAllByRole('option', { name: legacyNames })).toHaveLength(0);
+  fireEvent.change(input, { target: { value: '/智能体创建' } });
+  expect(screen.queryByRole('option', { name: /智能体创建 · 读取进度/ })).toBeNull();
   fireEvent.change(input, { target: { value: '请帮我 @KeeCo' } });
   fireEvent.click(screen.getByRole('option', { name: /KeeCo 创作/ }));
   fireEvent.click(screen.getByRole('button', { name: /发送/ }));
   expect(submit).toHaveBeenCalledWith([...previous, creation.selection]);
+  fireEvent.click(pluginAction(false, 3));
+  expect(await screen.findByRole('button', { name: '加入组合 智能体创建' })).toBeTruthy();
+});
+
+it('keeps plugin permissions out of slash commands even after loading mentions', async () => {
+  const cordis = { sourceNamespace: 'bundled', packageKey: 'keeco-creation' };
+  const operations = [
+    'creation.catalog',
+    'creation.read',
+    'creation.import',
+    'creation.generate',
+    'creation.edit'
+  ];
+  api.get.mockResolvedValue({
+    items: [{ ...row('KeeCo 创作', [], []), selection: { cordis, operations } }]
+  });
+  const submit = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home={false} onSubmit={submit} />
+    </QueryClientProvider>
+  );
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  fireEvent.change(input, { target: { value: '/' } });
+  expect(api.get).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '@创作' } });
+  await screen.findByRole('option', { name: /KeeCo 创作/ });
+  for (const value of ['/', '/创作', '请帮我 /生成草稿', '/creation.generate']) {
+    fireEvent.change(input, { target: { value } });
+    const menu = within(screen.getByRole('listbox', { name: '选择快捷指令' }));
+    expect(menu.queryByRole('region', { name: '插件操作' })).toBeNull();
+    expect(menu.queryByRole('option', { name: /KeeCo 创作|生成草稿|creation\./ })).toBeNull();
+  }
+  fireEvent.change(input, { target: { value: '请帮我 @创作' } });
+  fireEvent.click(screen.getByRole('option', { name: /KeeCo 创作/ }));
+  fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+  expect(submit).toHaveBeenCalledWith([{ cordis, operations }]);
+  fireEvent.click(pluginAction(false, 1));
+  const allowed = await screen.findByRole('group', { name: '允许的操作' });
+  expect(allowed.textContent).not.toContain('creation.');
+  expect(within(allowed).getByRole('checkbox', { name: '生成草稿', checked: true })).toBeTruthy();
 });
 
 it('moves an @ selection to the toolbar and keeps its details and removal independent of the text', async () => {
@@ -284,8 +377,11 @@ it('moves an @ selection to the toolbar and keeps its details and removal indepe
       {
         ...plugin,
         icon: '/assets/report.svg',
-        selection: { ...plugin.selection, operations: ['report#read'] },
-        abilities: [{ id: 'report#read', pendingTitle: '读取报告' }]
+        selection: { ...plugin.selection, operations: ['report#read', 'report.export'] },
+        abilities: [
+          { id: 'report#read', pendingTitle: '读取报告' },
+          { id: 'report.export', display: { operation: '导出报告', summary: '保存为 PDF 文件' } }
+        ]
       }
     ]
   });
@@ -295,6 +391,8 @@ it('moves an @ selection to the toolbar and keeps its details and removal indepe
     </QueryClientProvider>
   );
   const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '/report.export' } });
+  expect(screen.getByText('没有匹配的结果')).toBeTruthy();
   fireEvent.change(input, { target: { value: '请分析 @报告' } });
   fireEvent.click(await screen.findByRole('option', { name: /报告.*Cordis/ }));
   const chip = await screen.findByRole('button', { name: '插件：报告' });
@@ -306,7 +404,8 @@ it('moves an @ selection to the toolbar and keeps its details and removal indepe
   fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
   const details = await screen.findByRole('dialog', { name: '插件详情' });
   expect(within(details).getByText('读取报告')).toBeTruthy();
-  expect(within(details).getByText('已选')).toBeTruthy();
+  expect(within(details).getByText('导出报告')).toBeTruthy();
+  expect(within(details).getAllByText('已选')).toHaveLength(2);
   fireEvent.click(within(details).getByRole('button', { name: /close|关闭/i }));
   fireEvent.keyDown(chip, { key: 'ArrowDown' });
   fireEvent.click(await screen.findByRole('button', { name: '移除引用' }));

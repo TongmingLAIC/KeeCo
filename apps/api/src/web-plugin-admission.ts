@@ -1,7 +1,9 @@
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
 import type { PluginComponentBinding } from '@keeco/contracts';
-import { starmapPackage } from '@keeco/plugins/starmap';
+import connectors, {
+  type WebConnectorContribution
+} from '@keeco/plugins/composition/bindings/web.connector';
 import {
   pgAccountPluginComponentIsCurrent,
   StandardPluginError,
@@ -21,6 +23,10 @@ export interface WebPluginUse {
  * retain their own identity and resource authorization; this owns no content. */
 export class WebPluginAdmission {
   private readonly preparing = new Map<string, ReturnType<typeof initializeHostBundle>>();
+  private readonly shared = new WeakMap<
+    WebPluginUse,
+    { digest: string; supply: HostBundle['supply'] }
+  >();
   constructor(
     private readonly options: {
       pool: Pool;
@@ -82,7 +88,11 @@ export class WebPluginAdmission {
    * A joining device has only its one-use code, not the issuing account's login session. */
   async devicePairing(accountId: string) {
     const actor = await this.ownerActor(accountId);
-    const bundle = this.options.bundles.find((row) => row.supply.packageKey === starmapPackage);
+    const providers: readonly WebConnectorContribution[] = connectors;
+    const owners = providers.filter((provider) => provider.link && provider.pairingPackage);
+    const packageKey = owners.length === 1 && owners[0]?.pairingPackage?.();
+    if (!packageKey) throw new PluginUnavailableError();
+    const bundle = this.options.bundles.find((row) => row.supply.packageKey === packageKey);
     if (!bundle) throw new PluginUnavailableError();
     const installation = await this.prepare(actor, accountId, bundle);
     if (installation.owner?.kind !== 'account' || installation.owner.id !== accountId)
@@ -114,8 +124,19 @@ export class WebPluginAdmission {
       });
     const use = { actor, accountId, binding };
     // A different live replica can own the acquisition. Its exact receipt must still be current.
-    if (!this.options.host.ready(binding.installationId, binding.resourceId))
+    if (!this.options.host.ready(binding.installationId, binding.resourceId)) {
+      const { revision } = await this.options.service.inspect(actor, installation.id);
+      const native = this.options.host.binding(revision);
+      if (
+        !native ||
+        revision.digest !== binding.packageDigest ||
+        revision.packageId !== binding.packageId ||
+        native.supply.packageKey !== binding.packageKey
+      )
+        throw new PluginUnavailableError();
+      this.shared.set(use, { digest: revision.digest, supply: native.supply });
       await this.check(this.options.pool, use, false);
+    }
     return use;
   }
 
@@ -124,12 +145,15 @@ export class WebPluginAdmission {
    * No service calls here: their independent mutation transaction would deadlock. */
   async check(db: Pool | PoolClient, use: WebPluginUse, lock: boolean): Promise<void> {
     const { binding } = use;
+    const native = this.shared.get(use);
     if (
       !(await pgAccountPluginComponentIsCurrent(db, use, lock)) ||
       (!this.options.host.ready(binding.installationId, binding.resourceId) &&
         !(
           binding.componentId === 'host' &&
-          this.options.sharedReady?.(binding.packageKey, binding.packageDigest)
+          native?.digest === binding.packageDigest &&
+          native.supply.packageKey === binding.packageKey &&
+          this.options.sharedReady?.(binding.packageKey, native.supply.digest)
         ))
     )
       throw new PluginUnavailableError();
@@ -148,7 +172,10 @@ export class WebPluginAdmission {
     if (
       state.installation.owner?.kind !== 'account' ||
       state.installation.owner.id !== proof.accountId ||
-      !this.options.host.ownsDigest(state.revision.digest)
+      state.installation.scopeKind !== 'user' ||
+      state.installation.scopeId !== actor.subjectId ||
+      state.installation.observedState === 'tombstoned' ||
+      !this.options.host.binding(state.revision)
     )
       throw Object.assign(new Error('plugin_permission_out_of_scope'), { statusCode: 403 });
     return state.revision.packageKey.replace(/^@keeco\/plugins\//, '');

@@ -14,7 +14,7 @@ import InteractionDock from './InteractionDock';
 import androidDownloads from '@keeco/plugins/system-android-downloads/icon.svg';
 import androidPrint from '@keeco/plugins/system-android-print/icon.svg';
 import iosPrint from '@keeco/plugins/system-ios-print/icon.svg';
-import { deviceApproval } from './deviceApproval';
+import { deviceApproval } from '../../../../packages/plugins/src/modules/system-shared/client/deviceApproval';
 import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';

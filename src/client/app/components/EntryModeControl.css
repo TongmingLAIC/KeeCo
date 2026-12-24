@@ -35,28 +35,6 @@
   opacity: 0.65;
 }
 
-.home-scenario-shortcuts {
-  display: none;
-  flex: 0 0 auto;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-  min-width: max-content;
-}
-
-.home-scenario-tag {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  min-height: 22px;
-  white-space: nowrap;
-}
-
-.home-scenario-more {
-  min-width: 22px;
-}
-
 .entry-mode-option {
   display: flex;
   flex-direction: column;

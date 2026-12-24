@@ -1,16 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import type { RunRecord } from '@keeco/agent-runtime';
+import type { ModelGenerateRequest, RunRecord } from '@keeco/agent-runtime';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
 import { LlmAdapter } from '@keeco/harness/runtime/models';
-import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
+import {
+  createUserMessage,
+  type GenerateOptions,
+  type StreamChunk
+} from '@keeco/harness/runtime/types';
 import type { BridgedToolApprovalRecord, RunToolApprovalPort } from '@keeco/harness';
 import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
 import {
   AgentRunBridge,
+  GovernedLlmAdapter,
   type CapabilityPermissions,
   HarnessBootstrap,
   createRunToolApprovalPolicy,
@@ -85,8 +90,19 @@ class Approvals implements RunToolApprovalPort {
     this.decision = decision;
     this.waiters.splice(0).forEach((wake) => wake());
   }
-  async decideApproval(): Promise<never> {
-    throw new Error('Use decide in this fixture');
+  async decideApproval(
+    input: Parameters<RunToolApprovalPort['decideApproval']>[0]
+  ): ReturnType<RunToolApprovalPort['decideApproval']> {
+    if (input.decidedBy !== 'policy:denied:TOOL_INPUT_CHANGED')
+      throw new Error('Use decide in this fixture');
+    const record = {
+      ...this.rows.get(input.callId)!,
+      status: input.decision,
+      decidedBy: input.decidedBy
+    };
+    this.rows.set(input.callId, record);
+    this.decide(input.decision);
+    return { outcome: 'decided', record };
   }
   async listApprovals() {
     return [...this.rows.values()];
@@ -186,6 +202,7 @@ async function fixture(
     generation,
     run,
     tools,
+    deliver: (text: string, mode?: 'steer') => bridge.deliver(run, newEntityId(), text, mode),
     execute: (name: string, args = {}, signal = new AbortController().signal, callId = 'call') =>
       tools.execute({ name, arguments: args, signal, callId: callId as never, agent: run.agent }),
     close: async () => {
@@ -333,6 +350,180 @@ function registerReviewer(h: Fixture) {
 }
 
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
+  it.each(['review', 'approval', 'dispatch'] as const)(
+    'retires an unstarted action when the user changes the task during %s',
+    async (timing) => {
+      const h = await fixture(
+        timing === 'review' ? 'on_risk' : timing === 'approval' ? 'always_ask' : 'full_access'
+      );
+      const body = vi.fn(async () => null);
+      const requests: ModelGenerateRequest[] = [];
+      const correction = '只生成草稿，暂不提交';
+      try {
+        h.tools.register({
+          name: 'submit',
+          description: 'Submit',
+          sideEffect: 'external-unknown',
+          parameters: { type: 'object' },
+          output: { schema: { type: 'null' }, render: () => [] },
+          execute: body
+        });
+        h.generation.internalContext().llm.registerAdapter(
+          ['unused'],
+          new GovernedLlmAdapter({ unused: { name: 'fixture' } }, () => ({
+            id: 'fixture',
+            async generate(request) {
+              requests.push(request);
+              if (requests.length === 1)
+                return {
+                  content: null,
+                  toolCalls: [{ name: 'submit', id: 'submit-1', arguments: '{}' }]
+                };
+              if (request.diagnosticPurpose === 'tool-review') {
+                await h.deliver(correction, 'steer');
+                return { content: '{"choice":"allow","reason":"Late answer."}', toolCalls: [] };
+              }
+              return { content: 'draft', toolCalls: [] };
+            }
+          }))
+        );
+        const closeAsk = vi.spyOn(h.port, 'decideApproval');
+        if (timing === 'dispatch') {
+          const begin = h.ledger.beginDispatch.bind(h.ledger);
+          vi.spyOn(h.ledger, 'beginDispatch').mockImplementation(async (input) => {
+            if (input.toolProposalSeq !== undefined)
+              await h.ledger.recordRunInput({
+                runId: h.record.id,
+                inputId: newEntityId(),
+                content: correction,
+                deliveryBoundary: 'tool'
+              });
+            return begin(input);
+          });
+        }
+        await h.deliver('准备一份草稿并提交');
+        if (timing === 'approval') {
+          await until(() => h.port.waiters.length === 1);
+          await h.deliver(correction, 'steer');
+        }
+        await h.run.whenIdle();
+        if (timing === 'approval')
+          expect(closeAsk).toHaveBeenCalledWith(
+            expect.objectContaining({
+              callId: 'submit-1',
+              decision: 'rejected',
+              decidedBy: 'policy:denied:TOOL_INPUT_CHANGED'
+            })
+          );
+        expect(body).not.toHaveBeenCalled();
+        expect(JSON.stringify(requests.at(-1)?.transcript)).toContain(correction);
+        expect((await h.ledger.loadCorrelations(h.record.id, ['tool:submit-1']))[0]).toMatchObject({
+          intent: { notDispatched: true },
+          receipt: {
+            outcome: 'failed',
+            result: { error: { info: { code: 'TOOL_INPUT_CHANGED' } } }
+          }
+        });
+      } finally {
+        h.port.decide('rejected');
+        await h.close();
+      }
+    }
+  );
+
+  it.each(['admission', 'publication'] as const)(
+    'fences a streamed read when a steer arrives at %s',
+    async (timing) => {
+      const h = await fixture('full_access');
+      const correction = '不要再读取文件';
+      const secret = 'provisional private content';
+      const call = { name: 'read_preview', id: 'read-1', arguments: '{}' };
+      const body = vi.fn(async () => secret);
+      const requests: ModelGenerateRequest[] = [];
+      const finish = Promise.withResolvers<void>();
+      const change = () =>
+        h.ledger.recordRunInput({
+          runId: h.record.id,
+          inputId: newEntityId(),
+          content: correction,
+          deliveryBoundary: 'tool'
+        });
+      let started = false;
+      try {
+        h.tools.register({
+          name: call.name,
+          description: 'Read preview',
+          sideEffect: 'none',
+          streamingRead: true,
+          isConcurrencySafe: () => true,
+          parameters: { type: 'object' },
+          output: {
+            schema: { type: 'string' },
+            render: (_, value) => [{ type: 'text', text: String(value) }]
+          },
+          async execute(_args, exec) {
+            exec.deferContext(
+              createUserMessage({
+                source: { kind: 'tool-registry' },
+                content: [{ type: 'text', text: secret }]
+              })
+            );
+            return body();
+          }
+        });
+        h.generation.internalContext().llm.registerAdapter(
+          ['unused'],
+          new GovernedLlmAdapter({ unused: { name: 'fixture' } }, () => ({
+            id: 'fixture',
+            async generate(request) {
+              requests.push(request);
+              if (requests.length > 1) return { content: 'done', toolCalls: [] };
+              request.onDelta?.({ toolCall: { index: 0, ...call } });
+              request.onDelta?.({ toolCallComplete: { index: 0, ...call } });
+              await finish.promise;
+              return { content: null, toolCalls: [call] };
+            }
+          }))
+        );
+        const begin = h.ledger.beginDispatch.bind(h.ledger);
+        vi.spyOn(h.ledger, 'beginDispatch').mockImplementation(async (input) => {
+          if (input.intent?.streamedRead) {
+            if (timing === 'admission') await change();
+            started = true;
+          }
+          return begin(input);
+        });
+        if (timing === 'publication') {
+          const commit = h.ledger.recordStreamedReadReceipt.bind(h.ledger);
+          vi.spyOn(h.ledger, 'recordStreamedReadReceipt').mockImplementationOnce(
+            async (...args) => {
+              await change();
+              await commit(...args);
+              throw Object.assign(new Error('lost receipt acknowledgement'), {
+                code: 'ECONNRESET'
+              });
+            }
+          );
+        }
+        await h.deliver('读取预览');
+        await until(() => started);
+        finish.resolve();
+        await h.run.whenIdle();
+        expect(body).toHaveBeenCalledTimes(timing === 'admission' ? 0 : 1);
+        const [row] = await h.ledger.loadCorrelations(h.record.id, ['tool:' + call.id]);
+        expect(row?.receipt?.outcome).toBe(timing === 'admission' ? 'failed' : 'cancelled');
+        if (timing === 'admission') expect(row?.intent?.notDispatched).toBe(true);
+        expect(JSON.stringify(row?.receipt)).not.toContain(secret);
+        expect(JSON.stringify(h.run.agent.session.workingEvents())).not.toContain(secret);
+        expect(JSON.stringify(requests.at(-1)?.transcript)).toContain(correction);
+        expect(JSON.stringify(requests.at(-1)?.transcript)).not.toContain(secret);
+      } finally {
+        finish.resolve();
+        await h.close();
+      }
+    }
+  );
+
   it('runs the default contextual reviewer through the live bridge and persists its exact-call approval', async () => {
     const h = await fixture('on_risk');
     const requests = registerReviewer(h);
@@ -893,13 +1084,16 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   }
 );
 
-it('allows a declared read-only MCP operation on demand while unknown MCP effects still ask', async () => {
+it('asks before an MCP operation even when its server declares it read-only', async () => {
   const h = await fixture('on_demand');
   try {
     const tool = mcp(h, true);
-    expect((await h.execute(tool.name)).isError).toBe(false);
-    expect(h.port.rows.size).toBe(0);
-    expect(tool.body).toHaveBeenCalledTimes(1);
+    const pending = h.execute(tool.name);
+    await vi.waitFor(() => expect(h.port.rows.size).toBe(1));
+    expect(tool.body).not.toHaveBeenCalled();
+    h.port.decide('approved');
+    expect((await pending).isError).toBe(false);
+    expect(tool.body).toHaveBeenCalledOnce();
   } finally {
     await h.close();
   }

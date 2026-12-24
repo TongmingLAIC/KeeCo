@@ -1,6 +1,6 @@
 import { ScanLine, Network, Sparkles } from 'lucide-react';
 import { lazy } from 'react';
-import type { CatalogWorkspace } from '@keeco/plugins/catalog/client';
+import type { CatalogWorkspace } from '@keeco/shared/pluginUI/catalogWorkspaces';
 import {
   SessionEntry,
   WorkspaceLink

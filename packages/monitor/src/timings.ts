@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MonitorTiming } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { monitorTimingError } from './harness.js';
 import type { MonitorService } from './index.js';
 import type { StorageEngine } from '@keeco/storage';
 
@@ -31,7 +32,7 @@ export function createMonitorTimingStore(engine: StorageEngine, report: (message
             phase,
             new Date(startedAt).toISOString(),
             Math.max(0, Math.round(elapsedMs)),
-            errorCode && /^[a-z][a-z0-9_]{0,63}$/.test(errorCode) ? errorCode : null,
+            monitorTimingError(errorCode) ?? null,
             phase === 'context' && strategyVersion && /^[\w.-]{1,96}$/.test(strategyVersion)
               ? strategyVersion
               : null
@@ -42,8 +43,13 @@ export function createMonitorTimingStore(engine: StorageEngine, report: (message
       }
     }
     if (dropped) {
-      report(`Failed to retain ${dropped} execution timing(s)`);
+      const count = dropped;
       dropped = 0;
+      try {
+        report(`Failed to retain ${count} execution timing(s)`);
+      } catch {
+        // Failure reporting must not reject an unattended timer or prevent shutdown.
+      }
     }
   }
   const flush = () => {
@@ -55,12 +61,16 @@ export function createMonitorTimingStore(engine: StorageEngine, report: (message
   };
   const timing = (point: MonitorTiming) => {
     if (closed) return;
-    if (queued >= 4096) {
+    if (
+      queued >= 4096 ||
+      !Number.isFinite(new Date(point.startedAt).getTime()) ||
+      !Number.isSafeInteger(Math.round(point.elapsedMs))
+    ) {
       dropped++;
       return;
     }
     const points = pending.get(point.runId) ?? [];
-    points.push(point);
+    points.push({ ...point });
     pending.set(point.runId, points);
     queued++;
     timer ??= detached(() => setTimeout(() => void flush(), 100).unref());

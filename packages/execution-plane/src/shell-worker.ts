@@ -4,7 +4,7 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { release, setPriority } from 'node:os';
 import { promisify } from 'node:util';
-import type { ExecutionLimits } from '@keeco/plugins/shell';
+import type { ExecutionLimits } from '@keeco/plugins/composition/libraries/workspace/shell';
 
 type Row = { uid: number; pid: number; ppid: number; pgid: number; rss: number };
 

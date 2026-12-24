@@ -20,7 +20,8 @@ import type {
   WorkflowObservationTimelineEvent
 } from '@keeco/shared/api';
 import { formatActivityDateTime } from '@keeco/shared/domain';
-import { useRuntimeExecutionPages } from '@keeco/plugins/sessions/client/hooks/executions';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import {
   presentWorkflowDebugNodes,
   presentWorkflowDebugSummary,
@@ -317,16 +318,23 @@ export function WorkflowDebugPage({
   );
 }
 
-function DebugHistory({
-  workflowId,
-  disabled,
-  onSelect
-}: {
+type DebugHistoryViewProps = {
   workflowId: string;
   disabled: boolean;
   onSelect: (executionId: string) => void;
-}) {
-  const query = useRuntimeExecutionPages({ limit: 50 });
+};
+const DebugHistory = optionalSurface<ExecutionHooks, DebugHistoryViewProps>(
+  SessionExecutions,
+  DebugHistoryView
+);
+
+function DebugHistoryView({
+  provided: SessionExecutions,
+  workflowId,
+  disabled,
+  onSelect
+}: DebugHistoryViewProps & { provided: ExecutionHooks }) {
+  const query = SessionExecutions.useRuntimeExecutionPages({ limit: 50 });
   const items = query.items.filter(
     (item) =>
       item.workflowId === workflowId && item.runtimeAuthority === 'debug' && item.depth === 0

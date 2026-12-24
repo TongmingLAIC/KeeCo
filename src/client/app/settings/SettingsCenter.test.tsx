@@ -94,8 +94,8 @@ vi.mock('../pages/usePluginCatalog', () => ({
     }
   })
 }));
-vi.mock('../session/useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: () => ({
     enabled: true,
     data: {
       groups: [{ deviceId: state.deviceId, label: '办公电脑', state: 'available', sessions: [] }]

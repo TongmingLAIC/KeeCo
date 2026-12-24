@@ -12,7 +12,7 @@ import type {
   EnterpriseActionConfig,
   WorkflowNativeNodeKind,
   WorkflowNodeSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import { Button, Input, Popconfirm, Popover, Tooltip } from '@keeco/components/basic';
 import { AlertCircle, ChevronDown, ChevronRight, Copy, ShieldCheck, Trash2 } from 'lucide-react';
 import {

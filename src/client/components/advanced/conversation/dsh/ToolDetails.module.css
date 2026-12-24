@@ -1,10 +1,9 @@
 /* DSH ui-tool ToolDetails, 477b4f4 (MIT). */
 .root {
-  margin: 4px 0 4px 4px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-markdown-code-block);
-  color: var(--dsw-alias-label-secondary);
+  margin-block: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-md);
+  background: color-mix(in srgb, var(--message-ink, var(--keeco-color-text-body)) 4%, transparent);
+  color: var(--message-ink, var(--keeco-color-text-body));
   font: var(--dsw-font-detail);
   overflow: hidden;
 }
@@ -20,11 +19,11 @@
 .item,
 .empty {
   margin: 0;
-  padding: 10px 14px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
 }
 
 .item + .item {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 1px solid var(--message-line, var(--keeco-color-split));
 }
 
 .fields {
@@ -42,7 +41,7 @@
 }
 
 .field dt {
-  color: var(--dsw-alias-label-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
 }
 
 .field dd {

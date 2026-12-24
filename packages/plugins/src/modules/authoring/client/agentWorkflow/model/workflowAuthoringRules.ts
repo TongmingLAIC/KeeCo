@@ -1,7 +1,7 @@
 import {
   WORKFLOW_NATIVE_NODE_KINDS,
   type WorkflowNativeNodeKind
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 
 export const NON_AUTHORABLE_WORKFLOW_NODE_KINDS: ReadonlySet<WorkflowNativeNodeKind> = new Set([
   'Start',

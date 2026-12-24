@@ -7,6 +7,7 @@ import {
   storedBuiltinPackageName
 } from '@keeco/contracts';
 import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
+import { parseManifest } from '@keeco/imports/manifest';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
@@ -66,6 +67,13 @@ it('follows the current shipped icon when an older release stays installed', asy
     [bundle]
   );
   expect(installed.icon).toBe(current.icon);
+  const replacement = standardPluginCatalogEntry(
+    { ...bundle.supply, digest: 'different', acquisition: { channel: 'local' } },
+    [bundle],
+    bundle.supply
+  );
+  expect(replacement.origin).toBe('user');
+  expect(replacement.icon).not.toBe(current.icon);
 });
 
 it('uses the shipped plan artwork for its iconless revision', async () => {
@@ -86,17 +94,16 @@ it('uses the shipped plan artwork for its iconless revision', async () => {
 
 it('attributes usage and documentation to the shipped release, not an imported namesake', async () => {
   const bundle = await readHostBundle('feishu');
+  const source = bundle.supply.files.find((file) => file.path === 'keeco.yaml')!;
+  const manifest = parseManifest(new TextDecoder().decode(source.content));
+  const { metadata } = manifest.resources.get(manifest.root)!;
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   expect(entry).toMatchObject({
     hostKey: 'feishu',
     publisher: 'KeeCo',
     // The manifest's translation reaches clients that pick one language from the entry.
     name: { 'zh-CN': '飞书', en: 'Feishu' },
-    summary: {
-      'zh-CN':
-        '连接飞书，在会话里查询人员、群聊、消息、邮件和妙记，协作文档与表格，管理任务和日程。按账号授权 MCP 工具，单独启用内容写入和本人发信。企业可配置机器人和通讯录同步。',
-      en: 'Connect Feishu to find people, chats, messages, mail and Minutes, collaborate on documents and spreadsheets, and manage tasks and calendars. Authorize MCP tools per account, with separate controls for changes and sending messages. Organizations can configure bots and directory sync.'
-    },
+    summary: { 'zh-CN': metadata.description, en: metadata.i18n?.en?.description },
     section: 'apps',
     localizedTags: {
       'zh-CN': ['文档', '日历', '知识库', '电子表格'],
@@ -219,7 +226,7 @@ it('projects the LinkeeOS tags of all five shipped products', async () => {
   }
 });
 
-it('projects the tools, Skills and library of the shipped KeeCo-Office revision', async () => {
+it('projects the tools and Skills of the shipped KeeCo-Office revision', async () => {
   const { OFFICE_TOOLS, officeSkillDefinitions, officeManagement } =
     await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
@@ -235,11 +242,26 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   expect(entry.contents?.skills).toContainEqual(
     expect.objectContaining({ key: 'builtin.office.report-pptx', slug: 'report-pptx' })
   );
-  expect(entry.contents?.templateLibrary).toBe(officeManagement.href);
+  expect(entry.contents?.templateLibrary).toBeUndefined();
+  expect(officeManagement.href).toBe(
+    '/market/plugins?plugin=' + encodeURIComponent(bundle.supply.packageKey)
+  );
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'sha256:' + 'b'.repeat(64) }, [bundle])
       .contents
   ).toBeUndefined();
+});
+
+it('offers the Files library only for the shipped templates plugin', async () => {
+  const bundle = await readHostBundle('templates');
+  const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  expect(entry).toMatchObject({
+    hostKey: 'templates',
+    name: { 'zh-CN': '模板库', en: 'Template Library' },
+    contents: { templateLibrary: '/files?section=templates' }
+  });
+  const other = { ...bundle.supply, digest: 'sha256:' + 'c'.repeat(64) };
+  expect(standardPluginCatalogEntry(other, [bundle]).contents?.templateLibrary).toBeUndefined();
 });
 
 it('keeps the Klein usage guide separate from its upstream skill instructions', async () => {

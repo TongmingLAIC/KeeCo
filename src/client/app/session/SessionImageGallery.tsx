@@ -1,3 +1,4 @@
+import { isFileImage } from './sessionImageSources';
 import { formatByteSize } from '../../shared/domain/artifactPayload';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState, type KeyboardEvent } from 'react';
@@ -9,8 +10,7 @@ import {
   attachmentLinkId,
   AttachmentDownload,
   PhotoSave,
-  useMediaTransport,
-  useMediaUrl
+  useSessionImageUrl
 } from './SessionMedia';
 
 export interface GalleryPhoto {
@@ -18,6 +18,7 @@ export interface GalleryPhoto {
   caption: string;
   id?: string;
   previewUrl?: string;
+  contentDigest?: string;
   sizeBytes?: number;
 }
 
@@ -32,11 +33,9 @@ function Photo({
   thumbnail?: boolean;
   onSize?: (width: number, height: number) => void;
 }) {
-  const transport = useMediaTransport();
-  const id = photo.id ?? attachmentLinkId(photo.src);
   const tooLarge = (photo.sizeBytes ?? 0) > (thumbnail ? 4 * 1024 * 1024 : previewLimit);
-  const resolved = useMediaUrl(photo.previewUrl || tooLarge ? undefined : id, transport, true);
-  const url = photo.previewUrl || (id ? resolved.url : photo.src);
+  const resolved = useSessionImageUrl(photo.src, photo.id, !!photo.previewUrl || tooLarge);
+  const url = photo.previewUrl || resolved.url;
   const [failed, setFailed] = useState('');
   if (tooLarge || resolved.error || !url || failed === url)
     return thumbnail ? (
@@ -131,7 +130,7 @@ export function GalleryViewer({
         >
           {oversized && <strong>{copy('图片无法显示')}</strong>}
           <Photo
-            key={photo.src}
+            key={photo.src + (photo.contentDigest ?? '')}
             photo={photo}
             onSize={(w, h) => setDimensions({ src: photo.src, value: w + ' × ' + h })}
           />
@@ -174,7 +173,7 @@ export function GalleryViewer({
                 {copy('下载原图')}
               </AttachmentDownload>
             </>
-          ) : (
+          ) : isFileImage(photo.src) ? null : (
             <a
               href={photo.src}
               target="_blank"
@@ -196,7 +195,7 @@ export function SessionImageGallery({ photos }: { photos: GalleryPhoto[] }) {
     <div className="sess-gallery-grid" role="group" aria-label={copy('图片组')}>
       {photos.map((photo, i) => (
         <ConversationContentButton
-          key={photo.src + i}
+          key={photo.src + (photo.contentDigest ?? '') + i}
           kind="file"
           compact
           className="sess-gallery-tile"

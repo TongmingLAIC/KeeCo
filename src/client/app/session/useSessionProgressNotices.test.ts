@@ -1,7 +1,11 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
-import { useSessionProgressNotices } from './useSessionProgressNotices';
+import { useSessionProgressNotices as useNotices } from './useSessionProgressNotices';
+import { authoringProgress } from '@keeco/plugins/authoring/client/session/useSessionAuthoring';
+function useSessionProgressNotices(input: typeof empty) {
+  return useNotices({ scope: input.scope, sources: authoringProgress(input, 'zh-CN') });
+}
 
 beforeEach(() => sessionStorage.clear());
 afterEach(cleanup);

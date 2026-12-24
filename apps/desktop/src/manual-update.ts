@@ -102,7 +102,10 @@ export function selectManualRelease(
 
 export interface ManualUpdatePort {
   check(currentVersion: string): Promise<ManualRelease | null>;
-  download(release: ManualRelease, progress: (percent: number) => void): Promise<void>;
+  download(
+    release: ManualRelease,
+    progress: (percent: number) => void
+  ): Promise<() => Promise<void>>;
 }
 
 export function macStoreUpdatePort(config: unknown, open: (url: string) => Promise<void>) {

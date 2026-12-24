@@ -143,7 +143,10 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
         await client.query('BEGIN');
         await client.query(disable);
         const tx = new SqlChannelEnterpriseTenantReader(postgresTransactionEngine(client));
-        expect(await tx.feishuMember('corp_b44', 'cli_b44', 'feishu-b44-open'), disable).toBeNull();
+        expect(
+          await tx.clientMember('feishu', 'corp_b44', 'cli_b44', 'feishu-b44-open'),
+          disable
+        ).toBeNull();
       } finally {
         await client.query('ROLLBACK');
         client.release();

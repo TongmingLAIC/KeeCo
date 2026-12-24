@@ -1,5 +1,7 @@
-import { constants, createWriteStream } from 'node:fs';
+import { constants, createWriteStream, type BigIntStats } from 'node:fs';
 import {
+  access,
+  chmod,
   link,
   lstat,
   mkdir,
@@ -17,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { isPrivateArtifactPathSegment } from '@keeco/contracts';
 import { assertDocumentResources, DocumentError, documentDigest } from '@keeco/document';
-import type { DocumentActor, DocumentRevision } from '@keeco/document';
+import type { DocumentActor, DocumentWorkingFiles } from '@keeco/document';
 import {
   FileError,
   type DiskEntry,
@@ -41,6 +43,19 @@ async function entryStat(path: string) {
     if (missing(error)) return undefined;
     throw error;
   });
+}
+
+const documentChanged = () =>
+  new DocumentError('document_version_conflict', '本机文档已被移动或替换，请刷新文件目录后重试。');
+
+function unchanged(before: BigIntStats, after: BigIntStats | undefined) {
+  return (
+    after?.isFile() &&
+    artifactIdentity(after) === artifactIdentity(before) &&
+    before.size === after.size &&
+    before.mtimeNs === after.mtimeNs &&
+    before.ctimeNs === after.ctimeNs
+  );
 }
 
 function diskName(name: string, qualifier = '') {
@@ -78,6 +93,14 @@ interface Location {
   digest: string;
   identity?: string | undefined;
 }
+
+type DocumentHead = Parameters<DocumentWorkingFiles['synchronize']>[1];
+const textLimit = 1024 * 1024;
+const textPath =
+  /\.(?:txt|md|markdown|csv|tsv|jsonl?|html?|css|scss|less|xml|ya?ml|toml|ini|log|[cm]?[jt]sx?|py|swift|java|kt|go|rs|c|cpp|h|rb|sh|sql)$/iu;
+const versionConflict = () => new FileError(409, '本机文件已被修改，请重新打开后再保存。');
+const textRevision = (identity: string, content: Uint8Array) =>
+  createHash('sha256').update(identity).update('\0').update(content).digest('hex');
 
 const workingFileTables = ['local_document_working_files', 'local_document_working_file_staging'];
 
@@ -282,7 +305,7 @@ export class LocalManagedDocuments {
     return join(current, parts.at(-1)!);
   }
 
-  private async read(path: string) {
+  private async read(path: string, expected?: BigIntStats) {
     const handle = await open(
       path,
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
@@ -290,10 +313,14 @@ export class LocalManagedDocuments {
       if (missing(error)) return undefined;
       throw error;
     });
-    if (!handle) return undefined;
+    if (!handle) {
+      if (expected) throw documentChanged();
+      return undefined;
+    }
     try {
       const before = await handle.stat({ bigint: true });
       if (!before.isFile()) throw new DocumentError('document_invalid', '文档路径需要是普通文件。');
+      if (expected && !unchanged(expected, before)) throw documentChanged();
       assertDocumentResources(Number(before.size), '读取本地文档');
       const bytes = Buffer.alloc(Number(before.size));
       let offset = 0;
@@ -305,15 +332,14 @@ export class LocalManagedDocuments {
       const after = await handle.stat({ bigint: true });
       if (
         offset !== bytes.length ||
-        before.size !== after.size ||
-        before.mtimeNs !== after.mtimeNs ||
-        before.ctimeNs !== after.ctimeNs
+        !unchanged(before, after) ||
+        !unchanged(before, await entryStat(path))
       )
         throw new DocumentError(
           'document_version_conflict',
           '文档正在被本机应用写入，请稍后重试。'
         );
-      return { bytes, digest: documentDigest(bytes) };
+      return { bytes, digest: documentDigest(bytes), info: after };
     } finally {
       await handle.close();
     }
@@ -345,11 +371,17 @@ export class LocalManagedDocuments {
     );
   }
 
-  private async replace(file: string, bytes: Uint8Array, exclusive: boolean) {
+  private async replace(
+    file: string,
+    bytes: Uint8Array,
+    exclusive: boolean,
+    beforeReplace?: (temporary: string) => Promise<void>
+  ) {
     const directory = await mkdtemp(join(dirname(file), '.keeco-write-'));
     try {
       const temporary = join(directory, 'document');
       await new FsObjectStore(directory).put('document', Buffer.from(bytes));
+      await beforeReplace?.(temporary);
       if (exclusive) await link(temporary, file);
       else await rename(temporary, file);
     } finally {
@@ -364,7 +396,7 @@ export class LocalManagedDocuments {
     };
   }
 
-  synchronize(actor: DocumentActor, head: DocumentRevision) {
+  synchronize(actor: DocumentActor, head: DocumentHead) {
     return this.synchronizeFile(actor, { kind: 'document', id: head.id }, head);
   }
 
@@ -379,7 +411,7 @@ export class LocalManagedDocuments {
   private synchronizeFile(
     actor: DocumentActor,
     source: FileSource,
-    content: Pick<DocumentRevision, 'content' | 'digest'> | (() => Promise<Uint8Array>)
+    content: DocumentHead | (() => Promise<Uint8Array>)
   ) {
     return this.database.coordinate('local-document-working-files', async () => {
       const parts = await this.catalog.filePath(actor, source);
@@ -403,9 +435,12 @@ export class LocalManagedDocuments {
         location &&
         !staged &&
         (!info || (location.identity && artifactIdentity(info) !== location.identity))
-      )
+      ) {
+        this.scannedAt = 0;
+        if (head && location.preferred === preferred) throw documentChanged();
         return;
-      const disk = info && previous ? await this.read(previous) : undefined;
+      }
+      const disk = info && previous ? await this.read(previous, info) : undefined;
       if (
         head &&
         disk &&
@@ -441,7 +476,7 @@ export class LocalManagedDocuments {
         !staged &&
         (!head || (location?.digest === head.digest && disk.digest === head.digest))
       )
-        return;
+        return disk.bytes;
       const targetFile = previous === target ? disk : staged ? await this.read(target) : undefined;
       if (
         targetFile &&
@@ -452,11 +487,12 @@ export class LocalManagedDocuments {
         throw new DocumentError('document_version_conflict', '移动的目标文件已被修改。');
       const existing = disk ?? targetFile;
       const bytes =
-        typeof content === 'function' ? (existing?.bytes ?? (await content())) : content.content;
-      const digest =
         typeof content === 'function'
-          ? (existing?.digest ?? documentDigest(bytes))
-          : content.digest;
+          ? (existing?.bytes ?? (await content()))
+          : existing?.digest === content.digest
+            ? existing.bytes
+            : await content.load();
+      const digest = head?.digest ?? existing?.digest ?? documentDigest(bytes);
       const params = [...this.scope(actor, id), next, preferred, next, digest];
       // Reserve new destinations before writing so a retry recognizes a completed file.
       if (target !== previous && !staged)
@@ -464,24 +500,44 @@ export class LocalManagedDocuments {
           'INSERT INTO local_document_working_file_staging VALUES(?,?,?,?,?,?,?)',
           params
         );
-      if (targetFile?.digest !== digest) await this.replace(target, bytes, !targetFile);
-      if (
-        disk &&
-        previous &&
-        previous !== target &&
-        (await this.read(previous))?.digest === disk.digest
-      )
-        await unlink(previous);
+      const moving = previous && previous !== target && info && disk;
+      if (!targetFile && moving && disk.digest === digest) {
+        if (artifactIdentity(await lstat(previous, { bigint: true })) !== artifactIdentity(info))
+          throw versionConflict();
+        await link(previous, target);
+      } else if (targetFile?.digest !== digest) {
+        await this.replace(target, bytes, !targetFile, async (temporary) => {
+          if (!targetFile) return;
+          await chmod(temporary, Number(targetFile.info.mode & 0o777n));
+          if (!unchanged(targetFile.info, await entryStat(await this.path(next))))
+            throw new DocumentError(
+              'document_version_conflict',
+              '文档正在被本机应用写入，请稍后重试。'
+            );
+        });
+      }
+      const destination = artifactIdentity(await lstat(target, { bigint: true }));
+      if (moving) {
+        const source = await entryStat(previous);
+        if (
+          source &&
+          artifactIdentity(source) === artifactIdentity(info) &&
+          ((destination && destination === artifactIdentity(source)) ||
+            (await this.read(previous))?.digest === disk.digest)
+        )
+          await unlink(previous);
+      }
       await this.database.transaction([
         {
           sql: `INSERT INTO local_document_working_files(tenant_id,owner_user_id,document_id,path,preferred,path_key,digest,identity)
             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,owner_user_id,document_id) DO UPDATE
             SET path=excluded.path,preferred=excluded.preferred,path_key=excluded.path_key,digest=excluded.digest,identity=excluded.identity`,
-          params: [...params, artifactIdentity(await lstat(target, { bigint: true }))]
+          params: [...params, destination]
         },
         this.clearStaging(actor, id)
       ]);
       this.scannedAt = 0;
+      return bytes;
     });
   }
 
@@ -616,6 +672,112 @@ export class LocalManagedDocuments {
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
+  }
+
+  async readSnapshot(disk: DiskEntry, limit: number | 'preview', signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const { handle, size } = await this.openContent(disk);
+    try {
+      const before = await handle.stat({ bigint: true });
+      if (limit === 'preview' && (size > textLimit || before.nlink !== 1n)) return;
+      if (before.nlink !== 1n) throw new FileError(403, '无法引用链接文件。');
+      if (limit !== 'preview') {
+        try {
+          assertDocumentResources(size, '读取本机资料');
+        } catch {
+          throw new FileError(413, '文件超过本机可处理的大小。');
+        }
+        if (size > limit) throw new FileError(413, '文件超过本机可处理的大小。');
+      }
+      const bytes = Buffer.alloc(size);
+      let offset = 0;
+      while (offset < size) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await handle.read(
+          bytes,
+          offset,
+          Math.min(256 * 1024, size - offset),
+          offset
+        );
+        if (!bytesRead) throw versionConflict();
+        offset += bytesRead;
+      }
+      const info = await handle.stat({ bigint: true });
+      if (
+        Number(info.size) !== size ||
+        !unchanged(before, info) ||
+        !unchanged(info, await entryStat(await this.path(disk.path)))
+      )
+        throw versionConflict();
+      signal?.throwIfAborted();
+      return { info, bytes };
+    } finally {
+      await handle.close();
+    }
+  }
+  private async textFile(disk: DiskEntry, check: () => Promise<void>) {
+    if (!textPath.test(disk.path) || disk.sizeBytes > textLimit) return;
+    await check();
+    const snapshot = await this.readSnapshot(disk, 'preview');
+    if (!snapshot || snapshot.bytes.includes(0)) return;
+    const { bytes, info } = snapshot;
+    let preview: string;
+    try {
+      preview = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return;
+    }
+    await check();
+    const writable =
+      Boolean(info.mode & 0o222n) &&
+      (await access(await this.path(disk.path), constants.W_OK).then(
+        () => true,
+        () => false
+      ));
+    return {
+      info,
+      writable,
+      preview,
+      bom: bytes.toString('hex', 0, 3) === 'efbbbf',
+      localDigest: textRevision(artifactIdentity(info), bytes)
+    };
+  }
+  async readText(disk: DiskEntry, check: () => Promise<void>) {
+    const current = await this.textFile(disk, check);
+    if (!current) return;
+    return {
+      preview: current.preview,
+      ...(current.writable ? { localDigest: current.localDigest } : {})
+    };
+  }
+  async writeText(
+    disk: DiskEntry,
+    expectedDigest: string,
+    text: string,
+    check: () => Promise<void>
+  ) {
+    return this.database.coordinate('local-document-working-files', async () => {
+      const original = await this.textFile(disk, check);
+      if (!original || original.localDigest !== expectedDigest) throw versionConflict();
+      if (!original.writable) throw new FileError(403, '本机文件是只读的。');
+      if (text.includes('\0') || /[\ud800-\udfff]/u.test(text))
+        throw new FileError(400, '内容不是有效的 UTF-8 文本。');
+      const bytes = Buffer.from((original.bom ? '\ufeff' : '') + text);
+      if (bytes.byteLength > textLimit) throw new FileError(400, '文件超过 1 MiB 编辑上限。');
+      const path = await this.path(disk.path);
+      if (original.preview === text)
+        return { localDigest: expectedDigest, sizeBytes: bytes.length };
+      let identity = '';
+      await this.replace(path, bytes, false, async (temporary) => {
+        await chmod(temporary, Number(original.info.mode & 0o777n));
+        identity = artifactIdentity(await lstat(temporary, { bigint: true }));
+        await check();
+        const latest = await entryStat(await this.path(disk.path));
+        if (latest?.nlink !== 1n || !unchanged(original.info, latest)) throw versionConflict();
+      });
+      this.scannedAt = 0;
+      return { localDigest: textRevision(identity, bytes), sizeBytes: bytes.length };
+    });
   }
 
   async openContent(disk: DiskEntry) {

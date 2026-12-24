@@ -14,6 +14,7 @@ import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { parseNativePeerToolJson } from './helpers/native-peer-tool.js';
+import type { PeerFiles } from '../packages/plugins/src/modules/project-files/peer-files.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
 type Host = Awaited<ReturnType<typeof host>>;
@@ -181,7 +182,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       )
     })
   );
-  const fileOwner = a.runtime.runtime.context.peerFiles.service;
+  const fileOwner = a.runtime.runtime.context.peerFiles.service as PeerFiles;
   const prepare = fileOwner.prepareDelegation.bind(fileOwner);
   const remoteFiles = fileOwner.remote.bind(fileOwner);
   let sourceOffline = false;

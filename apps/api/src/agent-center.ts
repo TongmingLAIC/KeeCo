@@ -6,7 +6,7 @@ import {
   type AgentSpec,
   type AgentReleaseRecord,
   type AgentLifecycleService
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 
 /**
  * Legacy agent-center self-service read surface (`/api/self/v1/agent-center/*`)
@@ -26,7 +26,6 @@ export type AgentReleaseAccess = (
 ) => Promise<Set<string>>;
 
 export interface AgentCenterRouteOptions {
-  initialize?: (request: FastifyRequest) => Promise<void>;
   grantedReleases?: AgentReleaseAccess;
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
@@ -181,11 +180,6 @@ export function registerAgentCenterRoutes(
         ? { tenantId: principal.user.tenantId, userId: principal.user.id }
         : null;
     if (!actor) return unauthorized(reply, request);
-    await options
-      .initialize?.(request)
-      .catch((error: unknown) =>
-        request.log.error({ err: error }, 'Resident Agent initialization failed')
-      );
     const tenantId = actor.tenantId;
     const executable = await executableAgentConfigs(
       options.lifecycle,

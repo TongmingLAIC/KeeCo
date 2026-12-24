@@ -15,7 +15,12 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
+import { releaseHistoryMaxBytes } from '../../packages/contracts/src/download-publisher.ts';
 import { digestAsset } from './desktop-channel.mjs';
+
+function metadataLimit(name) {
+  return name === 'history.json' ? releaseHistoryMaxBytes : 32 * 1024;
+}
 
 async function entry(path) {
   try {
@@ -92,6 +97,7 @@ async function openChannel(root, channel, work) {
   const contents = new Map();
   const unmanaged = new Set();
   for (const name of [
+    'history.json',
     'downloads.json',
     'linux.json',
     'macos.json',
@@ -116,7 +122,8 @@ async function openChannel(root, channel, work) {
     } else {
       unmanaged.add(name);
     }
-    if (!info.isFile() || info.size > 32 * 1024) throw new Error(`Invalid metadata: ${name}`);
+    if (!info.isFile() || info.size > metadataLimit(name))
+      throw new Error(`Invalid metadata: ${name}`);
     const text = await readFile(path, 'utf8');
     const data = JSON.parse(text);
     if (!data || typeof data !== 'object' || Array.isArray(data))
@@ -129,7 +136,7 @@ async function openChannel(root, channel, work) {
       const next = new Map(contents);
       for (const [name, data] of updates) {
         const text = JSON.stringify(data) + '\n';
-        if (!paths.has(name) || Buffer.byteLength(text) > 32 * 1024)
+        if (!paths.has(name) || Buffer.byteLength(text) > metadataLimit(name))
           throw new Error(`Invalid metadata: ${name}`);
         next.set(name, text);
       }

@@ -1,11 +1,16 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { CaldavConnectionDialog as ConnectionDialog } from '../../tencent-meeting/client/caldav-connection';
+import {
+  CalendarAccountForm as ConnectionDialog,
+  type CalendarAccount
+} from '@keeco/shared/pluginUI/calendarDialogs';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 export function CaldavConnectionDialog({
   provider: _provider,
   ...props
-}: Omit<Parameters<typeof ConnectionDialog>[0], 'onSelectCalendar'> & {
+}: Omit<CalendarAccount, 'onSelectCalendar'> & {
   provider: 'tencent-meeting';
 }) {
+  if (!ConnectionDialog) return <UnavailableSurface />;
   return (
     <ConnectionDialog
       {...props}

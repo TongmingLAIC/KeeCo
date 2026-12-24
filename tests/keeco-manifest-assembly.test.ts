@@ -59,6 +59,62 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('seals operation and client requirements into executable releases and verifies them on reimport', () => {
+    const manifest = parse(read(dataDir, 'keeco.yaml').content.toString());
+    const operation = {
+      kind: 'tool',
+      id: 'reports.read',
+      version: '^2.0.0',
+      packageKey: '@keeco/plugins/reports'
+    };
+    const client = { id: '@examples/sidebar', version: '>=1.0.0 <2', optional: true };
+    manifest.spec.requires = [operation];
+    manifest.spec.client = { requires: [client] };
+    const build = () =>
+      importManifestPackage(
+        [
+          file('keeco.yaml', stringify(manifest)),
+          file('package.json', {
+            ...JSON.parse(read(dataDir, 'package.json').content.toString()),
+            exports: { './client': './client.js' }
+          }),
+          read(dataDir, 'index.js'),
+          file('client.js', 'export function apply() {}')
+        ],
+        [],
+        { generateBundlePatch: true }
+      ).supply;
+    const release = build();
+    expect(release.format).toBe('bundle');
+    expect(releasePluginDeclaration(release)).toMatchObject({ requires: [operation] });
+    expect(release.components.find((c) => c.kind === 'client-module')?.descriptor).toMatchObject({
+      dependencies: [],
+      requires: [client]
+    });
+    expect(importManifestPackage(release.files).supply.digest).toBe(release.digest);
+    const packageClient = (settings: object) =>
+      release.files.map((entry) => {
+        if (entry.path !== 'package.json') return entry;
+        const npm = JSON.parse(new TextDecoder().decode(entry.content));
+        Object.assign(npm.keeco.runtime.client, settings);
+        return file(entry.path, npm);
+      });
+    const mixed = importManifestPackage(packageClient({ inject: ['legacy'], immediately: false }));
+    expect(
+      mixed.supply.components.find((c) => c.kind === 'client-module')?.descriptor
+    ).toMatchObject({ dependencies: ['legacy'], requires: [client], immediately: false });
+    expect(() => importManifestPackage(packageClient({ requires: [] }))).toThrow(
+      /client.requires conflicts/
+    );
+    manifest.spec.requires.push({ ...operation, optional: true });
+    expect(build).toThrow(/Duplicate capability requirement/);
+    manifest.spec.requires.pop();
+    manifest.spec.client.requires.push(client);
+    expect(build).toThrow(/Duplicate client module requirement/);
+    manifest.spec.client.requires.pop();
+    operation.version = 'latest';
+    expect(build).toThrow(/invalid SemVer range/);
+  });
   it('carries an operation activity from the authored manifest to the release contract', () => {
     const source = readFileSync(join(dataDir, 'keeco.yaml'), 'utf8');
     const withActivity = (activity: string) => [
@@ -228,6 +284,19 @@ describe('versioned resource package assembly', () => {
       content.digest
     );
   });
+  it('indexes session mentions only for a boolean opt-in on the plugin', () => {
+    const manifest = parse(readFileSync(join(dataDir, 'keeco.yaml'), 'utf8'));
+    const build = (at?: unknown) =>
+      importManifestPackage([
+        file('keeco.yaml', stringify({ ...manifest, spec: { ...manifest.spec, at } })),
+        ...nativeFiles().filter((item) => item.path !== 'keeco.yaml')
+      ]).supply;
+    for (const at of [undefined, false]) expect(build(at)).not.toHaveProperty('manifestIndex.at');
+    const release = build(true);
+    expect(importManifestPackage(release.files).supply).toHaveProperty('manifestIndex.at', true);
+    expect(() => build('true')).toThrow();
+  });
+
   it('carries explicit OS support into the sealed declaration and rejects ambiguous platforms', () => {
     const manifest = parse(readFileSync(join(dataDir, 'keeco.yaml'), 'utf8'));
     const assemble = (platforms: string[]) =>
@@ -495,7 +564,8 @@ describe('versioned resource package assembly', () => {
           'report-pptx',
           'template-pptx',
           'theme-guide',
-          'word-report'
+          'word-report',
+          'work-report'
         ]
       ],
       [
@@ -574,7 +644,9 @@ describe('versioned resource package assembly', () => {
     );
     const source = parseAllDocuments(
       read('packages/plugins/src/modules/feishu', 'keeco.yaml').content.toString()
-    )[0]!.toJSON();
+    )
+      .find((doc) => doc.get('kind') === 'Plugin' && doc.getIn(['metadata', 'name']) === 'feishu')!
+      .toJS();
     expect(declaration.connections).toEqual([{ id: 'feishu', ...source.spec.connections.feishu }]);
     expect(declaration.capabilities.map(({ id }) => id).sort()).toEqual(
       Object.keys(source.spec.operations).sort()

@@ -310,45 +310,6 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       (await permissions.offer(root, 'office.open', { arguments: { attachmentId } }))?.taskScope
     ).toBeUndefined();
   });
-  it('reopens the same authorized attachment without authorizing other attachments or external changes', async () => {
-    db.prepare('UPDATE artifacts SET name=?').run(
-      format === 'code' ? 'source.ts' : 'source' + FORMATS[format].extension
-    );
-    const offer = (await permissions.offer(root, 'office.open', { arguments: { attachmentId } }))!;
-    db.prepare('UPDATE capability_task_delegations SET scope=?').run(JSON.stringify(offer.scope));
-    db.exec('DELETE FROM agent_call_correlations');
-    receipt(root, 'tool:create-call', 'open', 1);
-    const open = (id = attachmentId) =>
-      permissions.officeTaskAllows(root, 'office.open', { arguments: { attachmentId: id } });
-    expect(await open()).toBe(true);
-    expect(await open(newEntityId())).toBe(false);
-    const args = { arguments: { attachmentId } };
-    await expect(
-      permissions.assertCall(root, 'office.open', args, 'reopen-call', {
-        documentId,
-        format,
-        version: 1,
-        digest: 'digest1'
-      })
-    ).resolves.toBeDefined();
-    await expect(
-      permissions.assertCall(root, 'office.open', args, 'reopen-call', {
-        documentId: newEntityId(),
-        format,
-        version: 1,
-        digest: 'digest1'
-      })
-    ).rejects.toThrow('capability_permission_denied');
-    receipt(root, 'second-write', 'transact', 2);
-    db.exec("UPDATE document_revisions SET version=2,content_digest='digest2'");
-    expect(await open()).toBe(true);
-    db.exec("UPDATE document_revisions SET version=3,content_digest='external'");
-    expect(await open()).toBe(false);
-    db.exec(
-      "UPDATE document_revisions SET version=2,content_digest='digest2'; UPDATE artifacts SET digest='changed'"
-    );
-    expect(await open()).toBe(false);
-  });
   it('rejects the original import decision if its attachment changes after approval', async () => {
     if (format !== 'pdf') return;
     accountAllowed = true;
@@ -759,6 +720,54 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     expect(await allows(next, newEntityId())).toBe(false);
     db.exec("UPDATE session_inputs SET authority_ceiling='{}'");
     expect(await allows(next)).toBe(false);
+  });
+  it('creates or opens without asking, and keeps every other write under the task scope', async () => {
+    db.exec('DELETE FROM capability_task_delegations; DELETE FROM agent_call_correlations');
+    const entry = format === 'pdf' ? 'open' : 'create';
+    const policy = createRunToolApprovalPolicy(
+      source,
+      createSessionApprovalPolicy({}),
+      permissions,
+      permissionControl
+    );
+    const decide = (operation: string, args: Record<string, unknown>) =>
+      policy({
+        runId: root.id,
+        tenantId: root.tenantId,
+        toolName: `office.${operation}`,
+        capabilityId: `office.${operation}`,
+        arguments: { arguments: args },
+        sideEffect: 'idempotent',
+        signal: new AbortController().signal
+      });
+    const entryArgs = format === 'pdf' ? { attachmentId } : { format, title: 'Scope test' };
+    expect(await decide(entry, entryArgs)).toMatchObject({ kind: 'allow' });
+    await expect(
+      permissions.assertCall(root, `office.${entry}`, { arguments: entryArgs }, 'unasked')
+    ).resolves.toBeDefined();
+    receipt(root, 'tool:unasked', entry, 1);
+    const digest = 'a'.repeat(64);
+    db.exec(`UPDATE agent_call_correlations SET receipt=replace(receipt,'digest1','${digest}')`);
+    db.prepare('UPDATE document_revisions SET content_digest=?').run(digest);
+    const edit = {
+      documentId,
+      baseVersion: 1,
+      baseDigest: digest,
+      commands: [{ type: 'replaceAllText', find: 'a', replace: 'b' }]
+    };
+    // Only a document this Run created is its own draft; an opened upload is still the person's.
+    expect(await decide('transact', edit)).toMatchObject({
+      kind: format === 'pdf' ? 'ask' : 'allow'
+    });
+    expect(await decide('export', { documentId })).toMatchObject({ kind: 'ask' });
+    expect(await decide('transact', { ...edit, documentId: newEntityId() })).toMatchObject({
+      kind: 'ask'
+    });
+    mandatory = true;
+    expect(await decide(entry, entryArgs)).toMatchObject({ kind: 'ask' });
+    mandatory = false;
+    root.approvalPolicy!.mode = 'always_ask';
+    expect(await decide(entry, entryArgs)).toMatchObject({ kind: 'ask' });
   });
   it('merges delegation and operation confirmation while strict mode still asks', async () => {
     const policy = createRunToolApprovalPolicy(

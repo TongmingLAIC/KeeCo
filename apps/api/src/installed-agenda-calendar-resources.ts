@@ -155,9 +155,9 @@ export function createAppStoreAgendaCalendars(options: AppStoreAgendaCalendarsOp
     sources,
     withSource: (invocation, ownerId, source, task) =>
       withSource(invocation, ownerId, source, (value) => task(value.data)),
-    read: (invocation, source, range) =>
+    read: (invocation, source, range, externalId) =>
       withSource(invocation, source.data.owner.id, source, () =>
-        options.read(invocation, source, range)
+        options.read(invocation, source, range, externalId)
       ),
     ...(options.write
       ? {

@@ -14,12 +14,7 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { CollaborationRunStepView, CollaborationRunView } from '@keeco/shared/api';
-import {
-  AgentMessageContent,
-  messageContainsAskHumanHelp,
-  parseAskHumanHelpReply,
-  stripSuggestions
-} from '@keeco/plugins/sessions/client';
+import { sessionMessages, MessageContent, visibleReply } from '../plugins/sessionMessages';
 import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@keeco/components/advanced';
 import type { ComposerMessageReference } from './agentComposerContext';
 import {
@@ -183,12 +178,15 @@ export function officeResultEvidenceWarning(
 // searched text carries only the prose the model addressed to the user.
 function collaborationRunReplyTexts(run: CollaborationRunView): string[] {
   return [hostReply(run), ...(run.steps ?? []).map(stepReply)]
-    .map(stripSuggestions)
+    .map(visibleReply)
     .filter((text) => Boolean(text.trim()));
 }
 
 export function collaborationRunContainsAskHumanHelp(run: CollaborationRunView): boolean {
-  return collaborationRunReplyTexts(run).some(messageContainsAskHumanHelp);
+  return (
+    !!sessionMessages &&
+    collaborationRunReplyTexts(run).some(sessionMessages.messageContainsAskHumanHelp)
+  );
 }
 
 export function collaborationHostAnchor(runId: string): string {
@@ -746,7 +744,7 @@ function collaborationRunUserInputPresentation(input: RunUserInput): {
   const meeting = input.source === 'meeting_transcript';
   const transcript = meeting ? input.content.match(/【会议转写 ([^】]+)】([\s\S]*)$/u) : undefined;
   const formBody =
-    input.source === 'form' && parseAskHumanHelpReply(input.content)
+    input.source === 'form' && sessionMessages?.parseAskHumanHelpReply(input.content)
       ? input.content.slice(input.content.indexOf('\n') + 1).trim()
       : undefined;
   return {
@@ -775,9 +773,7 @@ export function collaborationAgentSearchItems(
 ): Array<{ id: string; author: string; content: string }> {
   const items: Array<{ id: string; author: string; content: string }> = [];
   const replies = collaborationTaskReplies(run);
-  const result = replies
-    .map((reply) => stripSuggestions(agentVisibleText(reply.content)))
-    .join('\n\n');
+  const result = replies.map((reply) => visibleReply(agentVisibleText(reply.content))).join('\n\n');
   if (result) {
     items.push({
       id: collaborationHostAnchor(run.runId),
@@ -786,7 +782,7 @@ export function collaborationAgentSearchItems(
     });
   }
   for (const step of run.steps ?? []) {
-    const content = stripSuggestions(stepReply(step));
+    const content = visibleReply(stepReply(step));
     if (!content || replies.some((reply) => reply.stepId === step.id)) continue;
     items.push({
       id: collaborationStepAnchor(run.runId, step.id),
@@ -806,9 +802,7 @@ export function collaborationAgentReferences(
       id: `${run.runId}:agent`,
       role: 'agent' as const,
       author: replies.length === 1 ? replies[0]!.agentName || HOST_NAME : HOST_NAME,
-      content: replies
-        .map((reply) => stripSuggestions(agentVisibleText(reply.content)))
-        .join('\n\n')
+      content: replies.map((reply) => visibleReply(agentVisibleText(reply.content))).join('\n\n')
     }
   ].filter((reference) => Boolean(reference.content));
 }
@@ -847,7 +841,7 @@ function RunUserInputMessage({
         <div className="agent-home-agent-reply agent-home-user-reply">
           <ComposerTaggedContent
             content={content}
-            rest={rest ? <AgentMessageContent content={rest} /> : null}
+            rest={rest ? <MessageContent content={rest} /> : null}
           />
           {input.attachments?.length ? renderAttachments?.(input.attachments) : null}
         </div>
@@ -965,7 +959,7 @@ function Reply({
   if (!visible.trim()) return null;
   return (
     <div className={`agent-home-agent-reply${streaming ? ' is-streaming' : ''}`}>
-      <AgentMessageContent
+      <MessageContent
         content={visible}
         hideAskHumanHelp={hideAskHumanHelp}
         hideSuggestions={hideSuggestions}

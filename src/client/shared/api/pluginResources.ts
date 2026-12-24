@@ -28,7 +28,7 @@ export interface PluginResourceDetail {
   application?: AppStoreApplication;
   compositionTypes?: ('agent' | 'skill' | 'workflow' | 'model' | 'plugin')[];
   catalogListed?: false;
-  brandKey?: 'feishu';
+  brandKey?: string;
   installAvailable?: boolean;
   installationHosts?: AppStorePlanInput['host'][];
   /** The host's origin decision for the requesting owner. */

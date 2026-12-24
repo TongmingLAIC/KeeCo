@@ -1,5 +1,5 @@
 import { ExternalAuthorization } from './ExternalAuthorization';
-import type { CredentialAuthorizationPresentation } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import type { CredentialAuthorizationPresentation } from '@keeco/shared/pluginUI/resourceInstallation';
 export const feishuCredentialAuthorization: CredentialAuthorizationPresentation = {
   Dialog: ExternalAuthorization,
   selectedLabel: '已授权飞书账号',

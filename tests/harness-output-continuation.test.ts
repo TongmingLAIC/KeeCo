@@ -466,6 +466,37 @@ it('links only the direct text continuation and omits interrupted reasoning from
   }
 });
 
+it('continues a long answer across several cut-offs and links every part', async () => {
+  const f = await fixture();
+  vi.mocked(f.client.generate).mockImplementation(async (request) => {
+    f.requests.push(request);
+    const part = f.requests.length;
+    return part < 4
+      ? { content: `part ${part}, `, toolCalls: [], termination: 'max-tokens' }
+      : { content: 'end.', toolCalls: [] };
+  });
+  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
+  try {
+    const selected = await orchestrator.selectOrCreate(f.start);
+    if (selected.path !== 'bridge') throw Error('bridge expected');
+    await orchestrator.deliver(f.runId, newEntityId(), 'Write a long answer');
+    await selected.run.whenIdle();
+    expect(f.requests).toHaveLength(4);
+    const ids = f.requests.map((request) => request.invocation!.callId);
+    const receipt = (await f.ledger.loadCorrelations(f.runId)).find(
+      (call) => call.callId === ids[3]
+    )?.receipt;
+    expect(receipt?.result).toMatchObject({
+      text: 'end.',
+      continuedFromCallId: ids[2],
+      continuedFromCallIds: [ids[2], ids[1], ids[0]]
+    });
+  } finally {
+    await orchestrator.dispose();
+    await f.host.close();
+  }
+});
+
 it.each(['live', 'recover'] as const)(
   'bounds reasoning-only recovery to one new model call (%s)',
   async (mode) => {

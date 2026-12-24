@@ -10,12 +10,15 @@ import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
 import {
   evidencePage,
-  sessionEvidenceMatchesReceipt as matchesLedger,
-  memoryHistoryValue,
   recordedEvidenceParameters,
-  toolFailureReadbackSupported,
-  validateAgentResultIndex
-} from '@keeco/plugins/sessions';
+  runEvidencePage
+} from '@keeco/plugins/composition/evidence-page';
+import {
+  sessionEvidenceMatchesReceipt as matchesLedger,
+  memoryHistoryValue
+} from '@keeco/plugins/composition/libraries/evidence/receipt';
+import { toolFailureReadbackSupported } from '@keeco/plugins/composition/libraries/evidence/failure-readback';
+import { validateAgentResultIndex } from '@keeco/plugins/composition/libraries/evidence/result-index';
 import type { SessionEvidenceReader } from './session-evidence.js';
 import {
   assertSessionMaintenanceEvidenceScope,
@@ -26,8 +29,8 @@ import { sessionEvidencePresentationMatches } from './session-summary-sources.js
 export {
   memoryHistoryValue,
   sessionEvidenceMatchesReceipt,
-  sessionEvidenceReceiptValue
-} from '@keeco/plugins/sessions';
+  memoryHistoryValue as sessionEvidenceReceiptValue
+} from '@keeco/plugins/composition/libraries/evidence/receipt';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -269,42 +272,27 @@ async function authorizeEvidenceCopy(
   }
   let supported: boolean;
   let sourceLedger: RunToolEvidence | undefined;
+  const readSource = (callId: string) =>
+    parameters.part === 'failure'
+      ? observe(async () => ports.runs.readNativeToolFailure?.(origin.id, callId))
+      : observe(() => ports.runs.readToolEvidence!(origin.id, callId));
   if (copy.tool === 'agent.result') {
     if (typeof parameters.callId !== 'string' || typeof value.callId !== 'string')
       throw new Error('memory_lineage_arguments_invalid');
-    const original =
-      parameters.part === 'failure'
-        ? await observe(async () =>
-            ports.runs.readNativeToolFailure?.(origin.id, value.callId as string)
-          )
-        : await observe(() => ports.runs.readToolEvidence!(origin.id, value.callId as string));
+    const original = await readSource(value.callId);
     if (!original || original.callId !== value.callId)
       throw new Error('memory_lineage_source_unavailable');
     if (parameters.part === 'failure' && !toolFailureReadbackSupported(original.tool))
       throw new Error('memory_lineage_part_unavailable');
     sourceLedger = original;
     const part = parameters.part ?? 'result';
-    const material =
-      part === 'result' ? original.result : part === 'arguments' ? original.arguments : null;
-    if (!material) throw new Error('memory_lineage_part_unavailable');
-    const digest = historyContentDigest(material.content);
-    if (parameters.expectedDigest !== undefined && parameters.expectedDigest !== digest)
-      throw new Error('memory_lineage_digest_mismatch');
-    const expected = evidencePage(
-      material.content,
-      recordedEvidenceParameters(parameters, value),
-      'memory_lineage_range_invalid',
-      {
-        callId: original.callId,
-        tool: original.tool,
-        part,
-        contentDigest: digest,
-        encoding: material.encoding,
-        rangeUnit: 'utf16-code-units'
-      }
-    );
+    const expected = runEvidencePage(original, recordedEvidenceParameters(parameters, value), {
+      invalidPart: 'memory_lineage_part_unavailable',
+      invalidRange: 'memory_lineage_range_invalid',
+      digestMismatch: 'memory_lineage_digest_mismatch'
+    });
     if (!isDeepStrictEqual(value, expected)) throw new Error('memory_lineage_copy_mismatch');
-    supported = acceptsSource(original.tool);
+    supported = part !== 'failure' && acceptsSource(original.tool);
     if (supported) {
       const source = await dependency({ runId: origin.id, callId: original.callId });
       if (!matchesLedger(source, original)) throw new Error('memory_lineage_source_changed');
@@ -338,11 +326,7 @@ async function authorizeEvidenceCopy(
       await observe(() => ports.runs.readToolEvidence!(origin.id, copiedLedger.callId)),
       copiedLedger
     ) ||
-    (sourceLedger &&
-      !isDeepStrictEqual(
-        await observe(() => ports.runs.readToolEvidence!(origin.id, sourceLedger!.callId)),
-        sourceLedger
-      ))
+    (sourceLedger && !isDeepStrictEqual(await readSource(sourceLedger.callId), sourceLedger))
   )
     throw new Error('memory_lineage_changed');
   signal?.throwIfAborted();

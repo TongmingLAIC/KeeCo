@@ -29,7 +29,7 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import type { MonitorService } from '@keeco/monitor';
-import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import type { ServiceAccountService } from '@keeco/identity';
 import type { createGatewayTraceSink } from '@keeco/traces';
 import { postgresEngine, type createPool } from '@keeco/storage';
@@ -128,6 +128,15 @@ export async function assembleModelBinding(
     config.modelGateway?.privateProviders,
     options.modelProviderFetch
   );
+  const taskBudget = pool
+    ? {
+        goalBudget: createGoalModelBudgetResolver({
+          runs: runStore,
+          admission: new PgSessionAdmission(pool),
+          goals: pgSessionStore(pool)
+        })
+      }
+    : {};
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedDispatchModelClient({
@@ -144,15 +153,7 @@ export async function assembleModelBinding(
           credentials: catalogCredentials,
           fallbackPrincipal: runtimeModelPrincipal,
           resolveDefaultIdentifier: resolveDefaultModelId,
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: pgSessionStore(pool)
-                })
-              }
-            : {}),
+          ...taskBudget,
           quotaGuard,
           usageMeter,
           traceSink,
@@ -167,15 +168,7 @@ export async function assembleModelBinding(
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
           ...providerTransport,
-          ...(pool
-            ? {
-                goalBudget: createGoalModelBudgetResolver({
-                  runs: runStore,
-                  admission: new PgSessionAdmission(pool),
-                  goals: pgSessionStore(pool)
-                })
-              }
-            : {}),
+          ...taskBudget,
           ...(documentAttachments
             ? {
                 readMedia: documentModelMediaReader(documentAttachments),
@@ -196,6 +189,7 @@ export async function assembleModelBinding(
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedNativeModelCall({
           ...providerTransport,
+          ...taskBudget,
           ...(pool
             ? { graphs: new SqlProtocolRouteGraphReader(postgresEngine(pool, { detached: true })) }
             : {}),

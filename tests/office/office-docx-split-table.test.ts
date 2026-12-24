@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

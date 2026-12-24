@@ -1,7 +1,7 @@
 import type { ToolCapability } from '@keeco/agent-runtime';
 import { assetLocalization, projectAssetLocalization } from '@keeco/contracts';
-import type { AgentPluginView } from '@keeco/plugins/agents';
-import { OFFICE_PACKAGE_KEY } from '@keeco/plugins/office/package-identity';
+import type { AgentPluginView } from '@keeco/agent-platform';
+import { sealedComponent } from './standard-plugin-catalog-entry.js';
 import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { bundledPluginUsageDocumentation } from './bundled-plugin-documentation.js';
@@ -38,6 +38,19 @@ export function sessionModuleTools(
   });
 }
 
+function operationDisplay({ operation, summary, i18n }: NonNullable<ToolCapability['display']>) {
+  if (!i18n) return { operation, summary };
+  const translations = Object.fromEntries(
+    Object.entries(i18n.translations).map(([locale, messages]) => [
+      locale,
+      Object.fromEntries(
+        Object.entries(messages).filter(([field]) => field === 'operation' || field === 'summary')
+      )
+    ])
+  );
+  return { operation, summary, i18n: { defaultLocale: i18n.defaultLocale, translations } };
+}
+
 /** One admission projection shared by shop, chooser and submission. A loaded
  * service is not by itself a callable tool or an installation grant. */
 export function withSessionExecutions(
@@ -59,6 +72,13 @@ export function withSessionExecutions(
               },
               operations: tools.flatMap((tool) => tool.selections)
             },
+            operationDisplays: new Map(
+              tools.flatMap(({ capability, operations }) =>
+                !operations.length && capability.display
+                  ? [[capability.id, operationDisplay(capability.display)] as const]
+                  : []
+              )
+            ),
             version: createHash('sha256')
               .update(
                 JSON.stringify({
@@ -145,6 +165,7 @@ export function cordisSessionItems(
       ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
       ...(documentationFiles?.length ? { documentationFiles } : {}),
       selection,
+      at: document.at === true,
       ...(document.sessionExecution?.browserStartUrl
         ? { browserStartUrl: document.sessionExecution.browserStartUrl }
         : {}),
@@ -227,11 +248,15 @@ export function cordisSessionItems(
                         ? '此插件无需加入会话。'
                         : '插件暂无法使用。',
       abilities:
-        selection?.operations.map((id) => ({
-          id,
-          kind: 'tool' as const,
-          effect: 'execute' as const
-        })) ?? [],
+        selection?.operations.map((id) => {
+          const display = document.sessionExecution?.operationDisplays?.get(id);
+          return {
+            id,
+            kind: 'tool' as const,
+            effect: 'execute' as const,
+            ...(display && { display })
+          };
+        }) ?? [],
       surfaces: []
     };
   });
@@ -278,13 +303,13 @@ export function cordisSealedItems<
   T extends { installationHandle?: string; packageKey?: string; pluginKey?: string }
 >(sealed: readonly T[], current: ReturnType<typeof cordisSessionItems>) {
   return sealed.flatMap((pin) => {
+    const component = sealedComponent(pin.packageKey);
     const live = current.find(
       (item) =>
         (!!pin.installationHandle && item.installationHandle === pin.installationHandle) ||
         item.pluginKey === pin.pluginKey ||
         item.packageKey === pin.packageKey ||
-        (item.packageKey === 'office' &&
-          (pin.packageKey === OFFICE_PACKAGE_KEY || pin.packageKey === 'keeco.office'))
+        (component !== undefined && item.packageKey === component)
     );
     if (!live) return [];
     return [

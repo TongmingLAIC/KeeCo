@@ -58,7 +58,7 @@ import type {
   ControlEdge,
   WorkflowNativeNodeKind,
   WorkflowNodeSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
 import type {
   AuthorizationGroup,
   EditorDocument,

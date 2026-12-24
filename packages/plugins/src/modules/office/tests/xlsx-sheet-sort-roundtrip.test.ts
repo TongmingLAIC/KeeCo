@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { OoxmlPackage } from '../service/src/ooxml-package';
-import { scopesAuthorize } from '../service/src/review-scope';
-import { XlsxFormatEngine } from '../service/src/xlsx-format';
+import { OoxmlPackage } from '../../../../../office/src/ooxml-package';
+import { scopesAuthorize } from '../../../../../office/src/review-scope';
+import { XlsxFormatEngine } from '../../../../../office/src/xlsx-format';
 import { sheetColumnName, sheetSortValues } from '../client/officeSheetEditing';
 
 interface SheetCellView {

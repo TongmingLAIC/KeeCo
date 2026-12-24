@@ -33,7 +33,6 @@ export {
   localTemplateBlobs,
   pgOfficeTemplateCatalog,
   membershipVisibleTenants,
-  officeTemplateBytesRetained,
   type TemplateBlobPort
 } from './template-catalog.js';
 export {
@@ -63,7 +62,9 @@ export {
   OFFICE_USE_WRITING_GUIDANCE,
   createOfficeUseWrites,
   officeUseWritesTable,
-  openOfficeUseWrites
+  openOfficeUseWrites,
+  readOfficeCollaborationVersions,
+  officeCollaborationRevisionsTable
 } from './writing.js';
 export * from './session-tool.js';
 export * from './session-tool-local.js';

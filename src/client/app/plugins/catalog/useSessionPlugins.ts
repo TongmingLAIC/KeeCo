@@ -7,11 +7,7 @@ import {
   type SetStateAction
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  sessionPluginSelectionKey,
-  storedBuiltinPackageName,
-  type SessionPluginSelection
-} from '@keeco/contracts';
+import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
 import type { AgentInputComposerPluginOption } from '@keeco/components/advanced/AgentInputComposer';
 import { queryKeys } from '../../../shared/hooks/queryKeys';
 import { apiGet } from '../../../shared/api/client';
@@ -19,25 +15,13 @@ import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
 import { useAuth } from '../../../shared/auth';
 import { authSubjectId } from '../../../shared/auth/subject';
 import { useAssetDisplay } from '../../../shared/assetLocalization';
-import {
-  homeRecentScope,
-  recordHomeUsage,
-  type HomeRecentEntry
-} from '../../../shared/systemAppearance/homeRecentUsage';
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
-import { useKnowledgeSessionOptions } from '@keeco/plugins/knowledge-subscription/client';
+import { useCatalogSelectionOptions } from './selectionContributions';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
-import { isLegacyAuthoringSelection } from './authoringIdentity';
 import { executionItemToDisplay } from './display';
 import { SessionPluginComposer } from './SessionPluginComposer';
-
-export interface SessionPluginMention extends AgentInputComposerPluginOption {
-  packageKey?: string | undefined;
-  installationId?: string | undefined;
-  source?: string | undefined;
-  /** Current catalog artwork, ahead of a shortcut remembered from an older release. */
-  icon?: string | undefined;
-}
+import { isSessionPluginChoice } from './sessionAvailability';
+import { catalogOperation } from './sessionPluginOperation';
 
 function availableSelection(
   entries: readonly ExecutionPluginCatalogItemView[],
@@ -59,25 +43,6 @@ function availableSelection(
   return selection;
 }
 
-export function sessionPluginIdentity(item: ExecutionPluginCatalogItemView) {
-  const selection = item.selection;
-  if (!selection) return;
-  const packageKey =
-    item.packageKey ?? ('cordis' in selection ? selection.cordis.packageKey : undefined);
-  if (!packageKey) return;
-  return {
-    packageKey: storedBuiltinPackageName(packageKey),
-    installationId:
-      'installationId' in selection ? selection.installationId : item.installationHandle
-  };
-}
-
-function pluginUsage(item: ExecutionPluginCatalogItemView): HomeRecentEntry | undefined {
-  if (isLegacyAuthoringSelection(item.selection)) return;
-  const identity = sessionPluginIdentity(item);
-  return identity && { kind: 'plugin', ...identity };
-}
-
 export function useSessionPluginCatalog(enabled: boolean) {
   const { user, status } = useAuth();
   const subject = authSubjectId(user);
@@ -94,8 +59,7 @@ export function useSessionPlugins(
   selected: SessionPluginSelection[],
   setSelected: Dispatch<SetStateAction<SessionPluginSelection[]>>,
   disabledReason?: string,
-  website?: { open(url: string, reveal: boolean): Promise<string>; onError(message: string): void },
-  loadMentions = false
+  website?: { open(url: string, reveal: boolean): Promise<string>; onError(message: string): void }
 ) {
   const { user, status } = useAuth();
   const display = useAssetDisplay();
@@ -108,7 +72,7 @@ export function useSessionPlugins(
   const latest = useRef(selected);
   latest.current = selected;
   const authenticated = status === 'authenticated' && Boolean(subject);
-  const catalog = useSessionPluginCatalog(loadMentions || editing || browsing || !!selected.length);
+  const catalog = useSessionPluginCatalog(editing || browsing || !!selected.length);
   const items = useMemo(
     () => (catalog.data?.items ?? []).map((item) => display(item)),
     [catalog.data?.items, display]
@@ -116,10 +80,6 @@ export function useSessionPlugins(
   const current = useMemo(
     () => selected.map((pin) => availableSelection(items, pin) ?? pin),
     [selected, items]
-  );
-  const choices = useMemo(
-    () => items.filter((item) => item.selection && item.selectable && !item.defaultForSession),
-    [items]
   );
   const { isPending, isError, refetch } = catalog;
   const panel = useMemo(
@@ -140,21 +100,15 @@ export function useSessionPlugins(
     if (activeOwner.current === owner)
       website?.onError(error instanceof Error ? error.message : copy('网页打开失败'));
   };
-  const openMention = (item: ExecutionPluginCatalogItemView, operations: string[]) => {
+  const openMention = (item: ExecutionPluginCatalogItemView) => {
     if (!authenticated || disabledReason || !item.selection) return;
     const alreadySelected = selected.some(
       (pin) => sessionPluginSelectionKey(pin) === sessionPluginSelectionKey(item.selection!)
     );
     if (!alreadySelected && selected.length >= 32) return;
-    add(item.selection, operations);
+    add(item.selection, item.selection.operations);
     if (website && item.browserStartUrl)
-      void website
-        .open(item.browserStartUrl, true)
-        .then(() => {
-          const usage = pluginUsage(item);
-          if (usage) recordHomeUsage(homeRecentScope(user), [usage]);
-        })
-        .catch(reportWebsiteError);
+      void website.open(item.browserStartUrl, true).catch(reportWebsiteError);
   };
   const add = (
     value: SessionPluginSelection,
@@ -182,23 +136,24 @@ export function useSessionPlugins(
       );
     });
   };
-  const planOptions = useKnowledgeSessionOptions(choices, current, browsing, !!disabledReason, add);
-  const mentionChoices = choices.filter((item) => !isLegacyAuthoringSelection(item.selection));
-  const mentions: SessionPluginMention[] = mentionChoices.map((item) => {
+  const mentionChoices = items.filter((item) => item.at === true && isSessionPluginChoice(item));
+  const extraOptions = useCatalogSelectionOptions({
+    choices: mentionChoices,
+    selected: current,
+    browsing,
+    disabled: !!disabledReason,
+    add
+  }).flat();
+  const mentions: AgentInputComposerPluginOption[] = mentionChoices.map((item) => {
     const value = item.selection!;
     const id = sessionPluginSelectionKey(value);
-    const identity = sessionPluginIdentity(item);
     return {
       id,
       name: item.name,
       description: item.summary,
-      packageKey: identity?.packageKey,
-      installationId: 'installationId' in value ? value.installationId : item.installationHandle,
-      source: item.providerName,
-      icon: item.cordisDocument?.product.icon ?? item.icon,
       disabled: !!disabledReason,
       selected: selected.some((pin) => sessionPluginSelectionKey(pin) === id),
-      onSelect: () => openMention(item, value.operations)
+      onSelect: () => openMention(item)
     };
   });
   const references = selected.map((pin) => {
@@ -215,7 +170,7 @@ export function useSessionPlugins(
     ];
     return {
       id,
-      name: item?.name ?? ('cordis' in pin ? pin.cordis.packageKey : copy('不可用插件')),
+      name: item?.name ?? copy('不可用插件'),
       mark: item
         ? createElement(PluginIdentityIcon, { product: executionItemToDisplay(item).product })
         : undefined,
@@ -224,9 +179,7 @@ export function useSessionPlugins(
       publisher: item?.providerName,
       capabilities: operations.map((operation) => ({
         id: operation,
-        name:
-          item?.abilities?.find((ability) => ability.id === operation)?.pendingTitle ??
-          operation.slice(operation.lastIndexOf('#') + 1),
+        name: catalogOperation(item, operation).name,
         selected: pin.operations.includes(operation)
       })),
       onRemove: () => setSelected((pins) => pins.filter((p) => sessionPluginSelectionKey(p) !== id))
@@ -236,13 +189,7 @@ export function useSessionPlugins(
   const selectionPrompt = references.map((ref) => '@' + ref.name).join(' ');
   return {
     current,
-    catalogReady: catalog.isSuccess,
-    mentions,
-    mentionsLoading: catalog.isPending,
-    async validate(
-      onWebsite?: (resourceId: string) => void,
-      onUsage?: (entry: HomeRecentEntry) => void
-    ) {
+    async validate(onWebsite?: (resourceId: string) => void) {
       if (!selected.length) return [];
       if (!authenticated || disabledReason)
         throw new Error(disabledReason ?? copy('请登录后检查插件。'));
@@ -255,12 +202,11 @@ export function useSessionPlugins(
         if (!live) throw new Error(copy('所选插件或操作已不可用，请重新选择。'));
         return live;
       });
-      const keys = new Set(verified.map(sessionPluginSelectionKey));
-      const used = result.data.items.filter(
-        (item) => item.selection && keys.has(sessionPluginSelectionKey(item.selection))
-      );
       if (website) {
-        const urls = used.map((item) => item.browserStartUrl);
+        const keys = new Set(verified.map(sessionPluginSelectionKey));
+        const urls = result.data.items
+          .filter((item) => item.selection && keys.has(sessionPluginSelectionKey(item.selection)))
+          .map((item) => item.browserStartUrl);
         for (const url of new Set(urls)) {
           if (url) {
             const resourceId = await website.open(url, false);
@@ -270,11 +216,6 @@ export function useSessionPlugins(
         if (activeOwner.current !== owner || latest.current !== selected)
           throw new Error(copy('插件选择已更改，请再次发送。'));
       }
-      if (onUsage)
-        for (const item of used) {
-          const usage = pluginUsage(display(item));
-          if (usage) onUsage(usage);
-        }
       return verified;
     },
     control: {
@@ -290,28 +231,7 @@ export function useSessionPlugins(
         error: catalog.isError ? copy('插件目录读取失败，请重试。') : undefined,
         onBrowse: setBrowsing,
         onRetry: () => void catalog.refetch(),
-        plugins: [...planOptions, ...mentions],
-        operations: [
-          ...planOptions,
-          ...choices.flatMap((item) => {
-            const value = item.selection!;
-            const key = sessionPluginSelectionKey(value);
-            return value.operations.map((op) => ({
-              id: JSON.stringify([key, op]),
-              name:
-                item.name +
-                ' · ' +
-                (item.abilities?.find((ability) => ability.id === op)?.pendingTitle ??
-                  op.slice(op.lastIndexOf('#') + 1)),
-              description: item.summary,
-              disabled: !!disabledReason,
-              selected: selected.some(
-                (pin) => sessionPluginSelectionKey(pin) === key && pin.operations.includes(op)
-              ),
-              onSelect: () => openMention(item, [op])
-            }));
-          })
-        ]
+        plugins: [...extraOptions, ...mentions]
       },
       panel
     }

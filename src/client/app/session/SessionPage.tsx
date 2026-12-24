@@ -1,22 +1,22 @@
-import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeViewState';
+import type { EmbeddedConversation } from '@keeco/shared/pluginUI/embeddedSession';
+import { sessionInteractions } from '../plugins/sessionInteractions';
+import { SessionDocumentSurface } from '@keeco/components/advanced/SessionDocumentSurface';
+import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
+import { useWorkspaceDocuments } from '../workspace/useWorkspaceDocuments';
 import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
 import SessionResourceRequests from './SessionResourceRequests';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
-import { createdAutomationTaskId } from '../genui/approvalPresentation';
+import { sessionPeers } from '../plugins/sessionPeers';
+import { useSessionPanels } from '../plugins/useSessionPanels';
+import { pluginOrigin } from '../plugins/sessionOrigins';
+import { useSessionWorkspace, useConversationScope } from '../plugins/useSessionWorkspace';
 import { sessionReturnPath } from './sessionReturnPath';
-import { peerSessionReadOnly } from '@keeco/plugins/connections/client/peerSessionPresentation';
 import { liveRemoteActions } from './remoteSessionActions';
-import {
-  MobileReadOnlyFooter,
-  MobileRemoteFailure,
-  MobileRemoteOrigin
-} from './MobileRemoteSession';
-import { AgentDraftSessionActions } from './AgentDraftSessionActions';
-import { sessionTitle } from './sessionTitle';
-import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
+import { useConnectionRunId, useSessionConnectionRequests } from '../plugins/sessionConnections';
 import { IconButton, Select } from '@keeco/components/basic';
-import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
+import { homeDeviceParams, isDesktopHome, peerHomePath } from '@keeco/shared/menu/homeDevice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -25,42 +25,26 @@ import {
   useRemoteSession,
   remoteSessionKey
 } from './SessionAccess';
-import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
-
 import { i18n } from '@keeco/shared/i18n';
-import { RepositoryComparisonWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryComparisonWorkspace';
 import {
   WorkspaceResourceView,
   WorkspaceResourceLaunchers
 } from '../workspace/WorkspaceResourceContributions';
 import { workspaceResourcePolicy } from '../workspace/workspaceResourceRegistry';
-import {
-  repositoryComparisonTab,
-  repositoryComparisonFromSearch
-} from '../workspace/repositoryComparisonTab';
-import type { RepositoryComparisonReference } from '@keeco/contracts';
-import { ProjectFileUpdates } from '@keeco/plugins/projects/client/workspace/ProjectFileUpdates';
-import { RepositoryReviewWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryReviewWorkspace';
-import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
-import type { RepositoryReviewReference } from '@keeco/contracts';
-import {
-  WhiteboardDialog,
-  WhiteboardSurface,
-  useWhiteboardCommands
-} from '@keeco/plugins/whiteboard/client';
 import { useSessionExtensions } from './useSessionExtensions';
 import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
 import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
 import McpInputRequests from '../genui/McpInputRequests';
 import {
   sessionLaunchContext,
+  readPluginDraft,
   hasConsumedSessionLaunch,
   consumeSessionLaunch
 } from './sessionLaunchContext';
 import { useOpenSessionArtifact } from './useOpenSessionArtifact';
-import { useGeneratedOfficeNotice } from './useGeneratedOfficeNotice';
+import { useGeneratedResourceNotice } from './useGeneratedResourceNotice';
 import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
@@ -69,66 +53,30 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
-import { useSessionOptimizations } from '@keeco/plugins/authoring/client/session/useSessionOptimizations';
-import { SessionAuthoringPanel } from '@keeco/plugins/authoring/client/session';
-import {
-  OfficePreviewProvider,
-  useOfficePreview
-} from '@keeco/plugins/documents/client/OfficePreview';
-import { OpenOfficeFromNavigation } from '@keeco/plugins/documents/client/openOfficeFromNavigation';
 import {
   consumeWorkspaceDocumentLink,
   consumedWorkspaceDocumentLink
 } from '../workspace/workspaceDocumentLink';
 import { apiQuery } from '../../shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
-import {
-  FileOpenProvider,
-  fileEntryKey,
-  projectFileTabKey,
-  type ProjectFileHost
-} from '../../shared/pluginUI/fileNavigation';
-import {
-  ProjectFileEditor,
-  ProjectFileReader
-} from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
-import {
-  ProjectGitWorkspace,
-  projectWorkspaceChanges
-} from '@keeco/plugins/projects/client/workspace/ProjectGitWorkspace';
-import { ProjectEnvironment } from '@keeco/plugins/projects/client/workspace/ProjectEnvironment';
-import { useRemoteSessionGroups } from './useRemoteSessionGroups';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
-import { FileEditingProvider } from '@keeco/plugins/documents/client/FileEditingState';
-import { filePreviewPresentation } from '../workspace/FilePreviewContent';
+import { FileEditingProvider } from '@keeco/components/advanced/FileEditingState';
 import { FilePreviewTab } from '../workspace/FilePreviewTab';
 import { OpenDocumentDialog } from '../workspace/OpenDocumentDialog';
 import { useDocumentSplit } from '../pages/useDocumentSplit';
-import { DocumentCollaborationSync } from './DocumentCollaborationSync';
-import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionConversationPane } from './SessionConversationPane';
 import { MobileSessionActions } from './MobileSessionActions';
 import sessionBack from '@keeco/shared/assets/mobile/session/back.svg';
 import newSessionIcon from '@keeco/shared/assets/mobile/squarePen.svg';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
-import { InteractionView } from './InteractionView';
-import {
-  useInteractionTabs,
-  interactionResourceTab,
-  isInteractionTool
-} from './useInteractionTabs';
-import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
-import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
-import { ComputerTabStart } from './ComputerTabStart';
-import { BrowserTabStart } from './BrowserTabStart';
-import { interactionsApi } from '@keeco/shared/api/interactions';
+import { useSessionResources } from '../plugins/useSessionResources';
 import {
   useSessionTabs,
   documentTabKey,
   type SessionTab,
   type WorkspaceTabOpenOptions
 } from './useSessionTabs';
-import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import '../pages/AgentDocumentLayout.css';
 import {
@@ -138,8 +86,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  type ReactNode
+  useState
 } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
@@ -147,22 +94,13 @@ import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import {
-  getProject,
-  getProjectWorkspace,
-  projectHref,
-  projectManagementHref
-} from '@keeco/plugins/projects/client/projectApi';
-import { ProjectFilesHome } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
-import { ProjectReferencePreview } from '@keeco/plugins/projects/client/workspace/ProjectReferencePreview';
-import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
-import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
-import { readSkillLaunchSelectionsState } from '../skillLaunchNavigation';
+  readAgentMentionNavigationState,
+  type AgentLaunchSummary
+} from '@keeco/shared/pluginUI/agentLaunchNavigation';
+import { sessionComposer } from '../plugins/sessionComposer';
 import { ApiError } from '@keeco/shared/api';
-
-import SessionComposerAdapter from './SessionComposerAdapter';
-import { usePluginWebsite } from './usePluginWebsite';
+import SessionComposerAdapter, { type SessionComposerAdapterProps } from './SessionComposerAdapter';
 import { CollaborationTasks, memberActivityRows, memberStatusLabel } from './CollaborationActivity';
 import { collaborationActivities } from './collaborationTasks';
 import { SessionStatusRow } from './SessionStatusRow';
@@ -172,7 +110,6 @@ import { liveRootRunId } from './timelinePresentation';
 import { sessionAgentMembers, coordinatorView, memberConversation } from './memberConversation';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import { PendingFirstMessage } from './SessionUserBubble';
-import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
 import InteractionDock from '../genui/InteractionDock';
 import { pendingApprovals, type ApprovalRequest } from '../genui/approvalPresentation';
@@ -181,15 +118,11 @@ import { SessionFileReader, type ProjectFileRevision } from './SessionFileReader
 import { SessionChangesCard } from './SessionChangesCard';
 import { revealHighlightSource } from './highlightsShared';
 import ParticipantPane from './ParticipantPane';
-import GoalPane from './GoalPane';
+import GoalPane from '../plugins/SessionGoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
-import { useSessionCreators } from '@keeco/plugins/authoring/client/session/useSessionCreators';
 import { useSessionDeliveries, sessionDeliveriesKey } from './useSessionDeliveries';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@keeco/shared/hooks/queryKeys';
-import { ProjectConversationStart } from './ProjectConversationStart';
-import { SessionConversationTitle } from './SessionProjectTitle';
 import { liveSessionActivity } from './SessionActivityIndicator';
 import {
   loadSessionDraftAgent,
@@ -198,6 +131,7 @@ import {
 } from './sessionDraft';
 import {
   artifactItems,
+  canAppendToSession,
   hasPendingSessionInput,
   inputQueuePresentation,
   pendingSteers,
@@ -215,15 +149,7 @@ const EMPTY_QUESTIONS: SessionItemView[] = [];
 
 export interface SessionPageProps {
   sessionId?: string | undefined;
-  embeddedConversation?:
-    | {
-        profile?: { name: string; avatarUrl: string };
-        greeting: string;
-        onAdmissionBlocked: (blocked: boolean) => void;
-        heading: ReactNode;
-        scrollIntro?: ReactNode;
-      }
-    | undefined;
+  embeddedConversation?: EmbeddedConversation | undefined;
 }
 
 export default function SessionPage(props: SessionPageProps = {}) {
@@ -231,16 +157,15 @@ export default function SessionPage(props: SessionPageProps = {}) {
   void interfaceLanguage;
   const { user } = useAuth();
   return (
-    <OfficePreviewProvider key={`${user?.tenantId}:${user?.id}`}>
-      <SessionPptToolbarScope.Provider
-        value={user ? `${user.tenantId}:${authSubjectId(user) ?? user.id}` : 'guest'}
-      >
-        <OpenOfficeFromNavigation />
-        <SessionAccessProvider>
-          <SessionPageContent {...props} />
-        </SessionAccessProvider>
-      </SessionPptToolbarScope.Provider>
-    </OfficePreviewProvider>
+    <sessionInteractions.Root
+      surface="session"
+      key={`${user?.tenantId}:${user?.id}`}
+      accountScope={user ? `${user.tenantId}:${authSubjectId(user) ?? user.id}` : 'guest'}
+    >
+      <SessionAccessProvider>
+        <SessionPageContent {...props} />
+      </SessionAccessProvider>
+    </sessionInteractions.Root>
   );
 }
 
@@ -264,16 +189,10 @@ function SessionPageContent({
   useTranslation();
   const { user, status: authStatus } = useAuth();
   const queryClient = useQueryClient();
-  const [creatorPrefill, setCreatorPrefill] = useState<{
-    sessionId: string;
-    text: string;
-    key: string;
-    clearSkillSelections?: boolean;
-    skillReference?: { skillId: string; revisionId: string; name: string };
-    files?: File[];
-    attachmentIds?: string[];
-  }>();
-  const creatorUseSequence = useRef(0);
+  const [pluginPrefill, setPluginPrefill] = useState<
+    SessionComposerAdapterProps['prefill'] & { sessionId: string }
+  >();
+  const prefillSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
   const mobile = useMobileForm();
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -281,33 +200,9 @@ function SessionPageContent({
     if (trigger instanceof HTMLButtonElement) workspaceOpener.current = trigger;
     setActionsOpen(true);
   }, []);
-  const ownerSession = remoteSession && remoteSession.grantId === remoteSession.pairingId;
-  const createDirectory = useRemoteSessionGroups(
-    0,
-    ownerSession || (mobile && actionsOpen) ? remoteSession?.deviceId : undefined,
-    true
-  );
-  const remoteComposer =
-    ownerSession && !createDirectory.isError
-      ? createDirectory.data?.groups.find(
-          (group) =>
-            group.deviceId === remoteSession.deviceId &&
-            (group.createPairingId ?? group.pairingId) === remoteSession.pairingId &&
-            !group.refreshFailed &&
-            group.state === 'available' &&
-            group.sessionsState !== 'unavailable'
-        )?.composer
-      : undefined;
-  const canCreateOnDevice =
-    remoteSession &&
-    !createDirectory.isError &&
-    createDirectory.data?.groups.some(
-      (group) =>
-        group.deviceId === remoteSession.deviceId &&
-        group.state === 'available' &&
-        group.sessionsState !== 'unavailable' &&
-        group.canCreateSession
-    );
+  const peerComposer = sessionPeers.useComposer(remoteSession, mobile);
+  const remoteComposer = peerComposer?.remoteComposer;
+  const canCreateOnDevice = peerComposer?.canCreateOnDevice;
   const route = useParams<{ sessionId: string }>();
   const sessionId = requestedSessionId ?? route.sessionId;
   const session = useSessionView(
@@ -334,49 +229,47 @@ function SessionPageContent({
   const layout = outletLayout ?? sharedLayout;
   const navigate = useNavigate();
   const location = useLocation();
-  const switchedProject =
-    location.state?.mobileSwitchSession === true &&
-    !remoteSession &&
-    currentSession &&
-    session.state.connection !== 'revoked' &&
-    session.state.session?.projectId;
-  const returnTo = switchedProject
-    ? projectManagementHref(switchedProject)
-    : sessionReturnPath(location.state?.sessionReturnTo);
-  const returnToTask = returnTo?.startsWith('/automations') === true;
-  const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
-  const office = useOfficePreview();
-  const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
+  const scope = useConversationScope({
+    sessionId,
+    currentProjectId: currentSession ? session.state.session?.projectId : null,
+    subjectId: authSubjectId(user),
+    local: !remoteSession && session.state.connection !== 'revoked',
+    mobile,
+    layout: sharedLayout ?? layout,
+    beforeNavigate: layout?.beforeNavigate
+  });
+  const projectId = scope?.projectId ?? null;
+  const returnTo = scope?.returnTo ?? sessionReturnPath(location.state?.sessionReturnTo);
+  const origin = pluginOrigin(returnTo, location.state?.purpose);
+  const dedicatedHeading = origin?.heading;
+  const documents = useSessionDocuments();
+
   const draftScope: SessionDraftScope = sessionId
     ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
     : projectId
       ? `project:${projectId}`
       : 'new';
   const [draftGeneration, setDraftGeneration] = useState(0);
-  const [readyProject, setReadyProject] = useState<string | null>(null);
-  const projectAvailable = useCallback(
-    (ready: boolean) => setReadyProject(ready ? projectId : null),
-    [projectId]
-  );
-  // A project draft is a start view too: its start area holds the composer at the bottom.
-  const showStart = !sessionId && Boolean(user) && !office.officePreviewOpen;
+
+  const showStart = !sessionId && Boolean(user) && !documents.visible;
 
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = remoteSession ? '' : documentQuery.get('documentId') || '';
   const requestedAttachmentId = remoteSession ? '' : documentQuery.get('attachmentId') || '';
-  const documentScope = sessionId
+  const workspaceScope = sessionId
     ? `${user?.tenantId}:${user?.id}:session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
     : requestedDocumentId || requestedAttachmentId
       ? `${user?.tenantId}:${user?.id}:document:${requestedDocumentId || requestedAttachmentId}`
       : `${user?.tenantId}:${user?.id}:session:${sessionId || (projectId ? 'project:' + projectId : 'new')}`;
-  const { setOfficeCollaborationId } = office;
-
   const [documentOpenError, setDocumentOpenError] = useState('');
-  const workingDocumentId = office.officeFile?.documentId || office.officeDocumentId;
 
   const launchState = useMemo(
     () => sessionLaunchContext(location.search, location.state, sessionId),
     [location.search, location.state, sessionId]
+  );
+  const launchDraft = useMemo(
+    () => (remoteSession ? undefined : readPluginDraft(launchState.pluginDraft)),
+    [remoteSession, launchState]
   );
   const launchPrompt =
     typeof launchState.launchPrompt === 'string'
@@ -388,43 +281,18 @@ function SessionPageContent({
   const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = useMemo(() => readAgentMentionNavigationState(launchState), [launchState]);
   const launchAgentKey = `agent:${location.key}`;
-  const launchSkills = readSkillLaunchSelectionsState(location.state);
+  const launchPrefill = sessionComposer.launchPrefill(location.state, location.key);
   const [agentSelection, setAgentSelection] = useState<{
     locationKey: string;
     agent: AgentLaunchSummary | undefined;
   }>();
-  const [nativeProject, setNativeProject] = useState<{
-    id: string;
-    subjectId: string | undefined;
-    source: import('@keeco/contracts').NativeAgentSource | undefined;
-  }>();
-  useEffect(() => {
-    let current = true;
-    if (projectId)
-      void getProject(projectId)
-        .then(({ project }) => {
-          if (current)
-            setNativeProject({
-              id: projectId,
-              subjectId: authSubjectId(user),
-              source: project.externalAgent
-            });
-        })
-        .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [projectId, authSubjectId(user)]);
-  const nativeSource =
-    session.state.session?.externalAgent ??
-    (nativeProject?.id === projectId && nativeProject?.subjectId === authSubjectId(user)
-      ? nativeProject?.source
-      : undefined);
-  const selectedAgent =
+
+  const nativeSource = session.state.session?.externalAgent ?? scope?.source;
+  const selectedAgent: AgentLaunchSummary | undefined =
     agentSelection?.locationKey === location.key
       ? agentSelection.agent
       : nativeSource
-        ? { id: `external:${nativeSource.provider}`, name: nativeAgentNames[nativeSource.provider] }
+        ? sessionComposer.nativeAgent?.(nativeSource)
         : ((hasConsumedSessionLaunch(user?.id, draftScope, launchAgentKey)
             ? undefined
             : launchAgent) ?? loadSessionDraftAgent(user?.id, draftScope));
@@ -440,9 +308,6 @@ function SessionPageContent({
       consumeSessionLaunch(user.id, draftScope, launchAgentKey);
     setAgentSelection({ locationKey: location.key, agent: launchAgent });
   }, [user?.id, launchAgent, nativeSource, draftScope, launchAgentKey, location.key]);
-  const workspaceScope = sessionId
-    ? `${user?.tenantId}:${user?.id}:session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
-    : documentScope;
   const transfer = (
     location.state as { workspaceContinuation?: { from?: unknown; to?: unknown } } | null
   )?.workspaceContinuation;
@@ -472,18 +337,10 @@ function SessionPageContent({
       workspaceOpener.current?.focus({ preventScroll: true });
     wasReaderOpen.current = mobileReaderOpen;
   }, [mobile, mobileReaderOpen]);
-  const openPluginWebsite = usePluginWebsite(tabs, sessionId ?? undefined);
+
   const localMobile = !remoteSession && hostCapability('mobileRuntime');
   const goalsAvailable = !remoteSession && !user?.unavailableFeatures?.includes('sessionGoals');
-  const interactionResourcesAvailable =
-    !remoteSession && !!user && !user.unavailableFeatures?.includes('interactionResources');
-  const [drawing, setDrawing] = useState<{ scope: string; id?: string }>();
-  const whiteboard = useWhiteboardCommands({
-    enabled: Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
-    scope: workspaceScope,
-    onOpen: (board) => setDrawing({ scope: workspaceScope, id: board?.id }),
-    onError: setDocumentOpenError
-  });
+
   const [workspacePrefill, setWorkspacePrefill] = useState<{
     scope: string;
     subject?: string;
@@ -494,7 +351,6 @@ function SessionPageContent({
     key: string;
   }>();
   useEffect(() => {
-    setDrawing(undefined);
     setWorkspacePrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
   }, [workspaceScope]);
   const contributionUI = useSessionExtensions({
@@ -505,121 +361,35 @@ function SessionPageContent({
     workspace: tabs,
     enabled: !!user && !remoteSession && session.state.connection !== 'revoked'
   });
-  const browserActivity = contributionUI.toolActivity?.(isInteractionTool);
-  const restoredInteractionTab = tabs.tabs.some((tab) => tab.kind === 'interaction-resource');
-  useInteractionTabs({
-    sessionId: sessionId ?? undefined,
-    enabled:
-      interactionResourcesAvailable &&
-      session.state.connection !== 'revoked' &&
-      !!(browserActivity || restoredInteractionTab),
-    activityKey: browserActivity,
-    isCurrent: tabs.isCurrent,
-    showBrowser: !mobile,
-    attach: tabs.attach
+  const resources = useSessionResources({
+    tabs,
+    sessionId,
+    remoteSession: !!remoteSession,
+    connection: session.state.connection,
+    mobile,
+    workspaceScope,
+    toolActivity: contributionUI.toolActivity,
+    setDocumentOpenError
   });
-  useEffect(() => {
-    setOfficeCollaborationId(documentScope, { restorePreview: false });
-  }, [setOfficeCollaborationId, documentScope]);
-  const restoredOfficeScope = useRef<{ scope: string; instance?: object } | undefined>(undefined);
-  useEffect(() => {
-    if (
-      office.officeCollaborationKey !== documentScope ||
-      (restoredOfficeScope.current?.scope === documentScope &&
-        restoredOfficeScope.current.instance === office.officeWorkspaceInstance)
-    )
-      return;
-    restoredOfficeScope.current = {
-      scope: documentScope,
-      instance: office.officeWorkspaceInstance
-    };
-    if (session.state.connection === 'revoked') return;
-    const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
-    if (selected?.kind === 'document') void office.openOfficePreview(selected.file);
-  }, [
-    documentScope,
-    office.officeCollaborationKey,
-    office.officeWorkspaceInstance,
-    office.openOfficePreview,
-    tabs.restored,
-    tabs.tabs,
-    tabs.active,
-    session.state.connection
-  ]);
-  const hasActiveDocument = tabs.tabs.some(
-    (tab) => tab.key === tabs.active && tab.kind === 'document'
-  );
-  useEffect(() => {
-    if (!hasActiveDocument) office.cancelPendingOfficeOpen();
-  }, [tabs.active, hasActiveDocument, office.cancelPendingOfficeOpen]);
+  const {
+    activeDocument,
+    files: documentFiles,
+    openDocumentTab,
+    closeDocumentTab,
+    openFileEntry,
+    fileReadyFor
+  } = useWorkspaceDocuments(tabs, session.state.connection === 'revoked');
   const latestTabs = useRef(tabs);
   latestTabs.current = tabs;
-  // Draft tabs move with the accepted conversation. Bind them to its real host ID.
-  const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
-  const [bindingError, setBindingError] = useState('');
-  useBrowserActivityNavigation({
-    sessionId,
-    enabled: !remoteSession && (!sessionId || session.state.connection === 'live'),
-    search: location.search,
-    visit: location.key,
-    open: tabs.open,
-    onError: setBindingError
-  });
-  useEffect(() => {
-    setBindingError('');
-    if (!sessionId || remoteSession || session.state.connection !== 'live') return;
-    let active = true;
-    for (const tab of tabs.tabs) {
-      if (tab.kind !== 'interaction-resource' || boundInteractions.has(tab.resourceId)) continue;
-      const id = tab.resourceId;
-      void interactionsApi.associateSession(id, sessionId).then(
-        () => {
-          boundInteractions.add(id);
-        },
-        (error) => {
-          if (active)
-            setBindingError(
-              error instanceof Error ? error.message : interfaceCopy('会话网页绑定失败')
-            );
-        }
-      );
-    }
-    return () => {
-      active = false;
-    };
-  }, [sessionId, remoteSession, session.state.connection, boundInteractions, tabs.tabs]);
 
-  const latestOffice = useRef(office);
-  latestOffice.current = office;
-  const { open: openTab, openTool, close: closeTab, hideIfActive } = tabs;
-  useEffect(() => {
-    const comparison = repositoryComparisonFromSearch(location.search);
-    if (comparison) {
-      openTab(repositoryComparisonTab(comparison));
-      const search = new URLSearchParams(location.search);
-      search.delete('comparison');
-      navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
-      return;
-    }
-    const reference = repositoryReviewFromSearch(location.search);
-    if (!reference) return;
-    openTab(repositoryReviewTab(reference));
-    const search = new URLSearchParams(location.search);
-    search.delete('review');
-    navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
-  }, [location.pathname, location.search, navigate, openTab]);
+  const latestDocuments = useRef(documents);
+  latestDocuments.current = documents;
+  const { open: openTab, openTool, hideIfActive } = tabs;
+
   const [openDocument, setOpenDocument] = useState<WorkspaceTabOpenOptions>();
-  const officeOpenPlacement = useRef<
-    { file: PreviewFile; options?: WorkspaceTabOpenOptions } | undefined
-  >(undefined);
   useEffect(() => setOpenDocument(undefined), [workspaceScope]);
   const workspaceGuards = useWorkspaceGuards();
-  const pendingProjectChange = useRef<AbortController | null>(null);
-  const currentProjectId = session.state.session?.projectId;
-  useEffect(
-    () => () => pendingProjectChange.current?.abort(),
-    [openTab, sessionId, currentProjectId]
-  );
+
   const fileOwner = authStatus === 'authenticated' ? authSubjectId(user) : undefined;
   const readerScope = JSON.stringify([fileOwner, workspaceScope, session.state.policyRevision]);
   const [reader, setReader] = useState<{
@@ -628,160 +398,36 @@ function SessionPageContent({
     projectFile?: ProjectFileRevision;
   }>();
   useEffect(() => setReader(undefined), [readerScope]);
-  const projectOpen = useMemo(() => {
-    const openProjectFile: ProjectFileHost['openProjectFile'] = (id, path, options) => {
-      pendingProjectChange.current?.abort();
-      if (
-        mobile &&
-        !remoteSession &&
-        sessionId &&
-        currentProjectId === id &&
-        options?.revision &&
-        fileOwner
-      ) {
-        setReader({
-          scope: readerScope,
-          projectFile: { projectId: id, path, ...options.revision }
-        });
-        return;
-      }
-      const preview = latestTabs.current.tabs.find(
-        (tab) => tab.kind === 'project-file' && tab.preview
-      );
-      openTab(
-        {
-          key: projectFileTabKey(id, path, options?.revision),
-          kind: 'project-file',
-          projectId: id,
-          path,
-          title: path.split('/').at(-1) || path,
-          ...(options?.preview ? { preview: true } : {}),
-          ...(options?.revision ? { revision: options.revision } : {})
-        },
-        {
-          replacePreviewKey:
-            options?.preview && preview && workspaceGuards.canReplacePreview(preview.key)
-              ? preview.key
-              : undefined
-        }
-      );
-    };
-    const openGit = (projectId: string, focus?: { path: string; staged: boolean }) => {
-      pendingProjectChange.current?.abort();
-      openTab({
-        key: `git:${projectId}`,
-        kind: 'git',
-        projectId,
-        title: interfaceCopy('项目变更'),
-        ...(focus ? { focus } : {})
-      });
-    };
-    return {
-      openProjectFile,
-      openProjectChange: (projectId: string, path: string) => {
-        pendingProjectChange.current?.abort();
-        const request = new AbortController();
-        pendingProjectChange.current = request;
-        void getProjectWorkspace(projectId, request.signal)
-          .then(
-            ({ status }) => {
-              if (request.signal.aborted) return;
-              const entry =
-                status.exitCode === 0 &&
-                projectWorkspaceChanges(status).find((entry) => entry.path === path);
-              if (entry && (entry.conflicted || entry.unstaged || entry.staged))
-                openGit(projectId, {
-                  path,
-                  staged: entry.staged && !entry.unstaged && !entry.conflicted
-                });
-              else openProjectFile(projectId, path, { preview: true });
-            },
-            () => {
-              if (!request.signal.aborted) openProjectFile(projectId, path, { preview: true });
-            }
-          )
-          .finally(() => {
-            if (pendingProjectChange.current === request) pendingProjectChange.current = null;
-          });
-      },
-      openProjectReference: (id: string, materialId: string, title: string) =>
-        openTab({
-          key: `project-reference:${id}:${materialId}`,
-          kind: 'project-reference',
-          projectId: id,
-          materialId,
-          title
-        }),
-      openProjectFiles: (id: string) =>
-        openTab({
-          key: `project-files:${id}`,
-          kind: 'project-files',
-          projectId: id,
-          title:
-            latestTabs.current.tabs.find(
-              (tab) => tab.kind === 'project-files' && tab.projectId === id
-            )?.title ?? interfaceCopy('文件')
-        }),
-      openGit,
-      openEnvironment: (id: string) =>
-        openTab({
-          key: `project-environment:${id}`,
-          kind: 'project-environment',
-          projectId: id,
-          title: interfaceCopy('项目依赖')
-        }),
-      openRepositoryComparison: (reference: RepositoryComparisonReference) =>
-        openTab(repositoryComparisonTab(reference)),
-      openRepositoryReview: (reference: RepositoryReviewReference) =>
-        openTab(repositoryReviewTab(reference)),
-      beforeFileChange: async (id: string, path: string) => {
-        for (const tab of latestTabs.current.tabs)
-          if (
-            tab.kind === 'project-file' &&
-            tab.projectId === id &&
-            (!path || tab.path === path || tab.path.startsWith(path + '/')) &&
-            !(await workspaceGuards.canClose(tab.key))
-          )
-            return false;
-        return true;
-      },
-      fileMoved: (id: string, source: string, destination: string) =>
-        latestTabs.current.moveProjectFiles(id, source, destination),
-      fileRemoved: (id: string, path: string) =>
-        latestTabs.current.closeMany(
-          latestTabs.current.tabs
-            .filter(
-              (tab) =>
-                tab.kind === 'project-file' &&
-                tab.projectId === id &&
-                (tab.path === path || tab.path.startsWith(path + '/'))
-            )
-            .map((tab) => tab.key)
-        )
-    };
-  }, [
-    openTab,
-    workspaceGuards.canReplacePreview,
-    workspaceGuards.canClose,
-    mobile,
-    remoteSession,
+  const readRevision = useCallback(
+    (projectFile: ProjectFileRevision) => setReader({ scope: readerScope, projectFile }),
+    [readerScope]
+  );
+  const workspaceFeatures = useSessionWorkspace({
+    workspaceScope,
     sessionId,
-    currentProjectId,
-    readerScope,
-    fileOwner
-  ]);
-  const setProjectFilesOpener = layout?.setProjectFilesOpener;
-  useEffect(() => {
-    setProjectFilesOpener?.((id, name) =>
-      openTab({
-        key: `project-files:${id}`,
-        kind: 'project-files',
-        projectId: id,
-        title: interfaceCopy('{{v0}} · 文件', { v0: name })
-      })
-    );
-    return () => setProjectFilesOpener?.(undefined);
-  }, [setProjectFilesOpener, openTab]);
+    projectId,
+    currentProjectId: session.state.session?.projectId,
+    mobile,
+    localMobile,
+    layout,
+    tabs,
+    workspaceGuards,
+    enabled: Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
+    readRevision: fileOwner ? readRevision : undefined,
+    onError: setDocumentOpenError,
+    onAsk: (text, files, attachmentIds, hide) => {
+      setArtifactPrefill(undefined);
+      setPluginPrefill(undefined);
+      setWorkspacePrefill({
+        scope: workspaceScope,
+        text,
+        files,
+        attachmentIds,
+        key: 'workspace-use-' + ++prefillSequence.current
+      });
+      if (hide) tabs.hide();
+    }
+  });
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -790,89 +436,12 @@ function SessionPageContent({
     },
     [openTool, hideIfActive]
   );
-  const activeDocumentTab = office.officeFile ? documentTabKey(office.officeFile) : undefined;
-  const officeActivation = JSON.stringify([
-    documentScope,
-    activeDocumentTab,
-    office.officeOpenRevision,
-    office.officePreviewOpen,
-    session.state.connection === 'revoked'
-  ]);
-  // A newly mounted page may inherit an already-open provider. Its existing
-  // preview is a baseline, not a new request to replace the restored active tab.
-  const consumedOfficeActivation = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (office.officeCollaborationKey !== documentScope) return;
-    // Callback refreshes are not new open requests. In particular, replaying
-    // this effect must not replace a start tab or reopen a collapsed workspace.
-    if (consumedOfficeActivation.current === officeActivation) return;
-    const inherited =
-      consumedOfficeActivation.current === undefined &&
-      tabs.tabs.some((tab) => tab.kind === 'document' && tab.key === activeDocumentTab);
-    consumedOfficeActivation.current = officeActivation;
-    if (!office.officeFile || inherited) return;
-    if (office.officePreviewOpen && session.state.connection !== 'revoked') {
-      const placement = officeOpenPlacement.current;
-      officeOpenPlacement.current = undefined;
-      const fromRequest =
-        placement &&
-        ((placement.file.documentId &&
-          placement.file.documentId === office.officeFile.documentId) ||
-          (placement.file.attachmentId &&
-            placement.file.attachmentId === office.officeFile.attachmentId));
-      openTab(
-        {
-          key: documentTabKey(office.officeFile),
-          kind: 'document',
-          title: office.officeFile.name,
-          file: office.officeFile
-        },
-        fromRequest ? placement.options : undefined
-      );
-    } else closeTab(documentTabKey(office.officeFile));
-  }, [
-    office.officePreviewOpen,
-    office.officeFile,
-    office.officeOpenRevision,
-    office.officeCollaborationKey,
-    documentScope,
-    activeDocumentTab,
-    officeActivation,
-    openTab,
-    closeTab,
-    session.state.connection
-  ]);
-  const openFileEntry = useCallback(
-    async (entry: FileEntry, options?: WorkspaceTabOpenOptions) => {
-      if (
-        entry.kind === 'folder' ||
-        session.state.connection === 'revoked' ||
-        (options?.replaceTab && !tabs.isTargetCurrent(options.replaceTab))
-      )
-        return false;
-      if (filePreviewPresentation(entry).office) {
-        const file = {
-          name: entry.name,
-          documentId: entry.kind === 'document' ? entry.id : undefined,
-          attachmentId: entry.kind === 'attachment' ? entry.id : undefined
-        };
-        const request = { file, options };
-        officeOpenPlacement.current = request;
-        const opened = await office.openOfficePreview(file);
-        if (!opened && officeOpenPlacement.current === request)
-          officeOpenPlacement.current = undefined;
-        return opened;
-      }
-      openTab({ key: fileEntryKey(entry), kind: 'file', title: entry.name, entry }, options);
-      return true;
-    },
-    [office.openOfficePreview, openTab, session.state.connection, tabs.isTargetCurrent]
-  );
+  const activeDocumentTab = documents.file ? documentTabKey(documents.file) : undefined;
   const consumedDocumentLink = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!user || (!requestedDocumentId && !requestedAttachmentId)) return;
     const link = JSON.stringify([
-      documentScope,
+      workspaceScope,
       location.key,
       requestedDocumentId,
       requestedAttachmentId
@@ -901,7 +470,7 @@ function SessionPageContent({
   }, [
     user?.id,
     user?.tenantId,
-    documentScope,
+    workspaceScope,
     location.key,
     requestedDocumentId,
     requestedAttachmentId,
@@ -911,9 +480,8 @@ function SessionPageContent({
     if (!tabs.isCurrent()) return false;
     const tab = latestTabs.current.tabs.find((item) => item.key === key);
     if (!tab) return false;
-    if (tab.kind !== 'document') office.cancelPendingOfficeOpen();
-    if (tab.kind === 'document' && (await office.openOfficePreview(tab.file)) === false)
-      return false;
+    if (tab.kind !== 'document') documents.cancelPending?.();
+    if (tab.kind === 'document' && (await documents.open(tab.file)) === false) return false;
     if (!tabs.isCurrent()) return false;
     tabs.select(key);
     return true;
@@ -924,32 +492,12 @@ function SessionPageContent({
     if (!entry || reopeningTab.current === tabs.scopeToken || !tabs.isCurrent()) return;
     reopeningTab.current = tabs.scopeToken;
     try {
-      if (
-        entry.tab.kind === 'interaction-resource' &&
-        entry.tab.resourceKind === 'browser' &&
-        entry.tab.url
-      ) {
-        const resource = await interactionsApi.launch({
-          kind: 'browser',
-          url: entry.tab.url,
-          ...(sessionId ? { sessionId } : {})
-        });
-        notifyBrowserPagesChanged();
-        if (!tabs.isCurrent()) {
-          await interactionsApi.stop(resource.resourceId, 'browser-restore-cancelled');
-          return;
-        }
-        tabs.restoreClosed(
-          entry,
-          interactionResourceTab({ ...resource, url: resource.url ?? entry.tab.url })
-        );
+      const restore = resources.restore?.(entry);
+      if (restore) {
+        await restore;
         return;
       }
-      if (
-        entry.tab.kind === 'document' &&
-        (await office.openOfficePreview(entry.tab.file)) === false
-      )
-        return;
+      if (entry.tab.kind === 'document' && (await documents.open(entry.tab.file)) === false) return;
       if (tabs.isCurrent()) tabs.restoreClosed(entry);
     } catch (cause) {
       if (tabs.isCurrent())
@@ -989,36 +537,8 @@ function SessionPageContent({
           return false;
         }
       }
-      if (
-        closing?.kind === 'interaction-resource' &&
-        (closing.resourceKind === 'browser' || closing.desktop)
-      ) {
-        try {
-          const result = await interactionsApi.stop(
-            closing.resourceId,
-            closing.desktop ? 'desktop-tab-closed' : 'browser-tab-closed'
-          );
-          if (!result.stopConfirmed)
-            throw new Error(
-              interfaceCopy(
-                closing.desktop ? '桌面断开尚未确认，请重试。' : '浏览器关闭尚未确认，请重试。'
-              )
-            );
-        } catch (error) {
-          if (!(error instanceof ApiError && error.status === 404)) {
-            setDocumentOpenError(
-              error instanceof Error
-                ? error.message
-                : interfaceCopy(closing.desktop ? '桌面断开尚未确认，请重试。' : '浏览器关闭失败')
-            );
-            return false;
-          }
-        }
-      }
-      return (
-        closing?.kind !== 'document' ||
-        (await office.canCloseOfficeDocument?.(closing.file)) !== false
-      );
+      if (resources.canClose && !(await resources.canClose(closing))) return false;
+      return closing?.kind !== 'document' || (await documents.canClose?.(closing.file)) !== false;
     });
     if (!tabs.isCurrent() || !approved.length) return false;
     // The user may have selected, hidden, opened or reordered tabs while saving.
@@ -1031,14 +551,14 @@ function SessionPageContent({
     if (current.active && approved.includes(current.active) && next && !(await selectTab(next.key)))
       return false;
     if (!tabs.isCurrent()) return false;
-    const currentOffice = latestOffice.current;
-    const currentDocumentKey = currentOffice.officeFile && documentTabKey(currentOffice.officeFile);
+    const currentDocuments = latestDocuments.current;
+    const currentDocumentKey = currentDocuments.file && documentTabKey(currentDocuments.file);
     if (
       currentDocumentKey &&
       approved.includes(currentDocumentKey) &&
       !(current.active && approved.includes(current.active) && next?.kind === 'document')
     )
-      currentOffice.closeOfficePreview();
+      currentDocuments.close?.();
     tabs.closeMany(approved);
     return approved.length === keys.length;
   };
@@ -1071,8 +591,8 @@ function SessionPageContent({
   // A queued message the composer is editing in place.
   const [queueEdit, setQueueEdit] = useState<{ inputId: string; key: number }>();
   useEffect(() => {
-    if (creatorPrefill || artifactPrefill) setWorkspacePrefill(undefined);
-  }, [creatorPrefill, artifactPrefill]);
+    if (pluginPrefill || artifactPrefill) setWorkspacePrefill(undefined);
+  }, [pluginPrefill, artifactPrefill]);
   const openArtifactSnapshot = useCallback(
     async (resourceId: string, versionRef: string) => {
       openTab({
@@ -1090,7 +610,7 @@ function SessionPageContent({
     scope: workspaceScope,
     revoked: session.state.connection === 'revoked',
     isCurrent: tabs.isCurrent,
-    openDocument: office.openOfficePreview,
+    openDocument: documents.open,
     openSnapshot: openArtifactSnapshot,
     onError: setDocumentOpenError
   });
@@ -1185,16 +705,7 @@ function SessionPageContent({
     [mainConversation.items, mainConversation.itemOrder, mainConversation.inputs]
   );
   // The status row summarizes the main conversation: its current checklist and its members.
-  const openStatusBrowserResource =
-    interactionResourcesAvailable && sessionId && !remoteSession && state.connection === 'live'
-      ? async (resourceId: string) => {
-          const { resources } = await interactionsApi.listResources('browser', sessionId);
-          const resource = resources.find((row) => row.resourceId === resourceId);
-          if (!tabs.isCurrent() || !resource)
-            throw Error(interfaceCopy('本次运行的网页已不可用。'));
-          tabs.open(interactionResourceTab(resource));
-        }
-      : undefined;
+
   const statusPlan = useMemo(() => planStatus(mainItems, liveRunId), [mainItems, liveRunId]);
   const statusMembers = useMemo(
     () => memberActivityRows(members, state, user),
@@ -1242,10 +753,8 @@ function SessionPageContent({
       if ((event as CustomEvent<{ sessionId: string }>).detail?.sessionId === sessionId)
         void refreshSession();
     };
-    window.addEventListener('keeco-session-project-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
     return () => {
-      window.removeEventListener('keeco-session-project-changed', changed);
       window.removeEventListener('keeco-session-metadata-changed', changed);
     };
   }, [sessionId, refreshSession]);
@@ -1326,7 +835,7 @@ function SessionPageContent({
       if (activeSession.current === sessionId) setBranching(undefined);
     }
   };
-  const workflowExecutionId = workflowExecutionOf(state);
+
   const queuePresentation = useMemo(
     () => inputQueuePresentation(state),
     [state.items, state.inputs, state.session?.dispatchPaused]
@@ -1349,7 +858,7 @@ function SessionPageContent({
       if (!fileOwner) return;
       setRetryPrefill(undefined);
       setArtifactPrefill(undefined);
-      setCreatorPrefill(undefined);
+      setPluginPrefill(undefined);
       setWorkspacePrefill({
         scope: workspaceScope,
         subject: fileOwner,
@@ -1411,44 +920,44 @@ function SessionPageContent({
     );
     return () => reportActiveSession?.(null);
   }, [observedSessionId, observedProjectId, activity, activeSummary, reportActiveSession]);
-  const authoring = {
-    identity: user && !remoteSession ? JSON.stringify([user.tenantId, authSubjectId(user)]) : null,
-    sessionId: currentSession ? sessionId : undefined,
-    enabled:
-      !remoteSession &&
-      !!authSubjectId(user) &&
-      !user?.unavailableFeatures?.includes('sessionAuthoring') &&
-      state.connection !== 'revoked' &&
-      (!sessionId || (currentSession && state.role === 'owner')),
-    inputs: currentSession ? state.inputs : [],
-    items: currentSession ? state.items : undefined,
-    toolActivity: contributionUI.toolActivity,
-    hasOtherInteraction: questions.length > 0 || approvals.length > 0
-  };
-  const creators = useSessionCreators(authoring);
-  const optimizers = useSessionOptimizations(authoring);
-
-  const canViewAuthoring =
-    !remoteSession && Boolean(user) && state.connection !== 'revoked' && state.role === 'owner';
-  const hasAuthoring =
-    canViewAuthoring && (creators.creations.length > 0 || optimizers.jobs.length > 0);
-  const authoringReady =
-    canViewAuthoring && state.status === 'ready' && state.session?.id === sessionId;
-  const progress = useSessionProgressNotices({
-    scope: workspaceScope,
-    creations: creators.creations,
-    creationsLoaded: authoringReady && creators.loaded,
-    optimizations: optimizers.jobs,
-    optimizationsLoaded: authoringReady && optimizers.loaded
-  });
-  const progressNotices = progress.notices.filter((notice) => notice.file || canViewAuthoring);
-  useGeneratedOfficeNotice({
+  const panels = useSessionPanels(
+    {
+      sessionId,
+      session: state.session,
+      role: state.role,
+      enabled: !!user && !remoteSession && state.connection !== 'revoked',
+      ready: state.status === 'ready',
+      inputs: state.inputs,
+      items: state.items,
+      orderedItems: allItems,
+      toolActivity: contributionUI.toolActivity,
+      hasOtherInteraction: questions.length > 0 || approvals.length > 0,
+      refresh: session.refresh,
+      onPublished: ({ agent, ...prefill }) => {
+        if (!sessionId) return;
+        saveSessionDraftAgent(user?.id, draftScope, agent);
+        setAgentSelection({ locationKey: location.key, agent });
+        setChangesOpen(false);
+        setArtifactPrefill(undefined);
+        setPluginPrefill({
+          sessionId,
+          text: '',
+          key: 'plugin-use-' + ++prefillSequence.current,
+          ...prefill
+        });
+      }
+    },
+    contributionUI.panels
+  );
+  const progress = useSessionProgressNotices({ scope: workspaceScope, sources: panels.progress });
+  const progressNotices = progress.notices;
+  useGeneratedResourceNotice({
     sessionId: remoteSession ? undefined : sessionId,
     scope: workspaceScope,
     state,
     artifacts,
     isCurrent: tabs.isCurrent,
-    onGenerated: progress.addOffice
+    onGenerated: progress.add
   });
 
   const answer = async (answers: { item: SessionItemView; answer: string }[]) => {
@@ -1586,7 +1095,7 @@ function SessionPageContent({
   ]);
   const referenceArtifact = (resourceReference: { resourceId: string; versionRef: string }) => {
     if (!sessionId) return;
-    setCreatorPrefill(undefined);
+    setPluginPrefill(undefined);
     setArtifactPrefill((prior) => ({
       text: '基于这份文件的所选版本：',
       key: (prior?.key ?? 0) + 1,
@@ -1601,7 +1110,8 @@ function SessionPageContent({
     if (
       (tab.kind === 'goals' && !goalsAvailable) ||
       (localMobile &&
-        ['git', 'project-files', 'participants', 'fork', 'changes'].includes(tab.kind))
+        (workspaceFeatures.desktopOnly(tab) ||
+          ['participants', 'fork', 'changes'].includes(tab.kind)))
     )
       return (
         <div className="sess-side-content">
@@ -1664,7 +1174,7 @@ function SessionPageContent({
           ) : null}
           <SessionTimeline
             key={member.item.itemId}
-            connectionRequests={connectionRequests.requests}
+            connectionRequests={connectionRequests?.requests}
             sessionKey={member.item.itemId}
             draft={false}
             state={memberConversation(state, member)}
@@ -1696,21 +1206,22 @@ function SessionPageContent({
           onTitle={(title) => tabs.rename(tab.key, title)}
           onAsk={(text) => {
             setArtifactPrefill(undefined);
-            setCreatorPrefill(undefined);
+            setPluginPrefill(undefined);
             setWorkspacePrefill({
               scope: workspaceScope,
               text,
-              key: `business-use-${++creatorUseSequence.current}`
+              key: `business-use-${++prefillSequence.current}`
             });
             tabs.hide();
           }}
         />
       );
-    if (tab.kind === 'plugin')
+    if (tab.kind === 'plugin') {
       return (
         <PluginWorkspaceSurface
           tab={tab}
           contributions={contributionUI.workspace}
+          onFileReady={fileReadyFor(tab.key)}
           unavailable={
             <StatusNotice as="div" tone="warning" role="status">
               {interfaceCopy('视图暂不可用')}
@@ -1718,120 +1229,24 @@ function SessionPageContent({
           }
         />
       );
-    if (tab.kind === 'whiteboard')
-      return (
-        <WhiteboardSurface
-          boardId={tab.boardId}
-          sessionId={sessionId}
-          tabKey={tab.key}
-          registerGuard={workspaceGuards.register}
-          onOpen={(id, title) =>
-            tabs.open({ key: `whiteboard:${id}`, kind: 'whiteboard', boardId: id, title })
-          }
-          onAsk={(text, files, attachmentIds) => {
-            setArtifactPrefill(undefined);
-            setCreatorPrefill(undefined);
-            setWorkspacePrefill({
-              scope: workspaceScope,
-              text,
-              files,
-              attachmentIds,
-              key: `whiteboard-use-${++creatorUseSequence.current}`
-            });
-            tabs.hide();
-          }}
-        />
-      );
-    if (tab.kind === 'project-files')
-      return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
-    if (tab.kind === 'project-reference')
-      return (
-        <ProjectReferencePreview
-          key={tab.key}
-          projectId={tab.projectId}
-          materialId={tab.materialId}
-        />
-      );
-    if (tab.kind === 'project-file')
-      return tab.revision ? (
-        <ProjectFileReader
-          key={tab.key}
-          projectId={tab.projectId}
-          path={tab.path}
-          revision={tab.revision}
-        />
-      ) : (
-        <ProjectFileEditor
-          projectId={tab.projectId}
-          path={tab.path}
-          tabKey={tab.key}
-          actionsContainer={actionsContainer}
-          registerGuard={workspaceGuards.register}
-        />
-      );
-    if (tab.kind === 'git')
-      return (
-        <ProjectGitWorkspace
-          projectId={tab.projectId}
-          actionsContainer={actionsContainer}
-          active={tabs.active === tab.key}
-          focus={tab.focus}
-        />
-      );
-    if (tab.kind === 'project-environment') return <ProjectEnvironment projectId={tab.projectId} />;
-    if (tab.kind === 'repository-comparison')
-      return <RepositoryComparisonWorkspace reference={tab.reference} />;
-    if (tab.kind === 'repository-review')
-      return <RepositoryReviewWorkspace reference={tab.reference} />;
+    }
+    const contributed =
+      workspaceFeatures.renderTab(tab, actionsContainer) ??
+      resources.renderTab?.(tab, panels.handback, addPendingAnnotation);
+    if (contributed !== undefined) return contributed;
     if (tab.kind === 'start') {
       const replaceTab = tabs.captureTarget(tab.key);
       const openFromGuide = (next: SessionTab) => tabs.open(next, { replaceTab });
-      const selectedProject = state.session?.projectId ?? projectId;
+
       return (
         <SessionTabStart
           hasSession={Boolean(sessionId)}
           localMobile={localMobile}
           goalsAvailable={goalsAvailable}
-          interactionResourcesAvailable={interactionResourcesAvailable}
+          {...resources.guide((kind) => openTool(kind, { replaceTab }))}
           onOpen={(kind) => openTool(kind, { replaceTab })}
           onOpenFile={() => setOpenDocument({ replaceTab })}
-          onOpenProjectFiles={
-            selectedProject
-              ? () =>
-                  localMobile
-                    ? layout?.beforeNavigate?.() !== false &&
-                      navigate(projectManagementHref(selectedProject) + '&tab=files')
-                    : openFromGuide({
-                        key: `project-files:${selectedProject}`,
-                        kind: 'project-files',
-                        projectId: selectedProject,
-                        title: interfaceCopy('文件')
-                      })
-              : undefined
-          }
-          onOpenProjectChanges={
-            selectedProject
-              ? () =>
-                  openFromGuide({
-                    key: `git:${selectedProject}`,
-                    kind: 'git',
-                    projectId: selectedProject,
-                    title: interfaceCopy('项目变更')
-                  })
-              : undefined
-          }
-          onWhiteboard={
-            whiteboard.available
-              ? (create) =>
-                  create
-                    ? whiteboard.open()
-                    : openFromGuide({
-                        key: 'whiteboard-library',
-                        kind: 'whiteboard',
-                        title: interfaceCopy('白板')
-                      })
-              : undefined
-          }
+          {...workspaceFeatures.guide(openFromGuide)}
         >
           {!localMobile && (
             <WorkspaceResourceLaunchers
@@ -1863,132 +1278,10 @@ function SessionPageContent({
             setChangesOpen(false);
           }}
         >
-          {hasAuthoring ? (
-            <SessionAuthoringPanel
-              sessionId={sessionId}
-              readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
-              creators={creators}
-              optimizers={optimizers}
-              onUse={(artifact) => {
-                if (!sessionId || !artifact.publication) return;
-                const agent =
-                  artifact.kind === 'agent'
-                    ? {
-                        id: artifact.entityId,
-                        name: localizedAssetField(artifact, 'name', i18n.language),
-                        subtitle: localizedAssetField(artifact, 'summary', i18n.language)
-                      }
-                    : undefined;
-                saveSessionDraftAgent(user?.id, draftScope, agent);
-                setAgentSelection({ locationKey: location.key, agent });
-                void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
-                setChangesOpen(false);
-                setArtifactPrefill(undefined);
-                setCreatorPrefill({
-                  sessionId,
-                  text: '',
-                  key: `creator-use-${++creatorUseSequence.current}`,
-                  clearSkillSelections: artifact.kind === 'agent',
-                  ...(artifact.kind === 'skill'
-                    ? {
-                        skillReference: {
-                          skillId: artifact.entityId,
-                          revisionId: artifact.publication.revisionId,
-                          name: localizedAssetField(artifact, 'name', i18n.language)
-                        }
-                      }
-                    : {})
-                });
-              }}
-            />
-          ) : null}
+          {panels.changes}
         </SessionChangesCard>
       );
-    if (tab.kind === 'interaction-resource')
-      return (
-        <InteractionView
-          resourceId={tab.resourceId}
-          locatePage={
-            new URLSearchParams(location.search).get('browserResource') === tab.resourceId
-              ? {
-                  id: new URLSearchParams(location.search).get('browserPage') ?? '',
-                  key: location.key
-                }
-              : undefined
-          }
-          layout="workspace"
-          active={tabs.active === tab.key}
-          resourceKind={tab.resourceKind}
-          onTitle={(title) => tabs.rename(tab.key, title)}
-          initialAddress={tab.url}
-          onWorkflowHandback={async (continuation) => {
-            if (continuation.sessionId !== sessionId)
-              throw Error(interfaceCopy('当前会话无法继续该工作流。'));
-            await queryClient.invalidateQueries({
-              queryKey: ['keeco.workflow.progress', sessionId]
-            });
-          }}
-          onLocation={(url) => tabs.updateBrowserLocation(tab.key, url)}
-          onReopen={
-            tab.resourceKind === 'browser'
-              ? async (url, restartOnly) => {
-                  const replaceTab = tabs.captureTarget(tab.key);
-                  if (!tabs.isTargetCurrent(replaceTab)) return;
-                  const resource = await interactionsApi.launch({
-                    kind: 'browser',
-                    url,
-                    ...(restartOnly ? { restartOnly } : {}),
-                    ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
-                  });
-                  notifyBrowserPagesChanged();
-                  if (!tabs.isTargetCurrent(replaceTab)) {
-                    if (!tabs.isCurrent()) return;
-                    if (
-                      latestTabs.current.tabs.some(
-                        (item) =>
-                          item.kind === 'interaction-resource' &&
-                          item.resourceId === resource.resourceId
-                      )
-                    )
-                      return;
-                    await interactionsApi.stop(
-                      resource.resourceId,
-                      'browser-tab-closed-during-restore'
-                    );
-                    return;
-                  }
-                  tabs.attach(
-                    interactionResourceTab({
-                      ...resource,
-                      url: resource.url ?? url,
-                      title: tab.title
-                    }),
-                    'background',
-                    tab.key
-                  );
-                }
-              : undefined
-          }
-          onAnnotate={addPendingAnnotation}
-        />
-      );
-    if (tab.kind === 'browser' || tab.kind === 'computer') {
-      const replaceTab = tabs.captureTarget(tab.key);
-      const onOpen = (resource: Parameters<typeof interactionResourceTab>[0]) => {
-        if (!tabs.isTargetCurrent(replaceTab)) return false;
-        tabs.open(interactionResourceTab(resource), { replaceTab });
-        return true;
-      };
-      return tab.kind === 'browser' ? (
-        <BrowserTabStart onOpen={onOpen} sessionId={sessionId} />
-      ) : (
-        <ComputerTabStart
-          onOpenResource={onOpen}
-          sessionId={sessionId}
-          local={!remoteSession && hostCapability('localIdentity', user)}
-        />
-      );
-    }
+
     if (tab.kind === 'file')
       return (
         <FilePreviewTab
@@ -2061,22 +1354,16 @@ function SessionPageContent({
   const canOpenWorkspace = !remoteSession && !tabs.active;
   const resumeWorkspace = !mobile && tabs.resumeKey;
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
-  const mobileSessionHeading = mobile && !embeddedConversation && !automationAuthoring;
+  const mobileSessionHeading = mobile && !embeddedConversation && !dedicatedHeading;
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
-  const mobileStart = mobileSessionHeading && !sessionId && !returnToTask;
+  const mobileStart = mobileSessionHeading && !sessionId && !origin?.showBack;
   const remoteDetail = mobileDetail && remoteSession && remoteAccess && !connectionRevoked;
-  const readOnlyDetail = remoteDetail && peerSessionReadOnly(remoteAccess.actions);
-  const showTaskBack = Boolean(returnToTask && sessionId);
-  const returnToProject =
-    !remoteSession && (returnTo === '/projects' || returnTo?.startsWith('/projects?'));
-  const actionProject =
-    mobileDetail && !remoteSession && state.connection !== 'revoked' && headerSession?.projectId
-      ? (sharedLayout ?? layout)?.recentHistory?.home?.catalog.projects.find(
-          (entry) => entry.id === headerSession.projectId
-        )
-      : undefined;
+  const readOnlyDetail = remoteDetail && (sessionPeers.readOnly?.(remoteAccess.actions) ?? true);
+  const showOriginBack = Boolean(origin?.showBack && sessionId);
+  const preserveOrigin = !remoteSession && origin?.preserveOnMobile;
+
   const returnHome = () => {
-    if (returnToProject && returnTo) {
+    if (preserveOrigin && returnTo) {
       navigate(returnTo, { replace: true });
       return;
     }
@@ -2090,17 +1377,20 @@ function SessionPageContent({
   const openWorkspace = () => {
     if (resumeWorkspace) void selectTab(resumeWorkspace);
     else {
-      office.cancelPendingOfficeOpen();
+      documents.cancelPending?.();
       tabs.newTab();
     }
   };
   const returnToDevice = () => {
     if (layout?.beforeNavigate?.() !== false) returnHome();
   };
-  const startNewSession = () => {
-    if (actionProject?.lifecycle === 'active') {
-      if (layout?.beforeNavigate?.() !== false)
-        navigate(projectHref(actionProject.id) + '&compose=1');
+  const startDeviceSession = () => {
+    if (remoteSession && canCreateOnDevice && layout?.beforeNavigate?.() !== false)
+      navigate(peerHomePath(remoteSession.deviceId), { state: { newConversation: true } });
+  };
+  const startLocalSession = () => {
+    if (mobileDetail && scope?.newConversation) {
+      if (layout?.beforeNavigate?.() !== false) navigate(scope?.newConversation);
       return;
     }
     const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
@@ -2116,7 +1406,7 @@ function SessionPageContent({
       aria-label={headerTitle ?? interfaceCopy('会话操作')}
       onKeyDown={onWorkspaceKeyDown}
     >
-      {mobileDetail || mobileStart || showTaskBack || automationAuthoring ? (
+      {mobileDetail || mobileStart || showOriginBack || dedicatedHeading ? (
         <ControlButton
           type="text"
           htmlType="button"
@@ -2130,32 +1420,29 @@ function SessionPageContent({
           aria-label={interfaceCopy(
             mobileDetail && remoteSession
               ? '返回设备会话'
-              : (mobileDetail && returnToProject) || (mobileStart && projectId)
-                ? '返回项目'
-                : !mobileDetail && returnToTask
-                  ? '返回任务'
-                  : '返回首页'
+              : mobileDetail && preserveOrigin && origin
+                ? origin.label
+                : mobileStart && scope?.draftReturn
+                  ? scope?.draftReturn.label
+                  : !mobileDetail && origin?.showBack
+                    ? origin.label
+                    : '返回首页'
           )}
           onClick={() => {
             if (layout?.beforeNavigate?.() === false) return;
             if (mobileStart) {
-              navigate(projectId ? projectManagementHref(projectId) : '/', { replace: true });
+              navigate(scope?.draftReturn?.href ?? '/', {
+                replace: true
+              });
               return;
             }
             if (mobileDetail) {
               returnHome();
               return;
             }
-            if (automationAuthoring && sessionId && returnTo) {
-              const id = createdAutomationTaskId(orderedItems(state), sessionId);
-              if (id) {
-                navigate(
-                  '/automations/' +
-                    encodeURIComponent(id) +
-                    new URL(returnTo, window.location.origin).search
-                );
-                return;
-              }
+            if (sessionId && origin?.destination) {
+              navigate(origin.destination(allItems, sessionId));
+              return;
             }
             navigate(
               returnTo ??
@@ -2170,10 +1457,8 @@ function SessionPageContent({
           )}
         </ControlButton>
       ) : null}
-      {automationAuthoring && (
-        <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
-      )}
-      {layout && mobile && !automationAuthoring && (mobileDetail || !showTaskBack) ? (
+      {dedicatedHeading && <strong className="sess-project-title">{dedicatedHeading}</strong>}
+      {layout && mobile && !dedicatedHeading && (mobileDetail || !showOriginBack) ? (
         <ControlButton
           type="text"
           htmlType="button"
@@ -2189,9 +1474,9 @@ function SessionPageContent({
       ) : null}
       {embeddedConversation ? (
         embeddedConversation.heading
-      ) : (
-        <SessionConversationTitle
-          projectId={remoteSession || mobile ? null : (headerSession?.projectId ?? projectId)}
+      ) : scope ? (
+        <scope.Title
+          {...scope.titleProps}
           title={
             headerTitle ??
             (remoteSession
@@ -2205,16 +1490,21 @@ function SessionPageContent({
               ? [
                   remoteAccess?.label ?? interfaceCopy('其他设备'),
                   remoteAccess
-                    ? peerSessionReadOnly(remoteAccess.actions) && interfaceCopy('只读')
+                    ? (sessionPeers.readOnly?.(remoteAccess.actions) ?? true) &&
+                      interfaceCopy('只读')
                     : state.status !== 'error' &&
                       state.connection !== 'offline' &&
                       interfaceCopy('正在读取')
                 ]
                   .filter(Boolean)
                   .join(' · ')
-              : actionProject?.name
+              : mobileDetail
+                ? scope?.action?.description
+                : undefined
           }
         />
+      ) : (
+        <span>{headerTitle ?? interfaceCopy('新的会话')}</span>
       )}
       {mobileDetail ? (
         <>
@@ -2224,7 +1514,8 @@ function SessionPageContent({
             className="sess-icon-button"
             label={interfaceCopy('新建会话')}
             icon={<img alt="" src={newSessionIcon} />}
-            onClick={startNewSession}
+            disabled={!!remoteSession && !canCreateOnDevice}
+            onClick={remoteSession ? startDeviceSession : startLocalSession}
           />
           <IconButton
             htmlType="button"
@@ -2257,31 +1548,19 @@ function SessionPageContent({
                   description: interfaceCopy('查看进度、暂停或恢复目标'),
                   onClick: () => openTool('goals')
                 },
-              canCreateOnDevice && {
-                icon: 'desktop',
-                label: interfaceCopy('在此设备新建会话'),
-                onClick: () => {
-                  if (layout?.beforeNavigate?.() !== false)
-                    navigate('/?homeDevice=' + encodeURIComponent(remoteSession.deviceId), {
-                      state: { newConversation: true }
-                    });
-                }
-              },
+              remoteSession &&
+                canCreateOnDevice && {
+                  icon: 'desktop',
+                  label: interfaceCopy('在此设备新建会话'),
+                  onClick: startDeviceSession
+                },
               {
                 icon: 'chat',
                 label: interfaceCopy(remoteSession ? '在本机新建会话' : '新会话'),
                 description: interfaceCopy('开始处理另一项任务'),
-                onClick: startNewSession
+                onClick: startLocalSession
               },
-              actionProject && {
-                icon: 'project',
-                label: interfaceCopy('所属项目'),
-                description: actionProject.name,
-                onClick: () => {
-                  if (layout?.beforeNavigate?.() !== false)
-                    navigate(projectManagementHref(actionProject.id));
-                }
-              },
+              scope?.action,
               remoteSession && {
                 icon: 'folder',
                 label: interfaceCopy('会话文件'),
@@ -2293,10 +1572,10 @@ function SessionPageContent({
                 label: interfaceCopy('刷新会话'),
                 onClick: () => void session.reconnect()
               },
-              showTaskBack && returnTo
+              showOriginBack && returnTo
                 ? {
                     icon: 'task',
-                    label: interfaceCopy('返回任务'),
+                    label: origin?.label ?? interfaceCopy('返回'),
                     onClick: () => {
                       if (layout?.beforeNavigate?.() !== false) navigate(returnTo);
                     }
@@ -2335,11 +1614,17 @@ function SessionPageContent({
   ) : undefined;
   const showTimeline =
     user && state.status !== 'error' && !projectId && !session.acceptedFirstMessage && !showStart;
-  if (user && mobileDetail && remoteSession && (connectionRevoked || state.status === 'error'))
+  if (
+    sessionPeers.MobileFailure &&
+    user &&
+    mobileDetail &&
+    remoteSession &&
+    (connectionRevoked || state.status === 'error')
+  )
     return (
       <SessionConversationPane desktop={false} onMobileActions={openActions}>
         {conversationHeader}
-        <MobileRemoteFailure
+        <sessionPeers.MobileFailure
           revoked={connectionRevoked}
           pairingId={remoteSession.pairingId}
           description={state.error}
@@ -2349,35 +1634,26 @@ function SessionPageContent({
     );
   const page = (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
-      {user &&
-        !remoteSession &&
-        hostCapability('resourceChangeFeed') &&
-        state.connection !== 'revoked' &&
-        [
-          ...new Set([
-            projectId,
-            state.session?.projectId,
-            ...tabs.tabs.flatMap((tab) => ('projectId' in tab ? [tab.projectId] : []))
-          ])
-        ]
-          .filter((id): id is string => Boolean(id))
-          .map((id) => <ProjectFileUpdates key={`${workspaceScope}:${id}`} projectId={id} />)}
-      <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
-        <DocumentCollaborationSync documentId={workingDocumentId}>
-          {documentOpenError || office.officeOpenError || bindingError ? (
-            <LoadFailure title={documentOpenError || office.officeOpenError || bindingError} />
+      {workspaceFeatures.effects}
+      <FileOpenProvider openFile={openFileEntry} project={workspaceFeatures.fileHost}>
+        <sessionInteractions.Workspace
+          scope={workspaceScope}
+          activeTab={tabs.active}
+          activeDocument={activeDocument}
+          files={documentFiles}
+          openDocumentTab={openDocumentTab}
+          closeDocumentTab={closeDocumentTab}
+          revoked={connectionRevoked}
+          canQuote={Boolean(currentSession && !connectionRevoked && queueWritable)}
+          runId={canAppendToSession(state) && !state.session?.externalAgent ? liveRunId : undefined}
+          onQuote={() => {
+            if (mobile) tabs.hide();
+          }}
+        >
+          {documentOpenError || documents.error || resources.error ? (
+            <LoadFailure title={documentOpenError || documents.error || resources.error} />
           ) : null}
-          {state.session?.agentDraftTarget &&
-          state.role === 'owner' &&
-          state.session.lifecycle === 'open' &&
-          !remoteSession &&
-          state.connection !== 'revoked' ? (
-            <AgentDraftSessionActions
-              sessionId={state.session.id}
-              target={state.session.agentDraftTarget}
-              items={orderedItems(state)}
-            />
-          ) : null}
+          {panels.header}
           {user && state.connection === 'revoked' ? (
             <LoadFailure
               primary
@@ -2438,7 +1714,7 @@ function SessionPageContent({
                   onClose={() => progress.dismiss()}
                   onOpen={async (notice) => {
                     if (notice.file) {
-                      if ((await office.openOfficePreview(notice.file)) === false) return;
+                      if ((await documents.open(notice.file)) === false) return;
                     } else openTool('changes');
                     progress.dismiss(notice.key);
                   }}
@@ -2460,7 +1736,7 @@ function SessionPageContent({
                 >
                   <SessionConversationPane
                     ref={conversationRegion}
-                    desktop={!mobile && !automationAuthoring}
+                    desktop={!mobile && !dedicatedHeading}
                     onMobileActions={mobileDetail ? openActions : undefined}
                     data-start={showStart || undefined}
                     tabIndex={showConversationHeader ? undefined : -1}
@@ -2468,8 +1744,8 @@ function SessionPageContent({
                     {timelineIntro
                       ? !showTimeline && <div className="sess-scroll">{timelineIntro}</div>
                       : (conversationHeader ?? embeddedConversation?.heading)}
-                    {remoteDetail && (
-                      <MobileRemoteOrigin
+                    {remoteDetail && sessionPeers.MobileOrigin && (
+                      <sessionPeers.MobileOrigin
                         label={remoteAccess.label || interfaceCopy('其他设备')}
                         readOnly={Boolean(readOnlyDetail)}
                         onReturn={returnToDevice}
@@ -2503,12 +1779,8 @@ function SessionPageContent({
                           )
                         }
                       />
-                    ) : state.status === 'error' ? null : projectId ? (
-                      <ProjectConversationStart
-                        key={projectId}
-                        projectId={projectId}
-                        onAvailability={projectAvailable}
-                      />
+                    ) : state.status === 'error' ? null : scope?.start ? (
+                      scope?.start
                     ) : session.acceptedFirstMessage ? (
                       <PendingFirstMessage text={session.acceptedFirstMessage} accepted />
                     ) : showStart ? null : (
@@ -2517,11 +1789,11 @@ function SessionPageContent({
                         emptyMessage={embeddedConversation?.greeting}
                         backgroundRunIds={contributionUI.backgroundRunIds}
                         callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
-                        openBrowserResource={openStatusBrowserResource}
-                        connectionRequests={connectionRequests.requests}
+                        callActions={resources.callActions}
+                        connectionRequests={connectionRequests?.requests}
                         agentProfile={
                           state.session?.externalAgent
-                            ? externalAgentProfile(state.session.externalAgent.provider)
+                            ? sessionComposer.nativeProfile?.(state.session.externalAgent)
                             : embeddedConversation?.profile
                         }
                         deliveries={timelineDeliveries}
@@ -2606,7 +1878,7 @@ function SessionPageContent({
                               user && !remoteSession && state.connection !== 'revoked' ? (
                                 <SessionCallStatuses
                                   calls={statusCalls}
-                                  openBrowserResource={openStatusBrowserResource}
+                                  callActions={resources.callActions}
                                 />
                               ) : null
                             }
@@ -2644,22 +1916,7 @@ function SessionPageContent({
                             backgroundRunIds={contributionUI.backgroundRunIds}
                           />
                         ) : null}
-                        {!remoteSession &&
-                        user &&
-                        sessionId &&
-                        workflowExecutionId &&
-                        state.connection !== 'revoked' ? (
-                          <WorkflowSessionActions
-                            key={`${sessionId}:${workflowExecutionId}`}
-                            sessionId={sessionId}
-                            executionId={workflowExecutionId}
-                            readOnly={
-                              state.session?.lifecycle !== 'open' ||
-                              !['owner', 'editor'].includes(state.role ?? '')
-                            }
-                            onSettled={session.refresh}
-                          />
-                        ) : null}
+                        {panels.footer}
                         {!remoteSession &&
                         user &&
                         state.connection !== 'revoked' &&
@@ -2693,12 +1950,15 @@ function SessionPageContent({
                       !queueVisible &&
                       !(state.liveRun && remoteActions.includes('control.stop'))
                         ? {
-                            renderSurface: () => <MobileReadOnlyFooter onReturn={returnToDevice} />
+                            renderSurface: () =>
+                              sessionPeers.ReadOnlyFooter ? (
+                                <sessionPeers.ReadOnlyFooter onReturn={returnToDevice} />
+                              ) : (
+                                <></>
+                              )
                           }
                         : {})}
-                      {...(interactionResourcesAvailable
-                        ? { onPluginWebsite: openPluginWebsite }
-                        : {})}
+                      onPluginWebsite={resources.openWebsite}
                       questionPanel={
                         !remoteSession &&
                         user &&
@@ -2734,12 +1994,11 @@ function SessionPageContent({
                             }
                           : undefined
                       }
-                      commands={creators.commands}
-                      onRequestCommands={creators.requestCommands}
-                      workspaceCommands={whiteboard.commands}
-                      onCreatorHumanInput={async (text) =>
-                        (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
-                      }
+                      composerPolicy={panels.composerPolicy}
+                      commands={panels.commands}
+                      onRequestCommands={panels.requestCommands}
+                      workspaceCommands={workspaceFeatures.commands}
+                      onPluginHumanInput={panels.humanInput}
                       key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
                       scope={
                         sessionId
@@ -2751,26 +2010,17 @@ function SessionPageContent({
                       session={session}
                       onNavigationGuard={layout?.setDraftNavigationGuard}
                       onSubmitted={() => setBottomRequest((request) => request + 1)}
-                      showStart={showStart && !automationAuthoring}
-                      focusRequest={
-                        projectId && new URLSearchParams(location.search).get('compose') === '1'
-                          ? location.key
-                          : undefined
-                      }
+                      showStart={showStart && !dedicatedHeading}
+                      focusRequest={scope?.focusRequest}
                       agentId={selectedAgent?.id}
                       agentInstallationId={selectedAgent?.installationId}
                       agentInstallationRevisionId={selectedAgent?.installationRevisionId}
                       agentName={selectedAgent?.name}
                       projectContext={
-                        !sessionId
+                        scope && !sessionId
                           ? {
                               projectId,
-                              onChange: (next) =>
-                                navigate(
-                                  next
-                                    ? '/session?project=' + encodeURIComponent(next) + '&compose=1'
-                                    : '/session'
-                                ),
+                              onChange: scope.change,
                               onRestore: () => {
                                 setAgentSelection(undefined);
                                 setDraftGeneration((value) => value + 1);
@@ -2789,33 +2039,25 @@ function SessionPageContent({
                               workspacePrefill.scope === workspaceScope &&
                               (!workspacePrefill.subject || workspacePrefill.subject === fileOwner)
                             ? workspacePrefill
-                            : creatorPrefill && creatorPrefill.sessionId === sessionId
-                              ? creatorPrefill
+                            : pluginPrefill && pluginPrefill.sessionId === sessionId
+                              ? pluginPrefill
                               : artifactPrefill && artifactPrefill.sessionId === sessionId
                                 ? artifactPrefill
-                                : launchSkills
-                                  ? {
-                                      text: '',
-                                      key: location.key,
-                                      ...(launchSkills.length === 1
-                                        ? { skillReference: launchSkills[0] }
-                                        : { skillReferences: launchSkills }),
-                                      oncePerNavigation: true
-                                    }
-                                  : launchPrompt || launchPlugins?.length
+                                : (launchPrefill ??
+                                  (launchPrompt || launchPlugins?.length || launchDraft
                                     ? {
                                         text: launchPrompt ?? '',
                                         key: location.key,
                                         plugins: launchPlugins,
-                                        materialDraft: remoteSession
-                                          ? undefined
-                                          : launchState.materialDraft,
+                                        pluginDraft: launchDraft,
                                         oncePerNavigation: true
                                       }
-                                    : undefined
+                                    : undefined))
                       }
                       locked={
-                        (!!projectId && readyProject !== projectId) ||
+                        (scope
+                          ? !scope.ready
+                          : !sessionId && new URLSearchParams(location.search).has('project')) ||
                         Boolean(session.acceptedFirstMessage) ||
                         recovering ||
                         state.session?.lifecycle === 'archived' ||
@@ -2835,8 +2077,8 @@ function SessionPageContent({
                           state.connection !== 'revoked' &&
                           sessionId &&
                           !remoteSession &&
-                          (connectionRequests.requests.length > 0 ||
-                            !!connectionRequests.error)) ? (
+                          (!!connectionRequests?.requests.length ||
+                            !!connectionRequests?.error)) ? (
                           <>
                             {queueVisible ? (
                               <InputQueue
@@ -2889,7 +2131,7 @@ function SessionPageContent({
                                 }
                               />
                             ) : null}
-                            {connectionRequests.error && (
+                            {connectionRequests?.error && (
                               <LoadFailure
                                 title={interfaceCopy('暂时无法读取连接请求')}
                                 onRetry={connectionRequests.refresh}
@@ -2897,8 +2139,8 @@ function SessionPageContent({
                               />
                             )}
                             <InteractionDock
-                              connections={connectionRequests.requests}
-                              onDecideConnection={connectionRequests.respond}
+                              connections={connectionRequests?.requests}
+                              onDecideConnection={connectionRequests?.respond}
                               questions={[]}
                               approvals={[]}
                               allowTaskPermission={!remoteSession}
@@ -2936,11 +2178,9 @@ function SessionPageContent({
                   }}
                   onReorder={tabs.reorder}
                   onReopen={tabs.lastClosed ? () => void reopenClosedTab() : undefined}
-                  onNewResource={
-                    interactionResourcesAvailable ? (kind) => tabs.openTool(kind) : undefined
-                  }
+                  onNewResource={resources.available ? (kind) => tabs.openTool(kind) : undefined}
                   onNew={(full) => {
-                    office.cancelPendingOfficeOpen();
+                    documents.cancelPending?.();
                     tabs.newTab(full);
                   }}
                   onHide={tabs.hide}
@@ -2954,10 +2194,8 @@ function SessionPageContent({
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (
-                    <SessionDocumentPane
-                      files={tabs.tabs.flatMap((tab) =>
-                        tab.kind === 'document' ? [tab.file] : []
-                      )}
+                    <SessionDocumentSurface
+                      files={documentFiles}
                       canLeaveWorkspace={workspaceGuards.canLeave}
                       actionsContainer={actionsContainer}
                       editable={
@@ -2984,24 +2222,7 @@ function SessionPageContent({
                 onClose={() => setReader(undefined)}
               />
             )}
-          {drawing?.scope === workspaceScope && state.connection !== 'revoked' && (
-            <WhiteboardDialog
-              key={workspaceScope}
-              boardId={drawing.id}
-              sessionId={sessionId ?? undefined}
-              onClose={() => setDrawing(undefined)}
-              onAsk={(text, files) => {
-                setArtifactPrefill(undefined);
-                setCreatorPrefill(undefined);
-                setWorkspacePrefill({
-                  scope: workspaceScope,
-                  text,
-                  files,
-                  key: `whiteboard-use-${++creatorUseSequence.current}`
-                });
-              }}
-            />
-          )}
+          {workspaceFeatures.overlay}
           {openDocument && state.connection !== 'revoked' ? (
             <OpenDocumentDialog
               key={workspaceScope}
@@ -3073,7 +2294,7 @@ function SessionPageContent({
               <span>{highlightNotice.text}</span>
             </StatusNotice>
           ) : null}
-        </DocumentCollaborationSync>
+        </sessionInteractions.Workspace>
       </FileOpenProvider>
     </FileEditingProvider>
   );

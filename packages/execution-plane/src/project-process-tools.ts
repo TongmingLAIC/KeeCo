@@ -1,7 +1,7 @@
 import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
 import { HarnessError } from '@keeco/harness/runtime/types';
-import type { ProjectCall } from '@keeco/plugins/projects';
-import type { GitWorkbenchPort } from '@keeco/plugins/git';
+import type { ProjectCall } from '@keeco/plugins/composition/libraries/workspace/projects';
+import type { GitWorkbenchPort } from '@keeco/contracts';
 import type {
   ProjectWorkspaceManager,
   CommandOutcome,

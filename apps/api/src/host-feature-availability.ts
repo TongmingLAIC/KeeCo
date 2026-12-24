@@ -1,7 +1,8 @@
 import type { FastifyInstance, HTTPMethods } from 'fastify';
+import contributions, { type HostFeature } from '@keeco/plugins/composition/bindings/host.feature';
 
 /** Each client-gated host facility and the route that exists exactly when it is mounted. */
-const HOST_FEATURES: readonly { feature: string; method: HTTPMethods; url: string }[] = [
+const HOST_FEATURES: readonly HostFeature[] = [
   { feature: 'accountLoginMethods', method: 'GET', url: '/api/v1/account/login-methods' },
   { feature: 'agentCatalog', method: 'GET', url: '/api/self/v1/agent-center/agents' },
   { feature: 'asr', method: 'GET', url: '/api/self/v1/asr-preference' },
@@ -17,10 +18,9 @@ const HOST_FEATURES: readonly { feature: string; method: HTTPMethods; url: strin
   { feature: 'localPerformance', method: 'GET', url: '/api/v1/system/local-performance' },
   { feature: 'loginPresence', method: 'POST', url: '/api/v1/account/devices/presence' },
   { feature: 'matterHistory', method: 'GET', url: '/api/self/v1/matters' },
-  { feature: 'personalContacts', method: 'GET', url: '/api/v1/personal-contacts' },
   { feature: 'sessionAuthoring', method: 'GET', url: '/api/v1/session-commands' },
   { feature: 'sessionRecommendations', method: 'GET', url: '/api/v1/session-recommendations' },
-  { feature: 'whiteboards', method: 'GET', url: '/api/v1/whiteboards/capabilities' },
+  ...contributions,
   { feature: 'workflowCatalog', method: 'POST', url: '/api/v1/workflows' }
 ];
 

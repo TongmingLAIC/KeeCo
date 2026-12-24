@@ -1,11 +1,16 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { FeishuConnectionDialog } from '@keeco/plugins/feishu/client';
+import {
+  CalendarLoginForm as FeishuConnectionDialog,
+  type CalendarLogin
+} from '@keeco/shared/pluginUI/calendarDialogs';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 export function CalendarConnectionDialog({
   provider: _provider,
   ...props
-}: Omit<Parameters<typeof FeishuConnectionDialog>[0], 'onSelectCalendar'> & {
+}: Omit<CalendarLogin, 'onSelectCalendar'> & {
   provider?: 'feishu';
 }) {
+  if (!FeishuConnectionDialog) return <UnavailableSurface />;
   return (
     <FeishuConnectionDialog
       {...props}

@@ -1,0 +1,4 @@
+{
+  "route.managementShell": ["index.tsx", "sitePreferences.tsx"],
+  "management.denied": ["pages/forbidden/ForbiddenPage.tsx"]
+}

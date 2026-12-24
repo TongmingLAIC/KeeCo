@@ -1,12 +1,62 @@
 import { apiErrorFromResponse, apiQuery, apiRequest, apiResponse } from './client';
 import type { AgentAttachmentTextWindow, AgentAttachmentView } from './types';
 import type { FileEntry } from './types/files';
+import { getSessionGeneration, isSessionAttemptPending } from './session';
+import { readHostBridge } from '../host/hostBridge';
+import { interfaceCopy } from '../interfaceCopy';
 
-export function uploadAgentAttachment(file: File): Promise<AgentAttachmentView> {
+export async function uploadAgentAttachment(
+  file: File,
+  signal?: AbortSignal
+): Promise<AgentAttachmentView> {
+  signal?.throwIfAborted();
+  const host = readHostBridge()?.localFiles;
+  if (host) {
+    if (!host.authorizeOriginal)
+      throw new Error(interfaceCopy('请重启或更新桌面客户端后再引用本机文件。'));
+    const generation = getSessionGeneration();
+    const requireSameSession = () => {
+      signal?.throwIfAborted();
+      if (isSessionAttemptPending() || getSessionGeneration() !== generation)
+        throw new Error(interfaceCopy('账号已切换，请重新选择文件。'));
+    };
+    requireSameSession();
+    const selection = await host.authorizeOriginal(file).catch((reason: unknown) => {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      if (message.includes('local_file_denied'))
+        throw new Error(interfaceCopy('已取消文件授权，未添加附件。'));
+      if (message.includes('local_file_changed'))
+        throw new Error(interfaceCopy('无法读取原文件，请检查文件位置和访问权限。'));
+      if (message.includes('local_path_invalid'))
+        throw new Error(interfaceCopy('该文件受系统保护，无法引用。'));
+      throw new Error(interfaceCopy('未能取得原文件的读取权限，请重新选择。'));
+    });
+    requireSameSession();
+    // Only a memory-backed File (for example, a pasted screenshot) has no OS source.
+    if (selection !== null) {
+      if (!/^fsel_[a-f0-9]{32}$/.test(selection.token))
+        throw new Error(interfaceCopy('文件授权无效，请重新选择。'));
+      const result = await apiRequest<AgentAttachmentView>('/api/self/v1/agent-attachments', {
+        method: 'POST',
+        signal,
+        body: { originalToken: selection.token, mediaType: file.type || 'application/octet-stream' }
+      });
+      requireSameSession();
+      return { ...result, originalFile: true };
+    }
+  }
   const form = new FormData();
   form.append('file', file, file.name);
   return apiRequest<AgentAttachmentView>('/api/self/v1/agent-attachments', {
-    rawBody: form
+    rawBody: form,
+    signal
+  });
+}
+
+export function discardUnsentOriginal(id: string) {
+  return apiRequest('/api/v1/artifacts/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    query: { unreferencedOriginal: '1' }
   });
 }
 
@@ -53,7 +103,7 @@ export function retryAgentAttachmentParsing(attachmentId: string): Promise<Agent
   });
 }
 
-/** Stored bytes for an in-page preview; callers bound the size by metadata first. */
+/** Callers bound the size by metadata before requesting a preview. */
 export async function readAgentAttachmentBlob(
   attachmentId: string,
   signal?: AbortSignal,

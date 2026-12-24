@@ -6,13 +6,14 @@ import { localizedAsset } from '@keeco/contracts';
 import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
 import { pgAccountPluginContext, pgPluginOwner, readResourceIdentity } from '@keeco/identity';
 import { modelCheckRequest } from '@keeco/model-gateway';
-import { CommunityError } from '@keeco/plugins/linkee-community';
+import { CommunityError } from '@keeco/plugins/composition/libraries/community/client';
 import { unavailableHostFeatures } from '../host-feature-availability.js';
 import { loginEventWriter } from '../login-events.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { recentRegistryCalls } from '../mcp-registry-calls.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
-import { feishuDirectoryAuthority } from '../web-feishu-installation.js';
+import { webAccountByPackage, webDirectoryFor } from '../composition/web/connector-catalog.js';
+import { webDirectoryAuthority } from '../web-feishu-installation.js';
 import { ExecutionPublicationService, SqlExecutionPublicationStore } from '@keeco/agent-runtime';
 import { EnterpriseCodeService, OrgSyncService } from '@keeco/identity';
 import {
@@ -23,11 +24,11 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import { pgPluginPlatformStore, type StandardActor } from '@keeco/plugin-platform';
-import { SkillImportService } from '@keeco/plugins/skills';
+import { SkillImportService } from '@keeco/skills';
 import { postgresEngine } from '@keeco/storage';
 import { orgSyncSourceAuthority } from '../org-sync-source-authority.js';
 import { orgSnapshotLoader } from '../org-sync-source.js';
-import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { standardCatalog } from '../standard-catalog.js';
 import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
@@ -54,7 +55,7 @@ import { registerSandboxRoutes } from '../sandboxes.js';
 import { platformManagementAuthorizer } from '../management-application.js';
 import { registerSelfGatewayRoutes } from '../self-gateway.js';
 import { mountCloudSync } from '../cloud-sync.js';
-import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
+import { agentGroupProvider } from '../starmap-agent-groups.js';
 import { registerDeviceResources } from '../device-resources.js';
 import {
   listEnterpriseDeviceMcp,
@@ -67,7 +68,7 @@ import type { HostModels } from '../model-catalog-host.js';
 /** @internal */
 export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   const {
-    accountBundles,
+    webBundles,
     accountIdentity,
     agentLifecycle,
     agentPlatform,
@@ -92,7 +93,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     directoryReader,
     documentAttachments,
     enterpriseSource,
-    feishuBundle,
+    accountBundleAvailable,
     gatewayKeys,
     hasTenantPermission,
     host,
@@ -110,7 +111,6 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     modelStoreSource,
     monitor,
     nativeBundleOwner,
-    nativeBundles,
     nativeModelCall,
     nativeToolsHost,
     options,
@@ -278,6 +278,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
           agentPlatform &&
           agentLifecycle
         ) {
+          const groupProvider = agentGroupProvider();
           d.registerDeviceSpeech = registerDeviceResources(app, {
             ...(asr && speechModels ? { speech: { service: asr, models: speechModels } } : {}),
             pool,
@@ -286,7 +287,9 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             catalog: catalogStore,
             modelCall: d.sessionModelCall,
             agents: agentPlatform,
-            agentGroups: new StarmapAgentGroups(postgresEngine(pool, { detached: true })),
+            ...(groupProvider
+              ? { agentGroups: groupProvider.open(postgresEngine(pool, { detached: true })) }
+              : {}),
             lifecycle: agentLifecycle,
             sessions: runtimeSessionStore,
             trigger: runtimeTrigger,
@@ -441,16 +444,17 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
                     orgSync: new OrgSyncService(
                       pool,
                       async (tenantId, provider, hostname) => {
-                        if (provider !== 'feishu')
+                        const account = webDirectoryFor(provider);
+                        if (!account)
                           return orgSnapshotLoader(pool, secretsBox)(tenantId, provider, hostname);
                         const reader = directoryReader(provider);
-                        if (!reader) throw new PluginUnavailableError('飞书');
+                        if (!reader) throw new PluginUnavailableError(account.label);
                         return reader(tenantId, hostname);
                       },
-                      feishuDirectoryAuthority(
+                      webDirectoryAuthority(
                         orgSyncSourceAuthority,
-                        feishuBundle.supply.digest,
-                        () => nativeBundleOwner.available(feishuBundle.supply.digest)
+                        nativeBundleOwner,
+                        accountBundleAvailable
                       )
                     )
                   }
@@ -690,11 +694,18 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     };
     d.product.pluginMarket({
       community: d.resolveCommunity,
-      hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
+      hostBundles: webBundles,
       service: standardPlugins,
       hostPeers: bundlePeers,
       resolveActor: pluginActor
     });
+    const sharedCatalog = standardCatalog(
+      {
+        browsableMemoryLibraries: (actor: StandardActor) =>
+          browsableMemoryLibraries(d.standardMcpSession, actor, 'http-session')
+      },
+      async (key) => runtimePluginControls?.view(key)
+    );
     d.product.standardPlugins({
       ...(runtimePluginControls ? { runtimeControls: runtimePluginControls } : {}),
       platformEntries: (actor) =>
@@ -705,7 +716,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
           runtime,
           actor,
           processVisible: actor.tenantId === config.runtime.tenantId,
-          bundles: [...nativeBundles, ...accountBundles, feishuBundle],
+          bundles: webBundles,
           session: d.bundleSession,
           native: await cordisPluginCatalog({
             tenantId: actor.tenantId,
@@ -716,16 +727,9 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             pool: pool!
           })
         }),
-      // Web accounts share the deployment-managed engine. A personal install observes its state.
-      memoryServer: {
-        status: async () => {
-          const engine = await runtimePluginControls?.view('keeco.memory');
-          if (engine?.active && engine.status === 'enabled') return { state: 'embedded' };
-          if (engine?.status === 'failed') return { state: 'failed', reason: 'engine' };
-          return { state: 'unavailable', reason: 'host' };
-        }
-      },
+      ...sharedCatalog.hosts,
       mcpRegistry: {
+        contributions: sharedCatalog.registry,
         outbound: (actor) =>
           recentRegistryCalls(pool, installedMcp, config.runtime.workspaceId, actor),
         discovery: config.mcp?.discovery,
@@ -740,41 +744,35 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
           subjectId: actor.subjectId,
           source: 'http-session'
         })) ?? [],
-      browsableMemoryLibraries: (actor) =>
-        browsableMemoryLibraries(d.standardMcpSession, actor, 'http-session'),
-      hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
+      hostBundles: webBundles,
       service: standardPlugins,
       builtins: [
-        linkeeMemOffer,
+        ...sharedCatalog.offers,
         ...shippedSkillOffers,
-        ...[...accountBundles, ...nativeBundles].map((bundle) => ({
-          personalOnly: personalOnlyBundle(bundle, nativeBundles),
+        ...webBundles.map((bundle) => ({
+          personalOnly: personalOnlyBundle(bundle),
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           presentation: async (actor: StandardActor) =>
-            messagingApplications.some(
-              (application) => application.packageName === bundle.supply.packageKey
-            )
-              ? {
-                  onlineConfigurationKey: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
-                  configurationTenantId: actor.tenantId
-                }
-              : {},
+            webAccountByPackage(bundle.supply.packageKey)?.enterpriseConfiguration
+              ? (await pgPluginOwner(pool!, actor.tenantId)).kind === 'enterprise'
+                ? { enterpriseId: actor.tenantId }
+                : {}
+              : messagingApplications.some(
+                    (application) => application.packageName === bundle.supply.packageKey
+                  )
+                ? {
+                    onlineConfigurationKey: bundle.supply.packageKey.slice(
+                      '@keeco/plugins/'.length
+                    ),
+                    configurationTenantId: actor.tenantId
+                  }
+                : {},
           scope: async (actor: StandardActor) =>
             (await pgPluginOwner(pool!, actor.tenantId)).kind === 'account'
               ? ('user' as const)
               : ('tenant' as const)
-        })),
-        {
-          key: 'feishu',
-          bundle: feishuBundle,
-          scope: async (actor) =>
-            (await pgPluginOwner(pool!, actor.tenantId)).kind === 'account' ? 'user' : 'tenant',
-          presentation: async (actor) =>
-            (await pgPluginOwner(pool!, actor.tenantId)).kind === 'enterprise'
-              ? { enterpriseId: actor.tenantId }
-              : {}
-        }
+        }))
       ],
       resolveActor: pluginActor
     });

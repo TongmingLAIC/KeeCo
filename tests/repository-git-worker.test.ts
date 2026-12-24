@@ -46,7 +46,7 @@ else process.stdout.write(JSON.stringify({
   );
   const worker = fork(
     new URL(
-      '../packages/plugins/dist/modules/project-files/repository-clone-process.js',
+      '../packages/plugins/dist/libraries/repository/repository-clone-process.js',
       import.meta.url
     ),
     ['--keeco-git-worker'],

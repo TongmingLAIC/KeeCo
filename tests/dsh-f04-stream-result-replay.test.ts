@@ -314,7 +314,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       ...streamOptions(suffix),
       tools: [
         {
-          name: 'catalog.search',
+          name: 'plugins.search',
           description: 'Find capabilities',
           parameters: { type: 'object' }
         }
@@ -410,6 +410,25 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       chunkIndex: 0
     });
     expect(messages.at(-1)?.chunkIndex).toBe(messages.length - 1);
+  });
+
+  it.each([
+    ['after', ['agenda.events.update', 'agent.finish']],
+    ['before', ['agent.finish', 'agenda.events.update']]
+  ])('leaves no answer on screen when it arrives %s work', async (order, names) => {
+    const suffix = `finish-beside-work-${order}`;
+    await bridgeRun(suffix);
+    previews.length = 0;
+    const calls = names.map((name) => ({ id: name, name, arguments: '{"summary":"已改期"}' }));
+    client.script = {
+      kind: 'stream',
+      deltas: calls.map((call, index) => ({ toolCall: { index, ...call } })),
+      response: { content: null, toolCalls: calls }
+    };
+    expect((await collect(streamOptions(suffix))).error).toBeUndefined();
+    const shown = previews.filter((frame) => frame.contentKind === 'text');
+    if (order === 'after') expect(shown).toEqual([]);
+    else expect(shown.at(-1)).toMatchObject({ delta: '', chunkIndex: 0 });
   });
 
   it('retracts a final answer preview when its model response fails before confirmation', async () => {

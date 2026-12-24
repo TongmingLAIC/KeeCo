@@ -60,14 +60,12 @@ export function filesFromDataTransfer(
   data: Pick<DataTransfer, 'files' | 'items'> | null | undefined
 ): File[] {
   if (!data) return [];
-  const seen = new Set<string>();
+  const seen = new Set<File>();
   const files: File[] = [];
 
   function push(file: File | null | undefined) {
-    if (!file) return;
-    const key = clipboardFileKey(file);
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (!file || seen.has(file)) return;
+    seen.add(file);
     files.push(namedPastedFile(file, files.length));
   }
 
@@ -85,10 +83,6 @@ export function filesFromDataTransfer(
     }
   }
   return files;
-}
-
-function clipboardFileKey(file: File) {
-  return `${file.name}:${file.size}:${file.type}`;
 }
 
 export function filesFromClipboard(
@@ -140,8 +134,8 @@ function pastedPlainText(data: Partial<Pick<DataTransfer, 'getData'>> | null | u
 }
 
 export function namedPastedFile(file: File, index: number): File {
-  const name = file.name?.trim();
-  if (name && name !== 'blob') return file;
+  // Wrapping an OS File in a new File loses its native selection identity.
+  if (file.name) return file;
   const extension = extensionFromMediaType(file.type) || 'bin';
   return new File([file], `pasted-${index + 1}.${extension}`, {
     type: file.type || 'application/octet-stream',

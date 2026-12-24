@@ -5,7 +5,11 @@ import { basename, dirname, join } from 'node:path';
 import { EgressProxy, probePlatformIsolation } from '@keeco/agent-runtime';
 import { openShellTunnel, type ShellNetworkOptions } from './shell-network.js';
 import { bridgeProxy, bubblewrapArguments, hasBubblewrap } from './shell-sandbox-linux.js';
-import type { ExecutionGrant, ExecutionLimits, ShellRequest } from '@keeco/plugins/shell';
+import type {
+  ExecutionGrant,
+  ExecutionLimits,
+  ShellRequest
+} from '@keeco/plugins/composition/libraries/workspace/shell';
 
 // Seatbelt on macOS, bubblewrap on Linux; no other host runs commands.
 const linux = process.platform === 'linux';

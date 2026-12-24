@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
-import { scopesAuthorize } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
+import { scopesAuthorize } from '../../packages/office/src/review-scope.js';
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const bytes = (value: string) => new TextEncoder().encode(value);
 const engine = new DocxFormatEngine();

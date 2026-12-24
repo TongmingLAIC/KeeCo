@@ -114,6 +114,29 @@ test('shared definitions keep the mounting host, its prefix and the plugin sourc
   assert.equal(report.shared, 0);
 });
 
+test('personal plugin routes follow live default exports and reject orphaned handlers', async (t) => {
+  const root = fixture(t, {
+    'apps/api/src/local-entry.ts': `
+      import contributions from '../../../packages/plugins/src/composition/bindings/personal.service.js';
+      export function startPersonalLocal(app) {
+        for (const provider of contributions) provider.routes(app);
+      }`,
+    'packages/plugins/src/composition/bindings/personal.service.ts': `
+      import entry from '../../modules/example/contributions/personal.service.js';
+      export default [entry].map(item => item.value);`,
+    'packages/plugins/src/modules/example/contributions/personal.service.ts': `
+      import { mount } from '../host/routes.js';
+      export default { value: { routes: mount } };`,
+    'packages/plugins/src/modules/example/host/routes.ts': `
+      export function mount(app) { app.get('/personal', async () => ({})); }
+      export function unused(app) { app.get('/unused', async () => ({})); }`
+  });
+  const report = await runHostRouteCheck(root, { twins: {}, oneHost: {} });
+  assert.equal(report.only.local.length, 1);
+  assert.equal(report.failures.length, 1);
+  assert.match(report.failures[0], /#unused .*neither host reaches/);
+});
+
 test('typed verbs, helper arguments and loop branches retain only their own method and path', async (t) => {
   const root = fixture(t, {
     'apps/api/src/assets.ts': "app.get<{ Params: Params }>('/asset/:id', async () => {});",

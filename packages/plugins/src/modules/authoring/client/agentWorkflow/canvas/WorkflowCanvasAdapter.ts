@@ -1,12 +1,12 @@
-import {
-  parseWorkflowSpec,
-  type WorkflowSpec,
-  type ControlEdge,
-  type Expression,
-  type WorkflowNodeSpec,
-  type ValueSchema,
-  type WorkflowGraphSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+import type {
+  WorkflowSpec,
+  ControlEdge,
+  Expression,
+  WorkflowNodeSpec,
+  ValueSchema,
+  WorkflowGraphSpec
+} from '@keeco/contracts/graph-definition';
+import { parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 import type { EditorDocument } from '@keeco/shared/api/types/agentLifecycle';
 import {
   createMemoryAppendRequestExpression,

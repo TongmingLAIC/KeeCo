@@ -15,10 +15,52 @@ export const catalogReadTools: readonly string[] = catalogAssetKind.options.map(
 export const catalogDetailKinds = catalogAssetKind.options.filter((kind) => kind !== 'skill');
 export const catalogDetailTools: readonly string[] = catalogDetailKinds.map(catalogReadTool);
 export const catalogDiscoveryTools: readonly string[] = [
-  'catalog.search',
   ...catalogSearchTools,
   ...catalogDetailTools
 ];
+// The Session driver owns these protocol operations across tool providers.
+export const sessionControlTools: readonly string[] = [
+  'tools.load',
+  ...catalogDiscoveryTools,
+  'catalog.consult',
+  'catalog.result',
+  'agent.plan',
+  'agent.executePlan',
+  'agent.finish',
+  'agent.result'
+];
+export const sessionPrimitiveTools = {
+  runtime: [
+    'session.member.result',
+    'session.prompt',
+    'session.attachment.read',
+    'session.evidence.read',
+    'session.targets',
+    'session.delegation.events',
+    'session.delegation.respond',
+    'session.delegation.cancel',
+    'session.delegate',
+    'session.continue.remote',
+    'session.delegations',
+    'session.surface.publish',
+    'session.resource.read',
+    'session.resource.link',
+    'session.title'
+  ],
+  questions: ['session.question'],
+  management: [
+    'session.search',
+    'session.read',
+    'session.messages.read',
+    'session.status',
+    'session.current',
+    'session.create',
+    'session.update',
+    'session.archive',
+    'session.restore',
+    'session.project.assign'
+  ]
+} as const;
 export const sessionCatalogRead = Symbol('sessionCatalogRead');
 /** The host requests run-visible summaries only for domains it actually searches. */
 export const sessionCatalogLive = Symbol('sessionCatalogLive');
@@ -30,6 +72,12 @@ export const catalogReadQuery = z.strictObject({
   revision: z.string().min(1).max(512).describe('Reject a different revision.').optional()
 });
 export const catalogResourceQuery = z.strictObject({
+  reviewRequests: z
+    .boolean()
+    .describe(
+      'Use true only to help an administrator review pending enterprise resource requests. Returns the protected review page instead of catalog results. Does not approve anything.'
+    )
+    .optional(),
   query: z.string().trim().min(1).max(500).describe('Name or purpose. Omit to browse.').optional(),
   source: z
     .enum(['host', 'market'])
@@ -41,12 +89,6 @@ export const catalogResourceQuery = z.strictObject({
 });
 export const sessionCatalogQuery = catalogResourceQuery
   .extend({
-    reviewRequests: z
-      .boolean()
-      .describe(
-        'Use true only to help an administrator review pending enterprise resource requests. Returns the protected review page instead of catalog results. Does not approve anything.'
-      )
-      .optional(),
     kind: catalogAssetKind.describe('Restrict results to one asset kind.').optional(),
     kinds: z
       .array(catalogAssetKind)
@@ -120,6 +162,19 @@ export interface SessionCatalogDetail {
   }[];
   nextOffset?: number;
 }
+export const catalogUseTools = {
+  consult: 'catalog.consult',
+  instructions: 'skill.read',
+  file: 'workspace.files.read'
+} as const;
+
+export function isCatalogUseTool(kind: CatalogAssetKind, tool: string) {
+  if (tool === catalogUseTools.consult) return kind === 'agent' || kind === 'skill';
+  return (
+    kind === 'skill' && (tool === catalogUseTools.instructions || tool === catalogUseTools.file)
+  );
+}
+
 export interface SessionCatalogItem {
   detail?: SessionCatalogDetail;
   read?: { tool: string; arguments: z.infer<typeof catalogReadQuery> };
@@ -138,10 +193,10 @@ export interface SessionCatalogItem {
     installed: boolean;
   };
   use?:
-    | { tool: 'catalog.consult' }
-    | { tool: 'skill.read'; name: string }
+    | { tool: typeof catalogUseTools.consult }
+    | { tool: typeof catalogUseTools.instructions; name: string }
     | { tool: 'tools.load'; names: string[] }
-    | { tool: 'workspace.files.read'; arguments: { path: string; expectedVersion: number } }
+    | { tool: typeof catalogUseTools.file; arguments: { path: string; expectedVersion: number } }
     | undefined;
   additionalUses?: { tool: 'tools.load'; names: string[] }[];
   providerKey?: string;
@@ -161,6 +216,16 @@ export interface SessionCatalogItem {
   admissionReason?: 'enterprise_grant_required';
   url: string;
   revision?: string;
+}
+
+export function catalogDirectUse({
+  kind,
+  id,
+  use
+}: Pick<SessionCatalogItem, 'kind' | 'id' | 'use'>) {
+  if (!use || !isCatalogUseTool(kind, use.tool)) return;
+  if (use.tool === catalogUseTools.instructions && use.name !== id) return;
+  return use.tool;
 }
 
 /** The host can resolve operation ownership without serializing other visible products. */

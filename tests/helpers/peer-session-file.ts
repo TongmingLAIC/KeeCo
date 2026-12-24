@@ -13,7 +13,7 @@ export async function checkPeerSessionFile(
   ) => Promise<{ status: number; body: unknown }>
 ) {
   const bytes = await readFile(
-    new URL('../../packages/plugins/src/modules/office/kernel/themes/launch.pptx', import.meta.url)
+    new URL('../../packages/office-kernel/themes/launch.pptx', import.meta.url)
   );
   const mediaType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
   expect(bytes.length).toBeGreaterThan(PEER_RESOURCE_CHUNK_BYTES);

@@ -8,15 +8,15 @@ import type {
 export class SqlChannelEnterpriseTenantReader implements ChannelEnterpriseTenantReader {
   constructor(private readonly engine: StorageEngine) {}
 
-  async feishuMember(corpId: string, clientId: string, openId: string) {
-    const row = await this.feishuBinding(corpId, clientId, openId, false);
+  async clientMember(provider: string, corpId: string, clientId: string, openId: string) {
+    const row = await this.clientBinding(provider, corpId, clientId, openId, false);
     return row ? { tenantId: String(row.tenant_id), userId: String(row.user_id) } : null;
   }
 
   /** A private resource grant must not survive leaving and rejoining the
    * enterprise or linking the same open_id to a different account. */
-  async lockFeishuMember(corpId: string, clientId: string, openId: string) {
-    const row = await this.feishuBinding(corpId, clientId, openId, true);
+  async lockClientMember(provider: string, corpId: string, clientId: string, openId: string) {
+    const row = await this.clientBinding(provider, corpId, clientId, openId, true);
     return row
       ? {
           tenantId: String(row.tenant_id),
@@ -28,7 +28,13 @@ export class SqlChannelEnterpriseTenantReader implements ChannelEnterpriseTenant
       : null;
   }
 
-  private async feishuBinding(corpId: string, clientId: string, openId: string, lock: boolean) {
+  private async clientBinding(
+    provider: string,
+    corpId: string,
+    clientId: string,
+    openId: string,
+    lock: boolean
+  ) {
     // Only the OAuth binding proves which app issued the open_id. A conflicting
     // historical member binding must be reconciled before either account can act.
     const { rows } = await this.engine.query(
@@ -41,14 +47,14 @@ export class SqlChannelEnterpriseTenantReader implements ChannelEnterpriseTenant
          JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='organization' AND t.status='active'
          JOIN enterprise_auth_settings p ON p.tenant_id=t.id AND p.provider=e.provider
            AND p.enabled AND p.corp_id=e.external_org_id
-        WHERE e.provider='feishu' AND e.client_id=? AND e.open_id=? AND e.external_org_id=?
+        WHERE e.provider=? AND e.client_id=? AND e.open_id=? AND e.external_org_id=?
           AND NOT EXISTS (
             SELECT 1 FROM identity_external_identities old
              WHERE old.provider=e.provider AND old.open_id=e.open_id
                AND (old.identity_user_id<>m.user_id OR (old.external_org_id<>'' AND old.external_org_id<>e.external_org_id))
           )
         LIMIT 2 ${lock ? 'FOR SHARE OF e,a,m,u,t,p' : ''}`,
-      [clientId, openId, corpId]
+      [provider, clientId, openId, corpId]
     );
     return rows.length === 1 ? rows[0] : undefined;
   }

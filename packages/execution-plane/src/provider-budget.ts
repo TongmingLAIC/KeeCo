@@ -1,13 +1,9 @@
 import { newEntityId } from '@keeco/ids';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
-import {
-  computeCostPicos,
-  computeUnitCostPicos,
-  decimalToPicos,
-  resolvePricingAt,
-  type TokenUsage
-} from '@keeco/usage';
+import type { TokenUsage } from '@keeco/usage';
+import { computeCostPicos, computeUnitCostPicos, resolvePricingAt } from '@keeco/usage/pricing';
+import { decimalToPicos } from '@keeco/usage/money';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
 import { sessionGenerationLimit, type AuthorizedNativeBinding } from '@keeco/model-gateway';
 import type { ModelGenerateRequest } from '@keeco/agent-protocol';
@@ -16,10 +12,11 @@ import { lookupProtocol } from '@keeco/model-adapters';
 
 export function boundNativeProviderRequest(
   binding: AuthorizedNativeBinding,
-  request: NativeModelRequest
+  request: NativeModelRequest,
+  taskRequiresBound = false
 ): { input: number; output: number } | undefined {
   if (
-    !(binding.provider.tpmLimit || binding.provider.spendLimitMicros) ||
+    !(taskRequiresBound || binding.provider.tpmLimit || binding.provider.spendLimitMicros) ||
     request.operation === 'count_tokens'
   )
     return;
@@ -122,6 +119,38 @@ export function providerBudgetRequest(
   };
 }
 
+export function inferenceCostBound(
+  pricing: Record<string, unknown> | null,
+  tokens: number,
+  output: number
+): number {
+  let maxPrice = 0n;
+  if (
+    !pricing ||
+    !pricing['currency'] ||
+    pricing['inputPer1k'] == null ||
+    (output > 0 && pricing['outputPer1k'] == null)
+  )
+    throw new ProviderBudgetError('provider_budget_pricing_unavailable');
+  for (const field of [
+    'inputPer1k',
+    'outputPer1k',
+    'implicitCacheHitPer1k',
+    'explicitCacheReadPer1k',
+    'cacheCreationPer1k',
+    'reasoningOutputPer1k',
+    'imageOutputPer1k'
+  ]) {
+    if (pricing[field] == null) continue;
+    const rate = decimalToPicos(String(pricing[field]));
+    if (rate < 0n) throw new ProviderBudgetError('provider_budget_pricing_invalid');
+    if (rate > maxPrice) maxPrice = rate;
+  }
+  const cost = Number((maxPrice * BigInt(tokens) + 999_999_999n) / 1_000_000_000n);
+  if (!Number.isSafeInteger(cost)) throw new ProviderBudgetError('provider_budget_cost_overflow');
+  return cost;
+}
+
 /** Upper-bound admission, distinct from billing. Unknown usage retains the hold. */
 export async function reserveProviderBudget(
   quota: QuotaGuard,
@@ -157,32 +186,7 @@ export async function reserveProviderBudget(
     throw new ProviderBudgetError('provider_budget_capacity_unavailable');
   const tokens = input + output;
   const pricing = resolvePricingAt(binding.model.pricing, new Date());
-  let maxPrice = 0n;
-  if (spend > 0) {
-    if (
-      !pricing ||
-      !pricing['currency'] ||
-      pricing['inputPer1k'] == null ||
-      (output > 0 && pricing['outputPer1k'] == null)
-    )
-      throw new ProviderBudgetError('provider_budget_pricing_unavailable');
-    for (const field of [
-      'inputPer1k',
-      'outputPer1k',
-      'implicitCacheHitPer1k',
-      'explicitCacheReadPer1k',
-      'cacheCreationPer1k',
-      'reasoningOutputPer1k',
-      'imageOutputPer1k'
-    ]) {
-      if (pricing[field] == null) continue;
-      const rate = decimalToPicos(String(pricing[field]));
-      if (rate < 0n) throw new ProviderBudgetError('provider_budget_pricing_invalid');
-      if (rate > maxPrice) maxPrice = rate;
-    }
-  }
-  const cost = Number((maxPrice * BigInt(tokens) + 999_999_999n) / 1_000_000_000n);
-  if (!Number.isSafeInteger(cost)) throw new ProviderBudgetError('provider_budget_cost_overflow');
+  const cost = spend > 0 ? inferenceCostBound(pricing, tokens, output) : 0;
   const holds: { id: string; kind: 'tokens' | 'cost' }[] = [];
   try {
     for (const item of [

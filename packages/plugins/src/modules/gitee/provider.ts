@@ -22,7 +22,7 @@ export function giteeProviderDefinition(
     title: 'Gitee',
     appTypes: ['product', 'enterprise', 'personal'],
     clientTypes: ['public', 'confidential'],
-    authMethods: ['oauth-pkce', 'secret-input'],
+    authMethods: ['oauth-pkce'],
     redirectPolicy: 'manual',
     transport: createPublicHttpsTransport(options),
     scopes: {
@@ -75,7 +75,9 @@ export function createGiteeProviderPlugin(options: RepositoryHostingOptions = {}
     async apply(ctx) {
       ctx.connections.register(adapter);
       ctx.connections.provider(giteeProviderDefinition(options));
-      ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'gitee' }));
+      ctx.connections.connector(
+        adaptLegacyConnector(adapter, { provider: 'gitee', sessionAccounts: !!options.oauth })
+      );
       // The adapter carries the saved account scope through its Git and HTTP paths.
       if (!repositoryOAuthMode('gitee', options.oauth))
         await ctx.plugin(createGiteeRepositoryPlugin());

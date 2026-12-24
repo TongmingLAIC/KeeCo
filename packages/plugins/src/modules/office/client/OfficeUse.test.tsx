@@ -133,8 +133,8 @@ it('opens once for the first saved revision, then refreshes content and style in
     expect.objectContaining({ title: write.name }),
     'foreground'
   );
-  head = { ...head, status: 'finished' };
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('写入完成'));
+  head = { ...head, status: 'stopped' };
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('写入已停止'));
   expect(viewer.hasAttribute('data-writing')).toBe(false);
   expect(viewer.querySelector('.office-use-caret')).toBeNull();
   expect(screen.getByRole('button', { name: '打开当前文档' })).toBeTruthy();

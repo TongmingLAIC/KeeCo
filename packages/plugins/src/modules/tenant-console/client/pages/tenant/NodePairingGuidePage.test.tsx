@@ -68,11 +68,13 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     );
     await waitFor(() => expect(screen.getByText('生效')).toBeDefined());
     expect(screen.getByText('已撤销')).toBeDefined();
-    expect(screen.getByText(/device_blocked/)).toBeDefined();
+    expect(screen.getByText(/设备已被禁止访问/)).toBeDefined();
+    expect(screen.queryByText(/device_blocked/)).toBeNull();
     const rows = screen.getAllByRole('button', { name: '查看详情' });
     expect(rows).toHaveLength(2);
     fireEvent.click(rows[1]!);
     expect(await screen.findByText('keeco-local')).toBeDefined();
+    expect(screen.getByText('设备已被禁止访问')).toBeDefined();
     expect(screen.queryByText('撤销凭据')).toBeNull();
   });
 

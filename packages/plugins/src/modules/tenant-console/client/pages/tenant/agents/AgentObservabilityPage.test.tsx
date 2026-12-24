@@ -2,7 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { ApiError, type WorkflowExecutionView } from '@keeco/shared/api';
+import {
+  ApiError,
+  type WorkflowEffectJournalView,
+  type WorkflowExecutionView
+} from '@keeco/shared/api';
 
 const uploaded = vi.hoisted(() => vi.fn());
 
@@ -16,7 +20,8 @@ vi.mock('./useSessionMonitorRuns', () => ({
     refetch: vi.fn()
   })
 }));
-vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/authoring/client/hooks/agentLifecycle')>()),
   useWorkflows: () => ({ data: [{ id: 'flow-named', name: '合同审查流程' }] })
 }));
 vi.mock('@keeco/shared/auth', async (importOriginal) => ({
@@ -48,7 +53,7 @@ const journal = vi.hoisted(() => ({
       createdAt: '2026-07-29T00:00:00Z',
       updatedAt: '2026-07-29T00:01:00Z'
     }
-  ]
+  ] as WorkflowEffectJournalView[]
 }));
 const observation = vi.hoisted(() => ({
   nodeRuns: [] as Array<{
@@ -272,6 +277,21 @@ describe('AgentObservabilityPage', () => {
     ).not.toBeNull();
   });
 
+  it('names the workflow failure reason without appending the raw failure code', () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '状态与标识' }));
+    expect(screen.getByText('模型调用超时')).toBeTruthy();
+    expect(screen.queryByText(/model_provider_timeout/)).toBeNull();
+  });
+
   it('names which loop iteration each node run belongs to', () => {
     observation.nodeRuns = [
       {
@@ -319,7 +339,7 @@ describe('AgentObservabilityPage', () => {
       'ResizeObserver',
       class WideResizeObserver {
         observe() {
-          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry], this);
         }
         unobserve() {}
         disconnect() {}
@@ -355,7 +375,7 @@ describe('AgentObservabilityPage', () => {
       'ResizeObserver',
       class WideResizeObserver {
         observe() {
-          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry], this);
         }
         unobserve() {}
         disconnect() {}
@@ -828,7 +848,7 @@ describe('AgentObservabilityPage', () => {
         ...journal.effects[0]!,
         id: 'effect-1',
         status: 'succeeded',
-        failureCode: ''
+        failureCode: undefined
       }
     ];
     executions = [{ ...executions[0]!, id: 'exec-settled-effect', failureCode: '' }];

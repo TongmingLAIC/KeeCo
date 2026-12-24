@@ -1,11 +1,9 @@
+import { invocationDetails } from '../../../../../../src/client/app/plugins/invocations';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeGenerationActivity } from './OfficeGenerationActivity';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
-import {
-  PluginSpan,
-  officeGenerationActivities
-} from '../../../../../../src/client/app/pages/CollaborationRunInvocationTrace';
+import { PluginSpan } from '../../../../../../src/client/app/pages/CollaborationRunInvocationTrace';
 import type { CollaborationRunInvocationItem } from '../../../../../../src/client/app/pages/collaborationRunActivityItems';
 vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice: vi.fn() }));
 
@@ -309,7 +307,7 @@ it('keeps one current outline when sequential generation spans separate plugin c
       output: version === 5 ? undefined : currentReceipt(version)
     }
   }));
-  const owners = officeGenerationActivities(calls);
+  const owners = invocationDetails(calls);
   render(
     <>
       {calls.map((call) => (
@@ -319,7 +317,7 @@ it('keeps one current outline when sequential generation spans separate plugin c
           calls={[call]}
           known={new Map()}
           running
-          generationActivities={owners}
+          details={owners}
         />
       ))}
     </>

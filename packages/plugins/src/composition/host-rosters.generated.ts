@@ -8,6 +8,7 @@ export const hostRosters = {
     'meeting',
     'notifications',
     'documents',
+    'permission-control',
     'todos',
     'projects',
     'sessions',
@@ -122,6 +123,7 @@ export const hostRosters = {
     'starmap',
     'system-one',
     'telegram',
+    'templates',
     'wechat',
     'wecom'
   ],
@@ -135,6 +137,7 @@ export const hostRosters = {
     'klein',
     'knowledge-subscription',
     'linkee-community',
+    'mail',
     'agenda',
     'meeting',
     'model-routing',
@@ -164,6 +167,7 @@ export const hostRosters = {
     'windows-share',
     'windows-system-audio',
     'windows-terminal',
+    'templates',
     'tencent-meeting',
     'whiteboard'
   ]

@@ -127,7 +127,9 @@ const briefHistoryEntrySchema = z.object({
   artifactId: id,
   publishedAt: z.iso.datetime(),
   title: z.string(),
-  headlines: z.array(z.string())
+  headlines: z.array(z.string()),
+  /** The plan the host sealed the brief to. Absent on a brief made without one. */
+  planId: z.string().optional()
 });
 
 export const briefHistoryPageSchema = z.object({

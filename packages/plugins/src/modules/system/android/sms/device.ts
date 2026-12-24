@@ -4,8 +4,8 @@ import {
   confirmed,
   untrusted,
   bounded
-} from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/sms.js';
+} from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/sms/actions.js';
 export default {
   ...shared,
   actions: {

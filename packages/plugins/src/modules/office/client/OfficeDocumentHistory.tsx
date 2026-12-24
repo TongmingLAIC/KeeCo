@@ -8,6 +8,7 @@ import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { OfficeProposalChanges } from './OfficeProposalChanges';
 import './OfficeDocumentHistory.css';
+import { officeVersion, savedRevision } from './officeVersions';
 
 interface Props {
   document: OfficeDocument;
@@ -55,30 +56,37 @@ export function OfficeDocumentHistory(props: Props) {
 function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [pair, setPair] = useState(() => latestPair(document.version));
+  const version = officeVersion(document);
+  const [pair, setPair] = useState(() => latestPair(version));
   const [beforeInput, setBeforeInput] = useState(String(pair.before));
   const [afterInput, setAfterInput] = useState(String(pair.after));
   const [formError, setFormError] = useState('');
   const [retry, setRetry] = useState(0);
   const [comparison, setComparison] = useState<Comparison>();
   const beforeField = useRef<HTMLInputElement>(null);
-  const requestKey = `${document.documentId}:${document.format ?? ''}:${pair.before}:${pair.after}:${retry}`;
+  const beforeRevision = savedRevision(document, pair.before);
+  const afterRevision = savedRevision(document, pair.after);
+  const requestKey = `${document.documentId}:${document.format ?? ''}:${beforeRevision}:${afterRevision}:${retry}`;
   const visible = comparison?.key === requestKey ? comparison : undefined;
-  const hasHistory = document.version > 1;
+  const hasHistory = version > 1;
+  const initialVersion = pair.before === pair.after && hasHistory ? version : undefined;
   const loading = hasHistory && !visible;
 
   useEffect(() => beforeField.current?.focus(), []);
   useEffect(() => {
     if (!hasHistory) return;
-    if (pair.before === pair.after) {
-      const next = latestPair(document.version);
+    if (initialVersion !== undefined) {
+      const next = latestPair(initialVersion);
       setPair(next);
       setBeforeInput(String(next.before));
       setAfterInput(String(next.after));
       return;
     }
     let active = true;
-    void Promise.all([readRevision(document, pair.before), readRevision(document, pair.after)])
+    void Promise.all([
+      readRevision(document, beforeRevision),
+      readRevision(document, afterRevision)
+    ])
       .then(([before, after]) => {
         if (active) setComparison({ key: requestKey, before, after });
       })
@@ -89,10 +97,20 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
     return () => {
       active = false;
     };
-  }, [document.documentId, document.format, hasHistory, pair.before, pair.after, requestKey]);
+  }, [
+    document.documentId,
+    document.format,
+    hasHistory,
+    pair.before,
+    pair.after,
+    beforeRevision,
+    afterRevision,
+    requestKey,
+    initialVersion
+  ]);
 
   const compareLatest = () => {
-    const next = latestPair(document.version);
+    const next = latestPair(version);
     setBeforeInput(String(next.before));
     setAfterInput(String(next.after));
     setFormError('');
@@ -117,7 +135,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           <strong>{interfaceCopy('保存记录对比')}</strong>
           <small>
             {interfaceCopy('当前保存记录 #')}
-            {document.version}
+            {version}
           </small>
         </div>
         <ControlButton htmlType="button" onClick={onClose}>
@@ -136,12 +154,10 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
                 !Number.isSafeInteger(before) ||
                 !Number.isSafeInteger(after) ||
                 before < 1 ||
-                after > document.version ||
+                after > version ||
                 before >= after
               ) {
-                setFormError(
-                  `请选择 1 到 ${document.version} 之间的两条保存记录，较早记录应更早。`
-                );
+                setFormError(`请选择 1 到 ${version} 之间的两条保存记录，较早记录应更早。`);
                 return;
               }
               setFormError('');
@@ -155,7 +171,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
                 ref={beforeField}
                 type="number"
                 min={1}
-                max={document.version - 1}
+                max={version - 1}
                 step={1}
                 required
                 value={beforeInput}
@@ -168,7 +184,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
               <TextInput
                 type="number"
                 min={2}
-                max={document.version}
+                max={version}
                 step={1}
                 required
                 value={afterInput}
@@ -178,7 +194,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             <ControlButton htmlType="submit" type="primary">
               {interfaceCopy('比较')}
             </ControlButton>
-            {pair.after < document.version ? (
+            {pair.after < version ? (
               <ControlButton htmlType="button" variant="outlined" onClick={compareLatest}>
                 {interfaceCopy('比较最新两次保存')}
               </ControlButton>
@@ -221,7 +237,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             <div className="office-document-history-content">
               <p>
                 {interfaceCopy('保存记录 #')}
-                {visible.before.version} → #{visible.after.version}
+                {pair.before} → #{pair.after}
               </p>
               <OfficeProposalChanges
                 before={visible.before.result?.inspect}

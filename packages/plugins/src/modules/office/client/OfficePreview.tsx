@@ -1,17 +1,27 @@
+import { annotationStoragePrefix, previewStoragePrefix } from './sessionResources';
+import {
+  SessionDocumentsContext,
+  DocumentReferenceContext,
+  useOpenSessionDocument,
+  type SessionDocumentFile,
+  type DocumentPaneResize,
+  type SessionDocuments
+} from '@keeco/shared/pluginUI/sessionDocuments';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { FileEditingTab } from './FileEditingState';
-import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
+import { FileEditingTab } from '@keeco/components/advanced/FileEditingState';
+import {
+  EditorDraftScope,
+  EditorDraftContinuation
+} from '@keeco/shared/pluginUI/editorDraftStorage';
 import { SplitHandle } from '@keeco/components/basic';
 import type { DocumentCollaborationState } from '@keeco/contracts';
-import { Button, ContentState, Modal, Popover } from '@keeco/components/basic';
+import { Button, Modal, Popover } from '@keeco/components/basic';
 import { CircleCheck, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   createContext,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -37,28 +47,18 @@ import {
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { officeFailureMessage } from './officeFailureMessage';
 import { OfficeViewActive } from './officeViewState';
-import type {
-  OfficeProposalReviewActions,
-  OfficeProposalReviewState
-} from './OfficeDocumentEditor';
 import {
-  OfficeProposalChanges,
-  officeProposalChanges,
-  officeProposalSummary
-} from './OfficeProposalChanges';
+  OfficeDocumentEditor,
+  officeProposalSummary,
+  type OfficeProposalReviewActions,
+  type OfficeProposalReviewState
+} from './OfficeDocumentEditor';
+import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
 import { OfficeReferenceSettingsProvider, useOfficeDraftControls } from './OfficeReferenceSettings';
 import { OfficeProposalFeedback } from './OfficeProposalFeedback';
 import './OfficePreview.css';
 
-const OfficeDocumentEditor = lazy(() =>
-  import('./OfficeDocumentEditor').then((module) => ({ default: module.OfficeDocumentEditor }))
-);
-
-export interface PreviewFile {
-  attachmentId?: string;
-  documentId?: string;
-  name: string;
-}
+export type PreviewFile = SessionDocumentFile;
 export interface OfficeAgentRequest {
   id: string;
   selection: OfficeSelection;
@@ -158,16 +158,8 @@ interface WorkspaceValue {
   focusOfficeProposal: (proposalId: string) => void;
   focusOfficeProposalChange: (proposalId: string, changeKey: string) => void;
 }
-export interface OfficePreviewResize {
-  edge?: 'left' | 'right';
-  width: number;
-  min: number;
-  max: number;
-  onResize: (width: number) => void;
-  onReset: () => void;
-}
+export type OfficePreviewResize = DocumentPaneResize;
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
-const DocumentReferenceContext = createContext<Readonly<Record<string, string>>>({});
 
 /** Links known exports back to their working document within one collaboration.
  * It does not create another editor session or persist authority in the browser. */
@@ -186,8 +178,7 @@ export function OfficeDocumentReferenceProvider({
     </DocumentReferenceContext.Provider>
   );
 }
-const annotationStoragePrefix = 'tlaic.office-modification-annotations.v1:';
-const previewStoragePrefix = 'tlaic.office-preview.v1:';
+
 const maxAnnotations = 100;
 const maxAnnotationLength = 1000;
 const emptyOfficeAnnotations: OfficeModificationAnnotation[] = [];
@@ -349,7 +340,13 @@ function submittedAnnotationMatchesDecision(
 
 /** One document workspace for the whole conversation. Switching attachments
  * respects unsaved human edits; it never creates an independent editor state. */
-export function OfficePreviewProvider({ children }: { children: ReactNode }) {
+export function OfficePreviewProvider({
+  children,
+  pane
+}: {
+  children: ReactNode;
+  pane?: SessionDocuments['Pane'];
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const instance = useRef({}).current;
@@ -908,9 +905,36 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       focusOfficeProposalChange
     ]
   );
+  const documents = useMemo<SessionDocuments>(
+    () => ({
+      available: true,
+      file,
+      visible: !!file && previewVisible,
+      error: openError,
+      open: openOfficePreview,
+      close: value.closeDoc,
+      cancelPending: value.cancelPendingOpen,
+      canClose: canCloseDocument,
+      Pane: pane
+    }),
+    [
+      file,
+      previewVisible,
+      openError,
+      openOfficePreview,
+      value.closeDoc,
+      value.cancelPendingOpen,
+      canCloseDocument,
+      pane
+    ]
+  );
   return (
     <OfficeReferenceSettingsProvider>
-      <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+      <WorkspaceContext.Provider value={value}>
+        <SessionDocumentsContext.Provider value={documents}>
+          {children}
+        </SessionDocumentsContext.Provider>
+      </WorkspaceContext.Provider>
     </OfficeReferenceSettingsProvider>
   );
 }
@@ -1167,18 +1191,8 @@ export function useOfficePreview() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
-  const documentReferences = useContext(DocumentReferenceContext);
-  const open = workspace?.openOfficePreview ?? noopOfficePreview;
-  const openOfficePreview = useCallback(
-    (source: PreviewFile) => {
-      const documentId =
-        source.documentId ||
-        (source.attachmentId && Object.hasOwn(documentReferences, source.attachmentId)
-          ? documentReferences[source.attachmentId]
-          : undefined);
-      return open(documentId ? { ...source, documentId } : source);
-    },
-    [documentReferences, open]
+  const openOfficePreview = useOpenSessionDocument(
+    workspace?.openOfficePreview ?? noopOfficePreview
   );
   return {
     openOfficePreview,
@@ -1541,30 +1555,28 @@ export function OfficePreviewSurface({
   void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   return (
-    <Suspense fallback={<ContentState layout="fill" busy title={interfaceCopy('加载中')} />}>
-      <OfficeDocumentEditor
-        {...props}
-        attachmentId={props.documentId ? undefined : props.attachmentId}
-        hideVersionInfo={Boolean(workspace)}
-        onDocumentReady={workspace?.setResolvedDocumentId}
-        onSelection={workspace?.setSelection}
-        onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
-        onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}
-        focusRequest={workspace?.focusRequest}
-        collaborationId={workspace?.collaborationId}
-        annotations={workspace?.annotations}
-        submittedAnnotationIds={workspace?.submittedAnnotationIds}
-        onAddModificationAnnotation={agentEditing ? workspace?.addAnnotation : undefined}
-        onUpdateModificationAnnotation={agentEditing ? workspace?.updateAnnotation : undefined}
-        onRebindModificationAnnotation={agentEditing ? workspace?.rebindAnnotation : undefined}
-        onDeleteModificationAnnotation={agentEditing ? workspace?.deleteAnnotation : undefined}
-        onConfirmModificationAnnotations={workspace?.resolveSubmittedAnnotations}
-        onRejectModificationAnnotations={workspace?.discardSubmittedAnnotations}
-        externalProposalReview={agentEditing && Boolean(workspace)}
-        onProposalReviewStateChange={workspace?.setProposalReview}
-        registerProposalReviewActions={workspace?.registerProposalReviewActions}
-        registerCloseGuard={registerCloseGuard ?? workspace?.registerCloseGuard}
-      />
-    </Suspense>
+    <OfficeDocumentEditor
+      {...props}
+      attachmentId={props.documentId ? undefined : props.attachmentId}
+      hideVersionInfo={Boolean(workspace)}
+      onDocumentReady={workspace?.setResolvedDocumentId}
+      onSelection={workspace?.setSelection}
+      onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
+      onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}
+      focusRequest={workspace?.focusRequest}
+      collaborationId={workspace?.collaborationId}
+      annotations={workspace?.annotations}
+      submittedAnnotationIds={workspace?.submittedAnnotationIds}
+      onAddModificationAnnotation={agentEditing ? workspace?.addAnnotation : undefined}
+      onUpdateModificationAnnotation={agentEditing ? workspace?.updateAnnotation : undefined}
+      onRebindModificationAnnotation={agentEditing ? workspace?.rebindAnnotation : undefined}
+      onDeleteModificationAnnotation={agentEditing ? workspace?.deleteAnnotation : undefined}
+      onConfirmModificationAnnotations={workspace?.resolveSubmittedAnnotations}
+      onRejectModificationAnnotations={workspace?.discardSubmittedAnnotations}
+      externalProposalReview={agentEditing && Boolean(workspace)}
+      onProposalReviewStateChange={workspace?.setProposalReview}
+      registerProposalReviewActions={workspace?.registerProposalReviewActions}
+      registerCloseGuard={registerCloseGuard ?? workspace?.registerCloseGuard}
+    />
   );
 }

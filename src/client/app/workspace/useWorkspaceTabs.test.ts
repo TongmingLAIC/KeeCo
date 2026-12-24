@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
-import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
 const file = (key: string): SessionTab => ({
   key,
@@ -108,6 +108,39 @@ it('attaches task artifacts without stealing browser focus or reopening a delibe
   act(() => result.current.close('analysis'));
   act(() => result.current.attach(file('analysis')));
   expect(result.current.tabs).toHaveLength(1);
+});
+it('keeps document handoff in the original tab and honors edits, selection and dismissal', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('write'));
+  const stream: SessionTab = {
+    key: 'write',
+    kind: 'plugin',
+    pluginKey: 'office',
+    view: 'write',
+    version: 1,
+    title: '草稿.docx'
+  };
+  const document = { documentId: 'report', name: '报告.docx' };
+  act(() => {
+    result.current.open(stream);
+    result.current.open(file('other'));
+  });
+  const finish = () =>
+    result.current.replacePluginWithFile(result.current.captureTarget(stream.key), document);
+  act(finish);
+  expect(result.current.active).toBe('other');
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['document:report', 'other']);
+  const editor = result.current.captureTarget('document:report');
+  act(() => result.current.open(stream));
+  act(finish);
+  expect(result.current.active).toBe('document:report');
+  expect(result.current.isTargetCurrent(editor)).toBe(true);
+  expect(result.current.tabs).toHaveLength(2);
+  act(() => result.current.open(stream));
+  const closed = result.current.captureTarget(stream.key);
+  act(() => result.current.close(stream.key));
+  act(() => result.current.restoreClosed(result.current.lastClosed!));
+  act(() => result.current.replacePluginWithFile(closed, document));
+  expect(result.current.active).toBe(stream.key);
 });
 it('replaces only an approved preview and preserves pinned or edited files', () => {
   const preview = (key: string): SessionTab => ({ ...file(key), preview: true }) as SessionTab;
@@ -405,7 +438,7 @@ it('retargets all tabs in a moved directory while preserving order, selection an
   ];
   act(() => tabs.forEach((tab) => result.current.open(tab)));
   act(() => result.current.select('src/sub/b.ts'));
-  act(() => result.current.moveProjectFiles('project', 'src', 'lib'));
+  act(() => result.current.relocateTabs('project-file', 'project', 'src', 'lib'));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual([
     'project-file:project:lib/a.ts',
     'project-file:project:lib/sub/b.ts',

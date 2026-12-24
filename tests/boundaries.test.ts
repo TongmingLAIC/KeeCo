@@ -5,13 +5,15 @@
 // pinned independently of repo state. The three cases Codex reproduced on an
 // earlier AST-based checker are marked [codex-repro]; they must stay failing
 // on the violation side (or clean on the allowance side) forever.
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { BoundaryResult } from '../scripts/check-boundaries.mjs';
 import { runBoundaryCheck } from '../scripts/check-boundaries.mjs';
+import { syncPluginBuild } from '../scripts/plugin-build.mjs';
+import { prepareCapabilities } from '../scripts/plugin-capabilities.mjs';
 import { extractModuleReferences, parseSource } from '../scripts/lib/ast-imports.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,6 +32,584 @@ async function fixture(name: string, files: Record<string, string>): Promise<str
 
 const manifest = (name: string, deps: Record<string, string> = {}) =>
   `${JSON.stringify({ name, dependencies: deps }, null, 2)}\n`;
+
+it('removes one plugin at a time, retaining peers, optional imports and unrelated providers', async () => {
+  const base = 'packages/plugins/src/modules/';
+  const root = await fixture('remove-providers', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/composition/slots/task.actions.ts': 'export interface Action {}',
+    [base + 'a/contributions/task.actions.ts']: 'export default {order:1,value:{}};',
+    [base + 'b/contributions/task.actions.ts']: 'export default {order:2,value:{}};',
+    [base + 'b/capabilities/task.store.ts']: 'export type Store = string;',
+    [base + 'a/peer.ts']: "import type {Store} from '../../composition/bindings/task.store.js';",
+    [base + 'b/client/contributions/task.view.ts']: 'export default { value: {} };',
+    [base + 'b/client/contributions/workspace.services.ts']:
+      "interface WorkspaceServices { 'task.mine': string }",
+    [base + 'system/linux/draw/contributions/task.actions.ts']:
+      'export default {order:0,value:{}};',
+    'packages/plugins/src/composition/bridge.ts':
+      "export type {Store} from './bindings/task.store.js';",
+    'apps/api/src/composition/startup.ts':
+      "import '@keeco/plugins/composition/bindings/task.actions'; void import('@keeco/plugins/composition/bindings/task.store');",
+    'src/client/app/test-view.ts':
+      "import {requireService as get, optionalWorkspaceService as optional} from './discovery';get('task.view',{});optional('task.mine',null);"
+  });
+  prepareCapabilities(root);
+  const result = await runBoundaryCheck(root, {
+    checkKnownViolations: false
+  });
+  expect(result.pluginRemovals.map(({ owner }) => owner)).toEqual(['a', 'b', 'system/linux/draw']);
+  const b = result.pluginRemovals.find((row) => row.owner === 'b')!;
+  expect(b.emptiedSlots).toEqual([]);
+  expect(b.rebuiltSlots).toEqual(['server/task.actions']);
+  expect(result.violations.filter((v) => v.rule === 'plugin-removal-registry')).toEqual([]);
+  expect(b.blockers.map((item) => [item.consumer, item.kind, item.capability]).sort()).toEqual([
+    ['a', 'type', 'server/task.store'],
+    ['host', 'lazy', 'server/task.store'],
+    ['host', 'required', 'client-slot/task.view'],
+    ['host', 'type', 'server/task.store']
+  ]);
+  expect(b.optional).toMatchObject([{ capability: 'workspace/task.mine' }]);
+  expect(result.violations.filter((v) => v.rule === 'plugin-removal')).toHaveLength(4);
+  expect(
+    result.pluginRemovals.filter((row) => row.owner !== 'b').flatMap((row) => row.blockers)
+  ).toEqual([]);
+  expect(
+    result.violations
+      .filter((v) => v.rule === 'plugin-removal')
+      .map((v) => v.file)
+      .sort()
+  ).toEqual([
+    'apps/api/src/composition/startup.ts',
+    'packages/plugins/src/composition/bridge.ts',
+    'packages/plugins/src/modules/a/peer.ts',
+    'src/client/app/test-view.ts'
+  ]);
+});
+
+it('keeps optional compatibility exports removable through forwarding barrels', async () => {
+  const root = await fixture('optional-reexports', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/composition/slots/compatibility.readers.ts':
+      "export const aggregate = 'reexport';",
+    'packages/plugins/src/modules/reader/contributions/compatibility.readers.ts':
+      'export const read = () => 1;',
+    'packages/plugins/src/legacy.ts':
+      "export * from './composition/bindings/compatibility.readers.js';",
+    'apps/api/src/read.ts': "import { read } from '../../../packages/plugins/src/legacy.js';",
+    'packages/plugins/src/modules/other/use.ts':
+      "void import('@keeco/plugins/composition/bindings/compatibility.readers');"
+  });
+  prepareCapabilities(root);
+  const result = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(
+    result.violations
+      .filter((v) => v.rule === 'plugin-removal-registry')
+      .map((v) => v.file)
+      .sort()
+  ).toEqual(['apps/api/src/read.ts', 'packages/plugins/src/modules/other/use.ts']);
+});
+
+it('regenerates a slot for one provider, no provider and a replacement without touching the host', async () => {
+  const modules = 'packages/plugins/src/modules/';
+  const composition = 'packages/plugins/src/composition/';
+  const entry = 'contributions/task.actions.ts';
+  const contribution = 'export default {order: 1, value: {}};';
+  const root = await fixture('replace-provider', {
+    'package.json': manifest('root'),
+    [composition + 'slots/task.actions.ts']: 'export interface Action {}',
+    [modules + 'first/' + entry]: contribution,
+    'apps/api/src/startup.ts':
+      "import actions from '@keeco/plugins/composition/bindings/task.actions'; for(const item of actions) void item;"
+  });
+  const binding = join(root, composition, 'bindings/task.actions.ts');
+  const check = async () => {
+    prepareCapabilities(root);
+    const result = await runBoundaryCheck(root, {
+      checkKnownViolations: false
+    });
+    expect(result.violations.filter((v) => v.rule.startsWith('plugin-'))).toEqual([]);
+    return result.pluginRemovals;
+  };
+  expect(await check()).toMatchObject([
+    { owner: 'first', emptiedSlots: ['server/task.actions'], blockers: [] }
+  ]);
+  expect(await readFile(binding, 'utf8')).toContain('first/contributions');
+  await rm(join(root, modules, 'first'), { recursive: true });
+  expect(await check()).toHaveLength(0);
+  expect(await readFile(binding, 'utf8')).toContain('export default []');
+  const replacement = join(root, modules, 'second', entry);
+  await mkdir(dirname(replacement), { recursive: true });
+  await writeFile(replacement, contribution);
+  expect(await check()).toMatchObject([
+    { owner: 'second', emptiedSlots: ['server/task.actions'], blockers: [] }
+  ]);
+  expect(await readFile(binding, 'utf8')).toContain('second/contributions');
+  expect(await readFile(binding, 'utf8')).not.toContain('first/');
+});
+
+it('replaces a released plugin and removes its project, conditional entries and aliases', async () => {
+  const base = 'packages/plugins/';
+  const first = base + 'src/modules/first';
+  const second = base + 'src/modules/second';
+  const core = { './core': './dist/core.js' };
+  const root = await fixture('public-projects', {
+    'package.json': manifest('root'),
+    'package-lock.json': JSON.stringify({
+      packages: { [first + '/engine']: { name: '@fixture/store' } }
+    }),
+    [base + 'package.json']: JSON.stringify({
+      name: '@keeco/plugins',
+      exports: core,
+      dependencies: {}
+    }),
+    [base + 'tsconfig.json']: JSON.stringify({ references: [], exclude: [] }),
+    [first + '/engine/package.json']: JSON.stringify({ name: '@fixture/store', version: '1.0.0' }),
+    [first + '/engine/tsconfig.json']: '{}',
+    [first + '/engine/src/index.ts']: 'export {};',
+    [first + '/plugin.build.json']: JSON.stringify({ aliases: { './compat': './example' } }),
+    [first + '/plugin.package.json']: JSON.stringify({
+      keeco: { runtime: { bundle: { entry: './example' } } },
+      exports: {
+        './example': {
+          'keeco-source': './entry.ts',
+          browser: './entry.ts',
+          import: './dist/index.mjs'
+        },
+        './example/package.json': './package.json'
+      }
+    }),
+    [first + '/keeco.yaml']: 'kind: Plugin\nmetadata: {name: example}\nspec: {platforms: [web]}\n',
+    [first + '/entry.ts']: 'export {};'
+  });
+  const load = async (file: string) => JSON.parse(await readFile(join(root, base, file), 'utf8'));
+  await expect(syncPluginBuild(root)).rejects.toThrow(/Stale plugin exports/);
+  await syncPluginBuild(root, true);
+  await syncPluginBuild(root);
+  const current = await load('package.json');
+  expect(current.exports['./example']).toEqual({
+    'keeco-source': './src/modules/first/entry.ts',
+    types: './dist/modules/first/entry.d.ts',
+    browser: './src/modules/first/entry.ts',
+    import: './dist/releases/example/dist/index.mjs'
+  });
+  expect(current.exports['./compat']).toEqual(current.exports['./example']);
+  expect(current.dependencies).toEqual({ '@fixture/store': '1.0.0' });
+  const checked = await runBoundaryCheck(root, {
+    checkKnownViolations: false
+  });
+  expect(checked.pluginRemovals).toMatchObject([
+    {
+      owner: 'first',
+      blockers: [],
+      removedExports: ['./example', './example/package.json', './compat']
+    }
+  ]);
+  expect(checked.violations.filter((v) => v.rule.startsWith('plugin-removal'))).toEqual([]);
+  await mkdir(join(root, second));
+  for (const file of ['plugin.package.json', 'keeco.yaml', 'entry.ts'])
+    await writeFile(join(root, second, file), await readFile(join(root, first, file)));
+  await expect(syncPluginBuild(root, true)).rejects.toThrow(/Conflicting plugin package export/);
+  expect(await load('package.json')).toEqual(current);
+  await rm(join(root, first), { recursive: true });
+  await syncPluginBuild(root, true);
+  const replacement = await load('package.json');
+  expect(replacement.exports['./example'].browser).toBe('./src/modules/second/entry.ts');
+  expect(replacement.exports['./compat']).toBeUndefined();
+  expect(replacement.dependencies).toEqual({});
+  expect(await load('tsconfig.json')).toEqual({ references: [], exclude: [] });
+  await rm(join(root, second), { recursive: true });
+  await syncPluginBuild(root, true);
+  expect((await load('package.json')).exports).toEqual(core);
+});
+
+it('detects build references even when the registry no longer imports the provider', async () => {
+  const root = await fixture('build-port', {
+    'package.json': manifest('root', { '@fixture/storage': '1.0.0' }),
+    'apps/api/package.json': manifest('@fixture/api'),
+    'packages/plugins/src/modules/notes/storage/package.json': manifest('@fixture/storage'),
+    'packages/plugins/src/modules/notes/storage/src/index.ts': 'export {};',
+    'apps/api/tsconfig.json': JSON.stringify({
+      references: [{ path: '../../packages/plugins/src/modules/notes/storage' }]
+    })
+  });
+  const result = await runBoundaryCheck(root, {
+    checkKnownViolations: false
+  });
+  expect(
+    result.pluginRemovals
+      .find((r) => r.owner === 'notes')
+      ?.blockers.map((item) => [item.file, item.kind])
+      .sort()
+  ).toEqual([
+    ['apps/api/tsconfig.json', 'build'],
+    ['package.json', 'build']
+  ]);
+});
+
+it('keeps concrete imports and product dispatch out of framework code', async () => {
+  const root = await fixture('framework-plugins', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/modules/sketch/keeco.yaml': [
+      'kind: Plugin',
+      'metadata: {name: sketch}',
+      'spec:',
+      '  operations:',
+      '    sketch.create: {kind: application}'
+    ].join('\n'),
+    'packages/plugins/src/modules/sketch/contributions/tool.catalog.ts':
+      "export default {value:{groups:[{capabilities:['canvas.draw',{ id: 'canvas.open' }]}]}};",
+    'packages/plugins/src/modules/sketch/contributions/host.profile.ts':
+      "export default {value:{entries:[{id:'sketch-bridge'}]}};",
+    'packages/plugins/src/modules/sketch/tool-permissions.json': JSON.stringify({
+      aliases: { 'sketch.read': ['old.inspect'] }
+    }),
+    'packages/plugins/src/composition/filter.ts': "const skip = new Set(['sketch-bridge']);",
+    'packages/execution-plane/src/application-permission-port.ts': "const legacy = 'old.inspect';",
+    'packages/execution-plane/src/harness/edit.ts': "if (op === 'canvas.draw') run();",
+    'packages/agent-runtime/src/native.ts': "if (action === 'canvas.open') run();",
+    'packages/plugins/src/modules/sketch/index.ts': "export const operation='sketch.create';",
+    'packages/plugins/src/composition/addons.ts': "import '../modules/sketch/index.js';",
+    'packages/harness/src/tools.ts':
+      "export {operation} from '../../plugins/src/modules/sketch/index.js';",
+    'packages/agent-runtime/src/resolve.ts': "import type { Tool } from '@keeco/plugins/sketch';",
+    'packages/execution-plane/src/harness/dispatch.ts': "if (tool.startsWith('sketch.')) run();",
+    'packages/plugin-platform/src/resolve.ts': "switch (entry.pluginKey) {case 'sketch': break;}",
+    'src/client/app/plugins/panel.ts': "if (call.name === 'sketch.create') show();",
+    'apps/api/src/composition/register.ts': "const load=()=>import('@keeco/plugins/sketch');"
+  });
+  const result = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(
+    result.violations
+      .filter((v) => v.rule === 'framework-plugin-identity')
+      .map((v) => v.file)
+      .sort()
+  ).toEqual([
+    'packages/agent-runtime/src/native.ts',
+    'packages/execution-plane/src/application-permission-port.ts',
+    'packages/execution-plane/src/harness/dispatch.ts',
+    'packages/execution-plane/src/harness/edit.ts',
+    'packages/plugin-platform/src/resolve.ts',
+    'packages/plugins/src/composition/filter.ts',
+    'src/client/app/plugins/panel.ts'
+  ]);
+  expect(
+    result.violations
+      .filter((v) => v.rule === 'framework-plugin-import')
+      .map((v) => v.file)
+      .sort()
+  ).toEqual([
+    'apps/api/src/composition/register.ts',
+    'packages/agent-runtime/src/resolve.ts',
+    'packages/harness/src/tools.ts',
+    'packages/plugins/src/composition/addons.ts'
+  ]);
+  expect(result.frameworkDependencies).toContainEqual(
+    expect.objectContaining({
+      file: 'apps/api/src/composition/register.ts',
+      kind: 'dynamic-import'
+    })
+  );
+});
+
+it('checks the host and adapter graph after changing the last provider', async () => {
+  const implementation = 'packages/plugins/src/modules/sketch';
+  const single = 'capabilities/canvas.store.ts';
+  const group = 'contributions/canvas.actions.ts';
+  const root = await fixture('host-providers', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/composition/slots/canvas.actions.ts':
+      'export interface Action {run():void}',
+    [implementation + '/' + single]:
+      "const code = 'export default {}'; export const open = () => code;",
+    [implementation + '/' + group]: 'export default {order:0,value:{run(){}}};',
+    'apps/api/src/business.ts':
+      "import {open as load} from '@keeco/plugins/composition/bindings/canvas.store';",
+    'apps/mobile/host/trusted-entries.ts':
+      "import actions from '@keeco/plugins/composition/bindings/canvas.actions';",
+    'apps/api/src/composition/new.ts': "mount({name:'@keeco/plugins/sketch'});",
+    'apps/cli/src/worker.ts': "import type {Canvas} from '@keeco/plugins/sketch';",
+    'packages/execution-plane/src/business.ts':
+      "export {open} from '../../plugins/src/modules/sketch/capabilities/canvas.store.js';",
+    'apps/api/src/adapter-policy.ts': "if (record.packageKey === 'sketch') invoke(record);",
+    'apps/api/src/adapter-joined.ts': "const read=()=>require('@keeco/plugins/'+id);",
+    'apps/api/src/adapter.ts': 'const read=()=>import(`@keeco/plugins/${id}`);',
+    'packages/plugins/src/modules/third/capabilities/canvas.all.ts':
+      "export * from '../private.js';"
+  });
+  const check = () => runBoundaryCheck(root, { checkKnownViolations: false });
+  prepareCapabilities(root);
+  const first = await check();
+  expect(
+    await readFile(join(root, 'packages/plugins/src/composition/bindings/canvas.store.ts'), 'utf8')
+  ).not.toContain('export { default }');
+  expect(
+    first.violations
+      .filter((v) => v.rule === 'framework-plugin-import')
+      .map((v) => v.file)
+      .sort()
+  ).toEqual([
+    'apps/api/src/adapter-joined.ts',
+    'apps/api/src/adapter.ts',
+    'apps/cli/src/worker.ts',
+    'packages/execution-plane/src/business.ts'
+  ]);
+  expect(first.violations).toContainEqual(
+    expect.objectContaining({
+      rule: 'framework-plugin-identity',
+      file: 'apps/api/src/composition/new.ts'
+    })
+  );
+  expect(first.violations).toContainEqual(
+    expect.objectContaining({
+      rule: 'framework-plugin-identity',
+      file: 'apps/api/src/adapter-policy.ts'
+    })
+  );
+  expect(first.violations).toContainEqual(
+    expect.objectContaining({ rule: 'plugin-capability-surface' })
+  );
+  expect(first.pluginDependencies).toContainEqual(
+    expect.objectContaining({
+      file: 'apps/api/src/business.ts',
+      providers: ['sketch'],
+      binding: 'service',
+      symbols: ['open']
+    })
+  );
+  await rm(join(root, implementation, single));
+  await rm(join(root, implementation, group));
+  prepareCapabilities(root);
+  const absent = await check();
+  expect(
+    absent.violations.filter((v) => v.rule === 'plugin-dependency-missing').map((v) => v.file)
+  ).toEqual(['apps/api/src/business.ts']);
+  expect(absent.pluginDependencies).toContainEqual(
+    expect.objectContaining({
+      capability: 'server/canvas.actions',
+      binding: 'contributions',
+      providers: []
+    })
+  );
+  expect(
+    await readFile(
+      join(root, 'packages/plugins/src/composition/bindings/canvas.actions.ts'),
+      'utf8'
+    )
+  ).toContain('export default []');
+  await writeFile(
+    join(root, 'packages/plugins/src/modules/third', single),
+    'export const open = () => false;'
+  );
+  prepareCapabilities(root);
+  const replaced = await check();
+  expect(replaced.pluginDependencies).toContainEqual(
+    expect.objectContaining({
+      file: 'apps/api/src/business.ts',
+      providers: ['third'],
+      symbols: ['open']
+    })
+  );
+  await writeFile(
+    join(root, 'packages/plugins/src/modules/third', single),
+    'export const save = () => false;'
+  );
+  expect((await check()).violations).toContainEqual(
+    expect.objectContaining({ file: 'apps/api/src/business.ts', rule: 'plugin-capability-member' })
+  );
+  await writeFile(
+    join(root, implementation, 'contributions/canvas.unregistered.ts'),
+    'export default {order: 0, value: {}};'
+  );
+  expect(() => prepareCapabilities(root)).toThrow(/Declare a host extension point/);
+});
+
+it('keeps a host slot usable after removing its last implementation', async () => {
+  const path = 'packages/plugins/src/modules/sketch/contributions/tool.results.ts';
+  const root = await fixture('empty-slot', {
+    [path]: 'export default {order:0,value: () => null};'
+  });
+  const read = () =>
+    readFile(join(root, 'packages/plugins/src/composition/bindings/tool.results.ts'), 'utf8');
+  prepareCapabilities(root);
+  expect(await read()).toContain('sketch/contributions/tool.results');
+  await rm(join(root, path));
+  prepareCapabilities(root);
+  expect(await read()).toContain('export default []');
+  const shadow = join(root, 'packages/plugins/src/modules/sketch/capabilities');
+  await mkdir(shadow);
+  await writeFile(join(shadow, 'tool.results.ts'), 'export default {};');
+  expect(() => prepareCapabilities(root)).toThrow(/Duplicate provider/);
+});
+
+it('checks plugin-local contributions against host discovery and browser boundaries', async () => {
+  const root = await fixture('client-contributions', {
+    'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
+    'src/client/app/plugins/assembly.ts':
+      "import.meta.glob('../../../../packages/plugins/src/modules/**/client/contributions/session.home.ts'); import '../../../../packages/plugins/src/modules/domain/sample/client/contributions/session.home';",
+    'packages/plugins/src/modules/domain/sample/client/contributions/session.home.ts':
+      "import '../page';",
+    'packages/plugins/src/modules/domain/sample/client/page.ts':
+      "import '../../../../../../../src/client/app/plugins/assembly';",
+    'packages/plugins/src/modules/sample/client/contributions/session.typo.ts': 'export default {}'
+  });
+  const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(
+    violations
+      .filter((entry) => entry.rule === 'client-contribution-slot')
+      .map((entry) => entry.file)
+  ).toEqual(['packages/plugins/src/modules/sample/client/contributions/session.typo.ts']);
+  expect(violations.map((entry) => entry.rule)).toEqual(
+    expect.arrayContaining(['client-plugin-assembly', 'plugin-browser-page'])
+  );
+});
+
+it('keeps shared libraries free of plugin imports and mandatory services', async () => {
+  const base = 'packages/plugins/src/';
+  const root = await fixture('library-owners', {
+    'package.json': manifest('root'),
+    [base + 'composition/slots/device.actions.ts']: 'export interface Action {}',
+    [base + 'modules/system-shared/contributions/device.actions.ts']:
+      'export default { order:1, value:{} };',
+    [base + 'modules/system-shared/capabilities/device.owner.ts']: 'export type Device = string;',
+    [base + 'modules/console-ui/client/Page.ts']: 'export const page = true;',
+    [base + 'modules/example/client/Page.ts']: "import '../../console-ui/client/Page';",
+    [base + 'modules/example/peer.ts']: "import '../system-shared/capabilities/device.owner.js';",
+    [base + 'libraries/sdk/index.ts']: [
+      "import type { Device } from '../../composition/bindings/device.owner.js';",
+      "import { page } from '../../modules/console-ui/client/Page';",
+      "import actions from '../../composition/bindings/device.actions.js';"
+    ].join('\n')
+  });
+  prepareCapabilities(root);
+  const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(
+    violations
+      .filter((v) => v.rule === 'plugin-library-dependency')
+      .map((v) => v.line)
+      .sort()
+  ).toEqual([1, 2]);
+  expect(violations.filter((v) => v.rule === 'plugin-implementation-dependency')).toHaveLength(2);
+});
+
+it('keeps workspace hosts and peer plugins independent of concrete plugin clients', async () => {
+  const root = await fixture('workspace-plugins', {
+    'package.json': manifest('root'),
+    'src/client/app/workspace/Host.ts':
+      "import '../../../../packages/plugins/src/modules/sample/client/page';",
+    'src/client/app/desktop/Host.ts':
+      "export {view} from '../../../../packages/plugins/src/modules/sample/client/page';",
+    'packages/plugins/src/modules/sample/client/page.ts': 'export const view = null;',
+    'packages/plugins/src/modules/second/client/workspace/Panel.ts':
+      "import '../../../sample/client/page'; import '../helper'; import '../../src/client/local';",
+    'packages/plugins/src/modules/second/src/client/local.ts': 'export const local = true;',
+    'packages/plugins/src/modules/second/client/ExampleWorkspace.tsx':
+      "import '../../sample/client/page';",
+    'packages/plugins/src/modules/second/client/contributions/workspace.services.ts':
+      "export {view} from '../../../sample/client/page';",
+    'packages/plugins/src/modules/second/client/helper.ts': 'export const helper = true;'
+  });
+  const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(violations.filter((v) => v.rule === 'client-plugin-assembly')).toHaveLength(2);
+  expect(violations.filter((v) => v.rule === 'plugin-implementation-dependency')).toHaveLength(3);
+});
+
+it('resolves published names by environment and drops removed providers without stale bindings', async () => {
+  const root = await fixture('capability-bindings', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/modules/first/client/capabilities/mail.send.ts':
+      'export const send = () => true;',
+    'packages/plugins/src/modules/second/client/page.ts':
+      "import {send} from '@keeco/capabilities/mail.send';",
+    'packages/execution-plane/src/harness/mail.ts':
+      "import {send} from '@keeco/plugins/composition/bindings/mail.send';",
+    'packages/plugins/src/modules/first/capabilities/mail.send.ts':
+      'export const send = () => false;',
+    'packages/plugins/src/modules/second/host.ts':
+      "import {send} from '../../composition/bindings/mail.send.js';"
+  });
+  prepareCapabilities(root);
+  const { pluginDependencies } = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(
+    pluginDependencies
+      .filter((d) => d.consumer === 'second')
+      .map((d) => [d.capability, d.providers])
+      .sort()
+  ).toEqual([
+    ['client/mail.send', ['first']],
+    ['server/mail.send', ['first']]
+  ]);
+  expect(pluginDependencies).toContainEqual(
+    expect.objectContaining({
+      consumer: 'host',
+      capability: 'server/mail.send',
+      providers: ['first']
+    })
+  );
+  const binding = join(root, 'src/client/.capabilities/mail.send.ts');
+  expect(await readFile(binding, 'utf8')).toContain('first/client/capabilities/mail.send');
+  await rm(join(root, 'packages/plugins/src/modules/first/client/capabilities/mail.send.ts'));
+  prepareCapabilities(root);
+  await expect(readFile(binding)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(
+    (await rendered(root)).filter((line) => line.includes('plugin-dependency-missing'))
+  ).toHaveLength(1);
+});
+
+it('blocks private server imports and eager capability cycles but permits independent and deferred entry points', async () => {
+  const root = await fixture('capability-cycle', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/modules/first/client/capabilities/mail.send.ts':
+      "export {send} from '../mail';",
+    'packages/plugins/src/modules/first/client/mail.ts':
+      "import '@keeco/capabilities/task.assign'; export const send=true;",
+    'packages/plugins/src/modules/second/client/capabilities/task.assign.ts':
+      "import '@keeco/capabilities/mail.send';",
+    'packages/plugins/src/modules/first/core.ts': "import type {Id} from '../second/private.js';",
+    'packages/plugins/src/modules/second/private.ts': 'export type Id=string;'
+  });
+  const issues = await rendered(root);
+  expect(issues.some((x) => x.includes('plugin-implementation-dependency'))).toBe(true);
+  expect(
+    issues.some(
+      (x) =>
+        x.includes('plugin-dependency-cycle') &&
+        x.includes('mail.send') &&
+        x.includes('task.assign')
+    )
+  ).toBe(true);
+  await writeFile(
+    join(root, 'packages/plugins/src/modules/second/client/capabilities/task.assign.ts'),
+    "export const ready=()=>import('@keeco/capabilities/mail.send');"
+  );
+  expect((await rendered(root)).some((x) => x.includes('plugin-dependency-cycle'))).toBe(false);
+});
+
+it('reports exact version requirements and lets missing optional workspace services fall back', async () => {
+  const root = await fixture('capability-versions', {
+    'package.json': manifest('root'),
+    'packages/plugins/src/modules/first/client/capabilities/mail.send.ts':
+      'export const send=true;',
+    'packages/plugins/src/modules/second/client/editor.ts':
+      "import '@keeco/capabilities/mail.send.v2'; optionalWorkspaceService('mail.draft', {}); workspaceService('mail.users');"
+  });
+  const result = await runBoundaryCheck(root, { checkKnownViolations: false });
+  expect(result.pluginDependencies).toContainEqual(
+    expect.objectContaining({
+      consumer: 'second',
+      kind: 'optional',
+      capability: 'workspace/mail.draft',
+      providers: []
+    })
+  );
+  const missing = result.violations.filter((v) => v.rule === 'plugin-dependency-missing');
+  expect(missing).toHaveLength(2);
+  expect(missing.map((v) => v.message).join(' ')).toContain('mail.send.v2');
+  const other = join(root, 'packages/plugins/src/modules/second/client/capabilities');
+  await mkdir(other);
+  await writeFile(join(other, 'mail.send.ts'), 'export const send=false;');
+  expect(() => prepareCapabilities(root)).toThrow(/Duplicate provider.*mail.send/);
+});
 
 it('allows the neutral client UI SDK without allowing it to import product code', async () => {
   const root = await fixture('client-ui-sdk', {
@@ -342,20 +922,21 @@ describe('shared browser exports and host configuration', () => {
         import '../../../packages/plugins/src/modules/tenant-console/client/pages/Users';
       `,
       [`${modules}/platform-console/client/routes.ts`]: `
-        import '../../console-ui/client/Layout';
+        import '../../../libraries/console/client/Layout';
         import '../../tenant-console/client/pages/Users';
         import './pages/Settings';
       `,
       [`${modules}/platform-console/client/pages/Settings.ts`]: 'export const Settings = 1;',
       [`${modules}/tenant-console/client/pages/Users.ts`]: 'export const Users = 1;',
-      [`${modules}/console-ui/client/Layout.ts`]: "import '../../platform-console/client/routes';"
+      [`packages/plugins/src/libraries/console/client/Layout.ts`]:
+        "import '../../../modules/platform-console/client/routes';"
     });
     const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
     const blocked = violations
       .filter((violation) => violation.rule === 'console-owner')
       .map(({ file, line }) => `${file}:${line}`);
     expect(blocked.sort()).toEqual([
-      `${modules}/console-ui/client/Layout.ts:1`,
+      'packages/plugins/src/libraries/console/client/Layout.ts:1',
       `${modules}/platform-console/client/routes.ts:3`,
       'src/client/admin/pages/Old.ts:0',
       'src/client/admin/routes.ts:2',
@@ -565,14 +1146,13 @@ describe('boundary guard regressions', () => {
       })
     );
   });
-  it('keeps memory isolated from the execution engine after moving its implementation into builtin', async () => {
+  it('keeps the memory engine independent of the agent runtime', async () => {
     const root = await fixture('builtin-memory-boundary', {
       'packages/plugins/package.json': manifest('@keeco/plugins', { '@keeco/memory': '0.1.0' }),
-      'packages/plugins/src/modules/memory/engine/package.json': manifest('@keeco/memory', {
+      'packages/memory/package.json': manifest('@keeco/memory', {
         '@keeco/agent-runtime': '0.1.0'
       }),
-      'packages/plugins/src/modules/memory/engine/src/index.ts':
-        "import '../../../../../../agent-runtime/src/index.js';",
+      'packages/memory/src/index.ts': "import '../../agent-runtime/src/index.js';",
       'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
       'packages/agent-runtime/src/index.ts': 'export {};'
     });
@@ -608,23 +1188,27 @@ describe('boundary guard regressions', () => {
     ).violations.filter((v) => v.rule === 'client-uuid');
     expect(violations.map((v) => v.file)).toEqual(['src/client/helpers/identity.ts']);
   });
-  it.each(['import', 'import type', 'export type'])(
-    'rejects transitive engine dependencies through %s in replaceable model components',
-    async (form) => {
-      const root = await fixture('agent-separation', {
-        'packages/model-gateway/package.json': manifest('@keeco/model-gateway'),
-        'packages/model-gateway/src/index.ts': `${form} { RuntimeFact } from '../../helper/src/index.js';`,
-        'packages/helper/package.json': manifest('@keeco/helper'),
-        'packages/helper/src/index.ts':
-          "export type { RuntimeFact } from '../../agent-runtime/src/index.js';",
-        'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
-        'packages/agent-runtime/src/index.ts': 'export interface RuntimeFact { id: string }'
-      });
-      expect(
-        (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
-      ).toContainEqual(expect.objectContaining({ rule: 'agent-component-separation' }));
-    }
-  );
+  it.each([
+    ['model-gateway', 'agent-runtime', 'import'],
+    ['model-gateway', 'agent-runtime', 'import type'],
+    ['model-gateway', 'agent-runtime', 'export type'],
+    ['harness', 'execution-plane', 'import type'],
+    ['agent-runtime', 'harness', 'export type'],
+    ['monitor', 'agent-runtime', 'import'],
+    ['harness', 'monitor', 'import']
+  ])('rejects a transitive dependency from %s to %s through %s', async (owner, target, form) => {
+    const root = await fixture('agent-separation', {
+      [`packages/${owner}/package.json`]: manifest(`@keeco/${owner}`),
+      [`packages/${owner}/src/index.ts`]: `${form} { RuntimeFact } from '../../helper/src/index.js';`,
+      'packages/helper/package.json': manifest('@keeco/helper'),
+      'packages/helper/src/index.ts': `export type { RuntimeFact } from '../../${target}/src/index.js';`,
+      [`packages/${target}/package.json`]: manifest(`@keeco/${target}`),
+      [`packages/${target}/src/index.ts`]: 'export interface RuntimeFact { id: string }'
+    });
+    expect(
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
+    ).toContainEqual(expect.objectContaining({ rule: 'agent-component-separation' }));
+  });
   it('permits components to share neutral model/context contracts without importing the engine', async () => {
     const root = await fixture('agent-neutral-contracts', {
       'packages/model-gateway/package.json': manifest('@keeco/model-gateway'),
@@ -673,7 +1257,7 @@ describe('boundary guard regressions', () => {
   it('preserves standard model roles and explicit immutable migration sources', async () => {
     const root = await fixture('session-protocol-history', {
       'packages/model/src/protocol.ts': 'export interface AssistantMessage { role: "assistant" }',
-      'packages/plugins/src/modules/sessions/service/src/history.ts':
+      'packages/session/src/history.ts':
         'export const sourceKinds = ["assistant"]; export const sql = "SELECT id FROM assistant_inputs";',
       'src/client/app/session/draft.ts':
         'const oldKey = "keeco.assistant.draft"; export const currentKey = "keeco.session.draft";'
@@ -687,7 +1271,7 @@ describe('boundary guard regressions', () => {
 
   it('prevents abandoned work-item writers and product surfaces from returning', async () => {
     const root = await fixture('retired-work-items', {
-      'packages/plugins/src/modules/sessions/service/src/work.ts':
+      'packages/session/src/work.ts':
         'export const sql = "INSERT INTO session_work_items (id) VALUES ($1)";',
       'apps/api/src/work.ts': 'export function registerCollaborationWorkRoutes() {}',
       'apps/api/src/legacy-work.ts':
@@ -706,7 +1290,7 @@ describe('boundary guard regressions', () => {
       'apps/api/src/relative-work.ts',
       'apps/api/src/work.ts',
       'packages/execution-plane/src/work.ts',
-      'packages/plugins/src/modules/sessions/service/src/work.ts',
+      'packages/session/src/work.ts',
       'src/client/app/work.ts'
     ]);
   });
@@ -732,8 +1316,7 @@ describe('boundary guard regressions', () => {
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
-      'packages/plugins/src/modules/sessions/service/src/history.ts':
-        'export const sql = "SELECT id FROM session_work_items";',
+      'packages/session/src/history.ts': 'export const sql = "SELECT id FROM session_work_items";',
       'migrations/0164_unified_sessions.sql': 'CREATE TABLE session_work_items (id text);'
     });
     expect(
@@ -1033,6 +1616,8 @@ describe('boundary guard regressions', () => {
     const fresh = result.violations.filter(result.isNew);
     expect(fresh).toEqual([]);
     expect(result.stats.graphFiles).toBeGreaterThan(0);
+    expect(result.pluginRemovals.length).toBeGreaterThan(0);
+    expect(result.pluginRemovals.flatMap((row) => row.blockers)).toEqual([]);
   }, 60_000);
 });
 

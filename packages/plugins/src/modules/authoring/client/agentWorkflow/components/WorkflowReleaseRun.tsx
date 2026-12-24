@@ -14,15 +14,19 @@ import {
   type PlatformJsonValue,
   type TriggerWorkflowExecutionRequest
 } from '@keeco/shared/api';
-import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
-import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
+import type { WorkflowExecutions } from '@keeco/shared/pluginUI/executionServices';
+import { optionalWorkspaceService } from '@keeco/shared/pluginUI/workspaceServices';
+import { workflowAuthoring } from '@keeco/shared/pluginUI/workflowAuthoring';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { type WorkflowInstallation } from '@keeco/shared/api/types/workflowInstallations';
 import { type WorkflowProductionRelease } from '@keeco/shared/api/types/workflow';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { useRuntimeExecution } from '@keeco/plugins/sessions/client/hooks/executions';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import { useCurrentUser } from '@keeco/shared/auth';
-import type { ValueSchema, WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { ValueSchema, WorkflowSpec } from '@keeco/contracts/graph-definition';
+
+const runtimeExecutionsApi = optionalWorkspaceService<WorkflowExecutions>('workflow.executions');
 
 interface RunIntent {
   request: TriggerWorkflowExecutionRequest;
@@ -56,16 +60,32 @@ export function WorkflowReleaseRun(props: RunProps) {
   );
 }
 
-function WorkflowReleaseRunForViewer({
+type WorkflowReleaseRunForViewerViewProps = RunProps & { viewerId: string };
+const WorkflowReleaseRunForViewer = optionalSurface<
+  { hooks: ExecutionHooks; api: WorkflowExecutions },
+  WorkflowReleaseRunForViewerViewProps
+>(
+  SessionExecutions && runtimeExecutionsApi
+    ? { hooks: SessionExecutions, api: runtimeExecutionsApi }
+    : undefined,
+  WorkflowReleaseRunForViewerView
+);
+
+function WorkflowReleaseRunForViewerView({
+  provided: { hooks: SessionExecutions, api: runtimeExecutionsApi },
   release,
   installation,
   viewerId,
   onDismiss,
   onSessionOpened
-}: RunProps & { viewerId: string }) {
+}: WorkflowReleaseRunForViewerViewProps & {
+  provided: { hooks: ExecutionHooks; api: WorkflowExecutions };
+}) {
   useInterfaceLanguage();
   const { i18n } = useTranslation();
   const navigate = useNavigate();
+  if (!workflowAuthoring) return <UnavailableSurface />;
+  const { workflowApi, workflowInstallationApi } = workflowAuthoring;
   const runtimeRevisionId = installation?.runtimeRevisionId ?? release?.runtimeRevisionId;
   const storageKey = installation
     ? `workflow-installed-run:${viewerId}:${installation.id}`
@@ -166,7 +186,7 @@ function WorkflowReleaseRunForViewer({
     };
   }, [installation, release, hasIntent]);
 
-  const execution = useRuntimeExecution(intent?.executionId, {
+  const execution = SessionExecutions.useRuntimeExecution(intent?.executionId, {
     refetchInterval: (query) =>
       query.state.data?.sessionId || terminal.has(query.state.data?.status ?? '') ? false : 1000
   });

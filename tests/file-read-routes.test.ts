@@ -13,12 +13,21 @@ import {
   SqliteFileCatalog,
   fileBrowseSchema,
   fileEntrySchema,
+  fileToolDefinitions,
   fileVersionRoute,
   withFileReadPolicy
 } from '@keeco/files';
 import { registerFileRoutes } from '../apps/api/src/files.js';
 
 const actor = { tenantId: 'tenant', userId: 'owner' };
+
+it('keeps library searches distinct from folder browsing on files.list', () => {
+  const schema = fileToolDefinitions.find((tool) => tool.id === 'files.list')!.schema;
+  const search = { view: 'library', query: '周报' };
+  expect(schema.parse(search)).toEqual(search);
+  expect(schema.safeParse({ ...search, parentId: 'folder' }).success).toBe(false);
+  expect(schema.parse({ parentId: 'folder' })).toEqual({ parentId: 'folder' });
+});
 
 it.each(['files.read', 'files.list'])(
   'withholds a directory if %s is revoked during the read',

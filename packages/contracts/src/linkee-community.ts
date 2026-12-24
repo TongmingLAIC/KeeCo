@@ -58,3 +58,17 @@ export function canAccessCommunityMarkets(
     status.authorization?.state === 'verified'
   );
 }
+
+export class CommunityError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+export class CommunityIdentityUntrusted extends CommunityError {
+  constructor(readonly settingsUrl: string) {
+    super(403, '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。');
+  }
+}

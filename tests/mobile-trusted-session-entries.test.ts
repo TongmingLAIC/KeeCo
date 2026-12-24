@@ -29,7 +29,8 @@ import {
   type TrustedHostTimer
 } from '../apps/mobile/host/trusted-engine-host.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
-import { openTrustedTodoReminders } from '../apps/mobile/host/trusted-todo-reminders.js';
+import { openTrustedTodoReminders } from '../packages/plugins/src/modules/personal-todos/mobile-reminders.js';
+import notifications from '../packages/plugins/src/modules/notifications/contributions/mobile.host.js';
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 
 /**
@@ -1470,7 +1471,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     });
   });
 
-  it('enables Starmap by default and preserves the user’s choice across restarts', async () => {
+  it('seeds registered views and preserves independent stops across restarts', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
@@ -1496,6 +1497,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(first.map((row) => row.pluginKey)).toEqual([
           'keeco.meeting',
           'keeco.memory',
+          'keeco.permission-control',
           'keeco.starmap'
         ]);
         expect(first.every((row) => row.active && row.generation !== null)).toBe(true);
@@ -1511,33 +1513,38 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           next.every((row, index) => row.active && row.generation !== first[index]!.generation)
         ).toBe(true);
         const catalog = await readCatalog(engine.host, 'plugin.installations.list');
-        const starmap = (
-          catalog as unknown as {
-            installation: { id: string; controlVersion: number };
-            revision: { packageKey: string };
-          }[]
-        ).find((row) => row.revision.packageKey === '@keeco/plugins/starmap')!.installation;
-        await ok(engine.host, 'plugin.installations.control', {
-          id: starmap.id,
-          action: 'disable',
-          expectedControlVersion: starmap.controlVersion
-        });
+        const installations = catalog as unknown as {
+          installation: { id: string; controlVersion: number };
+          revision: { packageKey: string };
+        }[];
+        for (const key of ['permission-control', 'starmap']) {
+          const { installation } = installations.find(
+            (row) => row.revision.packageKey === '@keeco/plugins/' + key
+          )!;
+          await ok(engine.host, 'plugin.installations.control', {
+            id: installation.id,
+            action: 'disable',
+            expectedControlVersion: installation.controlVersion
+          });
+          expect((await read()).find((row) => row.pluginKey === 'keeco.' + key)).toMatchObject({
+            active: false,
+            generation: null
+          });
+        }
         expect(await ok(engine.host, 'starmap.groups', { action: 'list' })).toMatchObject({
           ok: false,
           status: 503,
           code: 'plugin_unavailable'
         });
-        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
-          active: false,
-          generation: null
-        });
         await engine.close();
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);
-        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
-          active: false,
-          generation: null
-        });
+        const restored = await read();
+        for (const key of ['keeco.starmap', 'keeco.permission-control'])
+          expect(restored.find((row) => row.pluginKey === key)).toMatchObject({
+            active: false,
+            generation: null
+          });
       } finally {
         await engine.close();
       }
@@ -1938,7 +1945,19 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
 
   it('projects persist with owner-issued IDs and reject unowned reads and forged principals', async () => {
     await withFile(async (path) => {
-      let engine = await freshHost(path, Date.now());
+      const bytes = nativeBytes();
+      const workspaces: Record<string, string>[] = [];
+      const files: NonNullable<TrustedFacilities['files']> = {
+        call(operation, input) {
+          if (operation === 'workspace.supported') return JSON.stringify({ value: true });
+          if (operation === 'workspace.prepare') {
+            workspaces.push(JSON.parse(input));
+            return JSON.stringify({ value: { device: '41', inode: '150' } });
+          }
+          return bytes.facility.call(operation, input);
+        }
+      };
+      let engine = await freshHost(path, Date.now(), undefined, files, 'ios');
       try {
         expect(await ok(engine.host, 'project.list', null)).toMatchObject({
           status: 401,
@@ -1950,6 +1969,13 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const project = created['project'] as Record<string, unknown>;
         expect(isEntityId(project['id'])).toBe(true);
         expect(await ok(engine.host, 'project.create', input)).toEqual(created);
+        expect(workspaces).toHaveLength(1);
+        expect(workspaces[0]!.owner).toMatch(/^[0-9a-f]{64}$/u);
+        expect(workspaces[0]!.leaf).toMatch(/^手机项目-/u);
+        expect(project).toMatchObject({
+          localFolder: { path: `Projects/${workspaces[0]!.owner}/${workspaces[0]!.leaf}` },
+          workspaceSource: 'data-root-fallback'
+        });
         expect(await ok(engine.host, 'project.sessions', { projectId: project['id'] })).toEqual({
           sessions: []
         });
@@ -1967,6 +1993,22 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const listed = await ok(engine.host, 'project.list', null);
         expect(listed).toMatchObject({ localFoldersAvailable: false, projects: [project] });
         expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
+        const prior = { name: '旧项目', commandKey: 'navigation-prior-project' };
+        const legacy = (await ok(engine.host, 'project.create', prior)).project as { id: string };
+        expect(legacy).not.toHaveProperty('localFolder');
+        await engine.close();
+        engine = await freshHost(path, Date.now(), undefined, files, 'android');
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect(workspaces).toHaveLength(2);
+        expect(await ok(engine.host, 'project.create', prior)).toMatchObject({
+          project: {
+            id: legacy.id,
+            workspaceSource: 'data-root-fallback',
+            localFolder: { path: `Projects/${workspaces[1]!.owner}/${workspaces[1]!.leaf}` }
+          }
+        });
+        expect(await ok(engine.host, 'project.get', { projectId: project['id'] })).toEqual(created);
+        expect(workspaces).toHaveLength(2);
       } finally {
         await engine.close();
       }
@@ -2446,7 +2488,11 @@ it('skips idle reminder scans, rechecks live admission and reconciles on resume'
     driver: { transaction }
   });
   const call = vi.fn().mockReturnValue('{"status":"scheduled"}');
-  const reminders = openTrustedTodoReminders({ entries: new Map(), access }, { call });
+  const reminders = openTrustedTodoReminders(
+    { entries: new Map(), access },
+    { call },
+    notifications.value.notify
+  );
   try {
     await reminders.start();
     await vi.advanceTimersByTimeAsync(60_000);

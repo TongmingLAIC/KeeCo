@@ -31,8 +31,8 @@
   background: var(--keeco-catalog-accent);
   mask: url('./plugin-connection-link.svg') center no-repeat;
 }
-.plugin-connection-card > div:first-of-type {
-  flex: 1 1 14rem;
+.plugin-connection-summary {
+  flex: 1 1 min(14rem, 65%);
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--keeco-font-body);
@@ -54,7 +54,7 @@
 }
 .plugin-connection-badge {
   color: var(--keeco-catalog-secondary);
-  background: var(--keeco-catalog-canvas);
+  background: var(--keeco-color-bg-container);
   border-radius: var(--keeco-radius-sm);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
@@ -64,18 +64,32 @@
   color: var(--keeco-catalog-success);
   background: var(--keeco-catalog-mint);
 }
-.plugin-connection-card > .keeco-button[data-button-type='link']:enabled {
+.plugin-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.plugin-connection-actions > .keeco-button[data-button-type='link']:enabled {
   color: var(--keeco-color-primary);
 }
 .plugin-connection-description {
   margin-top: var(--keeco-space-1);
   color: var(--keeco-catalog-secondary);
 }
-.plugin-connection-card > .keeco-button:not([data-button-type='link']) {
+.plugin-connection-actions > .keeco-button:not([data-button-type='link']) {
   min-width: 108px;
   min-height: 36px;
 }
-.plugin-connection-card > .keeco-button[data-button-type='default']:enabled:not(:hover) {
+.plugin-connection-actions > .keeco-button[data-button-type='primary']:enabled:not(:hover) {
+  background: var(--keeco-catalog-accent);
+  color: var(--keeco-color-bg-container);
+}
+.plugin-connection-actions > .keeco-button[data-button-type='default']:enabled:not(:hover) {
   background: var(--keeco-color-bg-container);
   border-color: var(--keeco-catalog-border);
 }

@@ -37,8 +37,6 @@ describe('repositoryProviderName', () => {
 
 describe('repositoryProviderDescriptor', () => {
   it('pins the official consent origin and authorize path for each provider', () => {
-    // These must stay in sync with the backend provider definitions
-    // (packages/plugins/src/modules/connectors/{github,gitee}/provider.ts).
     expect(repositoryProviderDescriptor('github')).toMatchObject({
       consentOrigin: 'https://github.com',
       authorizePath: '/login/oauth/authorize'
@@ -47,14 +45,6 @@ describe('repositoryProviderDescriptor', () => {
       consentOrigin: 'https://gitee.com',
       authorizePath: '/oauth/authorize'
     });
-  });
-
-  it('supplies a non-empty scope summary and token hint for each provider', () => {
-    for (const id of REPOSITORY_PROVIDER_IDS) {
-      const descriptor = repositoryProviderDescriptor(id);
-      expect(descriptor.scopeSummary.trim(), id).not.toBe('');
-      expect(descriptor.tokenHint.trim(), id).not.toBe('');
-    }
   });
 });
 

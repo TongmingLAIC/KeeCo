@@ -8,7 +8,7 @@ import {
   type SqlRoleDirectoryStore
 } from '@keeco/identity';
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
-import type { SessionSkillCatalog } from '@keeco/plugins/skills';
+import type { SessionSkillCatalog } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
 import {
   sessionGrantTargets,

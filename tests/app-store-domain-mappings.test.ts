@@ -47,6 +47,16 @@ it('routes project permissions and directory reads through their own application
     expect(applicationDomain(capability)).toBeUndefined();
 });
 
+it('maps selected native tools without admitting other application operations', () => {
+  expect(applicationPolicyCapability('whiteboard.scopes')).toBe('whiteboard.read');
+  expect(applicationPolicyCapability('whiteboard.inspect')).toBe('whiteboard.read');
+  expect(applicationPolicyCapability('whiteboard.apply')).toBe('whiteboard.edit');
+  expect(applicationPolicyCapability('whiteboard.note')).toBe('whiteboard.notes');
+  expect(applicationPolicyCapability('session.attachment.read')).toBe('files.read');
+  for (const id of ['whiteboard.revert', 'whiteboard.rename', 'sessions.control', 'file.reveal'])
+    expect(applicationDomain(id), id).toBeUndefined();
+});
+
 it('maps only the established project tool operations to their application permissions', () => {
   const operations: Record<string, string[]> = {
     read: ['search', 'read', 'materials.list', 'material.read', 'sessions.search'],

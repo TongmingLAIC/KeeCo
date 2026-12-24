@@ -20,7 +20,7 @@ import type {
   MatterView
 } from '@keeco/shared/api';
 import { mattersApi } from '@keeco/plugins/work-management/client/api/endpoints';
-import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/shared/pluginUI/sessionCollaborationEvents';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 
@@ -134,7 +134,7 @@ export function useCollaborationMatterContext(
         void qc.invalidateQueries({ queryKey: queryKeys.matters.all });
       }, 150);
     };
-    const unsubscribe = subscribeCollaborationEvents(
+    const unsubscribe = subscribeCollaborationEvents?.(
       collaborationId,
       (event) => {
         if (
@@ -149,7 +149,7 @@ export function useCollaborationMatterContext(
       refresh
     );
     return () => {
-      unsubscribe();
+      unsubscribe?.();
       if (timer) clearTimeout(timer);
     };
   }, [collaborationId, options?.enabled, qc]);

@@ -1,6 +1,6 @@
 import type { KeeCoCreationFile } from '@keeco/contracts';
 import type { Expression, WorkflowNodeSpec } from '@keeco/contracts/graph-definition';
-import { emptyGraphWorkflow } from '@keeco/plugins/agents';
+import { emptyGraphWorkflow } from '@keeco/agent-platform';
 
 export function compactWorkflowExample() {
   return {

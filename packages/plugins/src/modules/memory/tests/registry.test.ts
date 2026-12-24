@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { McpRegistryEntry } from '@keeco/contracts';
 import type { McpRegistryProjection } from '@keeco/plugins/composition/mcp-registry';
-import { memoryRegistryProjection } from '@keeco/plugins/memory/host/registry';
+import { memoryRegistryContribution } from '@keeco/plugins/memory/host/registry';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 
 type Input = Parameters<McpRegistryProjection>[0];
@@ -51,19 +51,25 @@ const input = (entries: McpRegistryEntry[], installed = false): Input => ({
 
 it('shows one detected local service and suppresses its generic discovery and embedded aliases', async () => {
   const status = vi.fn();
-  const rows = await memoryRegistryProjection({ status })(
+  const rows = await memoryRegistryContribution({ status }).project(
     input([{ kind: 'discovered', role: 'client', name: 'LinkeeMem', url: endpoint }, embedded])
   );
   expect(rows).toEqual([
-    { kind: 'discovered', role: 'client', name: 'LinkeeMem', url: endpoint, managedByMemory: true }
+    {
+      kind: 'discovered',
+      role: 'client',
+      name: 'LinkeeMem',
+      url: endpoint,
+      managedBy: 'keeco.memory'
+    }
   ]);
   expect(status).not.toHaveBeenCalled();
 });
 
 it('keeps an installed embedded server distinct from a client connection', async () => {
-  const rows = await memoryRegistryProjection({ status: async () => ({ state: 'running' }) })(
-    input([connection, embedded], true)
-  );
+  const rows = await memoryRegistryContribution({
+    status: async () => ({ state: 'running' })
+  }).project(input([connection, embedded], true));
   expect(rows).toEqual([embedded]);
 });
 
@@ -74,17 +80,22 @@ it('projects the pinned external endpoint without turning an unconnected client 
     true
   );
   context.listeners = [...context.listeners, { name: 'LinkeeMem', url: selected }];
-  const rows = await memoryRegistryProjection({
+  const contribution = memoryRegistryContribution({
     status: async () => ({ state: 'client', endpoint: selected, installationId: 'installation' })
-  })(context);
+  });
+  const rows = await contribution.project(context);
+  expect(await contribution.managedConnection!(actor, context.installations)).toEqual({
+    serviceKey: 'keeco.memory',
+    installationId: 'installation',
+    endpoint: selected
+  });
   expect(rows).toEqual([
     {
       ...connection,
       name: 'LinkeeMem',
       serverOrigin: 'http://127.0.0.1:9876',
       detectedUrl: selected,
-      coreMemoryClient: true,
-      memoryLibrary: true
+      management: { serviceKey: 'keeco.memory', primary: true }
     }
   ]);
 });
@@ -92,7 +103,11 @@ it('projects the pinned external endpoint without turning an unconnected client 
 it('does not label another owner’s installation as the personal library', async () => {
   const context = input([connection], true);
   context.actor = { ...actor, subjectId: 'different-owner' };
+  const contribution = memoryRegistryContribution({
+    status: async () => ({ state: 'client', endpoint, installationId: 'installation' })
+  });
+  expect(await contribution.project(context)).toEqual([]);
   expect(
-    await memoryRegistryProjection({ status: async () => ({ state: 'running' }) })(context)
-  ).toEqual([]);
+    await contribution.managedConnection!(context.actor, context.installations)
+  ).toBeUndefined();
 });

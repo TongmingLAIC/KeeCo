@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import type { OfficeSession } from './useOfficeSession';
@@ -60,4 +60,25 @@ it('still autosaves a sheet format gesture when no cell is being edited', async 
     vi.advanceTimersByTime(1200);
   });
   expect(save).toHaveBeenCalledOnce();
+});
+
+it('delegates coediting autosave to the session and keeps the switch available', async () => {
+  vi.useFakeTimers();
+  const save = vi.fn();
+  const setAutoSave = vi.fn();
+  const session = {
+    dirty: true,
+    staged: {},
+    save,
+    autoSave: true,
+    setAutoSave,
+    coediting: true
+  } as unknown as OfficeSession;
+  render(<OfficeSuiteToolbar session={session} zoom={100} onZoom={() => {}} section="status" />);
+  await act(async () => {
+    vi.advanceTimersByTime(2400);
+  });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  expect(setAutoSave).toHaveBeenCalledOnce();
 });

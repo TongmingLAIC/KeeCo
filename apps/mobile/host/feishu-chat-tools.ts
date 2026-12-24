@@ -65,6 +65,7 @@ export function feishuChatTools(
     id,
     display: { provider: { zh: '飞书', en: 'Feishu' }, operation },
     sideEffect: 'none',
+    parallelRead: true,
     schema,
     description,
     async run(args, run, signal) {
@@ -184,6 +185,7 @@ export function feishuChatTools(
       description,
       schema,
       sideEffect: 'none',
+      parallelRead: true,
       display: { provider: { zh: '飞书', en: 'Feishu' }, operation: { zh: title, en: id } },
       async run(args, run, signal) {
         signal?.throwIfAborted();

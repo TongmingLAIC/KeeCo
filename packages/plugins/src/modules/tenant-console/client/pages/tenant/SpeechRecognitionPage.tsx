@@ -1,3 +1,5 @@
+import { speechAdmin } from '@keeco/shared/pluginUI/speechAdmin';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { Mic } from 'lucide-react';
 import { Button, Switch, ContentState } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +15,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { localizedAssetField } from '@keeco/contracts';
 import { useActiveTenantScope } from '@keeco/shared/api/tenantScope';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { useAsrSettings } from '@keeco/plugins/speech/client/hooks/settings';
+
 import {
   EnterpriseSpeechModel,
   useEnterpriseSpeechModelBinding
@@ -47,6 +49,9 @@ export default function SpeechRecognitionPage() {
 }
 
 function SpeechSettings({ tenantId }: { tenantId: string }) {
+  if (!speechAdmin) return <UnavailableSurface />;
+  const { useAsrSettings } = speechAdmin;
+
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const compact = useMobileForm();

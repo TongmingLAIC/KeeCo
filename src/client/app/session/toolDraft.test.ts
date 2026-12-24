@@ -37,7 +37,7 @@ describe('readToolDraft', () => {
       }
     });
     const partial = raw.slice(0, raw.indexOf('</h1>'));
-    expect(readToolDraft(partial)).toEqual({
+    expect(readToolDraft(partial, 'commands')).toEqual({
       operation: 'transact',
       documentId: 'doc-1',
       body: '<html>\n<h1>上海'
@@ -133,6 +133,6 @@ it('does not present meeting notes or memory arguments as a file write', () => {
   expect(describeToolDraft('meeting.notes.update', '{"text":"讨论预算').headline).toContain(
     '更新会议记录'
   );
-  for (const tool of ['tools.load', 'capabilities.search', 'catalog.search'])
+  for (const tool of ['tools.load', 'capabilities.search', 'plugins.search'])
     expect(describeToolDraft(tool, '{"query":"PPT presentation create').target).toBeUndefined();
 });

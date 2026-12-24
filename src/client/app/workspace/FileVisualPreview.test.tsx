@@ -1,3 +1,4 @@
+import { FileBytesPreviewContext } from '@keeco/shared/pluginUI/filePreviews';
 import { Blob as NodeBlob } from 'node:buffer';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -56,7 +57,7 @@ it('hides old content immediately and ignores a late read when the resource chan
 });
 it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
   'uses the existing Office editor and host actions for %s attachments',
-  (extension) => {
+  async (extension) => {
     const actions = document.createElement('div');
     render(
       <FilePreviewContent
@@ -74,6 +75,7 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
         actionsContainer={actions}
       />
     );
+    await screen.findByText('Office');
     expect(officeRender).toHaveBeenCalledWith(
       expect.objectContaining({
         attachmentId: 'attachment',
@@ -244,6 +246,37 @@ it.each([403, 404, 503])(
     expect(download()).toBeTruthy();
   }
 );
+
+it('lets a registered viewer render a custom file type using the supplied bytes', async () => {
+  const read = vi.fn(async () => new NodeBlob([new Uint8Array([1, 2, 3])]) as Blob);
+  render(
+    <FileBytesPreviewContext.Provider
+      value={(_name, type) =>
+        type === 'application/x-chart'
+          ? ({ bytes }) => <output>{bytes.join(',')}</output>
+          : undefined
+      }
+    >
+      <FilePreviewDialog
+        entry={{
+          id: 'file',
+          kind: 'attachment',
+          name: 'costs.chart',
+          mediaType: 'application/x-chart',
+          sizeBytes: 3,
+          updatedAt: '',
+          version: null
+        }}
+        source={{ read, download: vi.fn() }}
+        onClose={vi.fn()}
+        registerCloseGuard={vi.fn()}
+      />
+    </FileBytesPreviewContext.Provider>
+  );
+  expect(await screen.findByText('1,2,3')).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+  expect(readBlob).not.toHaveBeenCalled();
+});
 
 it('keeps file identity and shared failure actions visible for unsupported formats without reading bytes', () => {
   render(

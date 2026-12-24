@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { PeerSessionCreateResultSchema } from '@keeco/contracts';
 import { PeerTrustError } from '@keeco/identity';
-import { ProjectError, type ProjectActor } from '@keeco/plugins/sessions';
+import { ProjectError, type ProjectActor } from '@keeco/session';
 import { effectiveRole, roleAllows } from '@keeco/session';
 import { projectApplicationFailureOf } from './project-application-policy.js';
 import type { SessionRouteOptions } from './sessions.js';

@@ -2,25 +2,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
-export type LocalSandboxReadiness =
-  | { ready: true; imageId: string }
-  | {
-      ready: false;
-      code:
-        | 'checking'
-        | 'native_unavailable'
-        | 'native_unsupported'
-        | 'docker_missing'
-        | 'docker_unavailable'
-        | 'image_unavailable'
-        | 'closed';
-      message: string;
-    };
-export interface LocalSandboxReadinessOwner {
-  refresh(force?: boolean): Promise<LocalSandboxReadiness>;
-  capabilityAvailability(id: string): { registered?: false; unavailableReason?: string };
-  close(): void;
-}
+import type {
+  LocalSandboxReadiness,
+  LocalSandboxReadinessOwner
+} from '@keeco/plugins/composition/libraries/workspace/sandbox';
+export type {
+  LocalSandboxReadiness,
+  LocalSandboxReadinessOwner
+} from '@keeco/plugins/composition/libraries/workspace/sandbox';
 export const unavailable = (
   code: Exclude<LocalSandboxReadiness, { ready: true }>['code']
 ): LocalSandboxReadiness => ({

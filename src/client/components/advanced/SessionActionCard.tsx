@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react';
-import { GitHubLogo } from '@keeco/shared/assets/logos/vendors';
 import { sessionActionMark } from '@keeco/shared/assets/logos/sessionAction';
 import './SessionActionCard.css';
 
 export type SessionActionField = { label: string; value: ReactNode };
 
 function ProviderMark({ provider }: { provider: string }) {
-  if (provider.toLowerCase() === 'github') return <GitHubLogo />;
-  const { src, inset } = sessionActionMark(provider);
-  return <img alt="" src={src} data-full={!inset || undefined} />;
+  const mark = sessionActionMark(provider);
+  if ('View' in mark) return <mark.View />;
+  return <img alt="" src={mark.src} data-full={!mark.inset || undefined} />;
 }
 
 /** The caller owns each decision and the receipt it applies to. */

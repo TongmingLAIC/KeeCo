@@ -6,8 +6,9 @@ import { z } from 'zod';
 import { DNSAddressResolver } from '@keeco/websearch';
 import { newEntityId } from '@keeco/ids';
 import {
+  authorizationResultPage,
   ConnectorInvokeError,
-  type ConnectionsService,
+  type ConnectionOperations,
   type ConnectionView
 } from '@keeco/connections';
 import type { RemoteRepositoryPage } from '@keeco/contracts';
@@ -56,7 +57,7 @@ export type RepositoryOAuthOptions = {
 };
 type Attempt = {
   actor: Actor;
-  owner: Awaited<ReturnType<ConnectionsService['authorizationOwner']>>;
+  owner: Awaited<ReturnType<ConnectionOperations['authorizationOwner']>>;
   provider: Provider;
   state: string;
   verifier: string;
@@ -143,7 +144,7 @@ function validConfig(
 /** Callback exchanges only. The original authenticated app must finish before a credential is saved. */
 export function registerRepositoryAuthorization(
   app: FastifyInstance,
-  connections: ConnectionsService,
+  connections: ConnectionOperations,
   resolveActor: (request: FastifyRequest) => Actor | null,
   options: RepositoryOAuthOptions = {}
 ) {
@@ -279,11 +280,9 @@ export function registerRepositoryAuthorization(
         if (input.data.action === 'check-installation') {
           if (mode !== 'github-app' || previous?.phase !== 'installation' || !previous.tokens)
             throw failure(409, '授权已失效，请重新授权。');
-          const token = previous.tokens.accessToken;
-          const installed = await findGithubRepository(token);
-          await checkLive(previous, 'installation');
-          if (installed) previous.phase = 'ready';
-          return { installed };
+          const result = await checkGithubInstallation(previous, previous.tokens, 'installation');
+          if (result.error) return reply.code(result.statusCode).send({ error: result.error });
+          return result;
         }
         if (input.data.action === 'repository-page') {
           if (mode !== 'gitee-selection' || previous?.phase !== 'selection' || !previous.tokens)
@@ -325,9 +324,16 @@ export function registerRepositoryAuthorization(
         }
         previous.phase = 'saving';
         try {
-          if (mode === 'github-app' && !(await findGithubRepository(previous.tokens.accessToken))) {
-            previous.phase = 'installation';
-            throw failure(409, '请先在 GitHub 为此应用选择仓库。');
+          if (mode === 'github-app') {
+            const result = await checkGithubInstallation(previous, previous.tokens, 'saving');
+            if (result.error) return reply.code(result.statusCode).send({ error: result.error });
+            if (!result.installed)
+              return reply.code(409).send({
+                error: {
+                  code: 'repository_installation_required',
+                  message: '请先在 GitHub 为此应用选择仓库。'
+                }
+              });
           }
           const account = repositoryOAuthAccount(
             { clientId: config.clientId, tokens: previous.tokens, ...(access && { access }) },
@@ -359,11 +365,12 @@ export function registerRepositoryAuthorization(
           previous.candidates?.clear();
           return { connection };
         } catch (error) {
-          if (previous.phase === 'installation') throw error;
           if (
             mode === 'gitee-selection' &&
             error instanceof ConnectorInvokeError &&
-            ['repository_rate_limited', 'repository_unavailable'].includes(error.code)
+            ['repository_rate_limited', 'repository_unavailable', 'repository_dns_failed'].includes(
+              error.code
+            )
           ) {
             previous.phase = 'selection';
             throw failure(502, error.message);
@@ -441,8 +448,22 @@ export function registerRepositoryAuthorization(
       `/integrations/connections/${provider}/callback`,
       { logLevel: 'silent' },
       async (request, reply) => {
+        reply.headers({
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+          'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+          'x-content-type-options': 'nosniff'
+        });
         expire();
-        let success = false;
+        const resultPage = (code: number, ...args: Parameters<typeof authorizationResultPage>) => {
+          const page = authorizationResultPage(...args);
+          return reply
+            .code(code)
+            .header('content-security-policy', page.csp)
+            .type('text/html')
+            .send(page.html);
+        };
+        const name = protocol.title;
         const input = z
           .object({
             state: z.string().min(32).max(128),
@@ -461,44 +482,55 @@ export function registerRepositoryAuthorization(
               ? await options.exchange(provider, config!, input.data.code, attempt.verifier)
               : await exchangeRepositoryOAuth(protocol, config!, input.data.code, attempt.verifier);
             const tokens = typeof result === 'string' ? { accessToken: result } : result;
-            if (
-              attempts.get(key(attempt.actor, provider)) !== attempt ||
-              attempt.expiresAt <= now()
-            )
-              throw failure(400, '授权已失效。');
+            await checkLive(attempt, 'exchanging');
             attempt.tokens = tokens;
-            attempt.phase = mode === 'gitee-selection' ? 'selection' : 'ready';
             if (mode === 'github-app') {
-              attempt.phase = 'installation';
-              try {
-                if (await findGithubRepository(tokens.accessToken)) {
-                  await checkLive(attempt, 'installation');
-                  attempt.phase = 'ready';
-                }
-              } catch {
-                await checkLive(attempt, 'installation');
+              const check = await checkGithubInstallation(attempt, tokens, 'exchanging');
+              if (check.error) {
+                if (check.statusCode === 409)
+                  return resultPage(400, 'error', `${name} 授权未完成`, check.error.message);
+                return resultPage(
+                  200,
+                  'neutral',
+                  `${name} 授权已确认`,
+                  `暂时无法确认仓库权限。${check.error.message} KeeCo 会自动重试。`
+                );
               }
+              // Only a verified empty result should move the OAuth tab to GitHub's installation page.
+              if (!check.installed && installationUrl) return reply.redirect(installationUrl, 303);
+            } else {
+              attempt.phase = mode === 'gitee-selection' ? 'selection' : 'ready';
             }
-            success = true;
+            return resultPage(
+              200,
+              'success',
+              `${name} 授权已确认`,
+              mode === 'gitee-selection'
+                ? '请返回 KeeCo，选择允许访问的 Gitee 仓库。'
+                : 'KeeCo 会自动完成连接，你可以关闭此页。'
+            );
           } catch {
             if (attempts.get(key(attempt.actor, provider)) === attempt) {
               attempt.phase = 'failed';
+              delete attempt.tokens;
               attempt.error = '平台授权未完成，请重新授权。';
             }
+            if (input.success && input.data.error === 'access_denied')
+              return resultPage(
+                400,
+                'cancelled',
+                `${name} 授权已取消`,
+                '你可以随时在 KeeCo 中重新连接。'
+              );
+            return resultPage(400, 'error', `${name} 授权未完成`, '请返回 KeeCo，重新发起授权。');
           }
         }
-        return reply
-          .code(success ? 200 : 400)
-          .headers({
-            'cache-control': 'no-store',
-            'referrer-policy': 'no-referrer',
-            'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
-            'x-content-type-options': 'nosniff'
-          })
-          .type('text/html')
-          .send(
-            `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>账号授权</title><h1>${success ? '平台授权已确认' : '授权未完成'}</h1><p>${success ? '返回 KeeCo 完成连接。' : '请返回 KeeCo 重新授权。'}</p></html>`
-          );
+        return resultPage(
+          400,
+          'neutral',
+          `${name} 授权链接已失效`,
+          '请返回 KeeCo 查看连接状态或重新授权。'
+        );
       }
     );
 
@@ -522,15 +554,48 @@ export function registerRepositoryAuthorization(
       }
     }
 
-    async function findGithubRepository(token: string): Promise<boolean> {
-      return readPlatform(async () => {
+    async function checkGithubInstallation(
+      attempt: Attempt,
+      tokens: RepositoryOAuthTokens,
+      phase: 'exchanging' | 'installation' | 'saving'
+    ) {
+      let installed = false;
+      try {
         const signal = AbortSignal.timeout(20_000);
         for await (const _repo of githubInstalledRepositories(protocol, (url) =>
-          providerApi.get(token, url, signal)
-        ))
-          return true;
-        return false;
-      });
+          providerApi.get(tokens.accessToken, url, signal)
+        )) {
+          installed = true;
+          break;
+        }
+      } catch (cause) {
+        await checkLive(attempt, phase);
+        const error = cause instanceof ConnectorInvokeError ? cause : undefined;
+        if (error?.tokenExpired) {
+          attempt.phase = 'failed';
+          delete attempt.tokens;
+          attempt.error = 'GitHub 授权已失效，请重新授权。';
+        } else {
+          attempt.phase = 'installation';
+          attempt.error =
+            error &&
+            [
+              'repository_dns_failed',
+              'repository_rate_limited',
+              'repository_access_denied'
+            ].includes(error.code)
+              ? error.message
+              : '无法连接 GitHub 仓库服务，请稍后重试。';
+        }
+        return {
+          statusCode: error?.tokenExpired ? 409 : 502,
+          error: { code: error?.code ?? 'repository_unavailable', message: attempt.error }
+        };
+      }
+      await checkLive(attempt, phase);
+      delete attempt.error;
+      attempt.phase = installed ? (phase === 'saving' ? 'saving' : 'ready') : 'installation';
+      return { installed };
     }
   }
 }

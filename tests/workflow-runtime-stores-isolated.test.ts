@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-executions.js';
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
@@ -152,6 +152,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           runs,
           workspaceId,
           workerId: newEntityId(),
+          staleClaimMs: 1_000,
           now: () => now,
           sessionProjection: new SessionWorkflowProjection({
             store: sessions,
@@ -674,6 +675,112 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       expect(
         (await app.inject({ method: 'POST', url: decisionUrl, payload: decision })).statusCode
       ).toBe(200);
+
+      const pending = await queue!.create({ ...input, deliveryKey: 'interrupted' });
+      const sibling = await queue!.create({ ...input, deliveryKey: 'sibling' });
+      const submit = service!.submit.bind(service!);
+      const submissions = vi.spyOn(service!, 'submit').mockImplementation(async (...args) => {
+        const response = await submit(...args);
+        if (
+          args[0].idempotencyKey === 'workflow:' + pending.execution.id &&
+          response.outcome === 'created'
+        ) {
+          throw new Error('private response lost after commit');
+        }
+        return response;
+      });
+      const observed = vi.fn();
+      await runtime!.pump(observed);
+      expect(observed.mock.calls).toEqual([
+        [
+          {
+            code: 'workflow_admission_unavailable',
+            executionId: pending.execution.id
+          }
+        ]
+      ]);
+      expect(await queue!.get(tenantId, pending.execution.id)).toMatchObject({
+        status: 'running',
+        agentRunId: '',
+        failureCode: ''
+      });
+      const stored = await runs!.getRunByIdempotency(
+        { tenantId, workspaceId },
+        'workflow:' + pending.execution.id
+      );
+      expect(stored?.status).toBe('pending');
+      expect((await queue!.get(tenantId, sibling.execution.id))?.agentRunId).toBeTruthy();
+      await service!.recover();
+      now = new Date(now.getTime() + 1_001);
+      await runtime!.pump();
+      expect((await queue!.get(tenantId, pending.execution.id))?.agentRunId).toBe(stored!.id);
+      expect(
+        submissions.mock.calls
+          .map(([body]) => body.idempotencyKey)
+          .filter((k) => k === 'workflow:' + pending.execution.id)
+      ).toHaveLength(2);
+      submissions.mockRestore();
+      await service!.recover();
+      now = new Date(now.getTime() + 2_000);
+      await service!.recover();
+      const settle = vi
+        .spyOn(queue!, 'settle')
+        .mockRejectedValueOnce(new Error('private settlement failure'));
+      await runtime!.pump(observed);
+      expect(observed).toHaveBeenLastCalledWith({
+        code: 'workflow_reconciliation_unavailable',
+        executionId: expect.any(String)
+      });
+      expect(settle).toHaveBeenCalledTimes(2);
+      const stalled = settle.mock.calls[0]![0].id;
+      expect((await queue!.get(tenantId, stalled))?.status).toBe('running');
+      const healthy = (await queue!.get(tenantId, settle.mock.calls[1]![0].id))!;
+      expect(healthy.status, healthy.failureCode).toBe('succeeded');
+      await runtime!.pump();
+      expect((await queue!.get(tenantId, stalled))?.status).toBe('succeeded');
+
+      const cancelling = await queue!.create({ ...input, deliveryKey: 'interrupted-cancel' });
+      const continuing = await queue!.create({ ...input, deliveryKey: 'unrelated' });
+      await runtime!.pump();
+      const target = (await queue!.get(tenantId, cancelling.execution.id))!;
+      await queue!.requestCancel(tenantId, target.id);
+      const failedCancel = vi
+        .spyOn(service!, 'cancel')
+        .mockRejectedValue(new Error('private cancel failure'));
+      for (let i = 0; i < 3; i++) {
+        await runtime!.pump(observed);
+        await service!.recover();
+        now = new Date(now.getTime() + 2_000);
+      }
+      expect(failedCancel).toHaveBeenCalledTimes(3);
+      expect(observed).toHaveBeenLastCalledWith({
+        code: 'workflow_cancellation_unavailable',
+        executionId: target.id
+      });
+      expect((await runs!.getRun(target.agentRunId))?.status).toBe('pending');
+      expect((await queue!.get(tenantId, continuing.execution.id))?.status).toBe('succeeded');
+      failedCancel.mockRestore();
+      await runtime!.pump();
+      await runtime!.pump();
+      expect((await queue!.get(tenantId, target.id))?.status).toBe('cancelled');
+
+      const orphan = await queue!.create({ ...input, deliveryKey: 'cancel-before-link' });
+      vi.spyOn(queue!, 'attachRun').mockRejectedValueOnce(new Error('link unavailable'));
+      await runtime!.pump(observed);
+      const interrupted = await runs!.getRunByIdempotency(
+        { tenantId, workspaceId },
+        'workflow:' + orphan.execution.id
+      );
+      expect(interrupted?.status).toBe('pending');
+      await queue!.requestCancel(tenantId, orphan.execution.id);
+      now = new Date(now.getTime() + 1_001);
+      await runtime!.pump();
+      await runtime!.pump();
+      expect((await runs!.getRun(interrupted!.id))?.status).toBe('canceled');
+      expect(await queue!.get(tenantId, orphan.execution.id)).toMatchObject({
+        agentRunId: interrupted!.id,
+        status: 'cancelled'
+      });
     } finally {
       await app.close();
       await service?.quiesce({ abort: true });

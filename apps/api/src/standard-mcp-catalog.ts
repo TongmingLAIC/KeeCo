@@ -11,7 +11,7 @@ import {
   type PluginBinder,
   type PluginBinding,
   type PluginCatalog
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { readStandardState, type StandardPluginStore } from '@keeco/plugin-platform';
 import type {
   BoundTool,

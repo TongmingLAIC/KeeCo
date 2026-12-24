@@ -1,0 +1,20 @@
+{
+  "applicationDomain": true,
+  "aliases": {
+    "sessions.read": [
+      "session.current",
+      "session.search",
+      "session.read",
+      "session.messages.read",
+      "session.status"
+    ],
+    "sessions.create": ["session.create"],
+    "sessions.send": ["session.prompt", "session.surface.publish"],
+    "sessions.manage": [
+      "session.update",
+      "session.archive",
+      "session.restore",
+      "session.project.assign"
+    ]
+  }
+}

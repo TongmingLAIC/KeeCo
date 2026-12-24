@@ -1,6 +1,9 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/host-service: desktop
+    keeco.dev/web-installation: account
   name: gitee
   version: 1.0.0
   icon: icon.svg
@@ -47,7 +50,6 @@ spec:
         - confidential
       authMethods:
         - oauth-pkce
-        - secret-input
       scopes:
         projects:
           title: 仓库读写
@@ -506,6 +508,7 @@ spec:
       description: 读取可访问的仓库
       connector: gitee-repository
       operation: repositories
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.repositories
@@ -525,6 +528,7 @@ spec:
       description: 读取仓库信息
       connector: gitee-repository
       operation: repository
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.repository
@@ -544,6 +548,7 @@ spec:
       description: 读取仓库分支
       connector: gitee-repository
       operation: branches
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.branches
@@ -563,6 +568,7 @@ spec:
       description: 查看版本标签
       connector: gitee-repository
       operation: tags
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.tags
@@ -582,6 +588,7 @@ spec:
       description: 查看发布版本
       connector: gitee-repository
       operation: releases
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.releases
@@ -601,6 +608,7 @@ spec:
       description: 读取合并请求列表
       connector: gitee-repository
       operation: pull-requests
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-requests
@@ -620,6 +628,7 @@ spec:
       description: 读取合并请求详情
       connector: gitee-repository
       operation: pull-request
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-request
@@ -639,6 +648,7 @@ spec:
       description: 读取合并请求文件差异
       connector: gitee-repository
       operation: pull-files
+      availability: host
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-files

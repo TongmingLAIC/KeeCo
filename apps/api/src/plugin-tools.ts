@@ -12,7 +12,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * pluginruntime catalog/binding resolution → Cordis runtime InvokeTool) has no
  * counterpart in this profile yet — P10 delivered installation lifecycle and
  * trusted Cordis assembly, but per-tool dispatch is unmigrated except for
- * first-party Office. Unwired installations stay
+ * first-party tools. Unwired installations stay
  * 404; without Document+artifacts the port is null and the route answers the
  * legacy bounded 503 plugin_tool_unavailable. No tool result is ever fabricated.
  *
@@ -34,6 +34,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 export interface PluginToolInvocation {
   readonly principal?: Principal;
+  /** Only the host can bind an installation check to a personal template request. */
+  readonly assertTemplateAccess?: () => Promise<void>;
   readonly tenantId: string;
   readonly actorUserId: string;
   readonly installationId: string;
@@ -61,7 +63,7 @@ export interface PluginToolInvoker {
 }
 
 export interface PluginToolRouteOptions {
-  invoker: PluginToolInvoker | null;
+  invoker: PluginToolInvoker | ((request: FastifyRequest) => PluginToolInvoker) | null;
 }
 
 const MAX_PLUGIN_TOOL_REQUEST_BYTES = 1 << 20;
@@ -117,8 +119,6 @@ export function registerPluginToolRoutes(
   app: FastifyInstance,
   options: PluginToolRouteOptions
 ): void {
-  const { invoker } = options;
-
   void app.register(async (scope) => {
     scope.addHook('onRequest', async (_request, reply) => {
       void reply.header('cache-control', 'no-store');
@@ -165,6 +165,8 @@ export function registerPluginToolRoutes(
       ) {
         return writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
       }
+      const invoker =
+        typeof options.invoker === 'function' ? options.invoker(request) : options.invoker;
       if (invoker === null) {
         request.log.error(
           { tool: params.tool, failurePhase: 'invoker_unavailable' },

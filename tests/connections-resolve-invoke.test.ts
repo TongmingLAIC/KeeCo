@@ -1532,6 +1532,28 @@ it('refuses success when a connector catches a post-send audit failure and autom
   expect(mark).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  [false, 1],
+  [true, 0]
+])(
+  'counts reading a secret as a possible write unless the connector marks its own (%s)',
+  async (marksOwnWrites, marked) => {
+    const registry = githubRegistry(async (_op, _input, exec) => {
+      await exec.secret!();
+      throw new Error('login refused');
+    });
+    const connector = registry.connectorOf('github-repos')!;
+    Object.assign(connector, { needsSecret: true, marksOwnWrites });
+    Object.assign(connector.operations[0]!, { effect: 'external-unknown' });
+    const mark = vi.fn();
+    const service = serviceOf({ registry, store: fakeStore([connectionOf()]) });
+    await expect(
+      service.invoke({ ...invokeBase, principal: accountPrincipal, markEffectStarted: mark })
+    ).rejects.toMatchObject({ code: 'connector_invocation_failed' });
+    expect(mark).toHaveBeenCalledTimes(marked);
+  }
+);
+
 it.each(['revoke', 'reauthorize'] as const)(
   'does not publish an old credential when %s happens during the final authorization wait',
   async (change) => {

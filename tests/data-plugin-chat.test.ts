@@ -10,7 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { pptxEngine } from '@keeco/plugins/documents';
 import { dataChatSchemas } from '../packages/plugins/src/modules/data/chat.js';
 import {

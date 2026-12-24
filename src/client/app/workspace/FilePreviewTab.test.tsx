@@ -4,11 +4,15 @@ import { FilePreviewTab } from './FilePreviewTab';
 import { SessionTabs } from '../session/SessionTabs';
 import {
   downloadAgentAttachment,
+  downloadCatalogAttachment,
+  readCatalogAttachmentBlob,
   readAgentAttachmentBlob
 } from '../../shared/api/agentAttachments';
 
 vi.mock('../../shared/api/agentAttachments', () => ({
   downloadAgentAttachment: vi.fn(async () => {}),
+  downloadCatalogAttachment: vi.fn(async () => {}),
+  readCatalogAttachmentBlob: vi.fn(async () => new Blob(['original contents'])),
   readAgentAttachmentBlob: vi.fn(async () => new Blob(['hello']))
 }));
 const mobile = vi.hoisted(() => ({ native: false, capabilities: vi.fn(), perform: vi.fn() }));
@@ -23,6 +27,37 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mobile.native = false;
+});
+
+it('keeps local file previews and downloads on the original even with a publication ID', async () => {
+  const entry = {
+    kind: 'attachment' as const,
+    id: 'file',
+    localFile: true as const,
+    name: 'large.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 2 * 1024 * 1024,
+    version: null
+  };
+  const toolbar = document.createElement('div');
+  render(<FilePreviewTab entry={entry} actionsContainer={toolbar} onClose={vi.fn()} />);
+  await screen.findByText('original contents');
+  expect(readCatalogAttachmentBlob).toHaveBeenCalledWith(
+    entry,
+    expect.any(AbortSignal),
+    4 * 1024 * 1024
+  );
+  const download = await waitFor(() => {
+    const button = toolbar.querySelector('[aria-label="下载文件"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  fireEvent.click(download);
+  await waitFor(() =>
+    expect(downloadCatalogAttachment).toHaveBeenCalledWith(entry, expect.any(AbortSignal))
+  );
+  expect(readAgentAttachmentBlob).not.toHaveBeenCalled();
+  expect(downloadAgentAttachment).not.toHaveBeenCalled();
 });
 
 it('retries a failed preview without closing its file tab', async () => {

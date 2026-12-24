@@ -1,6 +1,7 @@
 import { timedAgendaChangeSchema } from './personal-agenda.js';
 import { z } from 'zod';
 import { sessionSubmissionRequestSchema } from './session-inputs.js';
+import { modelSpendSchema } from './execution-options.js';
 
 /** User selections, not an authorization snapshot. Every wake re-runs admission. */
 export const sessionGoalExecutionSchema = z.strictObject({
@@ -81,6 +82,34 @@ export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;
 
 export const SESSION_GOAL_CRITERION_CALL_LIMIT = 20;
 
+const attachmentVersion = z.strictObject({
+  attachmentId: z.string().min(1).max(200),
+  contentDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
+});
+
+/** Only the human creating the goal can specify a subset of the selected inputs. */
+export const sessionGoalAcceptanceSchema = z.strictObject({
+  semanticReview: z
+    .boolean()
+    .optional()
+    .describe(
+      'Require an independent check by the session model, with at most one revision per run.'
+    ),
+  purpose: z.enum(['verification', 'observation']).optional(),
+  attachments: z
+    .array(
+      attachmentVersion.partial({ contentDigest: true }).extend({
+        pages: z.union([z.literal('all'), z.array(z.int().positive()).min(1).max(4000)]).optional()
+      })
+    )
+    .max(64)
+    .optional()
+    .describe(
+      'Omit to keep the requested scope. An explicit empty list marks all files as reference only.'
+    )
+});
+export type SessionGoalAcceptance = z.infer<typeof sessionGoalAcceptanceSchema>;
+
 /** A model's assertion of whole-objective completion, with ledger references. */
 export const sessionGoalCompletionReportSchema = z.strictObject({
   objective: z.string().trim().min(1).max(20_000),
@@ -90,13 +119,9 @@ export const sessionGoalCompletionReportSchema = z.strictObject({
       z.strictObject({
         requirement: z.string().trim().min(1).max(2000),
         purpose: z.enum(['verification', 'observation']).optional(),
-        wholeAttachment: z
-          .strictObject({
-            attachmentId: z.string().min(1).max(200),
-            contentDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
-          })
+        wholeAttachment: attachmentVersion
           .describe(
-            `For a whole attachment, cite all covering session.attachment.read receipts in this criterion. If a long document requires more than ${SESSION_GOAL_CRITERION_CALL_LIMIT} text ranges, group consecutive reads across criteria with the same wholeAttachment ID, digest and purpose. Use every range once, without gaps or overlaps.`
+            `For a whole attachment cite covering session.attachment.read receipts. Split long reads into groups of up to ${SESSION_GOAL_CRITERION_CALL_LIMIT} calls with the same wholeAttachment ID, digest and purpose. Cover every page or consecutive text range. For selected pages only, omit wholeAttachment and cite the requested pages.`
           )
           .optional(),
         callIds: z.array(z.string().min(1).max(200)).min(1).max(SESSION_GOAL_CRITERION_CALL_LIMIT)
@@ -123,6 +148,7 @@ export type SessionGoalCompletion =
       objectiveDigest: string;
       report: SessionGoalCompletionReport;
       evidence: SessionGoalCompletionEvidence[];
+      reviewDecisionId?: string;
     }
   | { kind: 'user_confirmed'; confirmedBy: string; reportedAt: string };
 
@@ -131,6 +157,7 @@ export const sessionGoalCreateRequestSchema = z.strictObject({
   draftId: z.string().uuid().optional(),
   objective: z.string().trim().min(1).max(20_000),
   execution: sessionGoalExecutionSchema.optional(),
+  acceptance: sessionGoalAcceptanceSchema.optional(),
   calendarWatch: sessionGoalCalendarWatchSchema.optional(),
   sourceInput: sessionGoalSourceSchema.optional(),
   nextWake: z.iso.datetime().optional(),
@@ -139,6 +166,7 @@ export const sessionGoalCreateRequestSchema = z.strictObject({
     .strictObject({
       maxWakes: z.number().int().min(1).max(1000),
       maxTokens: z.number().int().min(1).max(1_000_000_000).optional(),
+      modelSpend: modelSpendSchema.optional(),
       maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional()
     })
     .optional(),

@@ -553,14 +553,14 @@ export class DecisionService extends Service {
     Readonly<Record<string, DecisionPolicy>>
   >();
 
-  private readonly guard: (() => Promise<boolean>) | undefined;
+  private readonly guard: ((scope?: object) => Promise<boolean>) | undefined;
   private readonly supervisor: DecisionSupervisor | undefined;
   private stopped = false;
 
-  async enabled(): Promise<boolean> {
+  async enabled(scope?: object): Promise<boolean> {
     if (this.stopped) return false;
     try {
-      return (!this.guard || (await this.guard())) && !this.stopped;
+      return (!this.guard || (await this.guard(scope))) && !this.stopped;
     } catch {
       return false;
     }
@@ -568,7 +568,7 @@ export class DecisionService extends Service {
 
   constructor(
     ctx: Context,
-    config?: { guard?: () => Promise<boolean>; supervisor?: DecisionSupervisor }
+    config?: { guard?: (scope?: object) => Promise<boolean>; supervisor?: DecisionSupervisor }
   ) {
     super(ctx, 'decision');
     this.guard = config?.guard;
@@ -695,9 +695,14 @@ export class DecisionService extends Service {
   }
 
   /** Read a durable human response; never repeat machine inference for a pending request. */
-  refreshHuman(session: Session, id: string, signal: AbortSignal): Promise<DecisionRecord> {
+  refreshHuman(
+    session: Session,
+    id: string,
+    signal: AbortSignal,
+    scope?: object
+  ): Promise<DecisionRecord> {
     return this.serial(session, async () => {
-      if (!(await this.enabled())) throw new Error('decision_unavailable');
+      if (!(await this.enabled(scope))) throw new Error('decision_unavailable');
       const store = this.store(session);
       const record = store.read().records.find((item) => item.id === id);
       if (!record || record.providerKind !== 'human') throw new Error('decision_not_human');
@@ -708,7 +713,7 @@ export class DecisionService extends Service {
         throw new Error('decision_provider_version_unavailable');
       await store.flush();
       if (record.outcome && !['pending', 'resolved'].includes(record.outcome.status)) return record;
-      return this.performEvaluation(store, record, registration, signal, session.id);
+      return this.performEvaluation(store, record, registration, signal, session.id, scope);
     });
   }
 
@@ -717,7 +722,12 @@ export class DecisionService extends Service {
   }
 
   /** A proposal never authorizes an operation. The owner rechecks live constraints before consumption. */
-  async ask(session: Session, input: Omit<DecisionRequest, 'questions'>, signal: AbortSignal) {
+  async ask(
+    session: Session,
+    input: Omit<DecisionRequest, 'questions'>,
+    signal: AbortSignal,
+    scope?: object
+  ) {
     signal.throwIfAborted();
     try {
       const point = this.points.get(input.point);
@@ -728,12 +738,12 @@ export class DecisionService extends Service {
         state: frozen.state,
         candidates: frozen.candidates
       });
-      const record = await this.evaluate(session, { ...frozen, questions }, signal);
+      const record = await this.evaluate(session, { ...frozen, questions }, signal, scope);
       signal.throwIfAborted();
       if (
         record.outcome?.status !== 'answered' ||
         record.binding.policy.mode !== 'enforce' ||
-        !(await this.enabled())
+        !(await this.enabled(scope))
       )
         return;
       return {
@@ -752,14 +762,15 @@ export class DecisionService extends Service {
     id: string,
     selected: readonly string[],
     evidenceSeq: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    scope?: object
   ): Promise<void> {
     const consumption = snapshot({ selected, evidenceSeq });
     return this.serial(session, async () => {
       signal.throwIfAborted();
       const store = this.store(session);
       const record = store.read().records.find((item) => item.id === id);
-      if (!record || evidenceSeq >= session.seq || !(await this.enabled()))
+      if (!record || evidenceSeq >= session.seq || !(await this.enabled(scope)))
         throw new Error('decision_not_applicable');
       const provider = record.binding.policy.provider;
       if (
@@ -787,7 +798,8 @@ export class DecisionService extends Service {
   evaluate(
     session: Session,
     request: DecisionRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    scope?: object
   ): Promise<DecisionRecord> {
     // Snapshot before entering an async queue: caller mutation cannot alter a queued decision.
     const frozen = snapshot(request);
@@ -797,14 +809,21 @@ export class DecisionService extends Service {
         frozen,
         signal,
         session.id,
+        scope,
         this.sessionPolicies.get(session)
       )
     );
   }
 
-  markApplied(session: Session, id: string, choice: string, evidenceSeq: number): Promise<void> {
+  markApplied(
+    session: Session,
+    id: string,
+    choice: string,
+    evidenceSeq: number,
+    scope?: object
+  ): Promise<void> {
     return this.serial(session, async () => {
-      if (!(await this.enabled())) throw new Error('decision_not_applicable');
+      if (!(await this.enabled(scope))) throw new Error('decision_not_applicable');
       const store = this.store(session);
       const record = store.read().records.find((item) => item.id === id);
       if (
@@ -861,10 +880,11 @@ export class DecisionService extends Service {
     request: DecisionRequest,
     signal: AbortSignal,
     sessionId: string,
+    scope?: object,
     policies?: Readonly<Record<string, DecisionPolicy>>
   ): Promise<DecisionRecord> {
     signal.throwIfAborted();
-    if (!(await this.enabled())) throw new Error('decision_unavailable');
+    if (!(await this.enabled(scope))) throw new Error('decision_unavailable');
     await this.pinStore(store, policies);
     const binding = store.read().bindings.find((item) => item.point.id === request.point);
     const point = this.points.get(request.point);
@@ -922,7 +942,7 @@ export class DecisionService extends Service {
       ...(registration.provider.model ? { model: registration.provider.model } : {})
     });
     await store.request(record); // Durable intent BEFORE any provider call.
-    return this.performEvaluation(store, record, registration, signal, sessionId);
+    return this.performEvaluation(store, record, registration, signal, sessionId, scope);
   }
 
   /** A graph dispatch owns its existing call intent, replay fence and final receipt. */
@@ -930,12 +950,13 @@ export class DecisionService extends Service {
     runId: string,
     callId: string,
     input: Omit<DecisionRequest, 'questions'>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    scope?: object
   ) {
     signal.throwIfAborted();
     const point = this.points.get(input.point);
     const policy = this.overrides.get(input.point)?.at(-1) ?? this.policies.get(input.point);
-    if (!point?.questionnaire || !policy || !(await this.enabled())) return;
+    if (!point?.questionnaire || !policy || !(await this.enabled(scope))) return;
     const registration = this.providers.get(
       JSON.stringify([policy.provider.id, policy.provider.version])
     );
@@ -956,9 +977,9 @@ export class DecisionService extends Service {
       requestedAt: new Date().toISOString(),
       digest: decisionRequestDigest(request, binding)
     });
-    const outcome = await this.infer(record, registration, signal, runId);
+    const outcome = await this.infer(record, registration, signal, runId, scope);
     signal.throwIfAborted();
-    if (policy.mode !== 'enforce' || !(await this.enabled())) return;
+    if (policy.mode !== 'enforce' || !(await this.enabled(scope))) return;
     return {
       protocol: registration.provider.model?.protocol,
       suggestions: outcome.status === 'answered' ? outcome.suggestions : [],
@@ -970,7 +991,8 @@ export class DecisionService extends Service {
     record: DecisionRecord,
     registration: ProviderRegistration,
     signal: AbortSignal,
-    sessionId: string
+    sessionId: string,
+    scope?: object
   ): Promise<DecisionOutcome> {
     const { request, binding } = record;
     const timeout = new AbortController();
@@ -996,28 +1018,30 @@ export class DecisionService extends Service {
         // A diagnostic failure must not suppress review or change authorization.
       }
       if (observation?.blocked && request.questions) throw new Error('decision_monitor_cooldown');
-      const answer = snapshot(
-        await Promise.race([
-          Promise.resolve().then(async () => {
-            if (!(await this.enabled())) throw new Error('decision_unavailable');
-            active.throwIfAborted();
-            return registration.provider.evaluate({
+      const answer = await Promise.race([
+        Promise.resolve().then(async () => {
+          if (!(await this.enabled(scope))) throw new Error('decision_unavailable');
+          active.throwIfAborted();
+          const answer = snapshot(
+            await registration.provider.evaluate({
               decisionId: record.id,
               sessionId,
               request,
               binding,
               signal: active
-            });
-          }),
-          new Promise<never>((_resolve, reject) => {
-            listener = () => reject(active.reason);
-            active.addEventListener('abort', listener, { once: true });
-            if (active.aborted) listener();
-          })
-        ])
-      );
-      active.throwIfAborted();
-      if (!(await this.enabled())) throw new Error('decision_unavailable');
+            })
+          );
+          // The post-inference authority check shares the decision deadline.
+          active.throwIfAborted();
+          if (!(await this.enabled(scope))) throw new Error('decision_unavailable');
+          return answer;
+        }),
+        new Promise<never>((_resolve, reject) => {
+          listener = () => reject(active.reason);
+          active.addEventListener('abort', listener, { once: true });
+          if (active.aborted) listener();
+        })
+      ]);
       active.throwIfAborted();
       if (answer.status === 'answered') {
         const point = this.points.get(request.point);
@@ -1066,9 +1090,10 @@ export class DecisionService extends Service {
     record: DecisionRecord,
     registration: ProviderRegistration,
     signal: AbortSignal,
-    sessionId: string
+    sessionId: string,
+    scope?: object
   ): Promise<DecisionRecord> {
-    const outcome = await this.infer(record, registration, signal, sessionId);
+    const outcome = await this.infer(record, registration, signal, sessionId, scope);
     // A saved answer is not permanent authority: re-read the human inbox before
     // applying it after a crash, preserving the original immutable receipt.
     if (record.outcome?.status === 'resolved') {

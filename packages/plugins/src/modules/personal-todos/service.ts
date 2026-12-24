@@ -1,11 +1,7 @@
 import { executionValueDigest } from '@keeco/agent-runtime';
 import type { ApplicationInvocation } from '../application-invocation.js';
-export type TodoAdmission = <T>(
-  invocation: ApplicationInvocation,
-  ownerId: string,
-  capability: string,
-  action: () => Promise<T>
-) => Promise<T>;
+import type { TodoAdmission } from '../../libraries/tasks.js';
+export type { TodoAdmission } from '../../libraries/tasks.js';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { pgExecutor, pgTransaction, type SqliteDatabase } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
@@ -13,8 +9,10 @@ import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import {
   type TodoMeetingAction,
+  personalTodoChangesSchema,
   personalTodoCreateSchema,
-  personalTodoUpdateSchema
+  personalTodoUpdateSchema,
+  type PersonalTodoChange
 } from '@keeco/contracts';
 import { z } from 'zod';
 
@@ -82,6 +80,13 @@ export class PersonalTodos {
       if (this.closed) throw new Error('todos_invocation_unavailable');
       return result;
     };
+    const requireCommand = (commandKey: string) => {
+      if (
+        invocation.kind === 'agent' &&
+        commandKey !== `${invocation.principal.runId}:${invocation.context.callId?.slice(5)}`
+      )
+        throw new Error('application_command_changed');
+    };
     return {
       list: (ownerId: string, cursor?: string) =>
         execute(ownerId, 'todos.read', cursor ? { cursor } : {}, () =>
@@ -102,13 +107,9 @@ export class PersonalTodos {
           'todos.create',
           { title: body.title, ...(body.details ? { details: body.details } : {}) },
           async () => {
-            if (
-              invocation.kind === 'agent' &&
-              (source ||
-                body.commandKey !==
-                  `${invocation.principal.runId}:${invocation.context.callId?.slice(5)}`)
-            )
+            if (invocation.kind === 'agent' && source)
               throw new Error('application_command_changed');
+            requireCommand(body.commandKey);
             return this.repository.create(ownerId, body, source);
           }
         );
@@ -128,6 +129,13 @@ export class PersonalTodos {
         return execute(ownerId, 'todos.update', { id, ...body }, () =>
           this.repository.update(ownerId, id, body)
         );
+      },
+      updateMany: (ownerId: string, input: PersonalTodoChange[], commandKey: string) => {
+        const updates = personalTodoChangesSchema.parse(input);
+        return execute(ownerId, 'todos.update', { updates }, async () => {
+          requireCommand(commandKey);
+          return this.repository.updateMany(ownerId, updates, commandKey);
+        });
       }
     };
   }

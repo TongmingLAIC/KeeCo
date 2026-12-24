@@ -1,4 +1,4 @@
-import { type Reviews, plain } from '../../../../system-shared/client/reviews/core';
+import { type Reviews, plain } from '../../../../../libraries/devices/client/core';
 
 export default {
   'signals.read': {

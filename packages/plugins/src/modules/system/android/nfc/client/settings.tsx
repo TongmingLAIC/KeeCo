@@ -6,10 +6,10 @@ import {
   Facts,
   Note,
   type Value
-} from '../../../../system-shared/client/DeviceControls';
+} from '../../../../../libraries/devices/client/DeviceControls';
 import { mobileDeviceValues } from '@keeco/contracts/mobile-device';
 import { tagResult } from './result';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
 
 export default deviceSettings<'nfcTag.status', Value<'nfcTag.write'>>({
   title: 'NFC 标签写入',

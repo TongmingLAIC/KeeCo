@@ -9,11 +9,12 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { pptxEngine } from '@keeco/plugins/documents';
-import { createNodeHost } from '@keeco/office-kernel/node-host';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { pptxEngine } = await pluginTool('office.presentations');
+const { createNodeHost } = await pluginTool('office.kernel');
 
 const evidence = resolve(process.argv[2] ?? '.local/folder-project-real');
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-folder-real-')));

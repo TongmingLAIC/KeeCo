@@ -6,8 +6,8 @@ import {
   AgentPlatformError,
   type AgentPlatformStore,
   type WorkflowInstallationService
-} from '@keeco/plugins/agents';
-import type { SessionStore, SessionAdmissionStore } from '@keeco/plugins/sessions';
+} from '@keeco/agent-platform';
+import type { SessionStore, SessionAdmissionStore } from '@keeco/session/portable';
 import {
   WorkflowRuntime,
   WorkflowAgentPinAuthority,
@@ -157,7 +157,7 @@ export async function openLocalWorkflowExecution(options: {
       const service = await options.service();
       if (!service) return;
       runtime.bindService(service);
-      await runtime.pump();
+      await runtime.pump((issue) => options.app.log.warn(issue, 'workflow recovery deferred'));
     }
   };
 }

@@ -98,6 +98,9 @@ function makeAcquisitions(): { service: SkillHubAcquisitionService; state: Acqui
     olderInstalled: false
   };
   const service = {
+    async previewPublic(input: { tenantId: string; actorUserId: string }) {
+      return [await this.preview(input)];
+    },
     async preview(input: { tenantId: string; actorUserId: string }) {
       state.calls.preview += 1;
       if (state.previewError) throw state.previewError;
@@ -479,6 +482,37 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
     expect(JSON.stringify(body)).not.toContain(DOWNLOAD_URL);
     expect(body.entryPath).toBe('word-processor/SKILL.md');
     expect(h.hub.calls.filesystem).toBe(1);
+  });
+
+  it('reviews a package URL without exposing a token or confirming installation', async () => {
+    const h = await harness();
+    const preview = () =>
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/skills/hub/public/preview',
+        payload: { url: `https://linkee.ac.cn/api/skills/package?id=${ASSET_ID}&version=1.2.0` }
+      });
+    expect((await preview()).statusCode).toBe(403);
+    h.actor = ADMIN;
+    const [review] = (await preview()).json().data;
+    expect(review.entryHead).toContain('word-processor');
+    expect(review.files[0].path).toBe('SKILL.md');
+    expect(review).not.toHaveProperty('token');
+    const platform: SkillHubError['platform'] = {
+      target: { operatingSystem: 'darwin', clientType: 'desktop' },
+      compatibility: { operatingSystems: ['linux', 'win32'] }
+    };
+    h.acquisitions.state.previewError = new SkillHubError(
+      'hub_incompatible_platform',
+      'Unsupported',
+      {
+        platform
+      }
+    );
+    const rejection = await preview();
+    expect(rejection.statusCode).toBe(422);
+    expect(rejection.json().error).toMatchObject({ code: 'hub_incompatible_platform', platform });
+    expect(h.acquisitions.state.calls.confirm).toBe(0);
   });
 
   it('previews and confirms acquisitions with the exact wire contract', async () => {

@@ -2,7 +2,7 @@ import {
   consoleGlyphs,
   type AdminNavigationItemDefinition
 } from '@keeco/shared/menu/consoleNavigation';
-import { consoleIconNames } from '../../console-ui/client/iconNames';
+import { consoleIconNames } from '../../../libraries/console/client/iconNames';
 
 type CenterItem = Omit<AdminNavigationItemDefinition, 'icon' | 'key'> & {
   key: keyof typeof consoleIconNames.page;

@@ -1,4 +1,4 @@
-import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import { bundledCatalogDisplay } from '@keeco/shared/pluginUI/catalogDisplay';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { PluginDisplayDocument } from './display';
 

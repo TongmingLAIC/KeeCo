@@ -11,7 +11,7 @@ import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { TodoHomeSection } from '../../desktop/TodoHomeSection';
 import { createApplicationUI } from '../../plugins/runtime';
-import StarmapPage from '../StarmapPage';
+import StarmapPage from '../../../../../packages/plugins/src/modules/starmap/client/StarmapPage';
 import { MobileCapabilities } from './MobileCapabilities';
 
 const connections = vi.hoisted(() => vi.fn());

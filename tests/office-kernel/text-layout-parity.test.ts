@@ -1,21 +1,15 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   openDocument,
   applyCommands,
   inspectDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import {
-  displayList,
-  type DisplayItem
-} from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import {
-  layoutText,
-  type DisplayParagraph
-} from '../../packages/plugins/src/modules/office/kernel/src/text.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList, type DisplayItem } from '../../packages/office-kernel/src/render-tree.js';
+import { layoutText, type DisplayParagraph } from '../../packages/office-kernel/src/text.js';
 import { draftParagraphs } from '../../packages/plugins/src/modules/office/client/officePptTextLayout.js';
 import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 import { testHost } from './host.js';
 

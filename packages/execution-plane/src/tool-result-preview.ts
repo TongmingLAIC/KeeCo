@@ -1,3 +1,4 @@
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import { shippedSessionToolRole } from './session-tool-roles.js';
 import { ATTACHMENT_WINDOW_BYTES } from './attachment-text-window.js';
 import {
@@ -8,8 +9,9 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime/portable';
-import { currentCapabilityId, type ProjectFileSearchHit } from '@keeco/contracts';
-import { truncateText, utf8ByteLength } from '@keeco/contracts/utf8';
+import { resultRows, type ReadResultPolicy } from '@keeco/contracts';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { validateJsonSchemaValue, type JsonSchemaNode } from '@keeco/harness/runtime/tools';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -90,129 +92,28 @@ function collectionIndex(payload: unknown) {
   return lists;
 }
 
-// A file with many matches must not crowd all of its callers out of the preview.
-export function workspaceSearchPreview(hits: unknown) {
-  if (!Array.isArray(hits) || !hits.length) return;
-  const first = new Map<string, ProjectFileSearchHit>();
-  const others: ProjectFileSearchHit[] = [];
-  for (const hit of hits) {
-    if (!record(hit)) return;
-    const { path, line, column, excerpt } = hit;
-    if (
-      typeof path !== 'string' ||
-      typeof line !== 'number' ||
-      typeof column !== 'number' ||
-      typeof excerpt !== 'string'
-    )
-      return;
-    const item = { path, line, column, excerpt: truncateText(excerpt, 128) };
-    if (first.has(path)) others.push(item);
-    else first.set(path, item);
-  }
-  const items: ProjectFileSearchHit[] = [];
-  let remaining = 2048;
-  for (const item of [...first.values(), ...others]) {
-    const bytes = utf8ByteLength(JSON.stringify(item)) + 1;
-    if (bytes > remaining) continue;
-    remaining -= bytes;
-    items.push(item);
-  }
-  return { items, omittedHits: hits.length - items.length };
-}
-
-// Keep the execution status and diagnostics together even if a failing command
-// filled the output budget. The original bounded streams remain in the ledger.
-function localCommandPreview(
-  receipt: Record<string, unknown>,
-  read: Record<string, string>,
-  totalCharacters: number
-) {
-  const page = receipt.executions;
-  const history = { version: 'tool-result-preview-v1', totalCharacters, read };
-  if (Array.isArray(page) && page.length > 1) {
-    if (!page.some((row) => record(row) && row.sourceSnapshotVersion === 'code-tree-v2'))
-      return null;
-    const executions = [];
-    for (const row of page) {
-      if (!record(row) || typeof row.id !== 'string') return null;
-      const result = record(row.result) ? row.result : null;
-      executions.push({
-        id: row.id,
-        sessionId: row.sessionId,
-        status: row.status,
-        failureStage: row.failureStage,
-        sourceCurrent: row.sourceCurrent,
-        scoped: Array.isArray(row.sourcePaths),
-        result: result && {
-          exitCode: result.exitCode,
-          signal: result.signal,
-          timedOut: result.timedOut,
-          canceled: result.canceled,
-          outputTruncated: [result.stdout, result.stderr].some((s) => record(s) && s.truncated)
-        }
-      });
-    }
-    const index = JSON.stringify({
-      executions,
-      nextCursor: receipt.nextCursor,
-      historicalEvidence: {
-        ...history,
-        note: 'Execution index only. Use project.process.review with executionId for the command, scope, diagnostics and output.'
-      }
-    });
-    return utf8ByteLength(index) <= SESSION_TOOL_RESULT_BYTES ? index : null;
-  }
-  const value = Array.isArray(page) ? page[0] : receipt;
-  if (!record(value)) return null;
-  if (value.sourceSnapshotVersion !== 'code-tree-v2' || !record(value.result)) return null;
-  const result = { ...value.result };
-  const omitted: string[] = [];
-  for (const key of ['stdout', 'stderr']) {
-    const output = result[key];
-    if (!record(output) || typeof output.text !== 'string') return null;
-    const text = output.text;
-    if (utf8ByteLength(text) < 768) continue;
-    const stream = { ...output };
-    delete stream.text;
-    if (!record(value.diagnostics) || !value.diagnostics.excerpts) {
-      stream.head = truncateText(text, 160);
-      stream.tail = text.slice(-240).replace(/^[\uDC00-\uDFFF]/, '');
-    }
-    result[key] = stream;
-    omitted.push('result.' + key + '.text');
-  }
-  const view: Record<string, unknown> = { ...value, result };
-  for (const key of ['excluded', 'sourcePaths', 'command']) {
-    if (!Array.isArray(view[key]) || utf8ByteLength(JSON.stringify(view[key])) <= 1024) continue;
-    omitted.push(key);
-    view[key + 'Count'] = view[key].length;
-    delete view[key];
-  }
-  if (!omitted.length) return null;
-  const content = JSON.stringify({
-    ...(Array.isArray(page) ? { ...receipt, executions: [view] } : view),
-    historicalEvidence: {
-      ...history,
-      omitted: Array.isArray(page) ? omitted.map((path) => 'executions[0].' + path) : omitted,
-      note: 'Partial command receipt. Read omitted fields from this result. Stream truncation still applies.'
-    }
-  });
-  return utf8ByteLength(content) <= SESSION_TOOL_RESULT_BYTES ? content : null;
-}
-
 function preview(
   tool: string,
   value: unknown,
   original: string,
-  read: Record<string, string>
+  read: Record<string, string>,
+  run?: { guided: boolean; legacy: boolean | 'text-only' }
 ): string | null {
   const bytes = utf8ByteLength(original);
   if (bytes < 2048) return null;
-  if ((tool === 'project.process.run' || tool === 'project.process.review') && record(value)) {
-    const command = localCommandPreview(value, read, original.length);
-    if (command && utf8ByteLength(command) < bytes) return command;
-  }
-  if (hasToolResultFailure(value)) return null;
+  const policy = toolResultPolicy(tool);
+  const failed = hasToolResultFailure(value);
+  const selected = policy?.preview?.({
+    value,
+    read,
+    totalCharacters: original.length,
+    bytes,
+    failed,
+    run
+  });
+  if (selected !== undefined)
+    return selected && utf8ByteLength(selected) <= SESSION_TOOL_RESULT_BYTES ? selected : null;
+  if (failed) return null;
   if (
     record(value) &&
     Array.isArray(value.content) &&
@@ -243,10 +144,7 @@ function preview(
     return fields;
   };
   const retained = retain(payload, 0);
-  const searchPreview =
-    currentCapabilityId(tool) === 'workspace.files.search' && record(payload)
-      ? workspaceSearchPreview(payload.hits)
-      : undefined;
+  const details = policy?.details?.(payload);
   const lists = collectionIndex(payload);
   const view = {
     historicalEvidence: {
@@ -256,10 +154,10 @@ function preview(
       note: 'Partial view of a recorded tool result. Read the original for omitted details; offset and maxCharacters select a range.'
     },
     retained,
-    searchPreview,
+    ...details?.fields,
     ...(Object.keys(lists).length ? { lists } : {})
   };
-  if (!searchPreview) {
+  if (!details?.omitExcerpt) {
     let text: string;
     try {
       text = typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -281,48 +179,180 @@ function preview(
   return utf8ByteLength(indexed) <= 4096 ? indexed : null;
 }
 
+/** Copy only the declared fields of a value that already passed its declared structure. */
+export function declaredFields(schema: JsonSchemaNode, value: unknown): unknown {
+  const node = schema.oneOf?.find((branch) => matchesDeclaration(branch, value)) ?? schema;
+  if (Array.isArray(value))
+    return node.items ? value.map((item) => declaredFields(node.items!, item)) : value;
+  if (!node.properties || !record(value)) return value;
+  return Object.fromEntries(
+    Object.entries(node.properties).flatMap(([key, child]) =>
+      value[key] === undefined ? [] : [[key, declaredFields(child, value[key])]]
+    )
+  );
+}
+
+function matchesDeclaration(schema: JsonSchemaNode, value: unknown): boolean {
+  return validateJsonSchemaValue(schema, value, 'value').length === 0;
+}
+
+/**
+ * The owner's own selection of a large result: its declared fields, and as many
+ * rows as fit. `coverage.shown` keeps a shortened list from reading as complete.
+ */
+function declaredResultView(
+  schema: JsonSchemaNode,
+  value: unknown,
+  read: Record<string, string>,
+  totalCharacters: number,
+  selection?: ReadResultPolicy['list']
+): string | null {
+  const result = declaredFields(schema, value);
+  if (!record(result)) return null;
+  const key =
+    selection?.field ??
+    (record(result.coverage)
+      ? Object.keys(result).find((field) => Array.isArray(result[field]))
+      : undefined);
+  const pointer = key && '/' + key.replaceAll('~', '~0').replaceAll('/', '~1');
+  const view = (shown?: { key: string; rows: unknown[] }, rowIndex?: Record<string, unknown>) =>
+    JSON.stringify({
+      historicalEvidence: {
+        version: 'tool-result-preview-v1',
+        totalCharacters,
+        read,
+        ...(shown && pointer
+          ? { rowPath: pointer + '/{index}', ...(selection ? { columns: selection.columns } : {}) }
+          : {}),
+        ...(rowIndex ? { rowIndex } : {}),
+        note: shown
+          ? 'Partial view. To read one original row, set fieldPath using rowPath (zero-based). The next cursor skips all returned rows, including rows beyond coverage.shown.'
+          : 'Declared fields only. Read the original for omitted details.'
+      },
+      result: shown
+        ? {
+            ...result,
+            [shown.key]: shown.rows,
+            coverage: {
+              total: null,
+              returned: (result[shown.key] as unknown[]).length,
+              ...(result.coverage as object),
+              shown: shown.rows.length
+            }
+          }
+        : result
+    });
+  const fits = (text: string) => utf8ByteLength(text) <= SESSION_TOOL_RESULT_BYTES;
+  if (!key || !Array.isArray(result[key])) {
+    const text = view();
+    return fits(text) ? text : null;
+  }
+  const source = result[key];
+  const reserved = utf8ByteLength(view({ key, rows: [] })) + String(source.length).length - 1;
+  const rows = resultRows(source, SESSION_TOOL_RESULT_BYTES - reserved, selection?.columns);
+  // A short directory of labels can locate a row beyond the visible prefix
+  // without scanning the receipt. Indexes always refer to the original order.
+  const columns = selection?.indexBy;
+  if (columns?.length && rows.length < source.length) {
+    const entries: unknown[][] = [];
+    let remaining = Math.floor(SESSION_TOOL_RESULT_BYTES * 0.6);
+    for (const [index, item] of source.entries()) {
+      if (!record(item)) break;
+      const entry = [index, ...columns.map((key) => item[key] ?? null)];
+      if ((remaining -= utf8ByteLength(JSON.stringify(entry)) + 1) < 0) break;
+      entries.push(entry);
+    }
+    if (entries.length > rows.length) {
+      const rowIndex = {
+        columns: ['index', ...columns],
+        entries,
+        note: 'Original row indexes. Use fieldPath for the matching row. Null means absent or null.'
+      };
+      const cost = utf8ByteLength(view({ key, rows: [] }, rowIndex)) + String(source.length).length;
+      const prefix = resultRows(source, SESSION_TOOL_RESULT_BYTES - cost, selection?.columns);
+      const indexed = view({ key, rows: prefix }, rowIndex);
+      if (fits(indexed)) return indexed;
+    }
+  }
+  const page = view({ key, rows });
+  return fits(page) ? page : null;
+}
+
 export function initialRunResultView(
   tool: string,
   callId: string,
   value: unknown,
-  text: string
+  text: string,
+  guidedPreview = false,
+  declared?: JsonSchemaNode,
+  selection?: ReadResultPolicy['list'],
+  invocation?: { args: unknown }
 ): string | null {
-  if (tool === 'web.fetch' && record(value) && record(value.result)) {
-    const status = value.result.statusCode;
-    if (typeof status === 'number' && (status < 200 || status >= 300)) return null;
-  }
+  if (toolResultPolicy(tool)?.canPreview?.(value, invocation) === false) return null;
   if (
     utf8ByteLength(text) + utf8ByteLength(nativeToolReceiptLocator(callId)) <=
       SESSION_TOOL_RESULT_BYTES ||
     text !== JSON.stringify(value ?? {})
   )
     return null;
-  return runResultPreview(tool, value, text, 'tool:' + callId);
+  if (declared) {
+    const view = declaredResultView(
+      declared,
+      value,
+      readbackOf('tool:' + callId, text),
+      text.length,
+      selection
+    );
+    if (view) return view;
+  }
+  return runResultPreview(tool, value, text, 'tool:' + callId, guidedPreview);
 }
 
-function runResultPreview(tool: string, value: unknown, content: string, callId: string) {
+const readbackOf = (callId: string, content: string) => ({
+  tool: 'agent.result',
+  callId,
+  part: 'result',
+  expectedDigest: historyContentDigest(content)
+});
+
+function runResultPreview(
+  tool: string,
+  value: unknown,
+  content: string,
+  callId: string,
+  guidedPreview = false,
+  legacy: boolean | 'text-only' = false
+) {
   if (
     record(value) &&
     isAttachmentTextResult(value) &&
     utf8ByteLength(content) <= ATTACHMENT_WINDOW_BYTES
   )
     return null;
-  return preview(tool, value, content, {
-    tool: 'agent.result',
-    callId,
-    part: 'result',
-    expectedDigest: historyContentDigest(content)
+  return preview(tool, value, content, readbackOf(callId, content), {
+    guided: guidedPreview,
+    legacy
   });
 }
 
-export function budgetedRunResultView(evidence: RunToolEvidence): string | null {
+export function budgetedRunResultView(
+  evidence: RunToolEvidence,
+  legacy: boolean | 'text-only' = false
+): string | null {
   let value: unknown = evidence.result.content;
   try {
     value = JSON.parse(evidence.result.content);
   } catch {
     if (evidence.result.encoding !== 'text') return null;
   }
-  return runResultPreview(evidence.tool, value, evidence.result.content, evidence.callId);
+  return runResultPreview(
+    evidence.tool,
+    value,
+    evidence.result.content,
+    evidence.callId,
+    false,
+    legacy
+  );
 }
 
 export function budgetedSessionResultView(evidence: SessionToolEvidence): string | null {

@@ -1,32 +1,25 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
-import { RepositoryIntegration } from './repository-integration.js';
-import { RepositoryComparisonReader } from './repository-comparison.js';
-import { RepositoryFetch, type RepositoryFetchTransport } from './repository-fetch.js';
+import { RepositoryIntegration } from '../../libraries/repository/repository-integration.js';
+import { RepositoryComparisonReader } from '../../libraries/repository/repository-comparison.js';
+import { RepositoryFetch } from '../../libraries/repository/repository-fetch.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { type RepositoryPushHost, type RepositoryPushSource } from '@keeco/repository-hosting';
-import { ProjectError, type SqlProjects } from '../sessions/index.js';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
-import { RepositoryPush, type RepositoryPushTransport } from './repository-push.js';
+import { ProjectError, type SqlProjects } from '@keeco/session';
+import type { LocalProjectFolders } from '../../libraries/workspace/folders.js';
+import { RepositoryPush } from '../../libraries/repository/repository-push.js';
 import {
   RepositoryPushStore,
   repositoryPushSubmissionsTable,
   repositoryPushVerificationsTable,
   repositoryPushVerificationsIndex,
   type RepositoryPushAccess
-} from './repository-push-store.js';
-import { RepositoryPushVerifier } from './repository-push-verification.js';
-import {
-  NativeRepositoryPushTransport,
-  type NativeRepositoryPushInput
-} from './repository-push-transport.js';
+} from '../../libraries/repository/repository-push-store.js';
+import { RepositoryPushVerifier } from '../../libraries/repository/repository-push-verification.js';
+import { NativeRepositoryPushTransport } from '../../libraries/repository/repository-push-transport.js';
 
-export type RepositoryPushTransportFactory = (
-  input: NativeRepositoryPushInput
-) => Promise<
-  RepositoryPushTransport & Partial<RepositoryFetchTransport> & { close(): Promise<void> }
->;
+import type { RepositoryPushTransportFactory } from '../../libraries/repository/index.js';
 /** Shares project authority with local files; no caller-supplied path or Git command. */
 export class LocalRepositoryPushes implements RepositoryPushHost {
   private readonly lifetime = new AbortController();
@@ -295,11 +288,6 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
   async dispose() {
     this.lifetime.abort();
     await Promise.allSettled([...this.active]);
-  }
-}
-declare module '@keeco/cordis' {
-  interface Context {
-    localRepositoryPushes: LocalRepositoryPushes;
   }
 }
 export function createLocalRepositoryPushesPlugin(options: {

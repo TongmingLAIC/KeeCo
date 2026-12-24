@@ -1,5 +1,5 @@
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
-import { type DevicePlugin, text, summary } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, text, summary } from '../../../../libraries/devices/define.js';
 import { launcherRequest } from './discovery.js';
 export default {
   discovery: { kind: 'entry', match: launcherRequest },

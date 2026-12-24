@@ -12,7 +12,7 @@ import {
   type ContactAdmission
 } from '@keeco/plugins/directory';
 import { executionValueDigest, type RunRecord } from '@keeco/agent-runtime';
-import { registerPersonalContactRoutes } from '../apps/api/src/personal-contacts.js';
+import { registerPersonalContactRoutes } from '../packages/plugins/src/modules/directory/host/routes.js';
 
 it('keeps personal contacts without enterprise membership, protects ownership, and recovers after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-personal-contacts-'));

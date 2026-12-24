@@ -16,6 +16,8 @@
  * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { sessionRuntimeTools } from '@keeco/plugins/sessions';
 import {
   InMemorySessionAdmission,
   InMemorySessionStore,
@@ -141,6 +143,150 @@ const delegate = (
   });
 
 describe('US11 delegation pump lane', () => {
+  it.each([true, false])(
+    'passes a typed contract to the child and exposes only validated JSON (%s)',
+    async (valid) => {
+      const h = harness();
+      const sessionId = await startSession(h);
+      const run = {
+        id: (await h.store.getSession(scope, sessionId))!.mainRunId!,
+        workspaceId: WORKSPACE,
+        input: {
+          principal: { tenantId: TENANT, subject: { kind: 'user', id: actor.id } },
+          sessionContext: { sessionId, sourceInputSeq: 1 }
+        }
+      } as RunRecord;
+      let memberOutput = '{ "values": [1,2] }';
+      const tools = sessionRuntimeTools({
+        resolve: () =>
+          ({
+            delegations: h.delegations,
+            planRuntime: {
+              store: {
+                getRun: async () => ({
+                  status: 'succeeded',
+                  parentRunId: run.id,
+                  tenantId: TENANT,
+                  output: memberOutput,
+                  input: { sessionContext: { sessionId } },
+                  binding: { model: {} }
+                })
+              }
+            }
+          }) as never,
+        interactions: []
+      });
+      const send = tools.find((tool) => tool.id === 'session.delegate')!;
+      const receive = tools.find((tool) => tool.id === 'session.delegations')!;
+      const resultSchema = {
+        type: 'object',
+        properties: { values: { type: 'array', items: { type: 'number' } } },
+        required: ['values']
+      };
+      const args = send.schema.parse({ task: 'Extract amounts', resultSchema });
+      const { delegationId } = await send.run(args, run, undefined, { callId: 'extract' });
+      expect(JSON.parse(h.ledger.calls.at(-1)!.prompt.split('\n').at(-1)!)).toEqual(resultSchema);
+      const settlement = {
+        status: 'succeeded',
+        sessionId,
+        output: JSON.stringify({ values: valid ? [1, 2] : [1, 'two'] })
+      };
+      vi.spyOn(h.ledger, 'runStatus').mockResolvedValue(settlement);
+      expect((await h.pump.pump()).outcomes[0]?.results).toEqual([
+        { delegationId, outcome: 'settled', status: valid ? 'succeeded' : 'failed' }
+      ]);
+      await expect(receive.run({}, run, undefined, { callId: 'read' })).resolves.toMatchObject({
+        delegations: [
+          valid
+            ? { state: 'settled', resultValid: true, result: { values: [1, 2] } }
+            : {
+                state: 'failed',
+                result: null,
+                failure: {
+                  code: 'result_schema_invalid',
+                  message: '$.values[1]: expected a number'
+                }
+              }
+        ]
+      });
+      if (valid) {
+        const member = tools.find((tool) => tool.id === 'session.member.result')!;
+        const read = () => member.run({ delegationId }, run, undefined, { callId: 'read-member' });
+        await expect(read()).resolves.toMatchObject({ result: '{"values":[1,2]}' });
+        for (memberOutput of ['{"values":[1,3]}', 'invalid JSON']) {
+          await expect(read()).rejects.toThrow('session_member_evidence_mismatch');
+        }
+      }
+    }
+  );
+
+  it('never exposes a physical attempt in place of a current revision task', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const parentRunId = (await h.store.getSession(scope, sessionId))!.mainRunId!;
+    const delegationId = 'revision-attempt';
+    const created = await h.delegations.delegate(
+      scope,
+      { ...actor, authorityCeiling: { ...scope, revisionTask: true } },
+      sessionId,
+      {
+        delegationId,
+        parentRunId,
+        taskPrompt: 'Analyze',
+        resultSchema: { type: 'string' }
+      }
+    );
+    expect(created.outcome).toBe('created');
+    await h.delegations.settleChild(scope, actor, sessionId, delegationId, {
+      status: 'succeeded',
+      output: 'obsolete'
+    });
+    expect(await h.delegations.getDelegation(scope, sessionId, delegationId)).toMatchObject({
+      state: 'settled',
+      result: 'obsolete'
+    });
+    expect(
+      await h.delegations.readMemberContribution(scope, actor, sessionId, delegationId)
+    ).toBeNull();
+    const run = {
+      id: parentRunId,
+      workspaceId: WORKSPACE,
+      input: {
+        principal: { tenantId: TENANT, subject: { kind: 'user', id: actor.id } },
+        sessionContext: { sessionId, sourceInputSeq: 1 }
+      }
+    } as RunRecord;
+    const receive = sessionRuntimeTools({
+      resolve: () => ({ delegations: h.delegations }) as never,
+      interactions: []
+    }).find((tool) => tool.id === 'session.delegations')!;
+    await expect(receive.run({}, run, undefined, { callId: 'read' })).resolves.toEqual({
+      delegations: []
+    });
+  });
+
+  it('rejects malformed and oversized contracts before creating a child', () => {
+    const send = sessionRuntimeTools({ resolve: () => ({}) as never, interactions: [] }).find(
+      (tool) => tool.id === 'session.delegate'
+    )!;
+    for (const invalid of [
+      { type: 'null' },
+      { type: 'array' },
+      { type: 'object', required: ['unknown'] },
+      { type: 'object', properties: { bad: { type: 'code' } } },
+      { type: 'object', properties: { constructor: { type: 'string' } } },
+      { type: 'object', properties: { ['__proto__']: { type: 'string' } } },
+      {
+        type: 'object',
+        properties: Object.fromEntries(
+          Array.from({ length: 64 }, (_, i) => [i, { type: 'number' }])
+        )
+      },
+      Array.from({ length: 7 }).reduce((items) => ({ type: 'array', items }), { type: 'number' })
+    ])
+      expect(send.schema.safeParse({ task: 'Bad', resultSchema: invalid }).success).toBe(false);
+  });
+
   it('rotates bounded scans past live children and wraps to retry earlier sessions', async () => {
     const h = harness(2);
     const ids: string[] = [];
@@ -240,6 +386,50 @@ describe('US11 delegation pump lane', () => {
       outcome: 'ledger_holds',
       status: 'running'
     });
+  });
+
+  it('recovers siblings independently of a failing question scan, pending join or child read', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const parent = (await h.store.getSession(scope, sessionId))!.mainRunId!;
+    const broken = await delegate(h, sessionId, parent, 'broken');
+    const ready = await delegate(h, sessionId, parent, 'ready');
+    if (broken.outcome !== 'created' || ready.outcome !== 'created')
+      throw new Error('delegate failed');
+    const before = h.ledger.calls.length;
+    const privateError = new Error('untrusted failure details');
+    vi.spyOn(h.store, 'scanPendingQuestionEffects').mockRejectedValueOnce(privateError);
+    vi.spyOn(h.delegations, 'dispatchPending').mockRejectedValueOnce(privateError);
+    const status = vi.spyOn(h.ledger, 'runStatus').mockImplementation(async (_tenant, runId) => {
+      if (runId === broken.delegation.childRunId) throw privateError;
+      return { status: 'succeeded', sessionId, output: JSON.stringify({ summary: 'ready' }) };
+    });
+    const seen: string[] = [];
+    const pump = new SessionDelegationPump({
+      delegations: h.delegations,
+      store: h.store,
+      workspaceId: WORKSPACE,
+      onError(id, error) {
+        expect(id).toBe(sessionId);
+        seen.push((error as Error).message);
+      }
+    });
+    const passes = await Promise.allSettled([pump.pump(), pump.pump()]);
+    expect(passes).toEqual([
+      { status: 'rejected', reason: new Error('delegation_question_scan_failed') },
+      { status: 'rejected', reason: new Error('delegation_question_scan_failed') }
+    ]);
+    expect(seen).toEqual(['delegation_dispatch_failed', 'delegation_child_recovery_failed']);
+    expect(status).toHaveBeenCalledTimes(2);
+    expect((await h.delegations.getDelegation(scope, sessionId, 'ready'))?.state).toBe('settled');
+    expect((await h.delegations.getDelegation(scope, sessionId, 'broken'))?.state).toBe(
+      'dispatched'
+    );
+    status.mockResolvedValue({ status: 'running' });
+    expect((await pump.pump()).outcomes[0]?.results).toEqual([
+      { delegationId: 'broken', outcome: 'ledger_holds', status: 'running' }
+    ]);
+    expect(h.ledger.calls).toHaveLength(before);
   });
 
   it('bounds the pass with the limit and isolates a failing session', async () => {

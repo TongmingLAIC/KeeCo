@@ -1,5 +1,11 @@
-import { createCreatorNativeTools, type CreatorMcpOptions } from '../authoring/creator.js';
-import { createOptimizationNativeTools, type OptimizationHost } from '../authoring/optimization.js';
+import {
+  createCreatorNativeTools,
+  type CreatorMcpOptions
+} from '../../libraries/authoring/creator.js';
+import {
+  createOptimizationNativeTools,
+  type OptimizationHost
+} from '../../libraries/authoring/optimization.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { skillTools, type SkillToolsHost } from './tools.js';
 

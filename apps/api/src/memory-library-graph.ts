@@ -4,7 +4,7 @@ import {
   libraryGraphSchema,
   libraryNeighborsSchema,
   type LibraryContent
-} from '@keeco/plugins/memory/library-content';
+} from '@keeco/plugins/composition/libraries/memory-library-content';
 import type { LibraryCall } from './memory-library-tools.js';
 
 type Summary = Extract<LibraryContent, { view: 'graph' }>;

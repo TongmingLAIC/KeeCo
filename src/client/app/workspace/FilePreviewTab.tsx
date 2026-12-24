@@ -1,3 +1,4 @@
+import { useFileBytesPreview } from '@keeco/shared/pluginUI/filePreviews';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, type ReactNode } from 'react';
 import { CloudAlert, LockKeyhole } from 'lucide-react';
@@ -8,9 +9,9 @@ import {
   useFilePreviewRead
 } from './FilePreviewContent';
 import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
-import type { RegisterFileGuard } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
-import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
-import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
+import type { RegisterFileGuard } from '@keeco/shared/pluginUI/sessionWorkspace';
+import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
+import { FileDownloadButton } from '@keeco/components/advanced/FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
@@ -54,6 +55,7 @@ export function FilePreviewTab({
   const showReadOnly = useFileReadOnlyPresentation() && !mobile;
   const { failure, attempt, ready, onFailure, onRead, retry } = useFilePreviewRead(entry);
   const presentation = filePreviewPresentation(entry);
+  const bytesViewer = useFileBytesPreview(entry.name, entry.mediaType, presentation.kind);
   const key = fileEntryKey(entry);
   const register = useCallback(
     (guard?: () => boolean | Promise<boolean>) => registerGuard?.(key, guard),
@@ -61,10 +63,10 @@ export function FilePreviewTab({
   );
   return (
     <>
-      {showReadOnly && !presentation.office && !failure && (
+      {showReadOnly && !presentation.editor && !failure && (
         <p className="file-preview-mode">{interfaceCopy('只读')}</p>
       )}
-      {!mobile && !presentation.office && ready && (
+      {!mobile && !presentation.editor && ready && (
         <FileTabActions
           container={actionsContainer}
           more={<FileDownloadButton share entry={entry} />}
@@ -75,9 +77,10 @@ export function FilePreviewTab({
           {showReadOnly ? <p className="file-preview-mode">{interfaceCopy('只读')}</p> : null}
           <FilePreviewFailure denied={failure.access === 'denied'} message={failure.message}>
             <Button onClick={onReturn ?? onClose}>{interfaceCopy('返回文件列表')}</Button>
-            {!failure.access && presentation.kind !== 'other' && (
-              <Button onClick={retry}>{interfaceCopy('重试文件预览')}</Button>
-            )}
+            {!failure.access &&
+              (presentation.editor || bytesViewer || presentation.kind !== 'other') && (
+                <Button onClick={retry}>{interfaceCopy('重试文件预览')}</Button>
+              )}
           </FilePreviewFailure>
         </>
       ) : (

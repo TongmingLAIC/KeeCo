@@ -1,4 +1,4 @@
-import { type DevicePlugin, confirmed, untrusted } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, confirmed, untrusted } from '../../../../libraries/devices/define.js';
 import { downloadTools } from './discovery.js';
 export default {
   discovery: { kind: 'job', status: 'downloads.list', match: downloadTools },

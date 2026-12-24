@@ -1,6 +1,15 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest, FastifyError, FastifyReply } from 'fastify';
-import type { AgendaService, AgendaInvocation } from '@keeco/plugins/agenda';
+import type {
+  AgendaAccess as AgendaService,
+  AgendaInvocation
+} from '@keeco/plugins/composition/libraries/calendar/agenda';
+import scheduleProviders, {
+  type ScheduleProvider
+} from '@keeco/plugins/composition/bindings/schedule.events';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+export const scheduleProvider = () =>
+  optionalProvider<ScheduleProvider>(scheduleProviders, 'schedule.events');
 import { RouteError } from '@keeco/contracts/host-route';
 import { agendaRoutes, type AgendaRouteContext } from '@keeco/contracts/agenda-routes';
 import { mountHostRoutes } from './host-routes.js';
@@ -61,103 +70,19 @@ export function mountMeetingAgenda(
     context: (request): AgendaRouteContext => ({
       agenda() {
         const accountId = account(request);
+        const routes = async () => {
+          const current = await resolve(request);
+          if (!current) throw new PluginUnavailableError('日程插件');
+          return current.routes(accountId, invocationFor?.(request) ?? undefined);
+        };
         return {
-          snapshot: async (range) => (await service(request)).snapshot(accountId, undefined, range),
-          async capabilities() {
-            // The same account validation as data reads; availability is not public.
-            const current = await service(request);
-            await current.available(accountId);
-            return current.capabilities();
-          },
-          due: async () => (await service(request)).due(accountId),
-          mutateEvent: async (sourceId, eventId, mutation) =>
-            (await service(request)).mutateEvent(accountId, sourceId, eventId, mutation),
-          createPersonalEvent: async (commandKey, event) =>
-            (await service(request)).createPersonalEvent(accountId, commandKey, event),
-          dismiss: async (eventId, until) =>
-            (await service(request)).dismiss(accountId, eventId, until),
-          async connected(input) {
-            const current = await service(request);
-            switch (input.action) {
-              case 'connect-tencent-meetings': {
-                const source = await current.connectProviderCalendar(
-                  accountId,
-                  'tencent-meeting',
-                  input.connectionId,
-                  'tencent-cli-meetings'
-                );
-                await current.syncCalendar(accountId, source.id);
-                return { source };
-              }
-              case 'parse-invitation':
-                return current.parseInvitation(accountId, {
-                  text: input.text,
-                  timeZone: input.timeZone
-                });
-              case 'save-invitation':
-                return current.saveInvitation(accountId, input.commandKey, input.draft);
-              case 'discover-calendars':
-                return current.discoverCalendars(accountId);
-              case 'connect-calendars':
-                return current.connectCalendars(accountId, input.calendars);
-              case 'connect-caldav-calendar': {
-                const source = await current.connectProviderCalendar(
-                  accountId,
-                  input.provider,
-                  input.connectionId,
-                  input.calendarId
-                );
-                await current.syncCalendar(accountId, source.id);
-                return { source };
-              }
-              case 'connect-feishu-calendar': {
-                const source = await current.connectFeishuCalendar(
-                  accountId,
-                  input.connectionId,
-                  input.calendarId
-                );
-                await current.syncCalendar(accountId, source.id);
-                return { source };
-              }
-              case 'sync-calendar':
-                await current.syncCalendar(accountId, input.sourceId);
-                return { synced: true };
-              case 'open-project':
-                return current.project(accountId, true);
-              case 'create-event':
-                return {
-                  event: await current.createEvent(
-                    accountId,
-                    input.sourceId,
-                    input.commandKey,
-                    input.event
-                  )
-                };
-              case 'create-source':
-                return {
-                  source: await current.createSource(accountId, {
-                    provider: input.provider,
-                    label: input.label
-                  })
-                };
-              case 'set-enabled':
-                return {
-                  source: await current.setEnabled(accountId, input.sourceId, input.enabled)
-                };
-              case 'import':
-                return {
-                  event: await current.ingest(accountId, input.sourceId, input.event, 'manual')
-                };
-              case 'join':
-                return current.join(accountId, input.eventId);
-              case 'open-meeting':
-                return current.openMeeting(accountId, input.eventId);
-              case 'prepare-meeting':
-                return current.prepareMeeting(accountId, input.eventId);
-              case 'launch-meeting':
-                return current.launchMeeting(accountId, input.eventId, input.sessionId);
-            }
-          }
+          snapshot: async (...args) => (await routes()).snapshot(...args),
+          capabilities: async () => (await routes()).capabilities(),
+          due: async () => (await routes()).due(),
+          mutateEvent: async (...args) => (await routes()).mutateEvent(...args),
+          createPersonalEvent: async (...args) => (await routes()).createPersonalEvent(...args),
+          dismiss: async (...args) => (await routes()).dismiss(...args),
+          connected: async (...args) => (await routes()).connected(...args)
         };
       }
     }),

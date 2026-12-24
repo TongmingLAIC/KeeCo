@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryAgentPlatformStore } from '../platform/src/memory.js';
-import { AgentAuthoringService } from '../platform/src/service.js';
-import { AgentPlatformError } from '../platform/src/types.js';
+import {
+  InMemoryAgentPlatformStore,
+  AgentAuthoringService,
+  AgentPlatformError
+} from '@keeco/agent-platform';
 
 function service() {
   return new AgentAuthoringService(new InMemoryAgentPlatformStore());

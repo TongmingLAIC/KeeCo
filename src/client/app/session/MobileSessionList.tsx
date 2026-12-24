@@ -1,3 +1,4 @@
+import type { SessionHistoryFields } from '../plugins/sessionHistory';
 import {
   createContext,
   useContext,
@@ -14,20 +15,19 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useNativeOverlayBackClaim } from '@keeco/shared/hooks/useNativeBackIntent';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { MobileSessionActions } from './SessionProjectMenu';
+import { sessionNavigation } from '../plugins/sessionNavigation';
 import { MobileSessionDelete } from './MobileSessionDelete';
-import { useSessionPins } from './sessionOrganization';
-import { sessionTitle } from './sessionTitle';
+import { useSessionPins } from '@keeco/shared/hooks/sessionOrganization';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 import { useMobileSessionGesture } from './useMobileSessionGesture';
 import '@keeco/components/mobile/MobileSessionControls.css';
 import './MobileSessionList.css';
 
-type Session = {
+type Session = SessionHistoryFields & {
   id: string;
   title: string;
   revision?: number | undefined;
   projectId?: string | null;
-  scheduledTask?: boolean;
 };
 type Reveal = { id: string; side: 'left' | 'right' };
 
@@ -253,8 +253,8 @@ export function useMobileSessionList<T extends Session>({
           </Button>
         </StatusNotice>
       )}
-      {menu && (
-        <MobileSessionActions
+      {menu && sessionNavigation.MobileActions && (
+        <sessionNavigation.MobileActions
           session={menu}
           onChanged={onChanged}
           onClose={() => setMenu(undefined)}

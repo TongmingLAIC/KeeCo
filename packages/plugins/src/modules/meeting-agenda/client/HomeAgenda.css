@@ -1,0 +1,140 @@
+.home-week {
+  padding: 4px 0 8px;
+}
+.home-week-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.home-week-range {
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.home-week-actions {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.home-week-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+.home-week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: var(--keeco-space-4);
+}
+.home-week-days > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  cursor: pointer;
+  min-height: 64px;
+}
+.home-week-weekday {
+  font-size: var(--keeco-font-caption);
+  line-height: 1;
+  color: var(--sess-muted);
+}
+.home-week-number {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.home-week-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: transparent;
+}
+.home-week-dot.is-marked {
+  background: var(--sess-accent);
+}
+.home-week-days > .is-today :is(.home-week-weekday, .home-week-number) {
+  color: inherit;
+}
+.home-week-days > button[aria-pressed='true'] :is(.home-week-weekday, .home-week-number) {
+  color: inherit;
+}
+.home-planner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.home-section-header.home-calendar-header {
+  justify-content: space-between;
+  column-gap: var(--keeco-space-4);
+}
+.home-source-issues {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.home-source-issues > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+}
+.home-source-issues > a {
+  display: flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  color: var(--keeco-color-primary-on-soft);
+}
+.home-calendar-manage {
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.home-calendar-manage:hover {
+  color: var(--sess-accent);
+}
+.home-day-group {
+  margin-top: 12px;
+}
+.home-day-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  margin: 0 0 var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.home-display-cards .home-planner-rows {
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-lg);
+  padding: 0 12px;
+}
+.home-planner-rows a {
+  color: inherit;
+}
+.home-planner-rows a:hover {
+  color: var(--sess-accent);
+}
+.home-planner-rows a.meeting-agenda-recover {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--sess-accent);
+}
+.home-empty.home-agenda-empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+@container home-overview (max-width: 780px) {
+  .home-planner {
+    min-height: 0;
+  }
+}

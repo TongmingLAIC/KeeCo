@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery } from '@keeco/shared/api';
-import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/shared/pluginUI/sessionCollaborationEvents';
 
 export function useCollaborationResourceCounts(collaborationId?: string, enabled = true) {
   const qc = useQueryClient();
@@ -10,7 +10,7 @@ export function useCollaborationResourceCounts(collaborationId?: string, enabled
     const refresh = () => {
       void qc.invalidateQueries({ queryKey: ['collaboration-resource-counts', collaborationId] });
     };
-    return subscribeCollaborationEvents(
+    return subscribeCollaborationEvents?.(
       collaborationId,
       (event) => {
         if (event.type === 'collaboration.resource.updated') refresh();

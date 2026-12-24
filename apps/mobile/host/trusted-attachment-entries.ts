@@ -4,6 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
+  ArtifactError,
   ArtifactService,
   openSqliteArtifactMetaStore,
   type ArtifactByteReader
@@ -19,6 +20,7 @@ import { MobileArtifactBlobStore } from './artifact-blob-platform.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedFileFacility } from '../src/trusted-files.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
+import type { MobileOriginalAccess } from './mobile-originals.js';
 
 type Actor = DocumentActor & { ownerId: string };
 type Upload = {
@@ -60,13 +62,19 @@ export async function openTrustedAttachments(
   understand?: (
     actor: DocumentActor,
     id: string
-  ) => Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>
+  ) => Promise<import('@keeco/document/portable').AttachmentUnderstanding>,
+  originals?: MobileOriginalAccess,
+  accepts?: (name: string) => boolean
 ) {
   const meta = await openSqliteArtifactMetaStore(driver);
   const blobs = new MobileArtifactBlobStore(files);
   const artifactService = new ArtifactService(
     meta,
-    withBundleArtifactReads(blobs, await BundleArtifactBlobs.open(driver))
+    withBundleArtifactReads(blobs, await BundleArtifactBlobs.open(driver)),
+    undefined,
+    undefined,
+    undefined,
+    originals
   );
   const checkResources = (bytes: number) => {
     if (bytes > 16 * 1024 * 1024)
@@ -121,6 +129,20 @@ export async function openTrustedAttachments(
           await prune();
           return await handle(parsed.data, current);
         } catch (error) {
+          if (error instanceof ArtifactError && error.code === 'artifact_digest_mismatch')
+            return {
+              ok: false,
+              status: 409,
+              code: error.code,
+              message: '文件内容已变化，请重新选择。'
+            };
+          if (error instanceof ArtifactError && error.code === 'artifact_gone')
+            return {
+              ok: false,
+              status: 410,
+              code: error.code,
+              message: '无法读取文件，请检查文件和读取权限。'
+            };
           if (error instanceof DocumentError)
             return {
               ok: false,
@@ -183,7 +205,7 @@ export async function openTrustedAttachments(
           const file = await attachments.read(current, id);
           characters = decodeUtf8Bytes(file.content).length;
           textExtractionStatus = 'ready';
-        } else if (understand && /\.(docx|pptx|xlsx)$/iu.test(saved.name)) {
+        } else if (understand && accepts?.(saved.name)) {
           const result = await understand(current, id);
           if (result.contentDigest === saved.digest && result.coverage !== 'no-extractable-text') {
             characters = result.text.length;
@@ -330,7 +352,7 @@ export async function openTrustedAttachments(
     const read = ownedRead(readId, current);
     read.busy = true;
     try {
-      await attachments.metadata(current, read.artifactId);
+      await attachments.assertReadable(current, read.artifactId);
       if (read.last?.offset === offset) return read.last;
       if (offset !== read.offset || read.last?.done)
         refusal(409, 'attachment_offset_conflict', '附件读取进度不一致，请重新打开。');
@@ -375,8 +397,9 @@ export async function openTrustedAttachments(
     if (mime(source.mediaType) !== mime(file.mediaType))
       throw new Error('model_attachment_media_type_changed');
     if (
-      (source.byteSize !== undefined && source.byteSize !== file.content.byteLength) ||
-      (source.digest && source.digest !== 'sha256:' + sha256BytesHex(file.content))
+      !file.originalFile &&
+      ((source.byteSize !== undefined && source.byteSize !== file.content.byteLength) ||
+        (source.digest && source.digest !== 'sha256:' + sha256BytesHex(file.content)))
     )
       throw new Error('model_attachment_version_changed');
     await revalidate(current);
@@ -388,6 +411,7 @@ export async function openTrustedAttachments(
     readMedia,
     understand,
     artifacts: artifactService,
+    ...(originals ? { originals } : {}),
     attachments,
     publishDeviceFrame(
       expectedOwner: string,

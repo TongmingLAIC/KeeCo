@@ -1,8 +1,6 @@
 import { ComposerCommandCatalog } from './ComposerCommandCatalog';
-import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
-import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import '../../app/plugins/permissionSlots';
 
-setPermissionSlotViews(registerPermissionViews);
 import { App } from '@keeco/components/basic';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';

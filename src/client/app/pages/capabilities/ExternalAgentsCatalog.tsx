@@ -1,4 +1,5 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { MarketDetailLoading } from '@keeco/components/advanced/market/MarketDetailBack';
 import {
   CapabilityList,
   CapabilityListItem
@@ -7,8 +8,6 @@ import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { externalAgentProviderSchema, type ExternalAgentAvailability } from '@keeco/contracts';
-import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
-import { NativeAgentLibrary } from '@keeco/plugins/external-agents/client';
 import { Button, ContentState, Dropdown, IconButton } from '@keeco/components/basic';
 import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -16,27 +15,25 @@ import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
 import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDetail';
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
-import {
-  externalAgentDisplay,
-  externalAgentStatusLabel,
-  agentStateLabels
-} from '../../permissions/externalAgentPresentation';
-import { agentMentionNavigationState } from '../../agentLaunchNavigation';
+import { externalAgentProvider } from './externalAgentProvider';
+import { agentMentionNavigationState } from '@keeco/shared/pluginUI/agentLaunchNavigation';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 
+const useExternalAgents = externalAgentProvider?.useExternalAgents ?? (() => undefined);
 export function useExternalAgentDirectory(enabled: boolean, selected: boolean) {
   const inventory = useExternalAgents(enabled, 'installation');
   const [checkingEnabled, setCheckingEnabled] = useState(false);
   const live = enabled && (checkingEnabled || selected);
   const execution = useExternalAgents(live);
+  if (!inventory || !execution) return;
   const catalog = live ? execution : inventory;
   const records = execution.data?.agents ?? inventory.data?.agents;
   function checkConnections() {
-    if (live) void execution.refresh();
+    if (live) void execution?.refresh();
     else setCheckingEnabled(true);
   }
   function statusOf(agent: ExternalAgentAvailability) {
-    if (!execution.data && agent.installed && !['unsupported', 'disabled'].includes(agent.state))
+    if (!execution?.data && agent.installed && !['unsupported', 'disabled'].includes(agent.state))
       return 'local:unchecked';
     if (agent.state === 'disabled' || agent.state === 'not-installed') return agent.state;
     return 'local:' + agent.state;
@@ -49,11 +46,14 @@ export function localAgentStatusLabel(status: string) {
   return copy(
     state === 'unchecked'
       ? '已安装 · 未检查连接'
-      : (agentStateLabels[state as ExternalAgentAvailability['state']] ?? '待确认')
+      : (externalAgentProvider?.agentStateLabels[state as ExternalAgentAvailability['state']] ??
+          '待确认')
   );
 }
 
 export function matchesExternalAgent(agent: ExternalAgentAvailability, search: string) {
+  if (!externalAgentProvider) return false;
+  const { externalAgentDisplay } = externalAgentProvider;
   return [
     agent.name,
     externalAgentDisplay(agent).name,
@@ -73,7 +73,7 @@ export function ExternalAgentsCatalog({
   hostControl,
   management = false
 }: {
-  directory: ReturnType<typeof useExternalAgentDirectory>;
+  directory: NonNullable<ReturnType<typeof useExternalAgentDirectory>>;
   agents: ExternalAgentAvailability[] | undefined;
   context: (key: string) => { pluginFocus: string; pluginScroll: number };
   hostControl?: ReactNode;
@@ -83,6 +83,9 @@ export function ExternalAgentsCatalog({
   const location = useLocation();
   const { previous, back: returnToParent } = useRouteReturn();
   const [params, setParams] = useSearchParams();
+  if (!externalAgentProvider) return null;
+  const { NativeAgentLibrary, externalAgentDisplay, externalAgentStatusLabel } =
+    externalAgentProvider;
   const parsed = externalAgentProviderSchema.safeParse(params.get('external'));
   const selected = parsed.success ? parsed.data : undefined;
   const { catalog, records, checked, checkConnections, statusOf } = directory;
@@ -184,17 +187,17 @@ export function ExternalAgentsCatalog({
             directoryProject={entityIdSchema.safeParse(params.get('directoryProject')).data}
             directorySession={entityIdSchema.safeParse(params.get('directorySession')).data}
           />
+        ) : (catalog.loading || !catalog.settled) && !catalog.error ? (
+          <MarketDetailLoading
+            onBack={back}
+            label={copy('返回列表')}
+            title={copy('正在检查本机智能体…')}
+          />
         ) : (
           <>
             <Button onClick={back}>{copy('返回列表')}</Button>
             <ContentState
-              busy={catalog.loading || !catalog.settled}
-              title={copy(
-                catalog.error ??
-                  (catalog.loading || !catalog.settled
-                    ? '正在检查本机智能体…'
-                    : '当前服务未提供桌面外部智能体运行能力。')
-              )}
+              title={copy(catalog.error ?? '当前服务未提供桌面外部智能体运行能力。')}
               actions={
                 <Button variant="outlined" onClick={checkConnections}>
                   {copy('重新扫描')}
@@ -205,6 +208,7 @@ export function ExternalAgentsCatalog({
         )}
       </>
     );
+  if (!records && catalog.loading && !catalog.error) return null;
   if (agents?.length === 0 && !management && !catalog.loading && !catalog.error) return null;
   return (
     <CapabilityList
@@ -218,7 +222,6 @@ export function ExternalAgentsCatalog({
       }
       notice={
         <>
-          {catalog.loading && !records && <ContentState title={copy('正在检查本机智能体…')} busy />}
           {catalog.error && <LoadFailure title={copy(catalog.error)} onRetry={catalog.refresh} />}
           {catalog.settled && !records && !catalog.error && (
             <ContentState title={copy('当前服务未提供桌面外部智能体运行能力。')} />

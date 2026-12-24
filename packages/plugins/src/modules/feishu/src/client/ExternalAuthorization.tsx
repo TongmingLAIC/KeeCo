@@ -2,7 +2,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { FeishuPhoneAuthorization } from './FeishuPhoneAuthorization';
 import { Modal } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { GenericConnectionDialog } from '@keeco/plugins/connections/client/GenericConnectionDialog';
+import { GenericConnectionDialog } from '@keeco/shared/pluginUI/connectionAuthorization';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
 // Installation binds an identity; business scopes require their own explicit grant.
@@ -15,6 +15,8 @@ const scopeNames: Record<string, string> = {
   'calendar:calendar.event:delete': '删除日程',
   'calendar:calendar:readonly': '查看日历与日程',
   'calendar:calendar': '管理日历与日程',
+  'approval:approval:readonly': '读取审批信息',
+  'sheets:spreadsheet:readonly': '读取电子表格',
   'tenant:tenant:readonly': '读取企业基本信息'
 };
 

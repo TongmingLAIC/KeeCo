@@ -1,8 +1,14 @@
+import { unmountedSourceValidators } from '../local-data-model-sources.js';
+import { profileEntries } from '@keeco/plugins/composition';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { localizedAssetField } from '@keeco/contracts';
 import { createSkillMetadataSource, sessionCompactionEvents } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { applyMonitorTimingSchema, migrateLegacyDecisionHistory } from '@keeco/local-schema';
+import {
+  applyMonitorTimingSchema,
+  applyRunLedgerSchema,
+  migrateLegacyDecisionHistory
+} from '@keeco/local-schema';
 import { createLocalFileModelInputValidator } from '../local-file-model-input.js';
 import {
   SessionEvidenceReader,
@@ -16,6 +22,7 @@ import {
   createBridgedRunRouter,
   createPersonalLocalModelClient,
   createPersonalLocalSessionPreviewPort,
+  deliveryCorrections,
   documentModelMediaReader,
   documentModelOutputWriter,
   nativeCurrentRunContext,
@@ -34,8 +41,8 @@ import {
 } from '@keeco/model-gateway';
 import { SqlRunToolApprovalPort, type LocalRunLedger } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
-import { isDataSelection } from '@keeco/plugins/data';
-import { SessionPreviewHub } from '@keeco/plugins/sessions';
+import { isDataSelection } from '../personal-analysis.js';
+import { SessionPreviewHub } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { resolveSealedSessionModule } from '../cordis-session-binding.js';
 import {
@@ -50,7 +57,7 @@ import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
-import { officeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
 import { runBindingReader, type HostRuns, type RunOrchestration } from '../run-orchestration.js';
 import type { SessionPluginsScope } from './session-plugins.js';
@@ -86,14 +93,17 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     previewHub: SessionPreviewHub;
   } | null = null;
   if (options.admissionRuns === true && d.runtime.context.personalLocalRuns) {
+    // Monitor can read a queued run before the ledger's first dispatch prepares its columns.
+    await applyRunLedgerSchema(d.database);
     await applyMonitorTimingSchema(d.database);
     const runs = d.runtime.context.personalLocalRuns;
     const localLedger = d.localFolderRunLedger ?? localRunLedger(d.database);
+    const unmounted = unmountedSourceValidators(() => d.runtime.context.personalLocalRuns?.store);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
       metadataMany: fileMetadataMany,
       session: guardSessionModelInputs,
       nativeToolSources: async (run, messages, signal) => {
-        if (!d.localData) throw new Error('data_application_authority_required');
+        if (!d.localData) return unmounted.native(run, messages, signal);
         await d.localData.validateModelSources(run, messages, signal);
       },
       nativeLedger: () => localLedger,
@@ -109,9 +119,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
       document: documentAccess,
       meeting: validateMeetingModelContext,
       attachments: (actor, ids, action) =>
-        d.whiteboardMaterial.readMany(actor, ids, () =>
-          d.meetingAudio.readMany(actor, ids, action)
-        ),
+        d.materialAccess.readMany(actor, ids, () => d.meetingAudio.readMany(actor, ids, action)),
       metadata: (actor, id) => d.sessionAttachments.metadata(actor, id),
       materialOrder: async (run) => {
         if (
@@ -331,7 +339,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
             ? {
                 port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
                 runs: runs.store,
-                officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
+                engine: sqliteEngine(d.database),
                 sessionOwnedTools: () => [
                   ...(d.localAuthoring?.sessionOwnedTools() ?? []),
                   ...ownerItemSessionOwnedTools
@@ -365,7 +373,16 @@ export async function composeRunLedger(d: SessionPluginsScope) {
               sessionKick();
             },
             onCapacityAvailable: sessionKick,
-            plainReplyContinuation: async (runId) => d.revisionTasks?.plainReplyContinuation(runId),
+            plainReplyContinuation: async (runId, { agent, signal, ...reply }) => {
+              const open =
+                (await d.revisionTasks?.plainReplyContinuation(runId)) ??
+                (await d.localSessionCapabilities?.deliveryReminder.next(runId));
+              if (open || !d.deliveredDocuments) return open;
+              const run = await runs.store.getRun(runId);
+              return run
+                ? deliveryCorrections(agent, run, reply, d.deliveredDocuments, signal)
+                : undefined;
+            },
             completionGuard: async (runId) => {
               const run = await runs.store.getRun(runId);
               const provider = run?.input.sessionContext?.externalAgent;
@@ -555,7 +572,7 @@ export async function composeRunRouting(
         return () => lifetime.signal.removeEventListener('abort', callback);
       }
     };
-    store.attachAgentHost({
+    store.attachAgentHost?.({
       owner: { kind: 'local-owner', id: applicationOwner.ownerId },
       target: { kind: 'local-device', host: 'desktop', hostId: applicationOwner.deviceId },
       tenantId: applicationOwner.tenantId,
@@ -588,7 +605,9 @@ export async function composeRunRouting(
           d.bridge !== executor ||
           d.runtime.context.personalLocalRuns !== runs ||
           !entry?.active ||
-          d.runtime.composition.healthIssues(['keeco-coding', 'keeco-automation-skills']).length ||
+          d.runtime.composition.healthIssues(
+            profileEntries('local.skill-check').map((entry) => entry.id)
+          ).length ||
           !(await runs.agent())
         )
           throw new Error('app_store_host_unavailable');
@@ -627,7 +646,7 @@ export async function composeRunRouting(
   app.addHook('preHandler', async (request) => {
     const pathname = request.url.split('?')[0] ?? request.url;
     if (
-      !/^\/api\/v1\/(sessions(?:\/|$)|session-scenarios(?:\/|$)|session-drafts(?:\/|$)|session-inputs(?:\/|$)|session-submissions(?:\/|$)|session-commands(?:\/|$)|session-aliases(?:\/|$))/.test(
+      !/^\/api\/v1\/(sessions(?:\/|$)|session-drafts(?:\/|$)|session-inputs(?:\/|$)|session-submissions(?:\/|$)|session-commands(?:\/|$)|session-aliases(?:\/|$))/.test(
         pathname
       )
     )

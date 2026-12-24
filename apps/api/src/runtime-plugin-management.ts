@@ -1,4 +1,4 @@
-import { systemOneProjection, systemOneRegistration } from '@keeco/plugins/system-one';
+import { decisionProvider } from './system-one-admission.js';
 import type { PlatformRuntime } from './runtime.js';
 import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
@@ -122,18 +122,18 @@ export async function openRuntimePluginControls(
       );
     }
   };
-  return new RuntimePluginControls(store, [systemOneProjection.key]);
+  return new RuntimePluginControls(store, decisionProvider ? [decisionProvider.key] : []);
 }
 
 export async function mountSystemOne(
   { harness, composition }: Pick<PlatformRuntime, 'harness' | 'composition'>,
   controls: RuntimePluginControls | null
 ) {
+  if (!decisionProvider) return;
+  const key = decisionProvider.key;
   if (controls)
-    harness.useSystemOneGuard(async () =>
-      Boolean(await controls.authorizationSnapshot(systemOneProjection.key))
-    );
-  await composition.mount(systemOneRegistration(harness, controls));
+    harness.useSystemOneGuard(async () => Boolean(await controls.authorizationSnapshot(key)));
+  await composition.mount(decisionProvider.registration(harness, controls));
 }
 
 export function registerRuntimePluginManagement(

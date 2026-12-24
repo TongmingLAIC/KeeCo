@@ -6,12 +6,12 @@
   --dsw-alias-label-dimmed: var(--keeco-color-text-tertiary);
   --dsw-alias-label-primary-foreground: var(--keeco-color-bg-container);
   --dsw-alias-label-shimmer: var(--keeco-color-text-body);
-  --dsw-font-detail: var(--dsh-content-font-size)/1.6
+  --dsw-font-detail: var(--message-detail-size, var(--keeco-font-control))/1.6
     var(--keeco-font-family, system-ui, sans-serif);
   --dsw-alias-bg-base: var(--keeco-color-bg-container);
   --dsw-alias-border-l1: var(--keeco-color-split);
   --dsw-alias-markdown-code-block: var(--keeco-color-bg-fill);
-  --dsw-font-markdown-code-block: var(--dsh-content-font-size)/1.6
+  --dsw-font-markdown-code-block: var(--message-detail-size, var(--keeco-font-control))/1.6
     var(--keeco-font-mono, ui-monospace, monospace);
   --dsw-alias-bg-module-platform: var(--keeco-color-bg-fill);
   --dsw-alias-bg-overlay: var(--keeco-color-bg-container);

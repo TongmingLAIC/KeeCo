@@ -1,6 +1,8 @@
+import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
+import { pptxInspectionWindow } from '@keeco/office/portable';
 import { canPreviewOfficeResult } from '@keeco/plugins/office/host/history-tools';
 import type { Pool } from 'pg';
 import type { AgentInputRequest, RunToolEvidence } from '@keeco/agent-runtime';
@@ -81,6 +83,163 @@ describe('current Run Office evidence source authority', () => {
     expect(canPreviewOfficeResult('office.use', { ...catalog, operation: 'propose' }, value)).toBe(
       false
     );
+  });
+
+  it('keeps Word headings and a revision-bound continuation visible on a long inspect', async () => {
+    const { evidence: original } = await fixture();
+    const value = JSON.parse(original.result.content);
+    const blocks = [
+      { type: 'paragraph', blockId: 'p1', text: '正文'.repeat(3000) },
+      { type: 'paragraph', blockId: 'p2', style: 'Heading1', text: '证据取舍' },
+      { type: 'paragraph', blockId: 'p3', text: '分析'.repeat(3000) }
+    ];
+    value.metadata = { kind: 'docx', statistics: { paragraphs: 3 }, blocks, styles: [] };
+    const evidence: RunToolEvidence = {
+      ...original,
+      arguments: {
+        ...original.arguments!,
+        content: JSON.stringify({
+          operation: 'inspect',
+          arguments: { documentId: value.documentId }
+        })
+      },
+      result: { ...original.result, content: JSON.stringify(value) }
+    };
+    const text = initialRunResultView(evidence.tool, 'canonical', value, evidence.result.content)!;
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
+    expect(text).toEqual(budgetedRunResultView(evidence));
+    expect(JSON.parse(text)).toMatchObject({
+      historicalEvidence: { read: { tool: 'agent.result', callId: evidence.callId } },
+      retained: {
+        metadata: { partial: true, outline: [{ blockId: 'p2', text: '证据取舍', offset: 1 }] }
+      },
+      next: {
+        input: {
+          documentId: value.documentId,
+          targetVersion: value.version,
+          offset: 0,
+          contentOffset: expect.any(Number)
+        }
+      }
+    });
+    value.metadata.partial = true;
+    expect(
+      JSON.parse(initialRunResultView(evidence.tool, 'canonical', value, JSON.stringify(value))!)
+        .retained.metadata
+    ).not.toHaveProperty('outline');
+  });
+
+  it('keeps slide and cell text in order with a readback link to the original inspect', async () => {
+    const f = await fixture();
+    const args = { arguments: { documentId: 'document' } };
+    const slides = [
+      {
+        slideId: 's2',
+        notes: 'speaker notes',
+        elements: [
+          {
+            elementId: 'title-2',
+            name: 'Title',
+            text: '进展',
+            paragraphs: [{ runs: ['style'.repeat(42000)] }]
+          },
+          { cells: [{ text: '完成' }, { text: '12' }] }
+        ]
+      },
+      { slideId: 's1', hidden: true, elements: [{ name: '标题', text: '下一步' }] }
+    ];
+    const value = {
+      ...JSON.parse(f.evidence.result.content),
+      format: 'pptx',
+      sourceName: '汇报.pptx',
+      metadata: { slides }
+    };
+    const evidence: RunToolEvidence = {
+      ...f.evidence,
+      tool: 'office.inspect',
+      arguments: { ...f.evidence.arguments!, content: JSON.stringify(args) },
+      result: { ...f.evidence.result, content: JSON.stringify(value) }
+    };
+    expect(canPreviewOfficeResult(evidence.tool, args, value)).toBe(true);
+    const text = initialRunResultView(evidence.tool, 'canonical', value, evidence.result.content)!;
+    expect(Buffer.byteLength(text)).toBeLessThan(2048);
+    expect(text).toBe(budgetedRunResultView(evidence));
+    expect(text).not.toContain('speaker notes');
+    const priorPreview = budgetedRunResultView(evidence, 'text-only')!;
+    expect(priorPreview).not.toContain('title-2');
+    expect(JSON.parse(text)).toMatchObject({
+      historicalEvidence: { read: { tool: 'agent.result', callId: evidence.callId } },
+      retained: {
+        metadata: {
+          coverage: 'slide-text',
+          slideCount: 2,
+          partial: false,
+          slides: [
+            {
+              slideId: 's2',
+              text: '进展\n完成\n12',
+              elements: [{ elementId: 'title-2', firstLine: '进展' }]
+            },
+            { slideId: 's1', hidden: true, text: '下一步' }
+          ]
+        }
+      }
+    });
+    expect(evidence.result.content).toBe(JSON.stringify(value));
+    expect(
+      canPreviewOfficeResult(evidence.tool, args, {
+        ...value,
+        metadata: { slides, partial: true }
+      })
+    ).toBe(false);
+    f.run.input.sessionContext!.sections = [];
+    f.run.binding = { ...f.run.binding!, sessionContinuityVersion: 1 };
+    f.runs.readToolEvidence.mockResolvedValue(evidence);
+    const call = { id: 'canonical', name: evidence.tool, arguments: evidence.arguments!.content };
+    const request: AgentInputRequest = {
+      sessionContinuityVersion: 1,
+      runId: f.run.id,
+      sessionId: 'session',
+      scope: { tenantId: f.run.tenantId, workspaceId: f.run.workspaceId },
+      principal: f.run.input.principal!,
+      transcript: [
+        { role: 'assistant', content: '', toolCalls: [call] },
+        { role: 'tool', content: text, toolCallId: call.id }
+      ]
+    };
+    const guard = officeHistoryInputGuard(f.runs, () => undefined, undefined, f.owner);
+    await guard.validate(request);
+    await guard.validate({
+      ...request,
+      transcript: [
+        request.transcript[0]!,
+        { role: 'tool', content: priorPreview, toolCallId: call.id }
+      ]
+    });
+    expect(f.documents.readRevisionMetadata).toHaveBeenCalledTimes(4);
+  });
+
+  it('continues long slide text by Unicode scalar and indexes the remaining slides', async () => {
+    const text = '进展🧭'.repeat(980);
+    const data = {
+      slides: [
+        { slideId: 'a', elements: [{ text }] },
+        { slideId: 'b', elements: [{ name: 'Title', text: '结论' }] }
+      ]
+    };
+    const first = pptxInspectionWindow(data);
+    expect(first.metadata).toMatchObject({
+      partial: true,
+      outline: [{ offset: 0 }, { offset: 1, title: '结论' }]
+    });
+    const next = first.next!;
+    expect(next).toMatchObject({ offset: 0, contentOffset: expect.any(Number) });
+    const last = pptxInspectionWindow(data, next.offset, next.contentOffset);
+    expect(String(first.metadata.slides[0]!.text) + String(last.metadata.slides[0]!.text)).toBe(
+      text
+    );
+    expect(last.metadata.slides[1]).toMatchObject({ slideId: 'b', text: '结论' });
+    expect(last.next).toBeUndefined();
   });
 
   it('rechecks the exact preview and its authorized Office revision at dispatch', async () => {
@@ -343,4 +502,38 @@ describe('current Run Office evidence source authority', () => {
       await target.close();
     }
   });
+});
+
+it('projects the same bounded command directory for single operation and multiplexed tools', () => {
+  const value = {
+    formatCapabilities: [
+      {
+        format: 'docx',
+        commands: ['edit'],
+        commandSchemas: { edit: { fields: ['id', 'value'], description: 'x'.repeat(12000) } }
+      }
+    ]
+  };
+  for (const tool of ['office.capabilities', 'office.use']) {
+    const args =
+      tool === 'office.use' ? { operation: 'capabilities', arguments: {} } : { arguments: {} };
+    const view = initialRunResultView(
+      tool,
+      'call',
+      value,
+      JSON.stringify(value),
+      false,
+      undefined,
+      undefined,
+      { args }
+    );
+    expect(JSON.parse(view!).formats).toEqual([
+      {
+        format: 'docx',
+        fields: { edit: ['id', 'value'] },
+        schemaPath: '/formatCapabilities/0/commandSchemas'
+      }
+    ]);
+    expect(view!.length).toBeLessThan(1000);
+  }
 });

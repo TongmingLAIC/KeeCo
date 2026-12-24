@@ -24,6 +24,11 @@ it('removes only the revoked plugin contribution and workspace while retaining t
     const [count, setCount] = useState(0);
     useSessionContribution(owner, {
       key: 'test',
+      panels: {
+        header: <span>Extension title</span>,
+        changes: <span>Changes {count}</span>,
+        footer: <span>Extension footer</span>
+      },
       composer: {
         key: 'test',
         controls: <button onClick={() => setCount(count + 1)}>Controls {count}</button>
@@ -94,6 +99,13 @@ it('removes only the revoked plugin contribution and workspace while retaining t
           onChange={(event) => setDraft(event.target.value)}
         />
         {ui.surface}
+        {ui.panels.map((panel) => (
+          <section key={panel.id}>
+            {panel.header}
+            {panel.changes}
+            {panel.footer}
+          </section>
+        ))}
         {ui.actions.map((action) => (
           <button key={action.key} onClick={action.onExecute}>
             {action.label}
@@ -119,10 +131,16 @@ it('removes only the revoked plugin contribution and workspace while retaining t
   fireEvent.click(screen.getByRole('button', { name: 'Controls 0' }));
   expect(await screen.findByText('Owned view 1')).toBeTruthy();
   const draft = screen.getByRole('textbox', { name: 'draft' });
+  expect(screen.getByText('Changes 1')).toBeTruthy();
+  expect(screen.getByText('Extension title')).toBeTruthy();
+  expect(screen.getByText('Extension footer')).toBeTruthy();
   const otherControls = screen.getByText('Other controls');
   act(() => remove());
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Extension' })).toBeNull());
   expect(screen.queryByRole('button', { name: 'Open extension' })).toBeNull();
+  expect(screen.queryByText('Changes 1')).toBeNull();
+  expect(screen.queryByText('Extension title')).toBeNull();
+  expect(screen.queryByText('Extension footer')).toBeNull();
   expect(screen.queryByText('Controls 1')).toBeNull();
   expect(screen.getByRole('textbox', { name: 'draft' })).toBe(draft);
   expect((draft as HTMLInputElement).value).toBe('Unsent draft');

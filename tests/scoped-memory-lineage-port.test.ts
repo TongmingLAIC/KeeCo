@@ -59,7 +59,10 @@ const ADOPTED = JSON.stringify({
   materials: [MATERIAL]
 });
 
-function fixture(materials: readonly MemoryMaterial[]): {
+function fixture(
+  materials: readonly MemoryMaterial[],
+  available = true
+): {
   guard: ReturnType<typeof scopedMemoryLineageGuard>;
   request: AgentInputRequest;
 } {
@@ -90,7 +93,7 @@ function fixture(materials: readonly MemoryMaterial[]): {
     }
   };
   return {
-    guard: scopedMemoryLineageGuard(pool, runs, memory),
+    guard: scopedMemoryLineageGuard(pool, runs, available ? memory : null),
     request: {
       runId: 'run-lineage-1',
       principal: PRINCIPAL,
@@ -101,6 +104,10 @@ function fixture(materials: readonly MemoryMaterial[]): {
 }
 
 describe('scoped memory lineage neutral source identity', () => {
+  it('refuses history derived from memory when its provider has been removed', async () => {
+    const { guard, request } = fixture([], false);
+    await expect(guard.validate(request)).rejects.toThrow('memory_lineage_source_denied');
+  });
   it('accepts a replacement provider under its own name when id/revision/digest are unchanged', async () => {
     const { guard, request } = fixture([MATERIAL]);
     await expect(guard.validate(request)).resolves.toBeUndefined();

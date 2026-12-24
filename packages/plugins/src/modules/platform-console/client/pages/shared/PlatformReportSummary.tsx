@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { ButtonPresentationProvider } from '@keeco/components/basic';
 import './PlatformReportSummary.css';
 
 export function PlatformReportSummary({
@@ -28,11 +27,7 @@ export function PlatformReportSummary({
           </div>
         ))}
       </dl>
-      {actions && (
-        <ButtonPresentationProvider value="report-action">
-          <div className="platform-report-links">{actions}</div>
-        </ButtonPresentationProvider>
-      )}
+      {actions && <div className="platform-report-links">{actions}</div>}
     </PagePanel>
   );
 }

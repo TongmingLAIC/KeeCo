@@ -5,36 +5,36 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+} from '../packages/session/src/delegation-inbox-store.js';
 import {
   openSqliteDelegationOutboxStore,
   type SqlDelegationOutboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+} from '../packages/session/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/session/src/delegation-usage.js';
 import {
   openSqliteDelegationUsageStore,
   type SqlDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
-import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
-import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
+} from '../packages/session/src/delegation-usage-store.js';
+import { RemoteDelegationInitiator } from '../packages/session/src/delegation-initiator.js';
+import type { DelegationTransportPort } from '../packages/session/src/delegation-initiator.js';
 import {
   DelegationNonCanonicalIntegerError,
   canonicalInteger,
   readCanonicalInteger
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-canonical-integers.js';
+} from '../packages/session/src/delegation-canonical-integers.js';
 import {
   DelegationAuthorityFenceError,
   fenceSessionAuthority
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
+} from '../packages/session/src/delegation-authority-fence.js';
 import type {
   DelegationAuthorityFencePort,
   DelegationHandoffFenceInput
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+} from '../packages/session/src/delegation-authority-fence.js';
+import type { CreateDelegationInput } from '../packages/session/src/delegation.js';
 import { localSessionDelegations } from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 import type { SqlSessionDelegationStore } from '@keeco/session';

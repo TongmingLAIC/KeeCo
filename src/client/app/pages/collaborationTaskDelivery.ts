@@ -1,5 +1,5 @@
 import type { CollaborationRunView } from '@keeco/shared/api';
-import { messageContainsAskHumanHelp } from '@keeco/plugins/sessions/client';
+import { sessionMessages } from '../plugins/sessionMessages';
 
 const PLATFORM_NOTICES = new Set([
   '执行计划数据无效，本轮已安全停止',
@@ -53,7 +53,8 @@ export function collaborationTaskReplies(run: CollaborationRunView): Collaborati
     if (!run.steps.some((step) => step.id === delivery.stepId && step.status === 'succeeded'))
       return [];
     const content = collaborationResultText(delivery.output);
-    if (!content || messageContainsAskHumanHelp(content) || seen.has(content)) return [];
+    if (!content || sessionMessages?.messageContainsAskHumanHelp(content) || seen.has(content))
+      return [];
     seen.add(content);
     return [{ content, stepId: delivery.stepId, agentName: delivery.agentName }];
   });

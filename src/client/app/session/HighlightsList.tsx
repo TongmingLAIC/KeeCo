@@ -33,7 +33,7 @@ import {
   highlightTypeLabels,
   notifyHighlightsChanged
 } from './highlightsShared';
-import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import { sessionProjects } from '../plugins/sessionProjects';
 import './SessionHighlightsCard.css';
 
 type Scope = { kind: 'personal' } | { kind: 'session' | 'project'; id: string };
@@ -75,8 +75,8 @@ export function HighlightsList({
   const [projectFilter, setProjectFilter] = useState<string>();
   const projects = useQuery({
     queryKey: ['projects'],
-    queryFn: listProjects,
-    enabled: scope.kind === 'personal'
+    queryFn: sessionProjects?.listProjects,
+    enabled: !!sessionProjects && scope.kind === 'personal'
   });
   const [visibility, setVisibility] = useState<'visible' | 'hidden' | 'cancelled'>('visible');
   const [selected, setSelected] = useState<HighlightView | null>(null),

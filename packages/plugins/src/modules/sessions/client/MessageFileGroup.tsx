@@ -9,7 +9,7 @@ import {
   documentFormatOf,
   isPreviewableFormat
 } from './attachmentPresentation';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useOpenSessionDocument } from '@keeco/shared/pluginUI/sessionDocuments';
 import './MessageFileGroup.css';
 
 export interface GroupedFile {
@@ -22,7 +22,7 @@ export interface GroupedFile {
 export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { openOfficePreview } = useOfficePreview();
+  const openDocument = useOpenSessionDocument();
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
   const pending = useRef(false);
@@ -78,7 +78,7 @@ export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
                   <ControlButton
                     htmlType="button"
                     aria-label={interfaceCopy('查看 {{v0}}', { v0: name })}
-                    onClick={() => openOfficePreview({ attachmentId: file.attachmentId, name })}
+                    onClick={() => openDocument({ attachmentId: file.attachmentId, name })}
                   >
                     {interfaceCopy('查看')}
                   </ControlButton>

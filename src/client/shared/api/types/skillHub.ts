@@ -145,6 +145,7 @@ export interface SkillHubAcquisitionPreview extends SkillHubAcquisitionView {
 
 export interface SkillHubInstalledView {
   acquisitionId: string;
+  skillName?: string;
   sourceKey: string;
   remoteAssetId: string;
   version: string | null;

@@ -3,12 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SessionChangesCard } from './SessionChangesCard';
 import type { SessionItemView } from './types';
 
-const office = vi.hoisted(() => ({
-  officeFile: { name: '旅行计划.pptx', documentId: 'deck' },
-  openOfficePreview: vi.fn()
+const documents = vi.hoisted(() => ({
+  file: { name: '旅行计划.pptx', documentId: 'deck' },
+  open: vi.fn()
 }));
-vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
-  useOfficePreview: () => office
+vi.mock('@keeco/shared/pluginUI/sessionDocuments', () => ({
+  useSessionDocuments: () => documents
 }));
 vi.mock('./SessionAccess', async (original) => ({
   ...(await original<typeof import('./SessionAccess')>()),
@@ -67,7 +67,7 @@ it('returns to the working document and dismisses the card', () => {
     />
   );
   fireEvent.click(screen.getByRole('button', { name: '旅行计划.pptx' }));
-  expect(office.openOfficePreview).toHaveBeenCalledWith(office.officeFile);
+  expect(documents.open).toHaveBeenCalledWith(documents.file);
   expect(onOpenWorkingFile).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledOnce();
 });

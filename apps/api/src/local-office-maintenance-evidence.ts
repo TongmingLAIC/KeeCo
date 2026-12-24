@@ -1,10 +1,10 @@
-import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
+import { isRecordedOfficeUseTool } from '@keeco/document/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { RunStore } from '@keeco/agent-runtime';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import type { SqliteDatabase } from '@keeco/storage';
-import { reviewScopeValid } from '@keeco/plugins/documents';
+import { reviewScopeValid } from '@keeco/office';
 import {
   assertSessionMaintenanceRequestScope,
   assertSessionMaintenanceEvidenceScope,

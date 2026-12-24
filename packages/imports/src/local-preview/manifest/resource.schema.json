@@ -895,9 +895,60 @@
       "required": ["title", "operations"],
       "additionalProperties": false
     },
+    "runtimeVersionRange": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "runtimePackageKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 214
+    },
     "plugin": {
       "type": "object",
       "properties": {
+        "at": {
+          "type": "boolean",
+          "description": "Offer this plugin in the session @ picker when it is available."
+        },
+        "requires": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "version"],
+            "properties": {
+              "kind": { "enum": ["service", "connector", "tool", "session", "application"] },
+              "id": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$" },
+              "version": { "$ref": "#/$defs/runtimeVersionRange" },
+              "packageKey": { "$ref": "#/$defs/runtimePackageKey" },
+              "optional": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "client": {
+          "type": "object",
+          "required": ["requires"],
+          "properties": {
+            "requires": {
+              "type": "array",
+              "maxItems": 128,
+              "items": {
+                "type": "object",
+                "required": ["id", "version"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/runtimePackageKey" },
+                  "version": { "$ref": "#/$defs/runtimeVersionRange" },
+                  "optional": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "targets": {
           "type": "object",
           "properties": {
@@ -1973,6 +2024,7 @@
             },
             {
               "properties": {
+                "at": false,
                 "agentPlugins": false,
                 "targets": false
               },

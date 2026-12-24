@@ -1,12 +1,12 @@
-import type { AssetLocalization } from '@keeco/contracts';
-import { planOutputRecovery } from '@keeco/contracts/language-protocol';
+import type { AssetLocalization, SessionPlanOperation } from '@keeco/contracts';
+import { MAX_OUTPUT_RECOVERIES, planOutputRecovery } from '@keeco/contracts/language-protocol';
 import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { resolveSealedToolAlias } from './execution/tool-alias.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import { directExternalCapability } from './execution/direct-external.js';
 import { requiresLedgerDriver } from './execution/driver-routing.js';
-import type { GraphDriverState } from './graph/driver-state.js';
+import { GraphDriverError, type GraphDriverState } from './graph/driver-state.js';
 import { requireDefaultAgentRuntimeHash } from './platform-facilities.js';
 import {
   assertContextPackInput,
@@ -23,7 +23,12 @@ import { projectReferenceAssembly, ReferenceMaterialChangedError } from './conte
 import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
-import { runBudgetSchema, splitSessionPreviewText, toolApprovalModeSchema } from '@keeco/contracts';
+import {
+  localizedAssetField,
+  runBudgetSchema,
+  splitSessionPreviewText,
+  toolApprovalModeSchema
+} from '@keeco/contracts';
 import {
   assertSteerParts,
   defaultAgentDriver,
@@ -384,6 +389,8 @@ export class AgentRunService {
   private readonly principalScope: boolean;
   private readonly skipUnserviceable: boolean;
   private dispatchPass: Promise<unknown> = Promise.resolve();
+  private recoveryPass: Promise<unknown> = Promise.resolve();
+  private recoveryBeforeId: string | undefined;
   private readonly modelAssemblies = new Map<
     string,
     ReturnType<AgentRunService['assembleModelCall']>
@@ -432,6 +439,7 @@ export class AgentRunService {
   private readonly modelCapacityTimeoutMs: number;
   private readonly driver: AgentDriver;
   private readonly graph: GraphRunDriver | null;
+  private readonly canAdvance: GraphExecutionPort['canAdvance'];
   private readonly resolver: SubmissionResolver | null;
   private readonly revalidator: DispatchRevalidator | null;
   /**
@@ -494,6 +502,23 @@ export class AgentRunService {
     this.instructions = options.instructions ?? null;
     this.history = options.history ?? null;
     this.defaultExecutionKind = options.defaultExecutionKind ?? null;
+    const advance = options.graph?.canAdvance?.bind(options.graph);
+    if (advance)
+      this.canAdvance = async (run) => {
+        try {
+          return await advance(run);
+        } catch {
+          this.observe({
+            layer: 'L3',
+            level: 'warn',
+            component: 'agent-runtime',
+            name: 'run.recovery_failed',
+            message: 'run_recovery_verify_failed',
+            runId: run.id
+          });
+          return false;
+        }
+      };
     this.graph = options.graph
       ? new GraphRunDriver({
           store: this.store,
@@ -736,10 +761,18 @@ export class AgentRunService {
           message: 'session_plan_parent_invalid'
         };
       const { compileSessionPlan } = await import('./graph/session-plan.js');
-      const { plan, digests, tools } = compileSessionPlan(
+      const { plan, digests, tools, operations } = compileSessionPlan(
         context.sessionPlan.proposal,
-        runBinding.tools
+        runBinding.tools,
+        context.sessionPlan.operations
       );
+      const requirements = runBinding.targetRequirements;
+      if (tools.some((tool) => this.sideEffectOf(tool.capability, {}, requirements) !== 'none'))
+        return {
+          outcome: 'refused',
+          reason: 'missing_service',
+          message: 'session_plan_operation_not_read_only'
+        };
       input = { ...input, tools: tools.map((tool) => tool.capability) };
       runBinding = buildExecutionBinding({
         principal: runBinding.principal,
@@ -762,6 +795,7 @@ export class AgentRunService {
             parentRunId: admission.parentRunId,
             callId: context.sessionPlan.callId,
             proposal: context.sessionPlan.proposal,
+            operations,
             schemaDigest: digests.schemaDigest,
             capabilityDigest: digests.capabilityDigest
           }
@@ -994,6 +1028,7 @@ export class AgentRunService {
       resolution = await this.resolver.resolveForSubmission({
         submission: input,
         ...(context.onDemandPluginContext ? { onDemandPluginContext: true } : {}),
+        ...(context.preferLowEffort ? { preferLowEffort: true } : {}),
         ...(context.includeConnectionTools === undefined
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
@@ -1001,6 +1036,7 @@ export class AgentRunService {
         ...(context.automaticPlugins?.length ? { automaticPlugins: context.automaticPlugins } : {}),
         ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),
+        ...(context.catalogConsultation ? { catalogConsultation: true } : {}),
         principal: context.principal,
         scope: this.submissionScope(context.principal),
         agent: context.agent ?? null,
@@ -1161,7 +1197,8 @@ export class AgentRunService {
       // round rediscovering tools. Carry visibility only; the current binding
       // and normal dispatch revalidation still own permission and versions.
       const context = run.input.sessionContext;
-      const initiallyVisible = context?.executionOptions?.initialTools ?? [];
+      const initiallyVisible =
+        context?.visibleToolNames ?? context?.executionOptions?.initialTools ?? [];
       const selectedTools = run.binding?.tools.filter(
         (tool) =>
           initiallyVisible.includes(tool.capability) ||
@@ -1585,12 +1622,39 @@ export class AgentRunService {
     return true;
   }
 
+  /** The contract of a read `run` may make now without asking, or null for any other tool. */
+  async sessionPlanOperation(
+    run: RunRecord,
+    capabilityId: string,
+    args: Record<string, unknown> = {}
+  ): Promise<SessionPlanOperation | null> {
+    const requirements = run.binding?.targetRequirements ?? null;
+    const capability = this.admissibleTarget(capabilityId, requirements)?.capability;
+    if (
+      !capability?.inputSchema ||
+      !capability.outputSchema ||
+      capability.prepares ||
+      capabilitySideEffect(capability, args) !== 'none' ||
+      (await this.callVerdictOf(run, capabilityId, args, 'none', true)).kind !== 'allow'
+    )
+      return null;
+    return {
+      title:
+        (capability.display
+          ? localizedAssetField(capability.display, 'operation')
+          : capability.title) || capabilityId,
+      inputSchema: capability.inputSchema,
+      outputSchema: capability.outputSchema
+    };
+  }
+
   /** The permission policy's answer for one call; without a policy only a read proceeds. */
   private async callVerdictOf(
     run: RunRecord,
     capabilityId: string,
     input: Record<string, unknown>,
-    sideEffect: CallRecord['sideEffect']
+    sideEffect: CallRecord['sideEffect'],
+    planRead?: true
   ): Promise<CallVerdict> {
     if (!this.approvalPolicy) return withoutPermissionPolicy(sideEffect);
     try {
@@ -1599,7 +1663,8 @@ export class AgentRunService {
         tenantId: run.tenantId,
         capabilityId,
         arguments: toolUserArguments(input),
-        sideEffect
+        sideEffect,
+        ...(planRead ? { planRead } : {})
       });
     } catch (error) {
       this.observe({
@@ -2196,6 +2261,7 @@ export class AgentRunService {
           claim = await this.store.claimDispatch({
             skipUnserviceable: this.skipUnserviceable,
             canServeRun: (run) => this.canClaimRun(run),
+            ...(this.canAdvance ? { canAdvance: this.canAdvance } : {}),
             ...(this.approvalPolicy
               ? {
                   recheckApproval: async (run: RunRecord, call: CallRecord) => {
@@ -3133,6 +3199,12 @@ export class AgentRunService {
     claim: DispatchClaim
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
     try {
+      if (this.canAdvance && !(await this.canAdvance(claim.run)))
+        return {
+          ok: false,
+          reason: 'workflow_execution_unavailable',
+          message: 'Workflow dispatch is no longer authorized'
+        };
       if (claim.run.input.sessionContext) {
         if (!this.store.revalidateSessionRun)
           return {
@@ -3347,7 +3419,7 @@ export class AgentRunService {
     if (this.shutdownAbort)
       for (const controllers of this.inflight.values())
         for (const controller of controllers) controller.abort(PROCESS_SHUTDOWN_ABORT);
-    await this.dispatchPass.catch(() => undefined);
+    await Promise.allSettled([this.dispatchPass, this.recoveryPass]);
     await Promise.allSettled([...this.dispatchTasks]);
   }
 
@@ -3404,10 +3476,10 @@ export class AgentRunService {
           const partial = typeof settled.result?.content === 'string' ? settled.result.content : '';
           const usage = settled.result?.usage as { completionTokens?: number } | undefined;
           const recovery = planOutputRecovery({
-            attempted: !!state.outputRecovery,
+            attempts: state.outputRecovery ? MAX_OUTPUT_RECOVERIES : 0,
             partialText: partial,
             hasToolCall: settled.result?.truncatedToolCall === true,
-            priorToolResult: state.transcript.some((entry) => entry.role === 'tool'),
+            priorEffect: state.transcript.some((entry) => entry.role === 'tool'),
             completionTokens: usage?.completionTokens
           });
           if (recovery) {
@@ -3924,67 +3996,21 @@ export class AgentRunService {
   }
 
   /** Lease/deadline recovery pass; continues runs whose calls became ready. */
-  async recover(limit = 100): Promise<number> {
-    // Restart adoption: runs whose advancing process died between ledger
-    // writes (after submit, after a settled receipt, mid-round) resume purely
-    // from the ledger — nothing authoritative lives in memory.
-    const active = await this.store.listActiveRunIds(limit);
-    for (const runId of active) {
-      const run = await this.store.getRun(runId);
-      if (!run) continue;
-      if (!this.canServeRun(run)) continue;
-      if (
-        this.skipUnserviceable &&
-        !this.selectExecutionTarget({ capabilityId: MODEL_CAPABILITY_ID }, run)
-      )
-        continue;
-      if (run.binding === null && this.resolver !== null) {
-        // E01 quarantine: a pre-binding active row in authenticated production
-        // mode is never auto-resumed (no fabricated user, no silent bypass).
-        // The run stays readable; migration is the explicit re-submission of
-        // the request under the binding contract. Recovery must never invent
-        // a principal that the ledger does not carry.
-        this.observe({
-          layer: 'L1',
-          level: 'warn',
-          component: 'agent-runtime',
-          name: 'run.quarantined_bindingless',
-          message: `Active run without execution binding refused auto-resumption (authenticated mode); explicit re-submission required`,
-          runId: run.id
-        });
-        continue;
-      }
-      if (run.status === 'pending') {
-        await this.recoverOne(runId, () => this.initializeRun(run));
-        continue;
-      }
-      if (run.status === 'running') {
-        // H-1: the adoption nudge never resumes a restart-only executor from
-        // its persisted checkpoint. A dead holder's in-flight attempt is
-        // converged by the lease scan below (explicit failure); a live holder
-        // advances through its own dispatch/receipt path. Reading standard
-        // Session history is a NEW run's input, never proof that this
-        // checkpoint resumed.
-        if (driverRecoveryOf(run.driverState) === 'restart-only') {
-          // Review 2026-10-09 #2: a restart-only run left behind by another
-          // executor's lifetime (initialization done but unclaimed calls; a
-          // settled receipt the dead holder never consumed) has no in-flight
-          // attempt, so the lease scan alone would never converge it. The
-          // owner's own adoption stays silent; a foreign one ends the run.
-          if (!this.ownsRestartOnlyCheckpoint(run.driverState)) {
-            await this.failRun(
-              run,
-              'recovery_unavailable',
-              'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
-            );
-          }
-          continue;
-        }
-        await this.recoverOne(runId, () => this.step(runId));
-        continue;
-      }
-      // 'canceling': the lease scan below converges it.
-    }
+  recover(limit = 100): Promise<number> {
+    if (this.closing || limit === 0) return Promise.resolve(0);
+    if (!Number.isSafeInteger(limit) || limit < 0)
+      return Promise.reject(new RangeError('invalid_recovery_limit'));
+    const pass = this.recoveryPass.then(() => (this.closing ? 0 : this.recoverPage(limit)));
+    this.recoveryPass = pass.catch(() => undefined);
+    return pass;
+  }
+
+  private async recoverPage(limit: number): Promise<number> {
+    const active = await this.store.listActiveRunIds(limit + 1, {
+      beforeId: this.recoveryBeforeId
+    });
+    this.recoveryBeforeId = active.length > limit ? active[limit - 1] : undefined;
+    for (const runId of active.slice(0, limit)) await this.recoverOne(runId, 'active');
     const actions = await this.store.recoverExpired({
       now: this.now(),
       limit,
@@ -3997,51 +4023,73 @@ export class AgentRunService {
           .map((action) => action.runId)
       )
     ];
-    for (const runId of affected) {
-      const run = await this.store.getRun(runId);
-      if (
-        !run ||
-        (this.skipUnserviceable &&
-          !this.selectExecutionTarget({ capabilityId: MODEL_CAPABILITY_ID }, run)) ||
-        (run.binding === null && this.resolver !== null)
-      )
-        continue;
-      // H-1: an expired lease is a provably lost holder. A restart-only
-      // executor's checkpoint is not an admissible resumption point from
-      // here — the run ends explicitly and the work continues as a NEW run
-      // from standard Session history, never as a fake resume.
-      if (driverRecoveryOf(run.driverState) === 'restart-only') {
-        await this.failRun(
-          run,
-          'recovery_unavailable',
-          'Executor declared restart-only recovery; the interrupted checkpoint is not resumable — continue from standard Session history in a new run'
-        );
-        continue;
-      }
-      this.observe({
-        layer: 'L3',
-        level: 'warn',
-        component: 'agent-runtime',
-        name: 'lease.recovered',
-        message: 'Expired lease recovered from the ledger',
-        runId
-      });
-      await this.recoverOne(runId, () => this.step(runId));
-    }
+    for (const runId of affected) await this.recoverOne(runId, 'expired');
     return actions.length;
   }
 
-  /** One run's recovery failure must not starve the runs after it or the lease scan. */
-  private async recoverOne(runId: string, action: () => Promise<void>): Promise<void> {
+  /** Failures reading a single record must not starve the rest of the page or the lease scan. */
+  private async recoverOne(runId: string, source: 'active' | 'expired'): Promise<void> {
+    let stage = 'read';
     try {
-      await action();
+      const run = await this.store.getRun(runId);
+      stage = 'verify';
+      if (!run || !this.canServeRun(run)) return;
+      if (
+        this.skipUnserviceable &&
+        !this.selectExecutionTarget({ capabilityId: MODEL_CAPABILITY_ID }, run)
+      )
+        return;
+      if (run.binding === null && this.resolver !== null) {
+        this.observe({
+          layer: 'L1',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'run.quarantined_bindingless',
+          message:
+            'Active run without execution binding refused auto-resumption (authenticated mode); explicit re-submission required',
+          runId
+        });
+        return;
+      }
+      if (source === 'active' && run.status === 'pending') {
+        stage = 'initialize';
+        await this.initializeRun(run);
+        return;
+      }
+      if (run.status !== 'running') return;
+      // A live owner may still complete; expiry or foreign ownership fences a restart-only checkpoint.
+      if (driverRecoveryOf(run.driverState) === 'restart-only') {
+        if (source === 'expired' || !this.ownsRestartOnlyCheckpoint(run.driverState)) {
+          stage = 'lease';
+          await this.failRun(
+            run,
+            'recovery_unavailable',
+            source === 'expired'
+              ? 'Executor declared restart-only recovery; the interrupted checkpoint is not resumable — continue from standard Session history in a new run'
+              : 'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+          );
+        }
+        return;
+      }
+      if (source === 'expired') {
+        this.observe({
+          layer: 'L3',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'lease.recovered',
+          message: 'Expired lease recovered from the ledger',
+          runId
+        });
+      }
+      stage = 'step';
+      await this.step(runId);
     } catch (error) {
       this.observe({
         layer: 'L3',
         level: 'error',
         component: 'agent-runtime',
         name: 'run.recovery_failed',
-        message: error instanceof Error ? error.message : 'run recovery failed',
+        message: error instanceof GraphDriverError ? error.code : `run_recovery_${stage}_failed`,
         runId
       });
     }

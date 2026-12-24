@@ -2,8 +2,8 @@ import type { BuiltinToolContribution } from '../types.js';
 import {
   workManagementSpecsFor,
   workManagementToolsFor,
-  type WorkManagement
-} from '../work-management/index.js';
+  type ManagementPort
+} from '../../composition/workspace-management.js';
 import { projectContextTools } from './tools.js';
 
 /**
@@ -14,7 +14,7 @@ import { projectContextTools } from './tools.js';
 export const projectManagementSpecs = workManagementSpecsFor('project');
 
 export function projectManagementTools(
-  resolve: () => WorkManagement | undefined
+  resolve: () => ManagementPort | undefined
 ): BuiltinToolContribution[] {
   return workManagementToolsFor('project', resolve);
 }
@@ -22,7 +22,6 @@ export function projectManagementTools(
 export { projectContextTools };
 export type { ProjectCall } from './tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
-export { localPathSearchTool } from '../system-shared/local-path-search.js';
 
 export { PROJECT_APPLICATION_PERMISSIONS } from './application-policy.js';
 export type {

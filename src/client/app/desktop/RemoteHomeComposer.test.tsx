@@ -23,8 +23,8 @@ vi.mock('@keeco/shared/api', async (original) => ({
   apiCommand: command
 }));
 vi.mock('../session/SessionLayoutContext', () => ({ useSharedSessionLayout: () => undefined }));
-vi.mock('../session/useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({ data: { groups }, refreshingDevices: new Set() })
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: () => ({ data: { groups }, refreshingDevices: new Set() })
 }));
 vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
 vi.mock('@keeco/shared/api/mobileDevice', () => ({
@@ -62,7 +62,7 @@ function Detail() {
   const { pathname, search, state } = useLocation();
   return <output aria-label="目标">{pathname + search + ' ' + state?.sessionReturnTo}</output>;
 }
-function setup(canCreateSession = true) {
+function setup(canCreateSession = true, composer?: PeerSessionComposer) {
   const identity = 'test-subject-' + ++subject;
   groups.push(
     {
@@ -73,6 +73,7 @@ function setup(canCreateSession = true) {
       state: 'available',
       sessionsState: 'empty',
       canCreateSession,
+      ...(composer && { composer }),
       sessions: []
     },
     {
@@ -157,12 +158,32 @@ function renderComposer(options = computer) {
   };
 }
 
+it('focuses a new remote conversation and appends suggestions without sending', () => {
+  setup(true, computer);
+  fireEvent.click(screen.getByRole('button', { name: '新会话' }));
+  const input = screen.getByPlaceholderText('发送到 工作电脑…') as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
+  act(() => input.blur());
+  expect(screen.queryByRole('group', { name: '输入选项' })).toBeNull();
+  fireEvent.change(input, { target: { value: '已有文字' } });
+  fireEvent.click(screen.getByRole('button', { name: /整理会议纪要/ }));
+  expect(input.value).toBe('已有文字\n整理会议纪要\n提炼结论和负责人的行动项');
+  expect(document.activeElement).toBe(input);
+  expect(command).not.toHaveBeenCalled();
+});
+
 it('offers the computer model before typing, refuses a revoked choice and carries it into the session', async () => {
   const { change, identity } = renderComposer();
   expect(screen.getByRole('button', { name: '打开扩展菜单' })).toBeTruthy();
+  const input = screen.getByPlaceholderText('发送到 工作电脑 · 报告…');
+  expect(screen.queryByRole('group', { name: '输入选项' })).toBeNull();
+  act(() => input.focus());
   fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
   fireEvent.click(await screen.findByRole('menuitemradio', { name: /电脑模型/ }));
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '检查周报' } });
+  fireEvent.change(input, { target: { value: '检查周报' } });
+  act(() => input.blur());
+  expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
   change({ models: [{ modelId: 'another-model' }] });
   send();
   expect(command).not.toHaveBeenCalled();

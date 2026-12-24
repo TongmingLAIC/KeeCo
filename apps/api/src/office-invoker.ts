@@ -4,29 +4,27 @@ import {
   OfficeResourceError,
   isMutation,
   type OfficeErrorCode
-} from '@keeco/plugins/documents';
+} from '@keeco/office';
 import {
   isOfficeOperation,
   OFFICE_DEPLOYMENT_INSTALLATION,
   type OfficeInvocationPort
-} from '@keeco/plugins/documents';
+} from '@keeco/plugins/composition/libraries/documents/authorization';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
 export {
-  createOfficePluginExecutor,
-  createOfficePluginExecutorForHost,
   firstPartyOfficeAuthorizer,
   officeAttachmentsFromDocumentHost,
   officePluginGrantVerifier,
   isOfficeOperation,
   OFFICE_PLUGIN_KEY,
   OFFICE_DEPLOYMENT_INSTALLATION
-} from '@keeco/plugins/documents';
+} from '@keeco/plugins/composition/libraries/documents/authorization';
 export type {
   OfficeExecutorOptions,
   OfficeExecutorRuntime,
   OfficeExecutorBinding,
   OfficeInvocationPort
-} from '@keeco/plugins/documents';
+} from '@keeco/plugins/composition/libraries/documents/authorization';
 
 /**
  * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —
@@ -138,6 +136,9 @@ export function createOfficePluginToolInvoker(
           {
             actor: { tenantId: invocation.tenantId, userId: invocation.actorUserId },
             installationId: invocation.installationId,
+            ...(invocation.assertTemplateAccess && {
+              assertTemplateAccess: invocation.assertTemplateAccess
+            }),
             callId,
             turnId: callId,
             source: 'human',

@@ -1,18 +1,17 @@
+import { toolReadback } from '../../composition/tool-readback.js';
 import { sessionAttachmentReader } from './attachment-tool.js';
 export { sessionAttachmentReader, sessionAttachmentReadSchema } from './attachment-tool.js';
-import { sessionPlanTools, type SessionPlanHost } from './execute-plan.js';
+import { authorizePlanEvidence, sessionPlanTools } from './execute-plan.js';
 import { z } from 'zod';
 import { documentTextPage } from '@keeco/document/portable';
-import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
-import { isDeepStrictEqual } from 'node:util';
-import type {
-  RunHistorySource,
-  RunRecord,
-  RunToolEvidence,
-  SessionToolEvidence
-} from '@keeco/agent-runtime';
 import {
-  isOfficeCatalog,
+  delegationResultSchema,
+  delegationSourceSchema,
+  delegationTaskPrompt
+} from './revision-tasks.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { RunRecord, RunToolEvidence } from '@keeco/agent-runtime';
+import {
   remoteRunContinuationTaskPrompt,
   historyContentDigest,
   legacyToolEvidence,
@@ -26,9 +25,9 @@ import {
   sessionSurfaceSchema,
   intentSuggestionSchema
 } from '@keeco/contracts';
-import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
+import { INTENT_GUIDANCE } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
-import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
+import type { DelegationResultSchema } from '@keeco/session';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { capabilityDiscoveryTool, productCatalogTool } from './capability-discovery.js';
@@ -37,7 +36,8 @@ import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import {
   boundedEvidenceParameters,
   defaultEvidenceCharacters,
-  evidencePage
+  evidencePage,
+  runEvidencePage
 } from './evidence-page.js';
 import { agentResultIndex } from './result-index.js';
 import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
@@ -48,100 +48,19 @@ import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readb
  * only declares the model-facing surface and delegates through host ports.
  */
 
-export interface SessionAttachmentRequest {
-  attachmentId: string;
-  digest: string;
-  mode: 'structure' | 'pages';
-  target?: Record<string, unknown>;
-  fromPage?: number;
-  count?: number;
-}
-
-/** The run ledger surface `agent.plan` and `agent.result` read. */
-export interface SessionLedgerPort {
-  listNativeDiscoveredTools?(runId: string): Promise<string[]>;
-  listCalls(
-    runId: string,
-    statuses?: string[],
-    filter?: unknown
-  ): Promise<
-    Array<{
-      id: string;
-      kind: string;
-      capabilityId: string;
-      input: Record<string, unknown>;
-      result: Record<string, unknown> | null;
-      createdAt: Date;
-    }>
-  >;
-  listNativeToolResults?(
-    runId: string,
-    tools?: readonly string[]
-  ): Promise<
-    Array<{
-      callId: string;
-      tool: string;
-      arguments: Record<string, unknown>;
-      value: unknown;
-      recordedAt: Date;
-    }>
-  >;
-  readToolEvidence?(runId: string, callId: string): Promise<RunToolEvidence | null>;
-  readNativeToolFailure?(runId: string, callId: string): Promise<RunToolEvidence | null>;
-}
-
-export interface SessionRuntimeHost {
-  planRuntime?: SessionPlanHost;
-  revisionTasks?: RevisionTasks;
-  genui: GenuiService;
-  intentRouter?: IntentRouterService;
-  remoteDelegation?: {
-    identifier(run: RunRecord, commandKey: string): Promise<string>;
-    continuation?(
-      run: RunRecord,
-      input: { runId: string; target: string; sourceGrantId: string; delegationId: string }
-    ): Promise<import('@keeco/agent-runtime').RemoteRunContinuationRef>;
-    targets(run: RunRecord): Promise<unknown[]>;
-    deadline(run: RunRecord, target: string): Promise<number>;
-    reconcile(run: RunRecord): Promise<void>;
-    cancel(run: RunRecord, delegationId: string): Promise<unknown>;
-    prepare?(run: RunRecord, target: string, key: string, materials: unknown): Promise<unknown>;
-    exchange?(
-      run: RunRecord,
-      delegationId: string,
-      action: 'events' | 'respond',
-      input: Record<string, unknown>
-    ): Promise<unknown>;
-  };
-  delegations: SessionDelegation;
-  resources: SessionResources;
-  readProjectMaterial?(input: {
-    actor: { tenantId: string; userId: string };
-    sessionId: string;
-    materialId: string;
-    offset: number;
-    signal?: AbortSignal;
-  }): Promise<Record<string, unknown>>;
-  titles?: Pick<SessionTitles, 'rename'>;
-  attachments?(
-    run: RunRecord,
-    input: SessionAttachmentRequest,
-    signal?: AbortSignal,
-    dispatch?: NonNullable<Parameters<BuiltinToolContribution['run']>[3]> & { capability: string }
-  ): Promise<Record<string, unknown>>;
-  evidence?: {
-    read(
-      run: RunHistorySource,
-      reference: string,
-      digest: string,
-      signal?: AbortSignal
-    ): Promise<SessionToolEvidence>;
-  };
-}
-
-/** The capability catalogue `tools.load` searches. */
-export type CapabilityCatalogPort = import('./capability-discovery.js').CapabilityDiscoveryCatalog;
-
+import type {
+  SessionRuntimeHost,
+  AgentRuntimeToolHost,
+  SessionAttachmentRequest
+} from '../../libraries/evidence/ports.js';
+export type {
+  SessionRuntimeHost,
+  AgentRuntimeToolHost,
+  SessionFinishChecks,
+  SessionAttachmentRequest,
+  SessionLedgerPort,
+  CapabilityCatalogPort
+} from '../../libraries/evidence/ports.js';
 const resourceReadSchema = z
   .strictObject({
     resourceId: z.string().min(1).max(200).optional(),
@@ -248,6 +167,7 @@ export function sessionRuntimeTools(options: {
       sessionRole: sessionAttachmentReader.sessionRole,
       display: sessionAttachmentReader.display,
       sideEffect: 'none',
+      parallelRead: true,
       description:
         'Read an authorized attachment with its original attachmentId and digest=contentDigest. Use complete supplied text directly unless goal evidence is required. For text, JSON, DOCX, PPTX, XLSX and PDF use mode=structure with target {offset,maxCharacters} in UTF-16 units. For a specific location jump directly to its offset, skipping unrelated ranges. For full text start at the supplied nextOffset and fill all gaps, even after reaching the end. For wholeAttachment evidence cite all ranges, starting at 0 unless a receipt includes verifiedPreviewEnd. Each result reports sourceCoverage separately. Locations pair absolute offsets with block IDs (table[row,column] starts at zero), slides, sheets or PDF pages. PDF page and spreadsheet range targets are supported. Use mode=pages for scans, layout or charts, following nextPage for up to four PDF pages per call. Report gaps.',
       schema: sessionAttachmentReader.schema,
@@ -265,6 +185,7 @@ export function sessionRuntimeTools(options: {
     {
       id: 'session.evidence.read',
       sideEffect: 'none',
+      parallelRead: true,
       description:
         'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Read 4096 UTF-16 code units by default. Use nextOffset and contentDigest for the next page, or supply maxCharacters.',
       schema: z.strictObject({
@@ -483,6 +404,11 @@ export function sessionRuntimeTools(options: {
         'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with workspace.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
       schema: z.strictObject({
         task: z.string().min(1).max(20_000),
+        resultSchema: delegationResultSchema
+          .describe(
+            'Optional JSON result contract. Default is plain text. Use object with properties and required, array with items, or string, number, boolean. Nested fields also accept type null. Up to 64 nodes and 6 levels. Consume only settled results with resultValid=true from session.delegations.'
+          )
+          .optional(),
         sources: z.array(delegationSourceSchema).min(1).max(16).optional(),
         dependsOn: z.array(z.uuidv7()).min(1).max(16).optional(),
         context: z.record(z.string(), z.unknown()).optional(),
@@ -498,6 +424,8 @@ export function sessionRuntimeTools(options: {
       }),
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const resultSchema = delegationResultSchema.optional().parse(input.resultSchema) as
+          DelegationResultSchema | undefined;
         if (input.sources || input.dependsOn) {
           if (!owners.revisionTasks) throw new Error('当前宿主尚未提供本机资料版本跟踪。');
           const context = z
@@ -517,6 +445,7 @@ export function sessionRuntimeTools(options: {
               ? context.data.role + '\n' + String(input.task)
               : String(input.task),
             sources: z.array(delegationSourceSchema).parse(input.sources ?? []),
+            ...(resultSchema ? { resultSchema } : {}),
             dependsOn: z.array(z.uuidv7()).parse(input.dependsOn ?? [])
           });
         }
@@ -545,8 +474,8 @@ export function sessionRuntimeTools(options: {
               : `delegation:${ctx.key}`,
           ...(materials === undefined ? {} : { materials }),
           parentRunId: run.id,
-          taskPrompt: input['task'] as string,
-          resultSchema: { type: 'string' },
+          taskPrompt: delegationTaskPrompt(input['task'] as string, resultSchema),
+          resultSchema: resultSchema ?? { type: 'string' },
           ...(input['context']
             ? { contextInputs: input['context'] as Record<string, unknown> }
             : {}),
@@ -567,6 +496,7 @@ export function sessionRuntimeTools(options: {
     {
       id: 'catalog.result',
       sideEffect: 'none',
+      parallelRead: true,
       description:
         'Read the state and result of an exact consultation started by this task. Pass the consultationId returned by catalog.consult. Pending results are not complete.',
       // The existing delegation ledger supplies an opaque idempotent reference.
@@ -609,6 +539,7 @@ export function sessionRuntimeTools(options: {
                 (record) =>
                   record.createdByType === ctx.actor.type &&
                   record.createdById === ctx.actor.id &&
+                  !(record.authorityCeiling as { revisionTask?: boolean } | null)?.revisionTask &&
                   !revisions?.attempts.has(record.id)
               )
               .map((record) => ({
@@ -766,45 +697,8 @@ export function sessionRuntimeTools(options: {
   ];
 }
 
-export interface SessionFinishChecks {
-  editPaths: string[];
-  goalVerificationCallIds?: string[];
-}
-
 /** `tools.load`, `agent.plan`, `agent.finish`, `agent.result`. */
-export function agentRuntimeTools(options: {
-  beforeFinish?(run: RunRecord, checks: SessionFinishChecks): Promise<void>;
-  store: SessionLedgerPort;
-  catalog: CapabilityCatalogPort;
-  moduleForCapability?: (id: string) => string | undefined;
-  goalCompletionPreflight?: (
-    run: RunRecord,
-    report: import('@keeco/contracts').SessionGoalCompletionReport,
-    signal?: AbortSignal
-  ) => Promise<void>;
-  /** Lazy: the host resolves the authorizer at call time, never at wiring time. */
-  resourceAccess?: () => Pick<SessionRuntimeHost, 'resources' | 'readProjectMaterial'> | null;
-  officeRunEvidence?: () => {
-    authorize(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal): Promise<void>;
-  } | null;
-  /** Session owner rechecks sealed history, membership and the original resource authority. */
-  historicalResult?: (
-    run: RunRecord,
-    input: Record<string, unknown>,
-    signal?: AbortSignal
-  ) => Promise<Record<string, unknown> | null>;
-  memoryEvidence?: (
-    run: RunRecord,
-    evidence: RunToolEvidence,
-    signal?: AbortSignal
-  ) => Promise<void>;
-  resourceRunEvidence?: (
-    owner: string,
-    run: RunRecord,
-    evidence: RunToolEvidence,
-    signal?: AbortSignal
-  ) => Promise<void>;
-}): BuiltinToolContribution[] {
+export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolContribution[] {
   const { store } = options;
   const authorizeEvidence = async (
     run: RunRecord,
@@ -812,6 +706,8 @@ export function agentRuntimeTools(options: {
     signal?: AbortSignal
   ) => {
     const owner = toolEvidenceOwner(evidence.tool);
+    if (owner === 'sessionPlan')
+      return authorizePlanEvidence(options.planAccess?.(), run, evidence, signal);
     if (owner === 'sessionResource') {
       const access = options.resourceAccess?.();
       if (!access || !evidence.arguments) throw new Error('resource_evidence_unavailable');
@@ -882,12 +778,11 @@ export function agentRuntimeTools(options: {
     signal?.throwIfAborted();
   };
   return [
-    productCatalogTool(options.catalog, options.moduleForCapability),
     ...catalogAssetKind.options.map((kind) =>
-      productCatalogTool(options.catalog, options.moduleForCapability, kind)
+      productCatalogTool(options.catalog, kind, options.moduleForCapability)
     ),
     ...catalogDetailKinds.map((read) =>
-      productCatalogTool(options.catalog, options.moduleForCapability, { read })
+      productCatalogTool(options.catalog, { read }, options.moduleForCapability)
     ),
     capabilityDiscoveryTool(
       options.catalog,
@@ -897,8 +792,10 @@ export function agentRuntimeTools(options: {
     ...sessionProgressTools(options),
     {
       id: 'agent.result',
+      sideEffect: 'none',
+      parallelRead: true,
       description:
-        'Read an original tool receipt. result (default) and arguments accept a current-run call or an original call in server-sealed same-Session history; current membership/source access is rechecked. Historical reads have historical=true and sourceRunId and do not prove current completion. For unsupported historical sources, discover the original operation and read current authorized state; do not retry or enumerate unrelated calls. A historical session.question receipt is publication, not the human answer (use current input). failure and index are current-run only. failure returns native diagnostic text with outcome=failed, never verification evidence; failed Office/memory/meeting/readback sources need their owner and are unsupported here. index omits callId and returns metadata: offset/nextOffset count entries, limit defaults to 20 (max 50). Use its real call IDs for goalCompletion, never execution/file IDs or invented IDs. goalEvidenceEligible/goalObservationEligible describe receipt eligibility, not proof of a requirement or current source state: read and verify the original source. For result/arguments/failure, callId is a ledger ID or unique provider call ID, never a nested agent.result/session.evidence.read receipt. Office requires current access and a supported committed revision; memory requires current authorized content (use memory.read for current state). Pass contentDigest as expectedDigest on subsequent pages. offset/maxCharacters count UTF-16 code units; follow nextOffset. Default page: 4096, or 768 for current-run Office catalogs (max 1536). stored-json is ledger JSON, not original provider bytes.',
+        'Read an original tool receipt. result (default) and arguments accept a current-run call or an original call in server-sealed same-Session history; current membership/source access is rechecked. Historical reads have historical=true and sourceRunId and do not prove current completion. For unsupported historical sources, discover the original operation and read current authorized state; do not retry or enumerate unrelated calls. A historical session.question receipt is publication, not the human answer (use current input). failure and index are current-run only. failure returns native diagnostic text with outcome=failed, never verification evidence; failed resource-owned and derived receipts are unsupported here. index omits callId and returns metadata: offset/nextOffset count entries, limit defaults to 20 (max 50). Use its real call IDs for goalCompletion, never execution/file IDs or invented IDs. goalEvidenceEligible/goalObservationEligible describe receipt eligibility, not proof of a requirement or current source state: read and verify the original source. For result/arguments/failure, callId is a ledger ID or unique provider call ID, never a nested agent.result/session.evidence.read receipt. Resource-owned receipts require current authorization of the original content and revision. Pass contentDigest as expectedDigest on subsequent pages. offset/maxCharacters count UTF-16 code units; follow nextOffset. Default page: 4096 unless limited by the source. stored-json is ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z
@@ -1062,8 +959,7 @@ export function agentRuntimeTools(options: {
         if (!evidence) throw new Error('tool_result_not_found');
         if (failure && !toolFailureReadbackSupported(evidence.tool))
           throw new Error('tool_failure_readback_unsupported');
-        // Readback receipts are copies, not independent source grants. In
-        // particular they must not replay Office content after revocation.
+        // Readback receipts cannot grant access independently of their source.
         if (['agent.result', 'session.evidence.read'].includes(evidence.tool))
           throw new Error('tool_evidence_read_original_source');
         await authorizeEvidence(run, evidence, signal);
@@ -1073,28 +969,20 @@ export function agentRuntimeTools(options: {
         )
           throw new Error('tool_evidence_changed_or_unavailable');
         signal?.throwIfAborted();
-        const part = input['part'] as 'result' | 'arguments' | 'failure';
-        const material = part === 'failure' ? evidence.result : evidence[part];
-        if (!material) throw new Error('tool_arguments_unavailable');
-        const text = material.content;
-        const contentDigest = historyContentDigest(text);
-        if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
-          throw new Error('tool_evidence_digest_mismatch');
-        const page =
-          parameters.maxBytes === undefined &&
-          part === 'result' &&
-          isOfficeCatalog(evidence.tool, evidence.arguments?.content)
-            ? { ...input, maxCharacters: Math.min(Number(input.maxCharacters ?? 768), 1536) }
-            : parameters;
-        return evidencePage(text, page, undefined, {
-          callId: evidence.callId,
-          tool: evidence.tool,
-          part,
-          ...(failure ? { outcome: 'failed' as const } : {}),
-          contentDigest,
-          encoding: material.encoding,
-          rangeUnit: 'utf16-code-units'
-        });
+        const readback =
+          parameters.maxBytes === undefined && parameters.part === 'result'
+            ? toolReadback(evidence.tool)
+            : undefined;
+        const page = readback?.applies(evidence.tool, evidence.arguments?.content)
+          ? {
+              ...input,
+              maxCharacters: Math.min(
+                Number(input.maxCharacters ?? readback.defaultCharacters),
+                readback.maxCharacters
+              )
+            }
+          : parameters;
+        return runEvidencePage(evidence, page);
       }
     }
   ];

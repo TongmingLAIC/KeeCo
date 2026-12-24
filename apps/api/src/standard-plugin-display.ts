@@ -1,4 +1,4 @@
-import { pluginPackageTags } from './standard-plugin-catalog-entry.js';
+import { catalogDetails, pluginPackageTags } from './standard-plugin-catalog-entry.js';
 import {
   documentAssetLocalization,
   pluginDeclarationDisplay,
@@ -6,10 +6,6 @@ import {
   releasePluginReferences
 } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
-import {
-  archivedLinkeeMemCatalogSupply,
-  shippedLinkeeMemIcon
-} from '@keeco/plugins/memory/host/offer';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
 import { shippedSessionCommand } from './session-command-plugins.js';
@@ -71,15 +67,16 @@ export function standardPluginDisplay(revision: StandardRevision): {
     releaseDigest,
     revision.createdAt
   );
-  // Shipped LinkeeMem revisions and older commands use the current product artwork.
-  const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
+  const archivedSupply = catalogDetails(revision.packageKey)?.archive?.(revision);
   const resourceIcon =
-    (archivedMemory ? shippedLinkeeMemIcon : pluginReleaseIcons(revision).root) ?? command?.icon;
+    (archivedSupply
+      ? pluginReleaseIcons(archivedSupply, archivedSupply.files).root
+      : pluginReleaseIcons(revision).root) ?? command?.icon;
   if (resourceIcon && !/^https?:/i.test(resourceIcon)) {
     display['product'] = { ...(display['product'] as object), icon: resourceIcon };
   }
   const archivedReferences =
-    !references && archivedMemory && releasePluginReferences(archivedMemory).root;
+    !references && archivedSupply && releasePluginReferences(archivedSupply).root;
   if (archivedReferences) {
     display['product'] = { ...(display['product'] as object), references: archivedReferences };
   }

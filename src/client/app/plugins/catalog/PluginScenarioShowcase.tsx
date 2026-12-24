@@ -3,7 +3,7 @@ import { IconButton } from '@keeco/components/basic';
 import { PromptChoice } from '@keeco/components/basic/PromptChoice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { usePluginProductDisplay } from './productPresentation';
-import { authoringIdentity } from './authoringIdentity';
+import { catalogCommand } from './catalogCommands';
 import './PluginScenarioShowcase.css';
 
 export function PluginScenarioShowcase({
@@ -16,8 +16,8 @@ export function PluginScenarioShowcase({
   onTry?: (prompt: string) => void;
 }) {
   if (!examples.length) return null;
-  const authoring = authoringIdentity(product);
-  if (!authoring)
+  const commandIdentity = catalogCommand(product);
+  if (!commandIdentity)
     return (
       <ul className="plugin-prompt-list" aria-label={interfaceCopy('使用示例')}>
         {examples.map((prompt) => (
@@ -37,7 +37,7 @@ export function PluginScenarioShowcase({
       </ul>
     );
   return (
-    <section className="authoring-plugin-examples" aria-label={interfaceCopy('使用示例')}>
+    <section className="catalog-command-examples" aria-label={interfaceCopy('使用示例')}>
       <h2>{interfaceCopy('使用示例')}</h2>
       <div className="plugin-scenario-examples">
         {examples.map((prompt) => (

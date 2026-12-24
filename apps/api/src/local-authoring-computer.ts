@@ -1,11 +1,16 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
-import { CuaDriverCliClient, CuaProvider, verifyDriverInstallation } from '@keeco/computer-use-cua';
-import { ComputerUseService } from '@keeco/plugins/computer-use';
+import {
+  computerIntegration,
+  type ComputerDriver,
+  type ComputerDriverOptions,
+  type ComputerIntegration
+} from '@keeco/plugins/composition/libraries/computer-integration';
+import { ComputerUseService } from '@keeco/computer-use';
 import {
   InMemoryInteractionStore,
   InteractionAuthority,
@@ -17,15 +22,7 @@ import {
 } from '@keeco/execution-plane';
 
 const exec = promisify(execFile);
-// Matches scripts/interaction/driver-manifest.json. Discovery never launches an
-// arbitrary installation, grants TCC or silently falls back to desktop capture.
-const installedDriver = () => ({
-  driverBinary: join(homedir(), 'Applications/KeeComputerUse.app/Contents/Resources/cua-driver'),
-  driverSocket: join(homedir(), 'Library/Application Support/KeeCo/ComputerUse/driver.sock'),
-  driverSha256: '56bc881744bfb956d44386e6f6ccb2f6fc7f5cef47be25cc056e08265cdf4c7d',
-  driverVersion: '0.34.1'
-});
-export type AuthoringComputerDriver = ReturnType<typeof installedDriver>;
+export type AuthoringComputerDriver = ReturnType<ComputerIntegration['installedDriver']>;
 
 // Fixed host-owned source. Candidate content is a UTF-8 resource, never Swift
 // source or a command. This application has no access to business stores.
@@ -69,7 +66,9 @@ export function createLocalAuthoringComputer(options: {
   subjectId(actor: Parameters<AuthoringExecutionPort['validate']>[0]): Promise<string>;
   driver?: AuthoringComputerDriver;
 }): AuthoringExecutionPort {
-  const driver = options.driver ?? installedDriver();
+  const integration = computerIntegration;
+  if (!integration) throw Error('computer_provider_unavailable');
+  const driver = options.driver ?? integration.installedDriver();
   const attachments: OwnedAttachmentPort = {
     async write() {
       throw new Error('authoring_computer_images_unavailable');
@@ -78,11 +77,9 @@ export function createLocalAuthoringComputer(options: {
       return { refused: 'not-found' };
     }
   };
-  const provider = (
-    launchOwnedApplication?: ConstructorParameters<typeof CuaProvider>[0]['launchOwnedApplication']
-  ) =>
-    new CuaProvider({
-      client: new CuaDriverCliClient({
+  const provider = (launchOwnedApplication?: ComputerDriverOptions['launchOwnedApplication']) =>
+    integration.driver({
+      client: integration.fixtureClient({
         binaryPath: driver.driverBinary,
         socketPath: driver.driverSocket,
         timeoutMs: 15_000
@@ -95,7 +92,7 @@ export function createLocalAuthoringComputer(options: {
     if (process.platform !== 'darwin') return false;
     try {
       await access('/usr/bin/swiftc');
-      const verified = await verifyDriverInstallation({
+      const verified = await integration.verify({
         binaryPath: driver.driverBinary,
         expectedSha256: driver.driverSha256
       });
@@ -121,7 +118,7 @@ export function createLocalAuthoringComputer(options: {
       let root: string | undefined;
       let bundle: string | undefined;
       let child: ChildProcess | undefined;
-      let native: CuaProvider | undefined;
+      let native: ComputerDriver | undefined;
       let closed = false;
       const store = new InMemoryInteractionStore();
       let service: ComputerUseService | undefined;

@@ -107,7 +107,7 @@ test('historical plugin-only and mixed PRs select the intended system scope', ()
     'packages/plugins/src/builtin/sessions/service/src/project-git-operation.ts',
     'packages/plugins/src/modules/enterprise-link/flow/index.ts',
     'packages/plugins/src/builtin/credentials/service/src/index.ts',
-    'packages/plugins/src/modules/agents/platform/src/index.ts',
+    'packages/agent-platform/src/index.ts',
     'packages/plugin-platform/src/index.ts',
     'packages/plugins/src/builtin/office/kernel/package.json',
     'package-lock.json',

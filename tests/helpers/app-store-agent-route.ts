@@ -7,7 +7,7 @@ export async function publishAgentThroughRoot(
   enterpriseId?: string,
   dependency?: { publicationDigest: string; itemId: string; versionId: string }
 ) {
-  const name = dependency ? 'Native store publication with skill' : 'Native store publication';
+  const name = dependency ? 'Native store with skill' : 'Native store publication';
   const created = await app.inject({
     method: 'POST',
     url: `/api/v1/agents${enterpriseId ? `?enterpriseId=${enterpriseId}` : ''}`,

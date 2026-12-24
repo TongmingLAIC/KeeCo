@@ -1,6 +1,6 @@
 import type { MonitorAgentProfile, MonitorRunMetrics } from '@keeco/contracts';
 import { Button, QueryState, StatusNotice } from '@keeco/components/basic';
-import { monitorDeliveryMs } from '@keeco/shared/telemetry/monitorDelivery';
+import { monitorDeliveryMs } from './monitorDelivery';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -10,6 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import type { useMonitorTimeline } from './monitorApi';
 import { agentName, duration, finished, modelLabel, percentage, prices } from './monitorFormat';
 import { LoadMore, RunBadge } from './MonitorControls';
+import { TaskEffort } from './MonitorEffort';
 import { Intervals, Legend } from './MonitorOverview';
 import { failureSummary, sequence, type Entry } from './MonitorStep';
 import './MonitorDetail.css';
@@ -237,6 +238,7 @@ export function MonitorDetail({
     entries.findLast((e) => e.step.runId === run.runId && e.failed && e.errorCode);
   const current = replies.find((e) => e.step.event?.itemId === (itemId ?? run?.result?.itemId));
   const partial = run?.partial || pages?.some((p) => p.partial);
+  const usage = !pages?.some((p) => p.usageVisible === false);
   useEffect(() => {
     if (match && !refreshing && more.available && !more.busy && !more.failed) void more.load();
   }, [match, refreshing, more]);
@@ -250,7 +252,7 @@ export function MonitorDetail({
       loadingLabel={copy('正在读取时间线')}
       isEmpty={() => false}
     >
-      {(data) =>
+      {() =>
         !match || !run || (itemId && !current && !more.available) ? (
           <StatusNotice
             tone="error"
@@ -262,11 +264,7 @@ export function MonitorDetail({
           <LoadMore more={more} label={copy('加载后续步骤')} />
         ) : (
           <section className="mon-task" aria-label={copy('任务详情')}>
-            <TaskHeader
-              run={run}
-              agentHref={agentHref}
-              usage={!data.some((p) => p.usageVisible === false)}
-            />
+            <TaskHeader run={run} agentHref={agentHref} usage={usage} />
             {partial && (
               <p className="mon-note">{copy('部分任务记录不完整，调用统计可能偏低。')}</p>
             )}
@@ -285,6 +283,7 @@ export function MonitorDetail({
                 <ArrowRight size={14} aria-hidden />
               </Link>
             )}
+            {run.effort && <TaskEffort effort={run.effort} usage={usage} />}
             <RunDistribution
               run={run}
               current={replies.find((e) => e.key === inspect) ?? current}

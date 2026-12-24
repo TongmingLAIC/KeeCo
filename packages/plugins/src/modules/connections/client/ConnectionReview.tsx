@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CircleCheck, Clock3, Ellipsis, Info, LockKeyhole, type LucideIcon } from 'lucide-react';
-import { ButtonPresentationProvider, Modal } from '@keeco/components/basic';
+import { Modal } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import './ConnectionReview.css';
@@ -70,9 +70,7 @@ export function ConnectionReview({
           <LockKeyhole size={13} aria-hidden />
           {domain}
         </span>
-        <ButtonPresentationProvider value="connection-review-action">
-          {actions}
-        </ButtonPresentationProvider>
+        {actions}
       </footer>
     </div>
   );

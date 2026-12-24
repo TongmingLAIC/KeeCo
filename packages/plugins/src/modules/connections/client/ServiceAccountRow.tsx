@@ -13,11 +13,8 @@ const badgeStatus = {
   revoked: 'default'
 } as const;
 
-export function serviceAccountName(label: string, _connector: string) {
-  const value = label.trim();
-  return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(value) ? value : interfaceCopy('我的账号');
-}
-
+import { serviceAccountName } from '@keeco/shared/pluginUI/accountName';
+export { serviceAccountName };
 export function ServiceAccountRow({
   connection,
   displayName,

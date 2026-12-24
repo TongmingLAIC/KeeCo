@@ -62,7 +62,8 @@ that environment has published its build. The personal desktop host uses its loc
 Installed hosts with a signed update feed check after startup and every four hours. Only a
 new version shows **下载更新** at the lower left; a click starts differential
 download (full download fallback), progress replaces the label, and completion
-shows **重启更新**. The second click drains the backend and starts native install.
+asks whether to restart. **重启更新** drains the backend and starts native install.
+**稍后** keeps the downloaded update available from the same button.
 Closing the app does not opt into installing. Development hosts and ordinary
 `--acceptance` runs never install updates. Old hosts without this bridge require
 one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
@@ -72,7 +73,8 @@ Direct builds without a signed feed use `https://keeco.tlaic.ac.cn` by default.
 Override it with `KEECO_UPDATE_ORIGIN` or `--manual-publisher-origin`. Prerelease
 versions select beta, other versions select stable. Checks run at startup and
 every 30 minutes. **下载更新** downloads the matching installer, checks its size
-and SHA-256 and reveals it in Downloads for the user to install. Development
+and SHA-256 and offers **查看安装包** to reveal it in Downloads. Selecting
+**稍后** keeps that action available without downloading again. Development
 and ordinary acceptance runs skip these checks.
 
 Add `--pkg` to a signed direct macOS build for a PKG alongside the DMG. This
@@ -470,10 +472,9 @@ on an unlocked Windows desktop to check two temporary test windows.
 
 日常本地开发使用根目录的 `scripts/dev.ts`。它从当前工作区启动桌面应用，
 自动复制并监听 sandbox preload，继续负责 TypeScript 编译、后端重启与 Vite 热更新。
-macOS 启动时只调整 npm Electron 开发运行时未密封的 `Info.plist` 显示名。
-保持原始可执行文件、路径和签名，避免改变既有钥匙串访问身份；依赖重装后自动重新应用。
-若运行时已经密封签名则明确报错，不修改签名。业务源码与编译产物始终来自当前工作区。
-开发启动会刷新当前运行时的 Launch Services 注册，使 Dock 悬停名称同步为 KeeCo。
+macOS 默认保留 npm 安装的 `Electron.app` 路径、可执行文件和签名，避免改变钥匙串访问身份。
+启动脚本检查运行时未密封后，让 `Info.plist` 中的基础显示名与应用包文件名一致，
+通过 `InfoPlist.strings` 将 Dock 显示名设为 KeeCo，并刷新当前应用的 Launch Services 注册。
 开发宿主就绪后使用工作区 `public/keeco.png` 设置 macOS Dock 图标，并将图案放在
 1024px 画布中央的 824px 区域，四周各留 100px 透明边距；安装版使用应用包图标。
 

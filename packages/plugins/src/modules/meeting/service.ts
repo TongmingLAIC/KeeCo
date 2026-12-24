@@ -1,11 +1,7 @@
 import { createMeetingContextValidator } from './context-source.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import type { MeetingContextNotice } from '@keeco/contracts';
-import {
-  personalDataOwnerId,
-  personalDataOwnerRef,
-  type PersonalDataOwner
-} from '@keeco/identity/portable';
+import { personalDataOwnerId, personalDataOwnerRef } from '@keeco/identity/portable';
 import {
   meetingResearchCurrent,
   meetingStatusLabel,
@@ -16,8 +12,7 @@ import {
   type MeetingResearchOverview
 } from '@keeco/contracts';
 import type { MeetingStore, MeetingResearchDelivery } from './store.js';
-import type { ResourceAuthentication } from '@keeco/identity';
-import { effectiveRole, type SessionStore } from '@keeco/session/portable';
+
 import { newEntityId } from '@keeco/ids';
 import {
   emptyMeetingDraft,
@@ -57,11 +52,18 @@ function waitForTranscript(signal: AbortSignal, ms = 1000): Promise<void> {
   });
 }
 
-export type MeetingActor = PersonalDataOwner & {
-  tenantId: string;
-  userId: string;
-  accountAuthentication?: ResourceAuthentication;
-};
+import {
+  authorizeMeeting,
+  type MeetingActor,
+  type MeetingApplicationGuard,
+  type MeetingHostAuthority
+} from '../../libraries/recordings.js';
+export {
+  authorizeMeeting,
+  type MeetingActor,
+  type MeetingApplicationGuard,
+  type MeetingPermission
+} from '../../libraries/recordings.js';
 const mutation = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('heartbeat'), captureId: z.uuidv7() }),
   z.object({ action: z.literal('start'), live: meetingLiveSchema.optional() }),
@@ -123,46 +125,8 @@ const mutation = z.discriminatedUnion('action', [
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 
-export type MeetingPermission =
-  'meeting.read' | 'meeting.capture' | 'meeting.organize' | 'meeting.research';
-/** Host-owned current application authority, intersected with the original Session authority. */
-export type MeetingApplicationGuard = <T>(
-  actor: MeetingActor,
-  permission: MeetingPermission,
-  action: () => Promise<T>
-) => Promise<T>;
-
-export interface MeetingServiceOptions {
-  application?: MeetingApplicationGuard;
-  /** Original host transaction predicates; configured local hosts must provide this. */
-  commitGuard?: <T>(
-    actor: MeetingActor,
-    sessionId: string,
-    write: boolean,
-    action: () => Promise<T>,
-    selection?: MeetingActionSelection
-  ) => Promise<T>;
+export interface MeetingServiceOptions extends MeetingHostAuthority {
   store: MeetingStore;
-  sessions: SessionStore;
-  /** Current authorized project membership; never inferred from meeting titles. */
-  sessionProjects?: (
-    actor: MeetingActor,
-    sessionIds: readonly string[]
-  ) => Promise<Record<string, string>>;
-  validateActor?: (actor: MeetingActor) => Promise<void>;
-  verifyAudio: (actor: MeetingActor, id: string) => Promise<unknown>;
-  /** One short governed model call. The host runs `revalidate` at its final dispatch seam. */
-  whisper?: (
-    actor: MeetingActor,
-    request: {
-      modelId: string;
-      prompt: string;
-      signal: AbortSignal;
-      revalidate: () => Promise<void>;
-    }
-  ) => Promise<{ text: string; tokens?: number }>;
-  /** How long the organizer lets new speech gather before another model turn. */
-  organizeBatchMs?: number;
   tasks?: {
     prepare(actor: MeetingActor): Promise<string>;
     prepareResearch?(actor: MeetingActor): Promise<string>;
@@ -219,25 +183,6 @@ export const meetingUpdateSchema = z.strictObject({
   })
 });
 export type MeetingUpdate = z.infer<typeof meetingUpdateSchema>;
-
-export async function authorizeMeeting(
-  options: Pick<MeetingServiceOptions, 'sessions' | 'validateActor'>,
-  actor: MeetingActor,
-  sessionId: string,
-  write: boolean
-) {
-  await options.validateActor?.(actor);
-  const scope = { tenantId: actor.tenantId };
-  const session = await options.sessions.getSession(scope, sessionId);
-  if (!session || session.lifecycle === 'tombstoned') throw fail(404, '会话不存在。');
-  const role = effectiveRole(
-    await options.sessions.listMemberships(scope, sessionId),
-    'human',
-    actor.userId
-  );
-  if (!role || (write && (!['owner', 'editor'].includes(role) || session.lifecycle !== 'open')))
-    throw fail(403, '当前会话不允许此会议操作。');
-}
 
 /** Read-only projection shared by API admission and the background session scheduler. */
 export const meetingEvidenceQuery = z.strictObject({

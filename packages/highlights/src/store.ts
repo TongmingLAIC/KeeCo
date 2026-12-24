@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import { itemInRecovery, type ConversationRecovery } from '@keeco/session';
+import { itemInRecovery, type ConversationRecovery } from '@keeco/contracts';
 import {
   StorageEngineError,
   defineTable,

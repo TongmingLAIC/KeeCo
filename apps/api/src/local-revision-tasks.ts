@@ -3,15 +3,15 @@ import { isDeepStrictEqual } from 'node:util';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
+import { canonicalJson, type SessionDelegation, type SessionStore } from '@keeco/session';
 import {
+  delegationTaskPrompt,
   delegationToolContext,
   type DelegationSource,
   type RevisionTasks,
   type RevisionTaskResult,
-  type RevisionTaskSpec,
-  type SessionDelegation,
-  type SessionStore
-} from '@keeco/plugins/sessions';
+  type RevisionTaskSpec
+} from '@keeco/plugins/composition/libraries/evidence/revision-tasks';
 
 export class RevisionSourceUpdating extends Error {}
 
@@ -247,8 +247,11 @@ export class LocalRevisionTasks implements RevisionTasks {
         }
         const stamps = materials.map(({ text: _, observedVersion: _observed, ...stamp }) => stamp);
         const results = dependencies.map((v) => ({ id: v!.id, result: v!.result }));
-        const predecessors = results.map((v) => ({ id: v.id, digest: hash(v.result) }));
-        const signature = hash([stamps, predecessors]);
+        const predecessors = results.map((v) => ({
+          id: v.id,
+          digest: createHash('sha256').update(canonicalJson(v.result)).digest('hex')
+        }));
+        let signature = hash([stamps, predecessors]);
         if (original && stamps.some((stamp, i) => stamp.id !== original[i]?.id))
           throw new Error('协作资料已被替换，请核对原件。');
         const contextInputs = {
@@ -261,12 +264,24 @@ export class LocalRevisionTasks implements RevisionTasks {
           throw new Error(
             '这一步的资料超过子任务输入上限，请在 sources 中用 range.offset 和 range.length 分段委托。'
           );
-        const row = (
-          await db.query(
-            'SELECT id FROM session_revision_attempts WHERE task_id=? AND signature=?',
-            [task.id, signature]
-          )
-        ).rows[0];
+        const attempt = async (key: string) =>
+          (
+            await db.query(
+              'SELECT id FROM session_revision_attempts WHERE task_id=? AND signature=?',
+              [task.id, key]
+            )
+          ).rows[0];
+        let row = await attempt(signature);
+        const rejected = row && byId.get(String(row.id))?.failure;
+        // Only read-only analysis may retry. A fixed second key survives recovery and bounds retries.
+        const repair =
+          task.resultSchema &&
+          task.resultSchema.type !== 'string' &&
+          rejected?.code === 'result_schema_invalid';
+        if (repair) {
+          signature = hash([signature, 'result_schema_invalid']);
+          row = await attempt(signature);
+        }
         if (!row && readOnly) continue;
         const attemptId = row ? String(row.id) : newEntityId();
         if (!row) {
@@ -311,9 +326,14 @@ export class LocalRevisionTasks implements RevisionTasks {
             {
               delegationId: attemptId,
               parentRunId: run.id,
-              taskPrompt: task.task,
+              taskPrompt: delegationTaskPrompt(
+                repair
+                  ? task.task + '\nCorrect the previous result format: ' + rejected.message
+                  : task.task,
+                task.resultSchema
+              ),
               contextInputs,
-              resultSchema: { type: 'string' }
+              resultSchema: task.resultSchema ?? { type: 'string' }
             }
           );
           if (result.outcome === 'refused') {

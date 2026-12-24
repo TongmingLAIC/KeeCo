@@ -1,3 +1,5 @@
+import linkProviders from '@keeco/plugins/composition/bindings/connection.link';
+import connections from '@keeco/plugins/composition/bindings/personal.connection';
 import { expect, it } from 'vitest';
 import { openWarmPersonalLocal } from './helpers/warm-personal-local.js';
 import { stopHostPlugin } from './helpers/host-plugin.js';
@@ -58,3 +60,49 @@ it('opens the group store on the first authorized route and stops access with it
     await cleanup();
   }
 }, 300_000);
+
+it.each(['authorization', 'peer', 'starmap'] as const)(
+  'starts without %s and admits only the remaining live links',
+  async (removed) => {
+    function omit<T>(items: T[], matches: (item: T) => boolean) {
+      const index = items.findIndex(matches);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const missing = items.splice(index, 1);
+      return () => items.splice(index, 0, ...missing);
+    }
+    const restore =
+      removed === 'starmap'
+        ? omit(connections, (entry) => entry.id === 'starmap')
+        : omit(linkProviders, (entry) => removed in entry);
+    try {
+      const { host, cleanup } = await openWarmPersonalLocal('default', {
+        cookieName: 'starmap_local'
+      });
+      try {
+        const owner = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'starmap-test' });
+        const headers = {
+          host: '127.0.0.1',
+          origin: 'http://127.0.0.1',
+          cookie: 'starmap_local=' + owner.token
+        };
+        const discovery = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/connectors/devices/discovery/interfaces',
+          headers
+        });
+        expect(discovery.statusCode, discovery.body).toBe(removed === 'authorization' ? 200 : 503);
+        expect(!!host.runtime.context.get('peerConnections')).toBe(removed === 'authorization');
+        expect(!!host.runtime.context.get('enterpriseLink')).toBe(removed === 'peer');
+        if (removed !== 'starmap') {
+          const accounts = await host.app.inject({ url: '/api/v1/account/connection', headers });
+          expect(accounts.statusCode, accounts.body).toBe(removed === 'peer' ? 200 : 503);
+        }
+      } finally {
+        await cleanup();
+      }
+    } finally {
+      restore();
+    }
+  },
+  300_000
+);

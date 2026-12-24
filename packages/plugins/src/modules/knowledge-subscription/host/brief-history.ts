@@ -20,7 +20,9 @@ export const briefHistoryQuery = z.object({
     .max(70)
     .transform((value) => value.split('|'))
     .pipe(beforeSchema)
-    .optional()
+    .optional(),
+  /** Only briefs the host sealed to this plan. Any plan when absent. */
+  planId: z.string().min(1).optional()
 });
 type BriefHistoryQuery = z.infer<typeof briefHistoryQuery>;
 
@@ -33,7 +35,8 @@ const delivery = z.object({
     partial: z.literal(false),
     artifactId: z.uuidv7(),
     evidenceId: z.uuidv7(),
-    mediaType: z.literal('text/markdown').optional()
+    mediaType: z.literal('text/markdown').optional(),
+    subscriptionPlanId: z.string().min(1).optional()
   })
 });
 
@@ -43,6 +46,7 @@ function readIssue(sessionId: string, row: SessionEventRow): BriefHistoryEntry |
   const payload = delivery.safeParse(row.payload);
   if (!payload.success) return;
   const doc = pluginDeliveryDocumentSchema.safeParse(payload.data.document);
+  const planId = payload.data.pluginDelivery.subscriptionPlanId;
   return {
     id: row.eventId,
     sessionId,
@@ -50,7 +54,8 @@ function readIssue(sessionId: string, row: SessionEventRow): BriefHistoryEntry |
     artifactId: payload.data.pluginDelivery.artifactId,
     publishedAt: row.occurredAt.toISOString(),
     title: doc.success ? doc.data.title : payload.data.title,
-    headlines: doc.success ? doc.data.items.map((item) => item.headline) : []
+    headlines: doc.success ? doc.data.items.map((item) => item.headline) : [],
+    ...(planId ? { planId } : {})
   };
 }
 
@@ -96,7 +101,10 @@ export async function listBriefHistory(
           const at = event.occurredAt.getTime();
           if (at < from || at >= through) continue;
           const issue = readIssue(session.id, event);
-          if (issue) issues.set(issue.artifactId, issue);
+          // Filtered as collected, not paged first: the cursor must step over
+          // other plans' briefs or a plan's page could come back empty.
+          if (issue && (!query.planId || issue.planId === query.planId))
+            issues.set(issue.artifactId, issue);
         }
         if (batch.events.length < 200) break;
         afterSeq = batch.lastSeq;

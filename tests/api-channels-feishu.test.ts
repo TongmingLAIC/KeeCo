@@ -174,9 +174,6 @@ async function knowledgeFlow(
       }
     });
   const documents = () => service.listDocuments(owner, base.id, 10);
-  await pool.query("DELETE FROM channel_credentials WHERE tenant_id=$1 AND provider='feishu'", [
-    actor.tenantId
-  ]);
   expect(await message('missing-secret', '/kb on 资料库', 503)).toMatchObject({
     error: { code: 'channel_event_unavailable' }
   });
@@ -213,7 +210,7 @@ async function knowledgeFlow(
   // Failure to enqueue a durable reply must also roll back the index and
   // deduplication marker so Feishu can retry the very same message.
   await pool.query(
-    'ALTER TABLE channel_outbound_messages ADD CONSTRAINT fail_enqueue CHECK (false) NOT VALID'
+    "ALTER TABLE channel_outbound_messages ADD CONSTRAINT fail_enqueue CHECK (state<>'pending') NOT VALID"
   );
   expect(await message('save', '#入库 资料正文', 503)).toMatchObject({
     error: { code: 'channel_admission_unavailable' }

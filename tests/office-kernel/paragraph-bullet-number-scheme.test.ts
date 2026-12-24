@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render-svg.js';
-import type { DisplayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/office-kernel/src/render-svg.js';
+import type { DisplayList } from '../../packages/office-kernel/src/render-tree.js';
 
 function list(numberType: string): DisplayList {
   return {

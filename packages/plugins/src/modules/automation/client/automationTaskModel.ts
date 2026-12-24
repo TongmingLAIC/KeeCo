@@ -230,8 +230,33 @@ const runReasonCopy: Record<string, string> = {
   bridge_receipt_failed: '执行回执未能确认，请查看运行会话。',
   bridge_settled_failed: '执行结算未能确认，请查看运行会话。',
   history_unavailable: '读取会话历史失败，本次未能继续。',
-  recovery_unavailable: '本次执行未能恢复，可在会话中继续。'
+  recovery_unavailable: '本次执行未能恢复，可在会话中继续。',
+  // session-entry outcomes for a session-targeted (owner_review) run.
+  session_stopped: '目标会话已停止或暂停，本次未能执行。',
+  question_continuation_refused: '会话追问的后续输入被拒绝，本次未能继续。',
+  steer_not_supported: '目标会话不接受追加输入，本次未能送达。',
+  delivery_unavailable: '会话输入暂时无法送达，本次未能执行。'
 };
+
+/** session-entry emits `session_input_<status>` and `delivery_attempt_<n>:<cause>`
+ *  for a session-targeted run; name both families so no raw code reaches a surface. */
+function runReasonLabel(reason: string): string | undefined {
+  const direct = runReasonCopy[reason];
+  if (direct) return interfaceCopy(direct);
+  const input = /^session_input_(.+)$/.exec(reason);
+  if (input)
+    return interfaceCopy(
+      input[1] === 'canceled'
+        ? '本次执行已取消。'
+        : input[1] === 'rejected'
+          ? '会话输入被拒绝，本次未能执行。'
+          : '会话输入未能完成，本次未能执行。'
+    );
+  const delivery = /^delivery_attempt_\d+:(.+)$/.exec(reason);
+  if (delivery)
+    return interfaceCopy(runReasonCopy[delivery[1]!] ?? '会话输入暂时无法送达，本次未能执行。');
+  return undefined;
+}
 
 export function fromAutomationRunWire(run: AutomationRun, taskName: string): AutomationRunRecord {
   return {
@@ -247,10 +272,7 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     executionId: run.agentExecutionId,
     sessionId: run.sessionId,
     pendingInteraction: run.pendingInteraction,
-    reason:
-      run.reason && runReasonCopy[run.reason]
-        ? interfaceCopy(runReasonCopy[run.reason]!)
-        : run.reason
+    reason: run.reason ? (runReasonLabel(run.reason) ?? run.reason) : run.reason
   };
 }
 

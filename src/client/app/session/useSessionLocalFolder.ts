@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getProject, type LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
+import { sessionProjects, type LocalFolderSelection } from '../plugins/sessionProjects';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { useSharedSessionLayout } from './SessionLayoutContext';
 
@@ -35,10 +35,11 @@ export function useSessionLocalFolder(
   const listed = activeProjectId
     ? catalog?.projects.find((project) => project.id === activeProjectId)
     : undefined;
+  const getProject = sessionProjects?.getProject;
   const detail = useQuery({
     queryKey: ['session-folder-project', ownerId, activeProjectId, catalog?.revision],
-    queryFn: () => getProject(activeProjectId!),
-    enabled: !!activeProjectId && !listed && !catalog?.loading,
+    queryFn: getProject ? () => getProject(activeProjectId!) : undefined,
+    enabled: !!sessionProjects && !!activeProjectId && !listed && !catalog?.loading,
     retry: false
   });
   const project = listed ?? (detail.error ? undefined : detail.data?.project);

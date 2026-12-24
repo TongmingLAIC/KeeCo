@@ -2,16 +2,14 @@ import { basename } from 'node:path';
 import type { Plugin } from '@keeco/cordis';
 import { peerFileNativeTools, type PeerFileAuthority } from './peer-tools.js';
 import { ownBuiltinTools } from '../owned-tools.js';
-import type { BuiltinToolContribution } from '../types.js';
 import { z } from 'zod';
 import {
   ResumableMaterialTransfer,
   type ResumableMaterialRecord,
-  type MaterialDescriptor,
-  type MaterialPolicyPort
+  type MaterialDescriptor
 } from '@keeco/artifacts';
 import { PeerTrustError, type PeerCertificate, type PeerGrant } from '@keeco/identity';
-import type { PeerConnectionsService, PeerFilePort } from '@keeco/connections';
+import type { PeerFilePort } from '@keeco/connections';
 import {
   PeerFileLocalListSchema,
   PeerFileListSchema,
@@ -30,8 +28,7 @@ import {
   PeerFilePrefixSchema,
   type PeerTransferView
 } from '@keeco/contracts';
-import { allowedCodePath, type LocalCodeFiles } from './local-files.js';
-import type { ProjectActor, SqlProjects } from '../sessions/index.js';
+import { allowedCodePath } from './local-files.js';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -40,23 +37,12 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 const inside = (prefix: string, path: string) =>
   !prefix || path === prefix || path.startsWith(prefix + '/');
-type Actor = ProjectActor & { ownerId: string };
-export interface PeerFileExecution {
-  readonly actor: Actor;
-  readonly sessionId: string;
-  readonly requestKey: string;
-  readonly signal: AbortSignal;
-  assert(): Promise<void>;
-}
-export interface PeerFilesOptions {
-  peer: PeerConnectionsService;
-  transfers: ResumableMaterialTransfer;
-  policy: MaterialPolicyPort;
-  actor(): Promise<Actor | null>;
-  files(): LocalCodeFiles | undefined;
-  projects: Pick<SqlProjects, 'get' | 'list'>;
-}
-
+import type {
+  PeerActor as Actor,
+  PeerFileExecution,
+  PeerFilesOptions
+} from '../../libraries/workspace/peers.js';
+export type { PeerFileExecution, PeerFilesOptions } from '../../libraries/workspace/peers.js';
 /** File adapter over the original project, identity and material owners. No remote filesystem roots. */
 export class PeerFiles implements PeerFilePort {
   private readonly jobs = new Map<string, { abort: AbortController; done: Promise<void> }>();
@@ -743,11 +729,6 @@ export class PeerFiles implements PeerFilePort {
   }
 }
 
-declare module '@keeco/cordis' {
-  interface Context {
-    peerFiles: { service: PeerFiles; tools: readonly BuiltinToolContribution[] };
-  }
-}
 export function createPeerFilesPlugin(
   options: Omit<PeerFilesOptions, 'peer'> & { authority?: PeerFileAuthority }
 ): Plugin.Object {

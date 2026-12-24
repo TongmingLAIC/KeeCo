@@ -3,9 +3,9 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useId, useState } from 'react';
 import { Input, Button, StatusNotice } from '@keeco/components/basic';
 import { mobileDeviceValues } from '@keeco/contracts/mobile-device';
-import { Buttons } from '../../../../system-shared/client/DeviceControls';
-import { deviceSettings } from '../../../../system-shared/client/DeviceSettings';
-import { notificationLabels } from '../../../../system-shared/client/NotificationLabels';
+import { Buttons } from '../../../../../libraries/devices/client/DeviceControls';
+import { deviceSettings } from '../../../../../libraries/devices/client/DeviceSettings';
+import { notificationLabels } from '../../../../../libraries/devices/notifications/client/NotificationLabels';
 const authorizationLabels = { approved: '已允许', denied: '未允许', notDetermined: '尚未询问' };
 
 export default deviceSettings({

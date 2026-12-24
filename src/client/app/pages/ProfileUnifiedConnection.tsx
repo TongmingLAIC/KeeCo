@@ -17,9 +17,11 @@ import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { apiRequest } from '@keeco/shared/api/client';
 import { Building2, Cloud, ExternalLink, Monitor, Unplug } from 'lucide-react';
 import './ProfileConnectionsSection.css';
-import { AccountConnectionDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
+import {
+  AccountConnectionDialog,
+  AccountConnectionCode
+} from '@keeco/shared/pluginUI/workspaceConnections';
 import { ConnectedEnterpriseCards, EnterpriseUsageLinks } from './ConnectedEnterpriseCards';
-import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 
 export {
   useAccountConnection,
@@ -393,6 +395,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
       {open && (
         <AccountConnectionDialog
           open
+          enterprise
           onClose={() => setOpen(false)}
           onAccountConnected={() => {
             setOpen(false);

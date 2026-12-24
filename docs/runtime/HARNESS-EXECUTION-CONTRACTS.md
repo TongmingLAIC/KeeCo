@@ -14,6 +14,21 @@
 
 所有模型/工具副作用通过可信执行端口。管理安装、查看目录、读取快照不假造运行；安装准备 hook 也不能借管理权限启动未授权的业务模型调用。
 
+### 从执行轨迹排查异常
+
+在 KeeCo Monitor 的任务详情中打开「完整时间线」。[步骤归类](../../packages/monitor/src/harness.ts)保留原始阶段，每步只归到一个模块。筛选器仅统计已加载且可见的步骤。旧记录缺少[观测字段](../../packages/contracts/src/harness-observation.ts)时仍可按阶段查看。处理建议只用于排查，重试和验收必须回到对应的执行端口。
+
+| 模块和入口                                                                        | 排查与恢复                                                             |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [执行循环](../../packages/harness/src/runtime/tool-failure-limit.ts)              | 比较最近的参数、结果和新增用户输入。连续重复时检查是否缺少新证据。     |
+| [上下文管理](../../packages/execution-plane/src/harness/run-compaction.ts)        | 核对检查点、可用容量和压缩结果。相同条件下的压缩失败不会反复触发模型。 |
+| [工具执行](../../packages/execution-plane/src/harness/native-tool-bridge.ts)      | 按调用 ID 核对回执。外部结果未知时先查目标系统，避免重复写入。         |
+| [权限审查](../../packages/harness/src/runtime/tool-decision.ts)                   | 将审查时的输入序号和当前限制对齐。授权变更后重新检查资源和操作。       |
+| [记忆管理](../../packages/plugins/src/modules/memory/write-snapshot.ts)           | 核对作用域和当前版本。冲突后重新读取并合并，尊重删除状态。             |
+| [任务编排](../../packages/execution-plane/src/harness/workflow-run-reconciler.ts) | 检查依赖、取消状态及运行归属。提交应答丢失时沿用原幂等键核对。         |
+| [目标验收](../../packages/execution-plane/src/session-goal-completion.ts)         | 核对每个对象的版本、页码和证据。区分复核结论与决策是否已应用。         |
+| [运行时](../../packages/agent-runtime/src/service.ts)                             | 按根任务检查预算和预留，按运行检查租约和回执。隔离失败记录后继续扫描。 |
+
 ## 2. 输入、步骤与固定请求
 
 同一 Session 的主槽在持久层排他。驱动从已接纳输入领取工作，步骤边界区分 next-turn、next-step 和 no-wake context。内部来源不是默认的用户授权；跨进程必须携带实际 actor、authority ceiling、audience 和因果引用。

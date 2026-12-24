@@ -1,5 +1,5 @@
 import type { EngineValue, StorageEngine } from '@keeco/storage';
-import { audienceOfRole, audienceRank } from '@keeco/plugins/sessions';
+import { audienceOfRole, audienceRank } from '@keeco/session';
 import { monitorCallMetadata, monitorReadKey, taskCalls, taskWaits } from './agent-performance.js';
 import { decisionColumns, workflowDecisions } from './monitor-decisions.js';
 

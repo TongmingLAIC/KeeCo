@@ -1,4 +1,4 @@
-import { readingPositionOf, type SessionStore } from '@keeco/plugins/sessions';
+import { readingPositionOf, type SessionStore } from '@keeco/session';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 

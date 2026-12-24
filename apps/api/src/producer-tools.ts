@@ -1,5 +1,8 @@
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
-import { applicationDomains, type SqliteApplicationInvocation } from '@keeco/execution-plane';
+import {
+  applicationDomainPermissions,
+  type SqliteApplicationInvocation
+} from '@keeco/execution-plane';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { join } from 'node:path';
 import type { HostBundle } from './builtin-bundles.js';
@@ -23,7 +26,7 @@ import type {
 } from '@keeco/plugins/composition/producer-contracts';
 
 export function producerToolContext(
-  name: 'appweave' | 'klein' | 'knowledge-subscription',
+  name: string,
   options: ProducerToolOptions
 ): ProducerToolContext {
   return {
@@ -35,13 +38,14 @@ export function producerToolContext(
 
 /** The selected session operation, live installation and exact Bundle bytes authorize each call. */
 export function producerTools(
-  name: 'appweave' | 'klein' | 'knowledge-subscription',
+  name: string,
   options: ProducerToolOptions,
   adapterPath: string,
   tools: ProducerTool[]
 ): BuiltinToolContribution[] {
-  const allowed = applicationDomains[name];
+  const allowed = applicationDomainPermissions(name);
   if (
+    !allowed.length ||
     allowed.length !== tools.length ||
     !allowed.every((id) => tools.some((tool) => tool.id === id))
   )
@@ -59,7 +63,11 @@ export function producerTools(
       id,
       description,
       schema,
-      ...(sideEffect ? { sideEffect } : {}),
+      ...(sideEffect === 'none'
+        ? { sideEffect, parallelRead: tool.parallelRead === true }
+        : sideEffect
+          ? { sideEffect }
+          : {}),
       ...(display ? { display } : {}),
       executionTimeoutMs: timeoutMs,
       async run(input, run, signal, dispatch) {

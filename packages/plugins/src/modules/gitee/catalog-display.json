@@ -1,0 +1,14 @@
+{
+  "gitee": {
+    "section": "apps",
+    "shelf": "apps",
+    "order": 70
+  },
+  "connector-gitee": {
+    "examples": [
+      "列出我有权访问的 Gitee 仓库。",
+      "查看这个 Gitee 合并请求，归纳主要改动。",
+      "读取这个 Gitee 仓库的分支，帮我确认要使用的版本。"
+    ]
+  }
+}

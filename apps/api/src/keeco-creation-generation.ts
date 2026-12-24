@@ -6,7 +6,7 @@ import {
   type KeeCoCreationAttempt,
   type KeeCoCreationFile
 } from '@keeco/contracts';
-import { creatorAgentSpec } from '@keeco/agent-creator';
+import { creatorAgentSpec } from '@keeco/agent-platform';
 import { creationFiles, nativeCreationFiles } from './keeco-creation-candidate.js';
 import { buildCompactWorkflow, compactWorkflow } from './keeco-creation-workflow.js';
 

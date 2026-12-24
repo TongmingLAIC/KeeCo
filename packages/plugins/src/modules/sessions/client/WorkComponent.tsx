@@ -137,7 +137,7 @@ function ScopedWorkComponentView({
           aria-label={interfaceCopy('数据表')}
           tabIndex={0}
         >
-          <table>
+          <table className="keeco-message-table">
             <thead>
               <tr>
                 <th scope="col">{interfaceCopy('选择')}</th>

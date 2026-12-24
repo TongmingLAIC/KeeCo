@@ -1,7 +1,7 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localPathSearchAccess } from '@keeco/plugins/system-shared/local-path-search';
+import { desktopFileTools } from '@keeco/plugins/system-shared/desktop-files';
 import {
-  desktopFileTools,
   isDesktopFileTool,
   localFileDefinition,
   projectFileDeclaration,
@@ -19,6 +19,7 @@ import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-plane';
 import type { NativeToolInvoker } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
+import { Session, SessionId } from '@keeco/harness/runtime/session';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools, extendEvidencePageSchema } from '@keeco/plugins/sessions';
@@ -211,6 +212,24 @@ it('reads only the selected live domain once per search and rechecks authority o
     });
     await expect(search('agent.search')).rejects.toThrow('session_authorization_revoked');
     expect(runtimeCatalog).toHaveBeenCalledTimes(3);
+
+    const agent = {
+      ...AGENT_IDS,
+      installationVersion: 1,
+      revisionDigest: RELEASE_DIGESTS.revision,
+      candidateDigest: RELEASE_DIGESTS.candidate,
+      behaviorDigest: RELEASE_DIGESTS.behavior,
+      compilerVersion: '1'
+    };
+    run.binding = { ...run.binding, agent: { ...agent, capabilityPolicy: 'session' } };
+    expect(await search('skill.search')).toMatchObject({
+      items: [{ kind: 'skill', use: { tool: 'skill.read' } }]
+    });
+    const [found] = (await search('agent.search')).items as { use?: unknown }[];
+    expect(found?.use).toBeUndefined();
+    run.binding = { ...run.binding, agent };
+    expect(await native.liveSessionAssets(run)).toEqual([]);
+    expect(await search('skill.search')).toMatchObject({ items: [] });
   } finally {
     await native.close();
   }
@@ -1073,7 +1092,7 @@ it('builds each discovery catalog from one scoped registry view and the current 
   const invoke = vi.fn<NativeToolInvoker>(async () => ({}));
   try {
     const definitions = defineNativeToolDefinitions({
-      specs: ['tools.load', 'catalog.search', ...ids].map((id) => ({
+      specs: ['tools.load', 'plugins.search', ...ids].map((id) => ({
         id,
         description: id,
         schema: { type: 'object' },
@@ -1083,7 +1102,8 @@ it('builds each discovery catalog from one scoped registry view and the current 
       invoke
     });
     for (const definition of definitions) f.tools.register(definition);
-    const agent = { id: 'discovery-agent', ctx: f.generation.internalContext() };
+    const session = Session.create(SessionId('discovery-agent'));
+    const agent = { id: session.id, session, ctx: f.generation.internalContext() };
     const exec = {
       callId: 'discovery',
       signal: new AbortController().signal,

@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { catalogScope } from '../scripts/acceptance/harness-efficiency-summary.mjs';
 import { runEfficiency } from '../scripts/acceptance/harness-efficiency-runner.mjs';
-import { modelId, reply, usageAt } from './fixtures/harness-efficiency-fixture.mjs';
+import {
+  modelId,
+  reply,
+  resourceSearches,
+  roundResults,
+  toolRound,
+  usageAt
+} from './fixtures/harness-efficiency-fixture.mjs';
 
 // Freeze the inputs, allowed retries and grading keys together before running
 // either host. Only the prompts and queries go to the isolated session.
@@ -117,9 +125,16 @@ const expected = {
   r15: { kind: 'model', name: modelId, status: 'ready' }
 };
 const readOnly = { recall: 'memory.read', count: 'automation.list' };
+const searchesFor = (task, query) => resourceSearches({ kind: task.kind, ...(query && { query }) });
 const requestDigest = createHash('sha256')
   .update(
-    JSON.stringify({ scenarios, expected, readOnly, policy: 'first-hit-retry-empty-once-v1' })
+    JSON.stringify({
+      scenarios,
+      expected,
+      readOnly,
+      domains: resourceSearches({}),
+      policy: 'first-hit-retry-empty-once-v1'
+    })
   )
   .digest('hex');
 const output = process.argv[2];
@@ -141,13 +156,8 @@ const upstream = {
   maxOutputTokens: 4096,
   async close() {},
   async request(body, _signal, identity) {
-    const answer = (step, content, call) =>
-      reply(
-        body.stream,
-        step,
-        { role: 'assistant', content, ...(call ? { tool_calls: [call] } : {}) },
-        usageAt(step, false)
-      );
+    const answer = (step, content) =>
+      reply(body.stream, step, { role: 'assistant', content }, usageAt(step, false));
     if (identity.purpose !== 'model') return answer(0, 'Catalog');
     let state = runs.get(identity.runId);
     if (!state) {
@@ -164,35 +174,27 @@ const upstream = {
     };
     if (!task) return stop('unknown-input');
     const available = new Set((body.tools ?? []).map((tool) => tool.function.name));
-    const send = (name, args) => {
-      if (!available.has(wire(name))) return stop('missing-definition');
-      const id = 'lookup_' + step;
-      calls.push({ id, name });
-      return answer(step, '', {
-        ...(body.stream ? { index: 0 } : {}),
-        id,
-        type: 'function',
-        function: { name: wire(name), arguments: JSON.stringify(args) }
-      });
-    };
-    const search = (query) =>
-      send('catalog.search', { ...(task.kind && { kind: task.kind }), ...(query && { query }) });
+    const dispatch = (requests) =>
+      requests.every(([name]) => available.has(wire(name)))
+        ? toolRound(body, step, calls, requests)
+        : stop('missing-definition');
+    const send = (name, args) => dispatch([[name, args]]);
+    const search = (query) => dispatch(searchesFor(task, query));
     if (task.group === 'direct') return answer(step, String(19 + 7));
     if (step === 1) return search(task.query);
-    const previous = body.messages.findLast((message) => message.role === 'tool');
     const call = calls.at(-1);
-    if (!previous || previous.tool_call_id !== call?.id) return stop('missing-receipt');
-    let result;
+    let results;
     try {
-      result = JSON.parse(previous.content.split('Receipt callId:')[0]);
+      results = roundResults(body, calls);
     } catch {
       return stop('invalid-receipt');
     }
-    if (call.name === 'catalog.search') {
-      if (!Array.isArray(result?.items)) return stop('invalid-page');
-      pages.push(result);
-      if (pages.length === 1 && !result.items.length && task.retry) return search(task.retry);
-      const item = result.items[0];
+    if (catalogScope(call.name)) {
+      if (results.some((result) => !Array.isArray(result?.items))) return stop('invalid-page');
+      const items = results.flatMap((result) => result.items);
+      pages.push({ items, results });
+      if (pages.length === 1 && !items.length && task.retry) return search(task.retry);
+      const item = items[0];
       if (!task.action) return answer(step, describe(item));
       // The operation must be present on the selected resource itself. The
       // read-only allowlist prevents a bad result from suggesting a mutation.
@@ -205,6 +207,7 @@ const upstream = {
       state.needsLoad = !available.has(wire(operation));
       return state.needsLoad ? send('tools.load', { names: [operation] }) : send(operation, {});
     }
+    const [result] = results;
     if (call.name === 'tools.load') {
       if (!result?.loadedTools?.includes(state.operation)) return stop('load-failed');
       return send(state.operation, {});
@@ -233,7 +236,8 @@ function verify({ id, turns, tools, providerCalls }) {
       : null;
   const fallback = !!task.retry && pages[0]?.items.length === 0;
   const searches = task.group === 'direct' ? 0 : 1 + Number(fallback);
-  const plan = Array(searches).fill('catalog.search');
+  const names = searchesFor(task, task.query).map(([name]) => name);
+  const plan = Array(searches).fill(names).flat();
   if (task.action) {
     if (state?.needsLoad) plan.push('tools.load');
     plan.push(readOnly[task.action]);
@@ -245,29 +249,33 @@ function verify({ id, turns, tools, providerCalls }) {
   if (state?.failure) errors.push(state.failure);
   if (turns.length !== 1 || turn?.status !== 'succeeded' || state?.task?.id !== id)
     errors.push('run');
-  if (requests !== plan.length + 1 || requests !== state?.steps) errors.push('request-count');
+  const expectedRequests = searches + (task.action ? 1 + Number(!!state?.needsLoad) : 0) + 1;
+  if (requests !== expectedRequests || requests !== state?.steps) errors.push('request-count');
+  const ordered =
+    state?.calls.map(({ id }) => tools.find((tool) => tool.callId === 'tool:' + id)) ?? [];
   if (
+    tools.length !== plan.length ||
     !isDeepStrictEqual(
-      tools.map((tool) => tool.name),
+      ordered.map((tool) => tool?.name),
       plan
     ) ||
-    !tools.every(
-      (tool, i) =>
-        tool.callId === 'tool:' + state?.calls[i]?.id &&
-        tool.dispatched &&
-        tool.ok &&
-        tool.sideEffect === 'none'
-    )
+    !ordered.every((tool) => tool?.dispatched && tool.ok && tool.sideEffect === 'none')
   )
     errors.push('dispatch');
   if (
     pages.length !== searches ||
     !pages.every(
-      (page, i) =>
-        tools[i]?.searchRound === i + 1 &&
-        isDeepStrictEqual(page.unavailableSources, []) &&
-        isDeepStrictEqual(page.items, tools[i].catalogItems) &&
-        page.items.every((item) => item?.id && (!task.kind || task.kind === item.kind))
+      ({ results }, round) =>
+        results.length === names.length &&
+        results.every((page, i) => {
+          const tool = ordered[round * names.length + i];
+          return (
+            tool?.searchRound === round + 1 &&
+            isDeepStrictEqual(page.unavailableSources, []) &&
+            isDeepStrictEqual(page.items, tool.catalogItems) &&
+            page.items.every((item) => item?.id && item.kind === catalogScope(names[i]))
+          );
+        })
     )
   )
     errors.push('catalog-receipt');
@@ -297,7 +305,7 @@ function verify({ id, turns, tools, providerCalls }) {
     finalRank,
     fallback,
     requests,
-    expectedRequests: plan.length + 1,
+    expectedRequests,
     ...(task.action ? { explicitLoad: state?.needsLoad } : {})
   };
 }

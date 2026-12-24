@@ -155,6 +155,37 @@ const openScope = () => ({
 });
 
 describe('WP12 step 5 capacity limit (browser.open boundary)', () => {
+  it('overlaps isolated lookups in free slots and drops cancelled waiters without touching a retained page', async () => {
+    const store = new InMemoryInteractionStore();
+    const driver = stubDriver();
+    const service = serviceOf(store, { maxLive: 3 }, driver);
+    const input = openScope();
+    const retained = await service.open(input);
+    if (!retained.opened) throw new Error(retained.error.message);
+    const both = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let peak = 0;
+    driver.navigate = async (_binding, url) => {
+      peak = Math.max(peak, driver.opened.size);
+      if (peak === 3) both.resolve();
+      await release.promise;
+      return { url, revision: 1 };
+    };
+    const lookup = { ...input, url: 'https://site.test/', temporary: true };
+    const batch = Array.from({ length: 4 }, () => service.open(lookup));
+    await both.promise;
+    const controller = new AbortController();
+    const waiting = service.open({ ...lookup, signal: controller.signal });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    release.resolve();
+    for (const result of await Promise.all(batch)) expect(result).toMatchObject({ closed: true });
+    expect(peak).toBe(3);
+    expect([...driver.opened]).toEqual([retained.resourceId]);
+    expect(await store.listResourcesByOwner(input.context.subjectId)).toHaveLength(5);
+  });
+
   it('releases temporary lookups and returns links without changing a persistent page', async () => {
     const store = new InMemoryInteractionStore();
     const driver = stubDriver();

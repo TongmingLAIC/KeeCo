@@ -11,6 +11,7 @@ import {
   type PluginDeclaration
 } from '@keeco/contracts';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
+import { assertPluginRequirementRanges } from '@keeco/imports/manifest';
 import { contentDigest, iconMediaTypes, packageInventoryDigest } from './formats/bytes.js';
 import { parseAgentSkill, STANDARD_SKILL_NAME_PATTERN } from './standard/skill.js';
 import { parseAgentPluginMcp, unavailableMcpPath } from './standard/mcp.js';
@@ -103,6 +104,7 @@ export function toBundlePackageSupply(
     descriptor: Record<string, unknown>;
   }[] = [];
   const client = metadata.runtime.client;
+  assertPluginRequirementRanges(declaration, client);
   const current = declaration?.specVersion === '1.1' ? declaration : undefined;
   const members = current ? pluginClientMembers(current) : [];
   if (members.length && (!client || manifest.keecoTarget?.clientFormat === 'dsh-client-v1'))
@@ -143,6 +145,8 @@ export function toBundlePackageSupply(
             : 'keeco-client-v1',
         entry,
         dependencies: client.inject ?? [],
+        ...(client.requires ? { requires: client.requires } : {}),
+        ...(client.immediately === undefined ? {} : { immediately: client.immediately }),
         external: client.external ?? []
       }
     });

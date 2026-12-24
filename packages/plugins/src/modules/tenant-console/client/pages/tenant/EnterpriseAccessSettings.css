@@ -33,7 +33,7 @@
     padding-block: var(--keeco-space-3);
   }
   .resource-access .resource-access-kind,
-  .resource-access .tenant-list-toolbar .tenant-list-search {
+  .resource-access .tenant-list-toolbar .tm-search-input {
     height: calc(var(--console-field-height) - var(--keeco-space-1) / 2);
     min-height: calc(var(--console-field-height) - var(--keeco-space-1) / 2);
   }

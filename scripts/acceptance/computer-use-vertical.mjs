@@ -51,8 +51,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryInteractionStore, InteractionAuthority } from '@keeco/interaction-runtime';
-import { ComputerUseService } from '@keeco/computer-use';
-import { CuaDriverCliClient, CuaProvider, verifyDriverInstallation } from '@keeco/computer-use-cua';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { ComputerUseService, CuaDriverCliClient, CuaProvider, verifyDriverInstallation } =
+  await pluginTool('computer.control');
 
 // ---- args --------------------------------------------------------------------
 

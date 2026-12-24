@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activityText } from '../packages/plugins/src/modules/sessions/service/src/activity-text.js';
+import { activityText } from '../packages/session/src/activity-text.js';
 
 const emoji = '\u{1F600}';
 

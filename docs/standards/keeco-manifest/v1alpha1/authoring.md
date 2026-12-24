@@ -115,6 +115,8 @@ if (brief) {
 
 ### Plugin · 定义一个插件
 
+要让用户在会话中用 `@` 选择插件，在根 Plugin 的 `spec` 下声明 `at: true`。省略或设为 `false` 时，插件不出现在 `@` 候选中。会话仍会检查安装、启用状态和调用权限。
+
 `spec` 可包含 `contains`、`uses`、`patches`、`connections`、`identities`、`operations`、`permissions`、`publicActions`、`operationGroups`。根 Plugin 还可声明 `dependencies`。这些字段均可省略。子插件使用同一结构，例如会议纪要插件可以只交付一个技能：
 
 ```yaml
@@ -197,6 +199,14 @@ dependencies:
 ```
 
 导入预览显示依赖的来源。选择“安装依赖”时，宿主核对该来源、包名、版本范围、可选摘要和每个被引用成员的类型、命名空间和名称，再按当前账号安装或复用同一修订。API 为 `POST /api/v1/standard-plugins/manifest-dependencies/installations`，请求包含 `parentManifest`、`alias`、`source` 和 `idempotencyKey`。响应返回安装 ID、发行摘要和匹配的成员。父清单可静态装配任意层级的包内成员。具有跨安装绑定或子插件归属的父清单目前支持预览；图的执行、模块激活与操作授权由对应宿主负责。
+
+### 预装和独立升级
+
+发布新版本时保持包名和入口标识稳定，更新包版本并导入完整发行物。预装和后装使用同一套安装记录、依赖解析和代码审批。启用中的插件切换到已批准且满足依赖的版本时会重新激活。新代码未批准或缺少必要运行时能力时，安装保持停用。停用、卸载和手动选择的版本会跨重启保留。
+
+宿主提供的原生服务只绑定到已验证的入口、代码和权限契约。仅更新展示信息、客户端模块或依赖声明时可以继续使用兼容的原生实现。桌面与 Web 可从获批包加载独立执行的模块。移动端需要设备上已有兼容的原生实现。
+
+内置包用 `spec.platforms` 声明平台。Web 预装范围由 `metadata.annotations` 中的 `keeco.dev/web-installation` 选择，缺省为 `personal`，`shared` 用于共享服务，`account` 用于账号集成。桌面宿主展示移动目录时默认遵循移动平台声明，可用 `keeco.dev/desktop-mobile-catalog` 指定 `visible` 或 `hidden`。这些标记只影响宿主出厂配置，不授予运行权限。
 
 ### Skill · 定义一个技能
 
@@ -341,6 +351,24 @@ uses:
 ```
 
 ## 插件的运行模块与操作
+
+### spec.requires · 运行时需要哪些能力
+
+可执行插件通过 `spec.operations` 提供能力，通过 `spec.requires` 请求能力。例如，日程插件可以在飞书日历可用时读取它，未连接时继续处理本机日程。
+
+```yaml
+spec:
+  requires:
+    - kind: application
+      id: calendar.read-events
+      version: '^1.0.0'
+      packageKey: '@keeco/plugins/feishu'
+      optional: true
+```
+
+版本范围匹配操作版本。省略 `packageKey` 时，其他符合条件的插件也能提供此能力。宿主先在当前安装作用域内查找，再查租户级提供方。同一优先级有多个匹配时需明确来源。默认依赖是必需的，缺失时可以安装，启用前须先满足依赖。运行中失去必需能力时，相关调用暂停，直到再次找到可用的提供方。可选依赖缺失时返回空值。
+
+用 `GET /api/v1/standard-plugins/runtime-capabilities` 查看当前主体可见的提供方与依赖状态。受管 Bundle 的工具可注入 `pluginCapabilities`，在获准的调用中执行 `await ctx.pluginCapabilities.resolve('application', 'calendar.read-events')`。返回值只标识当前安装和版本，实际调用仍需经过目标操作的授权。浏览器模块通过 `spec.client.requires` 声明模块名 `id`、版本范围 `version` 和可选的 `optional`。脚本导入仍受 `external` 限制。
 
 ### spec.patches · 用 insert 装配 Cordis 条目
 

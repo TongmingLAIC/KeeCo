@@ -18,10 +18,10 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileEditingProvider } from './FileEditingState';
+import { FileEditingProvider } from '@keeco/components/advanced/FileEditingState';
 import { ApiError } from '@keeco/shared/api/errors';
-import type { EditorScopeContinuation } from './editorDraftStorage';
-import { EditorDraftScope } from './editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
+import { EditorDraftScope } from '@keeco/shared/pluginUI/editorDraftStorage';
 import {
   downloadOfficeAttachment,
   invokeOffice,
@@ -1202,7 +1202,6 @@ it('locates proposal changes on the PPT object and confirms from a progressive r
         }
       ],
       candidate: {
-        summary: '标题已精简',
         comparisonBase: before,
         slides: [
           {
@@ -1222,9 +1221,12 @@ it('locates proposal changes on the PPT object and confirms from a progressive r
   expect(document.querySelector('.office-preview-head + .office-proposals')).toBeNull();
   expect(document.querySelector('.office-ppt-object.has-ai-proposal')).toBeTruthy();
   fireEvent.click(within(review).getByRole('button', { name: '核对 AI 修改' }));
-  expect(within(review).getByText('标题已精简')).toBeTruthy();
+  expect(within(review).getByText('2 页候选内容')).toBeTruthy();
   fireEvent.click(within(review).getByRole('button', { name: '查看 1 处修改' }));
-  expect(await screen.findByRole('region', { name: '提案修改详情' })).toBeTruthy();
+  const detail = await screen.findByRole('region', { name: '提案修改详情' });
+  expect(within(detail).getByText('第 1 页 · 标题')).toBeTruthy();
+  expect(within(detail).getByText('封面')).toBeTruthy();
+  expect(within(detail).getByText('精简后的封面')).toBeTruthy();
   expect(document.querySelector('.office-float-overlay.office-ppt-proposal-popover')).toBeTruthy();
   fireEvent.click(within(review).getByRole('button', { name: /采\s*纳/ }));
   await waitFor(() =>

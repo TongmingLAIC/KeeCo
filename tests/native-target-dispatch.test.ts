@@ -9,7 +9,7 @@ import { projectContextTools } from '../packages/plugins/src/modules/projects/to
 import { websearchTools } from '../packages/plugins/src/modules/websearch/tools.js';
 import { workManagementToolsFor } from '../packages/plugins/src/modules/work-management/specs.js';
 
-it('schedules only independent reads after model completion on both native registration paths', async () => {
+it('schedules only independent reads, and web reads during the model response, on both native registration paths', async () => {
   const authorize = vi.fn().mockRejectedValue(new Error('authorization_required'));
   const target = new NativeAgentTools({
     store: new InMemoryRunStore(),
@@ -39,6 +39,7 @@ it('schedules only independent reads after model completion on both native regis
     for (const tools of [registered, selected]) {
       const parallel = tools.filter((tool) => tool.isConcurrencySafe?.({}));
       expect(parallel.map((tool) => tool.name)).toEqual([
+        'workspace.files.read',
         'web.search',
         'web.fetch',
         'session.current',
@@ -52,7 +53,10 @@ it('schedules only independent reads after model completion on both native regis
         'todos.read',
         'notifications.read'
       ]);
-      expect(tools.some((tool) => tool.streamingRead)).toBe(false);
+      expect(tools.filter((tool) => tool.streamingRead).map((tool) => tool.name)).toEqual([
+        'web.search',
+        'web.fetch'
+      ]);
     }
     expect(runFor).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();

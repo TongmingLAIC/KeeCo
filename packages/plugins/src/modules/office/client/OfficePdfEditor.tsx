@@ -35,7 +35,7 @@ import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeSelection, type PdfRegion } from '@keeco/shared/api/types/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import type { OfficeSession } from './useOfficeSession';
-import { useEditorDraft } from './editorDraftStorage';
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 

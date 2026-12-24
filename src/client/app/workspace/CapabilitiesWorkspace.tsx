@@ -96,7 +96,6 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
     <>
       <SidebarItemButton
         kind="disclosure"
-        appearance="management"
         className="capability-manage"
         aria-expanded={expanded}
         aria-controls={id}
@@ -116,7 +115,7 @@ export function CapabilitiesWorkspace({
   editor
 }: {
   children: ReactNode;
-  editor?: 'agents' | 'workflows';
+  editor?: string;
 }) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
@@ -205,11 +204,7 @@ export function CapabilitiesWorkspace({
             ))}
           </nav>
           <div className="capability-installed" ref={setSlot} />
-          <SidebarLink
-            appearance="management"
-            className="capability-manage"
-            to={marketPluginsPath + '?view=installed'}
-          >
+          <SidebarLink className="capability-manage" to={marketPluginsPath + '?view=installed'}>
             <ManageInstalledLabel />
           </SidebarLink>
         </aside>

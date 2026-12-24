@@ -188,11 +188,13 @@ function useAutomationMutation<TVariables>(
   });
 }
 
+export const automationResourceChoicesKey = 'automation-resource-choices';
+
 export function useAutomationResourceChoices(enabled: boolean) {
   const { user } = useAuth();
   const lifetime = useSurfaceSignal();
   return useQuery({
-    queryKey: ['automation-resource-choices', authSubjectId(user), user?.tenantId],
+    queryKey: [automationResourceChoicesKey, authSubjectId(user), user?.tenantId],
     queryFn: ({ signal }) =>
       automationApi.listResources(lifetime ? AbortSignal.any([signal, lifetime]) : signal),
     enabled: () => enabled && Boolean(user) && !lifetime?.aborted,

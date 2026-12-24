@@ -1,5 +1,5 @@
 import { type DeviceReceipts, recordCount } from '@keeco/shared/pluginUI/deviceReceipt';
-import { playback } from '../../../../system-shared/client/MediaReceipt';
+import { playback } from '../../../../../libraries/devices/playback/client/MediaReceipt';
 
 export default {
   'media.control': playback,

@@ -1,3 +1,8 @@
+import { CoreMemoryError } from '@keeco/memory/portable';
+import { Context } from '@keeco/cordis';
+import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
+import { evidenceFixture } from './fixtures/session-evidence.js';
 import { migrateToolDisplay } from '@keeco/contracts';
 /** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
 import { describe, expect, it, vi } from 'vitest';
@@ -8,9 +13,15 @@ import {
   AgentRunBridge,
   HarnessBootstrap,
   NativeAgentTools,
-  defineNativeToolDefinitions
+  SessionModelMessages,
+  coreMemoryInputGuard,
+  nativeSessionHistoryContext,
+  officeHistoryInputGuard,
+  defineNativeToolDefinitions,
+  type NativeToolSpec
 } from '@keeco/execution-plane';
 import {
+  createAssistantMessage,
   createToolResultMessage,
   createUserMessage,
   ToolCallId,
@@ -19,7 +30,14 @@ import {
 import { registerDiscoveryFilter } from '../packages/execution-plane/dist/harness/tool-visibility.js';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
-import { buildExecutionBinding, historyContentDigest, type RunRecord } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  historyContentDigest,
+  nativeToolEvidence,
+  runHistorySource,
+  type RunRecord,
+  type RunToolEvidence
+} from '@keeco/agent-runtime';
 import type { SessionTaskMode } from '@keeco/contracts';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import {
@@ -34,7 +52,8 @@ async function fixture(
   definitions: ToolDefinition[] = [],
   approvals?: ConstructorParameters<typeof AgentRunBridge>[2],
   continuedToolNames?: string[],
-  continuity = false
+  continuity = false,
+  sessionGuidanceVersion: 2 | 3 = 2
 ) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
@@ -74,7 +93,7 @@ async function fixture(
             executionOptions: { taskMode: mode }
           },
           executionBinding: buildExecutionBinding({
-            sessionGuidanceVersion: 2,
+            sessionGuidanceVersion,
             ...(continuity ? { sessionContinuityVersion: 1 as const } : {}),
             principal: {
               tenantId: 'tenant',
@@ -115,7 +134,27 @@ async function fixture(
     agentOptions: { provider: 'not-used', model: 'not-used' },
     resume: false
   });
+  let step = 0;
   return {
+    propose(calls: { id: string; name: string; arguments: string }[]) {
+      const session = run.agent.session;
+      if (!step) session.append('turn/start', { turn: 1 });
+      else session.append('step/end', { turn: 1, step });
+      session.append('step/start', { turn: 1, step: ++step });
+      session.append(
+        'assistant/message',
+        {
+          turn: 1,
+          step,
+          stream: [],
+          message: createAssistantMessage({
+            source: { provider: 'fixture', model: 'fixture' },
+            content: calls.map((call) => ({ ...call, type: 'tool-call', id: ToolCallId(call.id) }))
+          })
+        },
+        { surfaceOp: 'append' }
+      );
+    },
     context: generation.internalContext(),
     ledger,
     run,
@@ -167,6 +206,250 @@ const controlParameters = {
 };
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it.each(['result', 'arguments', 'failure'] as const)(
+    'revalidates native %s pages in the next turn before dispatch',
+    async (part) => {
+      const f = await evidenceFixture();
+      f.run.status = 'running';
+      const previous = {
+        ...f.run,
+        id: 'tool-run',
+        binding: { ...f.run.binding!, sessionContinuityVersion: 1 as const },
+        input: { ...f.run.input, sessionContext: { ...f.run.input.sessionContext!, sections: [] } }
+      };
+      const original = nativeToolEvidence({
+        callId: 'tool:source',
+        tool: 'project.process.run',
+        arguments: { command: 'test' },
+        value: { text: 'original' }
+      });
+      const source = {
+        ...original,
+        result:
+          part === 'failure'
+            ? { content: 'Error: original failure', encoding: 'text' as const }
+            : { ...original.result },
+        arguments: { ...original.arguments! }
+      };
+      const receipts = new Map<string, RunToolEvidence>();
+      if (part !== 'failure') receipts.set(source.callId, source);
+      let authorized = true;
+      const runs = {
+        getRun: async () => f.run,
+        getHistorySource: async (id: string) =>
+          id === previous.id ? runHistorySource(previous) : null,
+        revalidateSessionRun: async () =>
+          authorized
+            ? { ok: true as const }
+            : { ok: false as const, reason: 'revoked', message: 'revoked' },
+        listCalls: async () => [],
+        readToolEvidence: async (run: string, id: string) =>
+          run === previous.id ? structuredClone(receipts.get(id) ?? null) : null,
+        readNativeToolFailure: async (run: string, id: string) =>
+          run === previous.id && id === source.callId && part === 'failure'
+            ? structuredClone(source)
+            : null
+      };
+      const tool = agentRuntimeTools({
+        store: runs,
+        catalog: { describeCapability: () => null }
+      }).find((entry) => entry.id === 'agent.result')!;
+      const defs = defineNativeToolDefinitions({
+        specs: [
+          {
+            id: tool.id,
+            description: tool.description,
+            sideEffect: 'none',
+            schema: z.toJSONSchema(tool.schema, { io: 'input' })
+          }
+        ],
+        runFor: async () => previous,
+        invoke: async (_, args, run) => tool.run(tool.schema.parse(args), run)
+      });
+      const h = await fixture('execute', [...defs], undefined, undefined, true);
+      try {
+        const messages = new SessionModelMessages(
+          {
+            boundRunIds: async (_, __, ids) => ids.filter((id) => id === previous.id),
+            loadLegacyCalls: async () => [],
+            loadLegacyCallsBatch: async () => [],
+            runsAwaitingProjection: async () => [],
+            terminalModelCalls: async () => []
+          },
+          h.ledger,
+          f.store
+        );
+        const sections = [];
+        const { agent } = h.run;
+        agent.session.append('turn/start', { turn: 1 });
+        const material = part === 'arguments' ? source.arguments : source.result;
+        for (const offset of [0, 6]) {
+          const args = {
+            callId: source.callId,
+            part,
+            offset,
+            maxCharacters: 6,
+            ...(offset > 0 && { expectedDigest: historyContentDigest(material.content) })
+          };
+          const result = await h.tools.execute({
+            callId: ToolCallId('page-' + offset),
+            name: tool.id,
+            arguments: args,
+            agent,
+            signal: new AbortController().signal
+          });
+          expect(result.value).toMatchObject({
+            content: material.content.slice(offset, offset + 6)
+          });
+          const callId = 'tool:page-' + offset;
+          const trace = await messages.getCall('tenant', 'session', previous.id, callId);
+          expect(trace).toMatchObject({ result: { observation: expect.any(String) } });
+          receipts.set(
+            callId,
+            nativeToolEvidence({ callId, tool: tool.id, arguments: args, value: result.value })
+          );
+          sections.push({
+            role: 'notice' as const,
+            inputId: null,
+            text: JSON.stringify({
+              traceReference: 'native-call:tool-run:' + callId,
+              trace,
+              truncated: false
+            })
+          });
+        }
+        agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+        f.run.input.sessionContext!.sections = sections;
+        const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
+        const reader = () => f.reader;
+        composer.addInputGuard(coreMemoryInputGuard(runs, () => null, reader));
+        composer.addInputGuard(officeHistoryInputGuard(runs, reader, { runs, reader }));
+        const assembled = await nativeSessionHistoryContext(runs, composer).assemble({
+          runId: f.run.id,
+          snapshot: f.run.input.sessionContext!,
+          tools: []
+        });
+        await assembled.validate();
+        authorized = false;
+        await expect(assembled.validate()).rejects.toThrow('native_history_context_unauthorized');
+        authorized = true;
+        await assembled.validate();
+        material.content = material.content.replace(/\w(?=\W*$)/u, 'X');
+        await expect(assembled.validate()).rejects.toThrow('memory_lineage_copy_mismatch');
+      } finally {
+        await h.close();
+      }
+    }
+  );
+  it.each([2, 3] as const)(
+    'preserves the original web receipts under guidance v%s',
+    async (version) => {
+      const url = 'https://site.test/notice';
+      const menu = { role: 'link', name: 'Home', href: 'https://site.test/' };
+      const nodes = [
+        menu,
+        menu,
+        ...Array.from({ length: 180 }, (_, i) => ({ ...menu, href: menu.href + i })),
+        { role: 'heading', name: 'Opening hours' },
+        { role: 'cell', name: '10:30' },
+        { role: 'cell', name: '10:30' },
+        { role: 'link', name: 'Schedule for tomorrow', href: url }
+      ];
+      const text = 'Notice 😀'.repeat(2000);
+      const values = {
+        'browser.open': {
+          opened: true,
+          temporary: true,
+          closed: true,
+          navigation: { url },
+          observation: {
+            truncated: true,
+            parts: [{ mode: 'dom', origin: 'https://site.test', nodes }]
+          }
+        },
+        'web.fetch': {
+          action: 'fetch',
+          result: {
+            url,
+            finalUrl: url,
+            statusCode: 200,
+            body: text,
+            truncated: false,
+            metadata: { publishedAt: '2026-01-01', links: [{ title: 'Notice', url }] }
+          }
+        },
+        'web.search': { action: 'search', results: [{ title: 'Notice', snippet: text, url }] }
+      };
+      const invoke = vi.fn(async (id: string) => values[id as keyof typeof values]);
+      const defs = defineNativeToolDefinitions({
+        specs: [...Object.keys(values), 'agent.result'].map((id) => ({
+          id,
+          description: id,
+          sideEffect: 'none',
+          schema: { type: 'object', properties: { temporary: { type: 'boolean' } } }
+        })),
+        runFor: async () => ({ id: 'tool-run' }) as RunRecord,
+        invoke
+      });
+      const h = await fixture('execute', [...defs], undefined, undefined, false, version);
+      const { agent } = h.run;
+      try {
+        agent.session.append('turn/start', { turn: 1 });
+        agent.session.append('request/header', {
+          reason: 'initial',
+          header: { config: { provider: 'fixture', model: 'model' }, tools: h.tools.schemas(agent) }
+        });
+        for (const [name, value] of Object.entries(values)) {
+          const send = () =>
+            h.tools.execute({
+              callId: ToolCallId(name),
+              name,
+              arguments: name === 'browser.open' ? { temporary: true } : {},
+              agent,
+              signal: new AbortController().signal
+            });
+          const first = await send();
+          expect(first.value).toEqual(value);
+          expect(await send()).toEqual(first);
+          const body = first.content[0]!;
+          if (body.type !== 'text') throw Error('missing web result');
+          if (version === 2) {
+            expect(body.text).toBe(JSON.stringify(value));
+            continue;
+          }
+          expect(Buffer.byteLength(body.text)).toBeLessThanOrEqual(8192);
+          const view = JSON.parse(body.text);
+          expect(view.historicalEvidence.read).toEqual({
+            tool: 'agent.result',
+            callId: 'tool:' + name,
+            part: 'result',
+            expectedDigest: historyContentDigest(JSON.stringify(value))
+          });
+          if (name === 'browser.open') {
+            expect(view.observation.truncated).toBe(true);
+            const shown = view.observation.parts[0].nodes;
+            expect(shown.filter((node: { href: string }) => node.href === menu.href)).toHaveLength(
+              1
+            );
+            expect(shown.slice(-4)).toMatchObject(nodes.slice(-4));
+          } else if (name === 'web.fetch') {
+            expect(view.result).toMatchObject({
+              finalUrl: url,
+              truncated: false,
+              publishedAt: '2026-01-01',
+              links: [{ title: 'Notice', url }],
+              bodyExcerpt: expect.stringContaining('Notice 😀')
+            });
+          } else expect(view.results[0]).toMatchObject({ title: 'Notice', url });
+        }
+        expect(invoke).toHaveBeenCalledTimes(3);
+        agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
   it.each([false, true])(
     'uses the sealed readback schema and replays the first result view (continuity=%s)',
     async (enabled) => {
@@ -226,6 +509,19 @@ describe('native tools use durable intent and receipt under the held writer', ()
         expect(result.value).toEqual({ revision: 7, text });
         expect(await send('receipt', {})).toEqual(result);
         expect(invoke).toHaveBeenCalledTimes(1);
+        expect(result.observation).toMatch(/^[a-f0-9]{64}$/);
+        expect(
+          h.ledger.correlationsOf('tool-run').find((c) => c.callId === 'tool:receipt')?.receipt
+            ?.result
+        ).toMatchObject({ observation: result.observation });
+        const identical = await send('another-receipt', {});
+        expect(identical.observation).toBe(result.observation);
+        expect(identical.content).not.toEqual(result.content);
+        expect((await send('different-range', { small: false })).observation).not.toBe(
+          result.observation
+        );
+        invoke.mockResolvedValueOnce({ revision: 8, text });
+        expect((await send('updated', {})).observation).not.toBe(result.observation);
         const body = result.content[0]!;
         if (body.type !== 'text') throw Error('missing text');
         if (enabled) {
@@ -341,10 +637,9 @@ describe('native tools use durable intent and receipt under the held writer', ()
           writerFence: ownership.writerFence
         };
         await h.ledger.beginDispatch({ ...record, ownership });
-        await h.ledger.recordReceipt(record, {
-          outcome: 'succeeded',
-          result: { toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
-        });
+        const toolCalls = [{ id, name, arguments: JSON.stringify(args) }];
+        await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls } });
+        h.propose(toolCalls);
         return h.tools.execute({
           callId: id as never,
           name,
@@ -374,6 +669,19 @@ describe('native tools use durable intent and receipt under the held writer', ()
           isError: false,
           value: { status: 'completed', exitCode: 0 }
         });
+        const unsupported = await invoke('unproven', 'agent.finish', {
+          status: 'completed',
+          summary: 'Verified result',
+          goalCompletion: {
+            objective: 'Run the command',
+            summary: 'Ran the command',
+            criteria: [{ requirement: 'Success', callIds: ['corrected'] }]
+          }
+        });
+        expect(unsupported).toMatchObject({
+          isError: true,
+          error: { info: { code: 'goal_completion_evidence_required' } }
+        });
         expect(handler).toHaveBeenCalledTimes(1);
         expect(
           await invoke('finish', 'agent.finish', {
@@ -389,6 +697,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         ).toEqual([
           ['completed', 'failed'],
           ['completed', 'succeeded'],
+          ['completed', 'failed'],
           ['completed', 'succeeded']
         ]);
       } finally {
@@ -508,6 +817,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       };
       await h.ledger.beginDispatch({ ...record, ownership });
       await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls } });
+      h.propose(toolCalls);
     };
     const execute = (entry: ReturnType<typeof call>) =>
       h.tools.execute({
@@ -598,6 +908,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       };
       await h.ledger.beginDispatch({ ...record, ownership });
       await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls: calls } });
+      h.propose(calls);
       for (const call of calls) {
         const result = await h.tools.execute({
           callId: call.id as never,
@@ -1324,15 +1635,251 @@ describe('native tools use durable intent and receipt under the held writer', ()
       signal: new AbortController().signal
     };
     try {
-      expect(await h.tools.execute(input)).toMatchObject({
-        isError: true,
-        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      const first = await h.tools.execute(input);
+      expect(first).toMatchObject({
+        isError: false,
+        verification: { outcome: 'unknown', problems: [expect.any(String)] }
       });
-      expect(await h.tools.execute(input)).toMatchObject({
-        isError: true,
-        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
-      });
+      expect(await h.tools.execute(input)).toEqual(first);
       expect(effects).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('settles a write whose result breaks its declaration without inviting a second one, and fails a read', async () => {
+    const outputSchema = {
+      type: 'object',
+      properties: {
+        event: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] }
+      },
+      required: ['event']
+    };
+    const invoke = vi.fn(async (id: string) =>
+      id === 'calendar.good' ? { event: { title: 'Review', extra: 1 } } : { event: {}, ok: true }
+    );
+    const spec = {
+      description: 'calendar',
+      schema: { type: 'object', properties: { title: { type: 'string' } } },
+      outputSchema
+    };
+    const specs: NativeToolSpec[] = [
+      { ...spec, id: 'calendar.good', sideEffect: 'external-unknown' },
+      {
+        ...spec,
+        id: 'calendar.write',
+        sideEffect: 'external-unknown',
+        verify: { title: 'event.title' }
+      },
+      { ...spec, id: 'calendar.read', sideEffect: 'none' }
+    ];
+    const define = (list: NativeToolSpec[]) =>
+      defineNativeToolDefinitions({
+        specs: list,
+        runFor: async () => ({ id: 'tool-run' }) as RunRecord,
+        invoke
+      });
+    expect(() => define([{ ...specs[1]!, verify: { title: 'event.name' } }])).toThrow(
+      'native_tool_verify_undeclared:calendar.write:title:event.name'
+    );
+    const h = await fixture('execute', [...define(specs)]);
+    const send = (name: string) =>
+      h.tools.execute({
+        callId: ToolCallId(name),
+        name,
+        arguments: { title: 'Review' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+    try {
+      const good = await send('calendar.good');
+      expect(good).toMatchObject({ isError: false });
+      expect(good).not.toHaveProperty('verification');
+
+      const first = await send('calendar.write');
+      expect(first).toMatchObject({
+        isError: false,
+        value: { event: {}, ok: true },
+        verification: { outcome: 'unknown', problems: [expect.stringContaining('title')] }
+      });
+      const [notice, original] = first.content;
+      expect(notice).toMatchObject({ type: 'text' });
+      expect((notice as { text: string }).text).toContain('Do not run it again');
+      expect((notice as { text: string }).text).toContain('compare event.title');
+      expect(original).toEqual({ type: 'text', text: JSON.stringify({ event: {}, ok: true }) });
+      expect(await send('calendar.write')).toEqual(first);
+      expect(invoke.mock.calls.filter(([id]) => id === 'calendar.write')).toHaveLength(1);
+      expect(
+        h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:calendar.write')
+      ).toMatchObject({
+        dispatchState: 'completed',
+        receipt: { outcome: 'succeeded', result: { verification: first.verification } }
+      });
+
+      expect(await send('calendar.read')).toMatchObject({
+        isError: true,
+        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('approves, records and runs the prepared arguments, and prepares a replayed call only once', async () => {
+    let hour = 9;
+    const seen: unknown[] = [];
+    const policy = vi.fn(async (exec: { arguments: unknown }) => {
+      seen.push(exec.arguments);
+      return { kind: 'allow' as const };
+    });
+    const h = await fixture(undefined, [], { port: {} as never, policy });
+    const run = vi.fn(async (args: unknown) => args as Record<string, unknown>);
+    const prepare = vi.fn(async () => ({ text: `${++hour}:00` }));
+    h.tools.register({ ...definition(run), prepare });
+    const input = {
+      callId: 'one-hour-later' as never,
+      name: 'write.document',
+      arguments: { text: 'one hour later' },
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const first = await h.tools.execute(input);
+      expect(first).toMatchObject({ isError: false, value: { text: '10:00' } });
+      expect(seen.every((args) => (args as { text: string }).text === '10:00')).toBe(true);
+      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+        intent: { arguments: { text: '10:00' }, requestedArguments: { text: 'one hour later' } }
+      });
+      expect(await h.tools.execute(input)).toEqual(first);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledTimes(1);
+
+      prepare.mockRejectedValueOnce(new Error('The new time is taken'));
+      const refused = await h.tools.execute({ ...input, callId: 'refused' as never });
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain('The new time is taken');
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('compares a trusted prepared constraint without offering that field to the model', async () => {
+    const definitions = defineNativeToolDefinitions({
+      specs: [
+        {
+          id: 'records.move',
+          description: 'Move a record',
+          sideEffect: 'idempotent',
+          schema: { type: 'object', properties: { id: { type: 'string' } } },
+          prepares: true,
+          preparedSchema: {
+            type: 'object',
+            properties: { id: { type: 'string' }, owner: { type: 'string' } }
+          },
+          outputSchema: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              owner: { type: 'string' },
+              readBack: { type: 'object' }
+            }
+          },
+          verify: { id: 'id', owner: 'owner' }
+        }
+      ],
+      runFor: async () => ({ id: 'tool-run' }) as RunRecord,
+      prepare: async (_id, args) => ({ ...args, owner: 'original' }),
+      invoke: async () => ({ id: 'a', owner: 'other', readBack: { unexpected: [] } })
+    });
+    expect(definitions[0]!.parameters.properties).not.toHaveProperty('owner');
+    const h = await fixture('execute', [...definitions]);
+    try {
+      const result = await h.tools.execute({
+        callId: ToolCallId('move'),
+        name: 'records.move',
+        arguments: { id: 'a' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      expect(result).toMatchObject({ isError: false, verification: { outcome: 'incomplete' } });
+      expect(JSON.stringify(result.content)).not.toContain('original');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each([
+    ['verified', { event: { at: '2026-12-23T02:00:00.000Z' }, readBack: { unexpected: [] } }],
+    ['incomplete', { event: { at: '2026-12-23T01:00:00.000Z' }, readBack: { unexpected: [] } }],
+    [
+      'incomplete',
+      { event: { at: '2026-12-23T02:00:00.000Z' }, readBack: { unexpected: ['event.place'] } }
+    ],
+    ['unknown', { readBack: { unexpected: [], failure: 'offline' } }],
+    ['unknown', { event: { at: '2026-12-23T01:00:00.000Z' } }]
+  ])('compares what a write reads back with what was asked (%s)', async (outcome, value) => {
+    const h = await fixture();
+    const base = definition(async () => value);
+    h.tools.register({ ...base, output: { ...base.output, verify: { text: 'event.at' } } });
+    try {
+      const result = await h.tools.execute({
+        callId: 'read-back' as never,
+        name: 'write.document',
+        arguments: { text: '2026-12-23T10:00:00+08:00' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      expect(result.isError).toBe(false);
+      expect(result.isError ? undefined : result.verification?.outcome).toBe(outcome);
+      const notice = JSON.stringify(result.content[0]);
+      expect(notice.includes('Do not run it again')).toBe(
+        outcome === 'incomplete' || outcome === 'unknown'
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('compares every entry of a batch with the result at the same place', async () => {
+    const h = await fixture();
+    const base = definition(async () => ({
+      items: [{ title: 'A', done: true }, { title: 'B' }],
+      readBack: { unexpected: [] }
+    }));
+    h.tools.register({
+      ...base,
+      parameters: { type: 'object', additionalProperties: true },
+      output: {
+        ...base.output,
+        verify: { 'changes.*.title': 'items.*.title', 'changes.*.done': 'items.*.done' }
+      }
+    });
+    const send = async (callId: string, changes: unknown[]) => {
+      const result = await h.tools.execute({
+        callId: callId as never,
+        name: 'write.document',
+        arguments: { changes },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+      return result.isError ? undefined : result.verification;
+    };
+    try {
+      expect(await send('same', [{ title: 'A', done: true }, { title: 'B' }])).toEqual({
+        outcome: 'verified'
+      });
+      expect((await send('extra', [{ title: 'A' }]))?.outcome).toBe('incomplete');
+      expect((await send('unchecked', [{ title: 'A' }, {}]))?.outcome).toBe('unknown');
+      expect((await send('empty', []))?.outcome).toBe('unknown');
+      expect(await send('short', [{ title: 'A' }, { done: false }, { title: 'C' }])).toEqual({
+        outcome: 'incomplete',
+        problems: [
+          'items must contain exactly 3 results',
+          'items.2.title is missing, asked for "C"',
+          'items.1.done is missing, asked for false'
+        ]
+      });
     } finally {
       await h.close();
     }
@@ -1403,6 +1950,42 @@ describe('native tools use durable intent and receipt under the held writer', ()
       });
       expect(await h.tools.execute(call)).toEqual(result);
       expect(attempts).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('preserves a memory conflict code across receipt replay without reapplying the stale document', async () => {
+    const h = await fixture();
+    const invoke = vi.fn(async () => {
+      throw new CoreMemoryError('memory_conflict');
+    });
+    h.tools.register(
+      defineNativeToolDefinitions({
+        specs: [
+          {
+            id: 'memory.write',
+            description: 'Update memory',
+            schema: { type: 'object', properties: { text: { type: 'string' } } },
+            sideEffect: 'idempotent'
+          }
+        ],
+        runFor: async () => ({ id: 'tool-run' }) as RunRecord,
+        invoke
+      })[0]!
+    );
+    const call = {
+      callId: ToolCallId('stale-doc'),
+      name: 'memory.write',
+      arguments: { text: 'old' },
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const result = await h.tools.execute(call);
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'memory_conflict' } } });
+      expect(await h.tools.execute(call)).toEqual(result);
+      expect(invoke).toHaveBeenCalledTimes(1);
     } finally {
       await h.close();
     }
@@ -1671,12 +2254,14 @@ it('passes the original durable writer fence to native target handlers without b
 });
 
 it.each([
-  ['workspace.files.write', true],
-  ['memory.write', true],
-  ['memory.write', false]
+  ['workspace.files.write', true, true],
+  ['project.files.write', true, true],
+  ['workspace.files.edit', true, false],
+  ['memory.write', true, true],
+  ['memory.write', false, true]
 ] as const)(
-  'hands the rendered %s result to the resource commit before consumption (PG protocol=%s)',
-  async (capability, pgProtocol) => {
+  'uses the resource commit only for declared writes (tool=%s, PG protocol=%s)',
+  async (capability, pgProtocol, atomic) => {
     const body = vi.fn(async () => ({ version: 2 }));
     const h = await fixture('execute', [
       {
@@ -1707,10 +2292,10 @@ it.each([
         signal: new AbortController().signal
       });
       expect(result).toMatchObject({ isError: false, value: { version: 2 } });
-      expect(observed).toHaveBeenCalledTimes(1);
+      expect(observed).toHaveBeenCalledTimes(atomic ? 1 : 0);
       expect(body).toHaveBeenCalledTimes(1);
       expect(observed.mock.calls[0]?.[0].intent?.resourceCommit).toBe(
-        pgProtocol ? 'pg-atomic-v1' : undefined
+        pgProtocol && atomic ? 'pg-atomic-v1' : undefined
       );
       expect(
         h.ledger.correlationsOf('tool-run').find((c) => c.callId === 'tool:atomic-write')?.receipt

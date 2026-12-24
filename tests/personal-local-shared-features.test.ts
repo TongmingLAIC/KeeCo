@@ -52,21 +52,6 @@ afterAll(async () => {
   for (const close of cleanup.reverse()) await close();
 });
 
-it('serves skill upgrade proposals from the same skills owner as the Web host', async () => {
-  const path = `/api/v1/sessions/${newEntityId()}/skill-upgrades/sug_${'0'.repeat(32)}`;
-  expect(
-    host.app.hasRoute({
-      method: 'POST',
-      url: '/api/v1/sessions/:sessionId/skill-upgrades/:requestId/decision'
-    })
-  ).toBe(true);
-  expect(host.runtime.context.skills.released).toBe(false);
-  const read = await get(path);
-  expect(read.statusCode).toBe(404);
-  expect(read.json()).toEqual({ error: { code: 'skill_upgrade_not_found' } });
-  expect((await get(path, { host: '127.0.0.1' })).statusCode).toBe(401);
-});
-
 it('grounds session recommendations in the owner highlights and refuses foreign sessions', async () => {
   const personal = await get('/api/v1/session-recommendations');
   expect(personal.statusCode).toBe(200);

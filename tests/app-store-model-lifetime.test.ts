@@ -14,8 +14,8 @@ import {
   openSqliteModelCatalogStore
 } from '@keeco/model-gateway';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { ModelPublicationSource } from '@keeco/plugins/composition/bindings/model.publication';
 import {
-  ModelPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -60,7 +60,7 @@ it('dispatches only the known model descriptor producer and refuses captured sou
       authorize: async () => true,
       ownerAvailable: async () => true
     });
-    services.attachModelSource(source);
+    services.attachModelSource!(source);
     const sourceAuthor = { owner, author: owner, scope },
       actor = { ...scope, admin: false, sourceAuthor };
     const provider = await service.createProvider(actor, {

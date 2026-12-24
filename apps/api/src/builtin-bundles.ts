@@ -8,8 +8,6 @@ export type HostBundle = ShippedHostBundle & {
   readonly hostRequirement?: 'desktop-host';
 };
 
-/** A superseded host revision no longer has a factory in this process. Its
- * receipts and enabled intent belong to synchronizeHostRevision during startup. */
 export function restoreLocalBundleResources(
   service: StandardPluginService,
   actor: StandardActor,
@@ -18,11 +16,11 @@ export function restoreLocalBundleResources(
   const shouldRestore = hostBundleRestoreFilter(bundles);
   return service.restoreProcessResources(
     ['bundle-host'],
-    (row, revision) =>
+    (row, revision, selected) =>
       row.tenantId !== actor.tenantId ||
       row.scopeKind !== 'user' ||
       row.scopeId !== actor.subjectId ||
-      shouldRestore(row, revision)
+      shouldRestore(row, revision, selected)
   );
 }
 
@@ -36,6 +34,5 @@ export {
   hostOperatingSystem,
   initializeHostBundle,
   runtimeHostFamily,
-  supportsHostPlatform,
-  selectBundleOwner
+  supportsHostPlatform
 } from '@keeco/plugins/composition';

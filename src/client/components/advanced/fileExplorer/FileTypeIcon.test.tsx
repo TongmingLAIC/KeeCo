@@ -21,6 +21,7 @@ it.each([
   ['README.md', 'markdown'],
   ['数据.csv', 'csv'],
   ['数据.xlsx', 'sheet'],
+  ['汇报.pptx', 'slides'],
   ['图形.svg', 'vector'],
   ['照片.png', 'image'],
   ['app.yaml', 'config'],

@@ -5,9 +5,12 @@ import { declaredTool } from './plugin-capabilities.js';
 import { Validator, type Schema as InputJsonSchema } from '@cfworker/json-schema';
 import { migrateToolDisplay } from '@keeco/contracts';
 import {
+  readBackSchema,
   sessionActivityActionSchema,
   type AssetLocalization,
   type PluginCapabilityPermission,
+  type PluginCapabilityRequirement,
+  type PluginRuntimeCapabilities,
   type SessionActivityAction,
   type ToolApprovalMode
 } from '@keeco/contracts';
@@ -66,6 +69,12 @@ import type { ToolCallView, ToolResultView } from './presentation.js';
 declare module '@keeco/cordis' {
   interface Context {
     tools: ToolRuntime;
+    pluginCapabilities: {
+      resolve(
+        kind: PluginCapabilityRequirement['kind'],
+        id: string
+      ): Promise<PluginRuntimeCapabilities['providers'][number] | null>;
+    };
     /** The single host-owned authorization and approval gate. */
     approval: ApprovalService;
   }
@@ -1402,6 +1411,13 @@ export interface ToolOutputDefinition {
   render(args: unknown, value: JsonValue): ContentBlock[];
   /** Pure replayable presentation projection, computed only for top-level calls. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue;
+  /** Opaque identity of a read, before formatting or adding call-specific locators. */
+  observation?(args: unknown, value: JsonValue): string | undefined;
+  /** Argument path to result path: what must match once the result reports a read-back.
+   * `*` in both stands for every entry of a list, compared with the entry at the same place. */
+  readonly verify?: Readonly<Record<string, string>>;
+  /** Whether reading back this exact call proves all of it, so that a verified result may end the turn. */
+  settles?(args: unknown, value: unknown): boolean;
 }
 
 /** Host-declared provider metadata. Descriptive only; dispatch still uses the
@@ -1462,6 +1478,12 @@ export interface ToolDefinition extends ToolSchema {
    * @returns the canonical value declared by `output.schema`.
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>;
+  /**
+   * Turn a request into the exact call to authorize, confirm and run. It only
+   * reads. Its result replaces the arguments before any policy sees the call,
+   * and a thrown error refuses the call.
+   */
+  prepare?(args: unknown, exec: ToolRunContext): Promise<unknown>;
   /**
    * Install execution-prepared content before `tools/post-execute` policies.
    * The callback is captured when the call starts and runs once for a
@@ -1684,6 +1706,14 @@ export type ScheduledToolDispatch =
       result: ToolExecutionResult;
     };
 
+/** Orders the questions that calls of one batch put to a person. @internal */
+export interface ToolQuestionQueue {
+  /** Resolves when this call may ask; true when another question was answered first. */
+  next(): Promise<boolean>;
+  /** Aborts open questions once the batch can no longer use their answers. */
+  readonly withdrawn: AbortSignal;
+}
+
 /**
  * Symbol-keyed scheduler view that keeps pre/post policy ordered while
  * overlapping dispatch. Ordinary callers use {@link ToolRuntime.execute};
@@ -1692,7 +1722,10 @@ export type ScheduledToolDispatch =
  */
 export interface ToolRuntimeScheduler {
   /** Materialize input, run the ordered pre-execute/guard gate, and decide what stage follows. */
-  prepare(exec: ToolExecutionInput): Promise<ScheduledToolPreparation>;
+  prepare(
+    exec: ToolExecutionInput,
+    questions?: ToolQuestionQueue
+  ): Promise<ScheduledToolPreparation>;
   /** Attempt an explicitly admitted read. A policy that requires interaction defers it to settlement. */
   streamRead(
     input: ToolExecutionInput,
@@ -1773,6 +1806,13 @@ export class ToolNotFoundError extends HarnessError {
   }
 }
 
+/** One malformed list can violate its schema once per row. */
+function violationSummary(violations: readonly string[]): readonly string[] {
+  return violations.length > 5
+    ? [...violations.slice(0, 5), `${violations.length - 5} more`]
+    : violations;
+}
+
 /** Thrown when a tool body or post-policy value violates its declared output. */
 export class ToolOutputError extends HarnessError {
   /** Schema/value violations in validation order. */
@@ -1780,7 +1820,7 @@ export class ToolOutputError extends HarnessError {
 
   constructor(toolName: string, violations: string[]) {
     super(
-      `tool "${toolName}" returned invalid output: ${violations.join('; ')}`,
+      `tool "${toolName}" returned invalid output: ${violationSummary(violations).join('; ')}`,
       'INVALID_TOOL_OUTPUT'
     );
     this.name = 'ToolOutputError';
@@ -1799,7 +1839,20 @@ export interface ToolExecutionSuccess {
   readonly additionalContexts?: UserMessage[];
   /** The agent loop stops after committing this successful result batch. */
   readonly concludesTurn?: true;
+  /**
+   * What is known about the effect of an operation that ran. Every outcome is a
+   * success so that nothing runs it again; only `verified` is evidence.
+   */
+  readonly verification?: ToolVerification;
+  readonly observation?: string;
 }
+
+export type ToolVerification =
+  | { readonly outcome: 'verified' }
+  /** Reading the effect back showed something other than what was asked. */
+  | { readonly outcome: 'incomplete'; readonly problems: readonly string[] }
+  /** The result is malformed, or the effect could not be read back. */
+  | { readonly outcome: 'unknown'; readonly problems: readonly string[] };
 
 /** Failed canonical tool execution; failures never carry a successful value. */
 export interface ToolExecutionFailure {
@@ -1810,6 +1863,8 @@ export interface ToolExecutionFailure {
   readonly meta?: JsonValue;
   readonly additionalContexts?: UserMessage[];
   readonly concludesTurn?: never;
+  readonly verification?: never;
+  readonly observation?: never;
 }
 
 /** The discriminated, execution-local outcome of one tool call. */
@@ -1962,6 +2017,9 @@ function errorMessage(error: unknown): string {
       typeof (error as { message: unknown }).message === 'string'
     )
       return (error as { message: string }).message;
+    // A cancelled call rejects with its cancel cause, which has a kind and no message.
+    if (typeof error === 'object' && error !== null && 'kind' in error)
+      return `interrupted (${String((error as { kind: unknown }).kind)})`;
     return String(error);
   } catch {
     return '<unprintable thrown value>';
@@ -2101,7 +2159,7 @@ export class ToolRuntime extends Service {
 
   /** Internal staged view consumed by the agent loop's parallel scheduler. */
   readonly [TOOL_RUNTIME_SCHEDULER]: ToolRuntimeScheduler = {
-    prepare: (exec) => this.prepareScheduledExecution(exec),
+    prepare: (exec, questions) => this.prepareScheduledExecution(exec, questions),
     streamRead: (input, admitted, confirm) => this.streamRead(input, admitted, confirm),
     dispatch: (exec) => this.dispatchScheduledExecution(exec),
     finalize: (exec, result) => this.finalizeScheduledExecution(exec, result),
@@ -2114,6 +2172,9 @@ export class ToolRuntime extends Service {
   private readonly concludingExecutions = new WeakSet<ToolRunContext>();
   private readonly requiresDispatchRecheck = new WeakSet<ToolRunContext>();
   private readonly explicitConfirmations = new WeakMap<ToolRunContext, string>();
+  /** Calls still ahead of every policy, whose arguments may be prepared once. */
+  private readonly unboundArguments = new WeakSet<Readonly<ToolExecution>>();
+  private readonly requestedArguments = new WeakMap<ToolExecutionToken, unknown>();
   private readonly approvedOnce = new WeakMap<
     ToolRunContext,
     Extract<PreToolDecision, { kind: 'ask' }>
@@ -2310,6 +2371,7 @@ export class ToolRuntime extends Service {
       output === undefined ||
       typeof output !== 'object' ||
       typeof output.render !== 'function' ||
+      (output.observation !== undefined && typeof output.observation !== 'function') ||
       (output.presentationMeta !== undefined && typeof output.presentationMeta !== 'function')
     )
       throw new TypeError(
@@ -2556,6 +2618,10 @@ export class ToolRuntime extends Service {
     readonly activity?: SessionActivityAction;
     readonly sessionRole?: ToolDefinition['sessionRole'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    /** The definition prepares its arguments, so a replay has to bind the recorded ones. */
+    readonly prepares?: true;
+    /** What the model sent, once preparation has replaced it. */
+    readonly requestedArguments?: Record<string, unknown>;
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
     if (!definition || definition.name !== exec.name) return null;
@@ -2571,8 +2637,28 @@ export class ToolRuntime extends Service {
       ...(definition.sessionRole ? { sessionRole: definition.sessionRole } : {}),
       parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
-      sideEffect: definition.sideEffect ?? 'external-unknown'
+      sideEffect: definition.sideEffect ?? 'external-unknown',
+      ...(definition.prepare ? { prepares: true } : {}),
+      ...(this.requestedArguments.has(exec.token)
+        ? {
+            requestedArguments: this.requestedArguments.get(exec.token) as Record<string, unknown>
+          }
+        : {})
     };
+  }
+
+  /**
+   * Replace the model's arguments with prepared ones. Only a call that no policy
+   * has seen can change, so an approval always covers what runs.
+   */
+  bindArguments(exec: Readonly<ToolExecution>, prepared: unknown): void {
+    if (!this.unboundArguments.delete(exec))
+      throw new Error('tool arguments are already bound to this call');
+    const value = snapshotJsonValue(prepared);
+    if (value === undefined) throw new TypeError('prepared arguments must be lossless JSON');
+    if (deepEqualJson(value, exec.arguments)) return;
+    this.requestedArguments.set(exec.token, exec.arguments);
+    (exec as { arguments: unknown }).arguments = deepFreeze(value);
   }
 
   /** Snapshot dispatch output and execution-deferred context for a durable
@@ -2819,9 +2905,10 @@ export class ToolRuntime extends Service {
    * @internal
    */
   private async prepareScheduledExecution(
-    input: ToolExecutionInput
+    input: ToolExecutionInput,
+    questions?: ToolQuestionQueue
   ): Promise<ScheduledToolPreparation> {
-    return this.prepareExecution(input, (prepared) => prepared);
+    return this.prepareExecution(input, (prepared) => prepared, undefined, undefined, questions);
   }
 
   private async streamRead(
@@ -2859,7 +2946,8 @@ export class ToolRuntime extends Service {
     input: ToolExecutionInput,
     next: (prepared: ScheduledToolPreparation) => Promise<R> | R,
     pinned?: ToolDefinition,
-    streaming?: { defer: () => R; confirm: () => Promise<boolean> }
+    streaming?: { defer: () => R; confirm: () => Promise<boolean> },
+    questions?: ToolQuestionQueue
   ): Promise<R> {
     const visible = pinned ?? this.get(input.name, input.agent);
     const created = this.createExecution(input, visible);
@@ -2902,6 +2990,7 @@ export class ToolRuntime extends Service {
         exec,
         result: toolAbortedBeforeDispatchResult()
       });
+    this.unboundArguments.add(exec);
     try {
       const carrier = scopeTarget(this, exec.agent);
       let gate = await this.ctx.waterfall(carrier, 'tools/pre-execute', exec, () =>
@@ -2924,6 +3013,21 @@ export class ToolRuntime extends Service {
             exec,
             result: toolErrorResult(new ToolNotFoundError(exec.name))
           });
+        const prepare = visible?.prepare;
+        if (prepare && this.unboundArguments.has(exec)) {
+          try {
+            this.bindArguments(exec, await prepare.call(visible, exec.arguments, exec));
+          } catch (error) {
+            return await next({ kind: 'post-result', exec, result: toolErrorResult(error) });
+          }
+          if (this.callerCancelled(exec))
+            return await next({
+              kind: 'post-result',
+              exec,
+              result: toolAbortedBeforeDispatchResult()
+            });
+        }
+        this.unboundArguments.delete(exec);
         const required = approval?.check
           ? await approval.check(exec, facts, this.explicitConfirmations.get(exec))
           : { kind: 'deny' as const, reason: 'tool_approval_unavailable' };
@@ -2935,9 +3039,15 @@ export class ToolRuntime extends Service {
         if (required && (gate.kind === 'allow' || required.kind !== 'allow')) gate = required;
       }
       if (streaming && gate.kind !== 'allow') return streaming.defer();
+      if (gate.kind === 'ask' && (await questions?.next()) && !explicitAsk) {
+        // The earlier answer may have settled this question or changed its terms.
+        gate = (await approval?.check?.(exec, this.dispatchFacts(exec))) ?? gate;
+        if (gate.kind === 'allow' && gate.approvalRevision !== undefined)
+          this.requiresDispatchRecheck.add(exec);
+      }
       const askResolution =
         gate.kind === 'ask'
-          ? await this.serviceAsk(exec, gate, !explicitAsk)
+          ? await this.serviceAsk(exec, gate, !explicitAsk, false, questions?.withdrawn)
           : { decision: gate as PreToolDecision, approvalCancelled: false };
       const { decision } = askResolution;
       if (this.callerCancelled(exec) && askResolution.approvalCancelled)
@@ -3106,6 +3216,9 @@ export class ToolRuntime extends Service {
         this.dispatchToolBody(exec)
       );
       const normalized = this.normalizeDispatchResult(exec, result);
+      // The body may have deferred private context before its provisional value was discarded.
+      if (admitStreamedRead && normalized.isError && normalized.error.info?.code === 'ABORTED')
+        return { kind: 'final-result', result: normalized };
       const resultWithDeferredContexts = this.captureDispatchResult(exec, normalized);
       return {
         kind: 'post-result',
@@ -3247,7 +3360,8 @@ export class ToolRuntime extends Service {
     exec: ToolRunContext,
     ask: Extract<PreToolDecision, { kind: 'ask' }>,
     policyOnly = false,
-    rechecked = false
+    rechecked = false,
+    withdrawn?: AbortSignal
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
     const approval = this.ctx.get('approval');
     if (approval === undefined)
@@ -3295,7 +3409,7 @@ export class ToolRuntime extends Service {
             policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown'
           }
         : {}),
-      signal: exec.signal
+      signal: withdrawn ? AbortSignal.any([exec.signal, withdrawn]) : exec.signal
     };
     const end = startHarnessTiming('tool.approvalWait');
     let outcome: ApprovalOutcome;
@@ -3305,6 +3419,8 @@ export class ToolRuntime extends Service {
       end?.();
     }
     switch (outcome) {
+      case 'input-changed':
+        return { decision: toolInputChanged(), approvalCancelled: false };
       case 'allowed-by-policy':
       case 'allowed-once': {
         if (outcome === 'allowed-once') this.approvedOnce.set(exec, ask);
@@ -3336,7 +3452,7 @@ export class ToolRuntime extends Service {
                 decision: { kind: 'deny', reason: '当前授权与已保存的决定不匹配。' },
                 approvalCancelled: false
               };
-            return this.serviceAsk(exec, current, true, true);
+            return this.serviceAsk(exec, current, true, true, withdrawn);
           }
         }
         if (
@@ -3424,7 +3540,7 @@ export class ToolRuntime extends Service {
         throw new TypeError('tools/post-execute cannot replace the value of a failed result');
       const tool = this.resolveFor(exec);
       if (tool === undefined) throw new ToolNotFoundError(exec.name);
-      const replaced = this.createSuccessResult(exec, tool, decision.value);
+      const replaced = this.createSuccessResult(exec, tool, decision.value, result.verification);
       return this.markCanonical(exec, {
         ...replaced,
         ...(additionalContexts.length > 0 ? { additionalContexts } : {})
@@ -3446,8 +3562,85 @@ export class ToolRuntime extends Service {
     return result;
   }
 
-  /** Snapshot, validate, render, and optionally project one successful body value. */
+  /**
+   * Settle a body that returned. Reporting a write as failed because its result
+   * is malformed would invite a second write, so only a read may fail here.
+   */
   private createSuccessResult(
+    exec: ToolRunContext,
+    tool: ToolDefinition,
+    candidate: unknown,
+    known?: ToolVerification
+  ): ToolExecutionSuccess {
+    if (known && known.outcome !== 'verified')
+      return this.createUnprovenResult(exec, tool, candidate, known);
+    let result: ToolExecutionSuccess;
+    try {
+      result = this.createValidResult(exec, tool, candidate);
+    } catch (error) {
+      if (!(error instanceof ToolOutputError) || tool.sideEffect === 'none') throw error;
+      return this.createUnprovenResult(exec, tool, candidate, {
+        outcome: 'unknown',
+        problems: violationSummary(error.violations)
+      });
+    }
+    const verification = compareReadBack(
+      tool.output.verify,
+      exec.arguments,
+      result.value,
+      this.requestedArguments.get(exec.token)
+    );
+    if (!verification) return result;
+    if (verification.outcome !== 'verified')
+      return this.createUnprovenResult(exec, tool, candidate, verification);
+    return this.markCanonical(exec, { ...result, verification }) as ToolExecutionSuccess;
+  }
+
+  private createUnprovenResult(
+    exec: ToolRunContext,
+    tool: ToolDefinition,
+    candidate: unknown,
+    verification: Exclude<ToolVerification, { outcome: 'verified' }>
+  ): ToolExecutionSuccess {
+    let value: JsonValue = null;
+    let text = '';
+    try {
+      value = snapshotToolValue(tool.name, candidate);
+      text = JSON.stringify(value);
+    } catch {
+      // The problems already say that nothing usable came back.
+    }
+    const fields = Object.entries(tool.output.verify ?? {}).flatMap(([argument, field]) =>
+      comparedPaths(exec.arguments, argument, field).some(
+        ([asked]) => valueAt(exec.arguments, asked) !== undefined
+      )
+        ? [field]
+        : []
+    );
+    const problems = verification.problems.join('; ');
+    return this.markCanonical(
+      exec,
+      this.materializeFinalResult({
+        isError: false,
+        value: deepFreeze(value),
+        content: [
+          {
+            type: 'text',
+            text:
+              verification.outcome === 'incomplete'
+                ? `The operation ran, but reading it back does not show what was asked. Do not run it again as is. Report the difference, or correct only what is missing. Differences: ${problems}`
+                : `The operation ran, but its effect is not verified. Do not run it again. Read the current state${fields.length ? ` and compare ${fields.join(', ')}` : ''} before reporting the outcome. Problems: ${problems}`
+          },
+          ...(text ? [{ type: 'text' as const, text }] : [])
+        ],
+        verification,
+        ...(this.concludingExecutions.has(exec) ? { concludesTurn: true } : {})
+      })
+    ) as ToolExecutionSuccess;
+  }
+
+  /** Snapshot, validate, render, and optionally project one successful body value. */
+  private createValidResult(
     exec: ToolRunContext,
     tool: ToolDefinition,
     candidate: unknown
@@ -3473,6 +3666,10 @@ export class ToolRuntime extends Service {
       }
       meta = snapshotProjection(tool.name, 'presentationMeta', projected);
     }
+    const observation =
+      exec.parent === undefined && tool.sideEffect === 'none'
+        ? tool.output.observation?.(exec.arguments, value)
+        : undefined;
     const concludesTurn = this.concludingExecutions.has(exec);
     return this.markCanonical(
       exec,
@@ -3480,6 +3677,7 @@ export class ToolRuntime extends Service {
         isError: false,
         value,
         content,
+        ...(observation ? { observation } : {}),
         ...(meta !== undefined ? { meta } : {}),
         ...(concludesTurn ? { concludesTurn: true } : {})
       })
@@ -3504,7 +3702,7 @@ export class ToolRuntime extends Service {
       });
     const tool = this.resolveFor(exec);
     if (tool === undefined) throw new ToolNotFoundError(exec.name);
-    const normalized = this.createSuccessResult(exec, tool, result.value);
+    const normalized = this.createSuccessResult(exec, tool, result.value, result.verification);
     return this.markCanonical(exec, {
       ...normalized,
       ...(result.additionalContexts !== undefined
@@ -3532,11 +3730,103 @@ export class ToolRuntime extends Service {
       ...(materializePresentation({
         isError: false,
         ...presentation,
-        ...(result.concludesTurn === true ? { concludesTurn: true } : {})
+        ...(result.observation ? { observation: result.observation } : {}),
+        ...(result.concludesTurn === true ? { concludesTurn: true } : {}),
+        ...(result.verification ? { verification: result.verification } : {})
       }) as JsonObject),
       value: result.value
     }) as ToolExecutionSuccess;
   }
+}
+
+export const valueAt = (root: unknown, path: string) =>
+  path
+    .split('.')
+    .reduce<unknown>(
+      (node, key) =>
+        Array.isArray(node) ? node[Number(key)] : isPlainJsonRecord(node) ? node[key] : undefined,
+      root
+    );
+
+function comparedPaths(args: unknown, argument: string, field: string): [string, string][] {
+  const list = argument.split('.*')[0]!;
+  if (list === argument) return [[argument, field]];
+  const entries = valueAt(args, list);
+  return Array.isArray(entries)
+    ? entries.map((_, index) => [
+        argument.replace('*', String(index)),
+        field.replace('*', String(index))
+      ])
+    : [];
+}
+
+const zonedInstant = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/;
+/**
+ * Zero for the same value, otherwise which one is larger, or nothing when they have no order.
+ * The same moment is the same value, however its zone or precision is written.
+ */
+export function compareValues(a: unknown, b: unknown): number | undefined {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  if (
+    typeof a === 'string' &&
+    typeof b === 'string' &&
+    zonedInstant.test(a) &&
+    zonedInstant.test(b)
+  )
+    return Date.parse(a) - Date.parse(b);
+  return deepEqualJson(a, b) ? 0 : undefined;
+}
+
+/** A declared verification needs evidence for the call and for each member of a batch. */
+function compareReadBack(
+  verify: ToolOutputDefinition['verify'],
+  args: unknown,
+  value: JsonValue,
+  requested: unknown = args
+): ToolVerification | undefined {
+  if (!verify) return;
+  const reported = readBackSchema.safeParse(isPlainJsonRecord(value) ? value.readBack : undefined);
+  if (!reported.success)
+    return { outcome: 'unknown', problems: ['The operation returned no valid read-back.'] };
+  if (reported.data.failure !== undefined)
+    return { outcome: 'unknown', problems: [reported.data.failure] };
+  const problems = new Set<string>();
+  const batches = new Map<string, Set<number>>();
+  let compared = false;
+  for (const [argument, field] of Object.entries(verify)) {
+    const paths = comparedPaths(args, argument, field);
+    let unchecked: Set<number> | undefined;
+    if (argument.includes('.*') && paths.length) {
+      const list = field.split('.*')[0]!;
+      const entries = valueAt(value, list);
+      if (!Array.isArray(entries) || entries.length !== paths.length)
+        problems.add(`${list} must contain exactly ${paths.length} results`);
+      unchecked = batches.get(list) ?? new Set(paths.keys());
+      batches.set(list, unchecked);
+    }
+    for (const [index, [arg, path]] of paths.entries()) {
+      const asked = valueAt(args, arg);
+      if (asked === undefined) continue;
+      compared = true;
+      unchecked?.delete(index);
+      const actual = valueAt(value, path);
+      if (compareValues(asked, actual) !== 0)
+        problems.add(
+          // The owner can bind private constraints the model never supplied.
+          compareValues(asked, valueAt(requested, arg)) === 0
+            ? `${path} is ${JSON.stringify(actual) ?? 'missing'}, asked for ${JSON.stringify(asked)}`
+            : `${path} differs from the prepared value`
+        );
+    }
+  }
+  for (const field of reported.data.unexpected) problems.add(`${field} is not as expected`);
+  if (problems.size) return { outcome: 'incomplete', problems: [...problems] };
+  if (!compared || [...batches.values()].some((rows) => rows.size))
+    return {
+      outcome: 'unknown',
+      problems: ['No declared fields to compare for one or more changes.']
+    };
+  return { outcome: 'verified' };
 }
 
 /** One snapshotted definition-owned content finalizer. */
@@ -3617,9 +3907,22 @@ export interface ApprovalService {
   }): Promise<ApprovalOutcome>;
 }
 
-/** The four outcomes an approval request can settle to. */
+export function toolInputChanged() {
+  return {
+    kind: 'deny' as const,
+    reason: '用户已补充要求，本次操作未执行。请先核对新要求，再决定是否发起新的调用。',
+    info: { name: 'ToolInputChanged', code: 'TOOL_INPUT_CHANGED' }
+  };
+}
+
 export type ApprovalOutcome =
-  'allowed-by-policy' | 'allowed-once' | 'rejected' | 'cancelled' | 'expired' | 'unavailable';
+  | 'input-changed'
+  | 'allowed-by-policy'
+  | 'allowed-once'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired'
+  | 'unavailable';
 
 /** Mint a same-process correlation token whose identity is its value. */
 function createExecutionToken(): ToolExecutionToken {

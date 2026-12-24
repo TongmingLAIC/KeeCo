@@ -300,7 +300,10 @@ it('retains the actual Skill files with code and loads their instructions from t
   ]) {
     const code = await firstPartyCode(root, `@keeco/${name}`);
     const files = decodeCodeArchive(code.bytes);
-    const skillPath = `packages/plugins/src/modules/authoring/${name}/skills/${name === 'authoring-guidance' ? 'authoring-requirements' : name}/SKILL.md`;
+    const skillPath =
+      name === 'authoring-guidance'
+        ? 'packages/authoring-guidance/skills/authoring-requirements/SKILL.md'
+        : `packages/plugins/src/modules/authoring/${name}/skills/${name}/SKILL.md`;
     const skill = files.find((file) => file.path === skillPath);
     expect(skill?.bytes.toString('utf8')).toBe(await readFile(join(root, skillPath), 'utf8'));
   }

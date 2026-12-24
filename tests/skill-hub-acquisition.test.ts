@@ -25,17 +25,19 @@ import {
   HUB_SKILL_KEY_PREFIX,
   InMemorySkillHubStore,
   InMemorySkillStore,
+  PublicSkillSource,
   SkillHubAcquisitionService,
+  SkillHubClient,
   SkillHubError,
   SkillService,
   canonicalSkillManifest,
   hubArchiveDigest,
   type HubArtifactSink,
   type HubFilesystemView,
-  type SkillHubClient,
+  type HubTarget,
   type SkillPublicationService
 } from '@keeco/skills';
-import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { zipFromParts } from '../packages/office-kernel/src/zip.js';
 
 const TENANT = 'tenant-a';
 const ACTOR = 'usr_hubactor01';
@@ -310,7 +312,153 @@ const confirmBy = (
   overrides: Partial<{ acquisitionId: string; token: string; actorUserId: string }> = {}
 ) => f.service.confirm({ tenantId: TENANT, actorUserId: ACTOR, ...overrides });
 
+describe('community package links', () => {
+  const input = {
+    tenantId: TENANT,
+    actorUserId: ACTOR,
+    url: `https://linkee.ac.cn/api/skills/package?id=${ASSET_ID}&version=1.0.2`
+  };
+  const compatibility = { operatingSystems: ['linux', 'win32'], clientTypes: [] };
+  function setup(operatingSystem: HubTarget['operatingSystem'], declared = false) {
+    const read = vi.fn(async () => ENTRY_BYTES);
+    const declaration = {
+      compatibility,
+      version: '1.0.2',
+      entryPath: 'word-processor',
+      ...(declared
+        ? { download: { kind: 'archive', digest: PACKAGE_DIGEST, bytes: PACKAGE.length } }
+        : {})
+    };
+    const fetch = vi.fn(async (url: string) =>
+      new URL(url).pathname.endsWith('/filesystem')
+        ? Response.json(declaration)
+        : new Response(new Uint8Array(PACKAGE))
+    );
+    const client = new SkillHubClient({
+      sources: [{ key: 'community', origin: 'https://linkee.ac.cn' }],
+      credentials: { resolveApiKey: async () => null },
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+      publicSkills: new PublicSkillSource(read),
+      fetch
+    });
+    const sink = new MemoryArtifactSink();
+    const service = new SkillHubAcquisitionService(
+      client,
+      new SkillService(new InMemorySkillStore(), () => NOW),
+      sink,
+      new MemoryPublications() as unknown as SkillPublicationService,
+      new InMemorySkillHubStore(),
+      { target: { operatingSystem, clientType: 'desktop' } }
+    );
+    return { service, read, fetch, sink, declaration };
+  }
+
+  it('uses the configured hub and preserves version and approval for a pasted package URL', async () => {
+    const { service, read, fetch } = setup('linux');
+    const [preview] = await service.previewPublic(input);
+    expect(preview?.record).toMatchObject({
+      sourceKey: 'community',
+      remoteAssetId: ASSET_ID,
+      actualVersion: '1.0.2',
+      status: 'previewed',
+      installable: true
+    });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      input.url.replace('/package?', '/filesystem?'),
+      input.url
+    ]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('requires the link, explicit version and hub response to agree', async () => {
+    const { service, fetch } = setup('linux');
+    await expect(service.previewPublic({ ...input, version: '1.0.3' })).rejects.toMatchObject({
+      code: 'hub_invalid_request'
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(
+      service.previewPublic({ ...input, url: input.url.replace('1.0.2', '1.0.3') })
+    ).rejects.toMatchObject({ code: 'hub_source_conflict' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an incompatible host before downloading the package', async () => {
+    const { service, read, fetch } = setup('darwin');
+    await expect(service.previewPublic(input)).rejects.toMatchObject({
+      code: 'hub_incompatible_platform',
+      message: expect.stringMatching(/macOS \(desktop\).*Linux and Windows/),
+      platform: { target: { operatingSystem: 'darwin', clientType: 'desktop' }, compatibility }
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('publishes only the reviewed instructions and can uninstall and reinstall them', async () => {
+    const { service, sink } = setup('darwin', true);
+    await expect(service.preview({ ...PREVIEW_INPUT, version: '1.0.2' })).rejects.toMatchObject({
+      code: 'hub_incompatible_platform'
+    });
+    const [preview] = await service.previewPublic(input);
+    expect(preview!.record.findings).toContainEqual(
+      expect.objectContaining({ code: 'instructions_only' })
+    );
+    expect(preview!.files.map((file) => file.path)).toEqual(['SKILL.md']);
+    expect(sink.puts).toHaveLength(0);
+    const [installed] = await service.confirmMany(TENANT, ACTOR, [preview!.record.id]);
+    expect(installed!.manifestDigest).toBe(preview!.record.previewManifestDigest);
+    expect(installed!.archiveDigest).toBe(PACKAGE_DIGEST);
+    expect(sink.puts.map((file) => file.digest)).toEqual([ENTRY_DIGEST]);
+    await service.uninstall(TENANT, installed!.localSkillId!);
+    const [again] = await service.previewPublic(input);
+    expect(again!.alreadyInstalled).toBeNull();
+    const [linked] = await service.confirmMany(TENANT, ACTOR, [again!.record.id]);
+    expect(linked!.localRevisionId).toBe(installed!.localRevisionId);
+    expect(sink.puts).toHaveLength(1);
+  });
+
+  it('does not expand an instruction-only approval when platform metadata changes', async () => {
+    const { service, declaration, sink } = setup('darwin', true);
+    const [preview] = await service.previewPublic(input);
+    declaration.compatibility = { operatingSystems: ['darwin'], clientTypes: [] };
+    await expect(service.confirmMany(TENANT, ACTOR, [preview!.record.id])).rejects.toMatchObject({
+      code: 'hub_source_conflict'
+    });
+    expect(sink.puts).toHaveLength(0);
+  });
+
+  it('rejects ambiguous links without granting other URLs access to the hub transport', async () => {
+    const { service, read, fetch } = setup('linux');
+    for (const url of [
+      input.url.replace('https:', 'http:'),
+      input.url.replace('linkee.ac.cn', 'linkee.ac.cn.example'),
+      input.url.replace('linkee.ac.cn', 'user@linkee.ac.cn'),
+      input.url.replace('7abc', '4abc'),
+      input.url.replace('1.0.2', 'latest'),
+      input.url + '&version=1.0.2',
+      input.url + '&token=secret',
+      input.url + '#entry'
+    ])
+      await expect(service.previewPublic({ ...input, url })).rejects.toMatchObject({
+        code: 'hub_invalid_request'
+      });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    const [external] = await service.previewPublic({
+      ...input,
+      url: 'https://example.org/SKILL.md'
+    });
+    expect(external?.record.sourceKey).toBe('public.https');
+  });
+});
+
 describe('skill hub acquisition (US11-4, in-memory twin)', () => {
+  it('keeps the complete UTF-8 prefix when a preview ends inside a Chinese character', async () => {
+    const prefix = ENTRY_TEXT + 'x'.repeat(4095 - ENTRY_BYTES.length);
+    const parts = { 'word-processor/SKILL.md': ENCODER.encode(prefix + '中文') };
+    const { service } = fixture({ hub: new ScriptedHub({ parts }) });
+    expect((await service.preview(PREVIEW_INPUT)).entryHead).toBe(prefix);
+  });
+
   it('installs a hub package end to end: skill key, digests, artifacts, publication', async () => {
     const f = fixture();
     const preview = await f.service.preview(PREVIEW_INPUT);

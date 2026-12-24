@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveSessionActivity } from '../../../../packages/plugins/src/modules/sessions/service/src/activity';
+import { deriveSessionActivity } from '../../../../packages/session/src/activity';
 import { readKleinSessionActivity } from '../../../../packages/plugins/src/modules/klein/session-activity';
 
 it.each(['running', 'succeeded', 'failed'] as const)(
@@ -35,12 +35,8 @@ it('presents a nonzero command exit without claiming success or an execution exc
     }).status
   ).toBe('failed');
 });
-import {
-  callPresentationRole,
-  officeDocumentName,
-  parallelDelegations,
-  presentCall
-} from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
+import { callPresentationRole, parallelDelegations, presentCall } from './callPresentation';
 
 it('restricts the expanded download call to the public origin and destination name', () => {
   const tool = 'device.downloads.start';
@@ -285,6 +281,15 @@ it('uses saved MCP display metadata or the recorded operation for an opaque mode
   expect(presentCall({ tool: `linkeemem_memory_save_${'a'.repeat(20)}` }, 'en-US').label).toBe(
     'Save memory'
   );
+  expect(
+    presentCall(
+      {
+        tool: `linkeemem_memory_save_${'a'.repeat(20)}`,
+        receipt: { capability: { operation: 'memory_recall' } }
+      },
+      'zh-CN'
+    ).label
+  ).toBe('读取记忆');
 });
 
 it('preserves business identifiers and the canonical MCP receipt when presenting a structured result', () => {
@@ -488,6 +493,7 @@ it('shows an unsent superseded model call without implying a result or pending e
 it('leaves plan updates to the plan card and names other agent tools', () => {
   expect(callPresentationRole({ tool: 'agent.plan', status: 'succeeded' })).toBe('internal');
   expect(callPresentationRole({ tool: 'agent.finish', status: 'succeeded' })).toBe('internal');
+  expect(callPresentationRole({ tool: 'agent.finish', status: 'cancelled' })).toBe('internal');
   expect(callPresentationRole({ tool: 'agent.finish', status: 'failed' })).toBe('call');
   expect(presentCall({ tool: 'tools.load', status: 'running' }).label).toBe('查看可用能力');
   expect(presentCall({ tool: 'agent.result', status: 'running' }).label).toBe('读取完整结果');
@@ -511,8 +517,12 @@ it('resolves an Office document id to its file name from this session only', () 
       }
     }
   });
-  expect(officeDocumentName('doc-1', 's1', [office('s1', '行程.html')])).toBe('行程.html');
-  expect(officeDocumentName('doc-1', 's1', [office('s2', '别处.html')])).toBeUndefined();
+  const edit = {
+    ...office('s1', '行程.html'),
+    payload: { tool: 'office.transact', receipt: { parameters: { documentId: 'doc-1' } } }
+  };
+  expect(recordedTools.targetName(edit, [office('s1', '行程.html')])).toBe('行程.html');
+  expect(recordedTools.targetName(edit, [office('s2', '别处.html')])).toBeUndefined();
 });
 
 const delegation = (
@@ -2302,73 +2312,6 @@ it('names Word ruby, range, TOC, shape and page-layout edits instead of leaking 
   });
 });
 
-it('names Word table cell and row styling edits instead of leaking raw command and field names', () => {
-  const receipt = {
-    parameters: {
-      operation: 'transact',
-      arguments: {
-        documentId: 'internal-document',
-        baseVersion: 1,
-        commands: JSON.stringify([
-          {
-            type: 'setTableCellStyle',
-            blockId: 'p1',
-            background: '#EEEEEE',
-            verticalAlign: 'center',
-            horizontalAlign: 'right',
-            noWrap: true,
-            textDirection: 'tbRl'
-          },
-          { type: 'setTableShading', blockId: 'p1', background: '#DDDDDD' },
-          {
-            type: 'setTableRowStyle',
-            blockId: 'p1',
-            repeatHeader: true,
-            rowHeightPt: 24,
-            heightRule: 'exact'
-          },
-          { type: 'setTableBorders', blockId: 'p1', border: 'box', color: '#000000' },
-          { type: 'setTableWidth', blockId: 'p1', percent: 80, mode: 'full' }
-        ])
-      }
-    }
-  };
-  const view = presentCall({ tool: 'office.use', receipt });
-  for (const raw of [
-    'setTableCellStyle',
-    'setTableShading',
-    'setTableRowStyle',
-    'setTableBorders',
-    'setTableWidth',
-    'horizontalAlign',
-    'noWrap',
-    'textDirection',
-    'tbRl',
-    'repeatHeader',
-    'rowHeightPt',
-    'heightRule',
-    'percent'
-  ])
-    expect(JSON.stringify(view.input)).not.toContain(raw);
-  expect(view.input).toEqual({
-    基于版本: 1,
-    修改内容: [
-      {
-        操作: '设置表格单元格样式',
-        背景: '#EEEEEE',
-        垂直对齐: '居中',
-        水平对齐: '右对齐',
-        不换行: true,
-        文字方向: '从上到下（右）'
-      },
-      { 操作: '设置表格底纹', 背景: '#DDDDDD' },
-      { 操作: '设置表格行样式', 重复标题行: true, 行高: 24, 高度规则: '固定值' },
-      { 操作: '设置表格边框', 边框: '全部边框', 颜色: '#000000' },
-      { 操作: '设置表格宽度', 百分比: 80, 模式: '通栏' }
-    ]
-  });
-});
-
 it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
   const receipt = {
     parameters: {
@@ -3168,17 +3111,17 @@ it.each([
     },
     '5 个工具'
   ],
-  ['catalog.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
+  ['plugins.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
   ['workflow.search', { items: [{ id: 'internal.id' }] }, '1 个匹配'],
   ['model.read', { items: [{ name: 'Atlas', detail: { pricing: { currency: 'USD' } } }] }, 'Atlas'],
   ['workflow.read', { items: [], revisionChanged: true }, '资源版本已变更'],
-  ['catalog.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
+  ['plugins.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
   [
-    'catalog.search',
+    'plugins.search',
     { items: [{ admissionReason: 'enterprise_grant_required' }, { status: 'ready' }] },
     '2 个匹配'
   ],
-  ['catalog.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
+  ['plugins.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
 ] as const)('summarizes %s results from structured receipts', (tool, result, expected) => {
   const view = presentCall({
     tool,

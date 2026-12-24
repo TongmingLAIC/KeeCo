@@ -8,7 +8,7 @@ export const feishuMessagingApplication = {
   entryId: 'keeco-feishu',
   catalogKeys: ['feishu', 'feishu-channel'],
   requiredForAvailability: false,
-  identity: 'enterprise',
+  identity: 'enterprise-client',
   configuration: {
     fields: {
       appId: applicationTextField('应用 ID', '开放平台签发的应用标识。'),

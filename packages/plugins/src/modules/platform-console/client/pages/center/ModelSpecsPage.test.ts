@@ -61,6 +61,27 @@ it('shows the model asset description in the spec view, matching the tenant asse
   expect(term!.nextElementSibling?.textContent).toContain('旗舰模型');
 });
 
+it('names model types and capabilities in the UI language instead of leaking raw codes', () => {
+  const { container } = render(
+    createElement(AssetDetail, {
+      asset,
+      publicUrl: 'https://example.org',
+      checkedAt: '2026-12-20T00:00:00.000Z',
+      view: 'spec',
+      onView: () => {}
+    })
+  );
+  const fields = new Map(
+    [...container.querySelectorAll('dt')].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent ?? ''
+    ])
+  );
+  expect(fields.get('模型类型')).toBe('推理模型');
+  expect(fields.get('模型能力')).toBe('推理、工具调用');
+  expect(container.textContent).not.toMatch(/\bReasoning\b|\bTools\b/);
+});
+
 describe('ModelSpecsPage helpers', () => {
   it('filters platform assets across identity and descriptive fields', () => {
     expect(

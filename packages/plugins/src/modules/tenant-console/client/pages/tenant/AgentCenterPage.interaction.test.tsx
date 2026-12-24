@@ -80,7 +80,8 @@ vi.mock('@keeco/shared/hooks', () => ({
   useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
   useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
 }));
-vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/agents/client/hooks/catalog')>()),
   useAgents: () => ({
     data: [
       {
@@ -99,7 +100,8 @@ vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useAgentReleaseCatalog: () => ({ data: [], error: null, isLoading: false }),
   useTenantAgentGrants: () => ({ data: [], error: null, isLoading: false })
 }));
-vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/authoring/client/hooks/agentLifecycle')>()),
   useAgents: () => ({
     data: [
       {

@@ -7,6 +7,7 @@ const tool = {
   description: 'Run an operation',
   schema: z.strictObject({}),
   executionTimeoutMs: 250,
+  parallelRead: false,
   run: async () => ({})
 };
 

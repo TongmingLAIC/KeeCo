@@ -1,5 +1,9 @@
 import { pluginInstallActive } from './pluginEnablement';
-import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import {
+  bundledCatalogDisplay,
+  catalogKey,
+  catalogPackageName
+} from '@keeco/shared/pluginUI/catalogDisplay';
 import type { CatalogPlatformState } from '@keeco/shared/pluginUI/catalogDetail';
 import {
   isLocalSkillPackage,
@@ -287,30 +291,14 @@ export function localText(value: Localized | undefined, language: string) {
         value?.en ??
         '');
 }
-const catalogDisplayNames: Record<string, string> = {
-  'keeco-creation': 'KeeCo 创作',
-  authoring: 'KeeCo 创作',
-  'permission-control': 'KeeCo 权限许可',
-  documents: 'KeeCo Office',
-  office: 'KeeCo Office',
-  'knowledge-subscription': 'KeeCo 内容订阅',
-  'linkee-community': '灵玑社区',
-  klein: '灵玑拓镜',
-  appweave: '灵玑织语',
-  data: '灵玑织数'
-};
-
 export const packageDisplay = (pkg: PluginPackage) =>
   bundledCatalogDisplay(pkg.hostKey ?? pkg.builtin);
 
 export function pluginName(pkg: PluginPackage, language: string) {
   const host = pkg.hostKey ?? pkg.builtin ?? '';
-  if (host === 'memory') return localText(pkg.name, language) || pkg.packageKey;
-  const catalogName =
-    catalogDisplayNames[host] ??
-    (pkg.packageKey === '@keeco/plugins/authoring' || pkg.packageKey === 'keeco-creation'
-      ? catalogDisplayNames['keeco-creation']
-      : undefined);
+  const display = bundledCatalogDisplay(catalogKey(host));
+  if (display?.usePackageName) return localText(pkg.name, language) || pkg.packageKey;
+  const catalogName = display?.displayName ?? catalogPackageName(pkg.packageKey);
   if (catalogName) return copy(catalogName, {}, language);
   const showcase = linkeeHostProduct(pkg.hostKey ?? pkg.builtin);
   if (showcase) return copy(showcase.name, {}, language);
@@ -319,16 +307,13 @@ export function pluginName(pkg: PluginPackage, language: string) {
     localText(pkg.name, language) || (fallback ? copy(fallback, {}, language) : pkg.packageKey)
   );
 }
-/** Platform products have no account installation. Installable offers can predate a ledger entry. */
 export function pluginCatalog(revisions: PluginPackage[], offers: BuiltinOffer[]): PluginPackage[] {
   const candidates = [
     ...offers.map((offer) => {
-      if (!offer.platformState) {
-        const revision = revisions.find(
-          (pkg) => pkg.builtin === offer.key && pkg.digest === offer.digest
-        );
-        if (revision) return revision;
-      }
+      const revision = revisions.find(
+        (pkg) => pkg.packageKey === offer.packageKey && pkg.digest === offer.digest
+      );
+      if (revision) return revision;
       return {
         ...offer,
         builtin: offer.key,
@@ -337,7 +322,6 @@ export function pluginCatalog(revisions: PluginPackage[], offers: BuiltinOffer[]
         components: offer.components ?? []
       };
     }),
-    ...revisions.filter((pkg) => pkg.hostKey || pkg.command),
     ...revisions
   ];
   const seen = new Set<string>();

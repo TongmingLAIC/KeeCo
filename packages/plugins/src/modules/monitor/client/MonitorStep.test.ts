@@ -14,7 +14,7 @@ function metaFor(step: MonitorStep): string {
     steps: [step]
   };
   const [entry] = sequence([page], runId);
-  return stepMeta(entry!);
+  return stepMeta(entry!) ?? '';
 }
 
 describe('stepMeta', () => {
@@ -43,4 +43,45 @@ describe('stepMeta', () => {
     expect(meta).not.toBe(type);
     expect(meta ?? '').not.toContain(type);
   });
+
+  it.each([
+    ['checkpoint.saved', 'persist', undefined],
+    ['context.compaction.started', 'compaction', 'context.compaction'],
+    ['context.compaction.progress', 'compaction', 'context.compaction'],
+    ['context.compaction.finished', 'compaction', 'context.compaction'],
+    ['question.none', 'question', undefined],
+    ['question.dependencies', 'question', undefined],
+    ['question.run', 'question', undefined]
+  ] as const)(
+    'names the server-composed %s step instead of leaking its raw name',
+    (name, phase, eventType) => {
+      const meta = metaFor({
+        id: name,
+        runId,
+        startedAt,
+        phase,
+        name,
+        status: phase === 'question' ? 'asked' : phase === 'compaction' ? 'compacted' : undefined,
+        ...(eventType
+          ? {
+              event: {
+                eventId: name,
+                seq: '1',
+                type: eventType,
+                occurredAt: startedAt,
+                process: {
+                  version: 1,
+                  kind: 'notice',
+                  role: 'progress',
+                  status: 'succeeded',
+                  runId
+                }
+              }
+            }
+          : {})
+      } as MonitorStep);
+      expect(meta).not.toBe(name);
+      expect(meta).not.toContain(name);
+    }
+  );
 });

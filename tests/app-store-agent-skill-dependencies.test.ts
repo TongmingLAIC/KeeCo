@@ -31,9 +31,9 @@ import {
 import { skillPublicationResolver } from '@keeco/execution-plane';
 import {
   AgentPublicationSource,
-  SkillPublicationSource,
   type AgentPublicationAuthority
-} from '@keeco/plugins/composition';
+} from '@keeco/plugins/composition/bindings/agent.publication';
+import { SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 import {
   boundedTestDatabase,

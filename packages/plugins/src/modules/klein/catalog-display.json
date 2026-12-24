@@ -1,6 +1,14 @@
 {
   "klein": {
     "featuredName": "Klein",
-    "section": "linkee"
+    "section": "linkee",
+    "shelf": "linkee",
+    "order": 30,
+    "displayName": "灵玑拓镜",
+    "generator": {
+      "name": "Klein",
+      "order": 10,
+      "section": "apps"
+    }
   }
 }

@@ -4,7 +4,11 @@ import { ConfigProvider } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api/client';
-import { CreatorPublish, pluginListing, type PublishTarget } from './CreatorPublish';
+import type { PublishTarget } from './CreatorPublish';
+import {
+  CreatorPublish,
+  pluginListing
+} from '../../../../../packages/plugins/src/modules/linkee-community/client/CreatorPublish';
 
 const community = vi.hoisted(() => ({
   status: undefined as unknown,
@@ -18,26 +22,27 @@ const community = vi.hoisted(() => ({
 }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: vi.fn() }));
-vi.mock('@keeco/plugins/linkee-community/client', () => ({
-  useCommunityConnection: () => ({
-    data: community.status,
-    isPending: community.pending,
-    isError: community.failed,
-    refetch: community.refetch
-  }),
-  useCommunityTime: () => Date.now(),
-  canContribute: () => community.allowed,
-  CommunityCapabilityContribution: (props: Record<string, unknown>) => {
-    community.capability = props;
-    return null;
-  }
-}));
-vi.mock('@keeco/plugins/skills/client', () => ({
-  SkillCommunityContribution: (props: Record<string, unknown>) => {
-    community.skill = props;
-    return null;
-  }
-}));
+vi.mock(
+  '../../../../../packages/plugins/src/modules/linkee-community/client/capabilities/community.publication',
+  () => ({
+    useCommunityConnection: () => ({
+      data: community.status,
+      isPending: community.pending,
+      isError: community.failed,
+      refetch: community.refetch
+    }),
+    useCommunityTime: () => Date.now(),
+    canContribute: () => community.allowed,
+    CommunityCapabilityContribution: (props: Record<string, unknown>) => {
+      community.capability = props;
+      return null;
+    },
+    SkillCommunityContribution: (props: Record<string, unknown>) => {
+      community.skill = props;
+      return null;
+    }
+  })
+);
 
 const linked = {
   enabled: true,

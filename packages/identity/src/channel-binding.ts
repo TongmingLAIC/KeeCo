@@ -28,13 +28,15 @@ import { randomBytes } from 'node:crypto';
 /** Provider policy is supplied by trusted application registration. Missing registrations fail closed. */
 export type ChannelBindingProvider = string;
 export type EnterpriseChannelProvider = string;
-export type ChannelIdentityPolicy = (provider: string) => 'binding-code' | 'enterprise' | null;
+export type ChannelIdentityPolicy = (
+  provider: string
+) => 'binding-code' | 'enterprise' | 'enterprise-client' | null;
 export function channelBindingProvider(value: string, policy: ChannelIdentityPolicy): boolean {
   return policy(value) === 'binding-code';
 }
 export function enterpriseChannelProvider(value: string, policy: ChannelIdentityPolicy): boolean {
   const mode = policy(value);
-  return mode === 'binding-code' || mode === 'enterprise';
+  return mode === 'binding-code' || mode === 'enterprise' || mode === 'enterprise-client';
 }
 
 /** Legacy service.Actor / ChannelActor. */
@@ -125,7 +127,12 @@ export interface ChannelBindingTenantReader {
 
 /** Legacy EnabledEnterpriseTenantReader: enabled provider corp → tenant. */
 export interface ChannelEnterpriseTenantReader {
-  feishuMember?(corpId: string, clientId: string, openId: string): Promise<ChannelActor | null>;
+  clientMember?(
+    provider: string,
+    corpId: string,
+    clientId: string,
+    openId: string
+  ): Promise<ChannelActor | null>;
   tenantByEnabledProviderCorpId(
     provider: EnterpriseChannelProvider,
     corpId: string
@@ -304,8 +311,8 @@ export async function resolveChannelActor(
 ): Promise<ChannelActor> {
   const openId = providerUserId.trim();
   if (!options.bindings || !options.users || openId === '') throw CHANNEL_IDENTITY_UNBOUND;
-  if (!enterpriseChannelProvider(provider, options.identityPolicy)) throw CHANNEL_IDENTITY_UNBOUND;
-  if (channelBindingProvider(provider, options.identityPolicy)) {
+  const policy = options.identityPolicy(provider);
+  if (policy === 'binding-code') {
     // Channel-only providers: the durable binding itself is authoritative
     // for tenant membership.
     if (options.tenants === null) throw CHANNEL_IDENTITY_UNBOUND;
@@ -319,12 +326,18 @@ export async function resolveChannelActor(
   }
   const corpId = providerTenantId.trim();
   if (options.enterprise == null || corpId === '') throw CHANNEL_IDENTITY_UNBOUND;
-  if (provider === 'feishu') {
+  if (policy === 'enterprise-client') {
     if (!providerAccountId?.trim()) throw CHANNEL_IDENTITY_UNBOUND;
-    const member = await options.enterprise.feishuMember?.(corpId, providerAccountId, openId);
+    const member = await options.enterprise.clientMember?.(
+      provider,
+      corpId,
+      providerAccountId,
+      openId
+    );
     if (!member) throw CHANNEL_IDENTITY_UNBOUND;
     return member;
   }
+  if (policy !== 'enterprise') throw CHANNEL_IDENTITY_UNBOUND;
   const tenant = await options.enterprise.tenantByEnabledProviderCorpId(provider, corpId);
   if (tenant === null || tenant.status !== 'active') throw CHANNEL_IDENTITY_UNBOUND;
   const binding = await options.bindings.findByOpenId(provider, openId);

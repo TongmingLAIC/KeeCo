@@ -8,13 +8,9 @@ import {
   NodeRemoteLink,
   type NodeProviderReport
 } from '@keeco/interaction-node';
-import { NodeBrowserExecutor, RemoteAttachmentBridge } from '@keeco/plugins/browser';
+import { NodeBrowserExecutor, RemoteAttachmentBridge } from '@keeco/browser-use';
 import { newEntityId } from '@keeco/ids';
-import {
-  PLAYWRIGHT_PROVIDER_ID,
-  PlaywrightProvider,
-  pinnedPlaywrightVersion
-} from '@keeco/browser-use-playwright';
+import { browserIntegration } from '@keeco/plugins/composition/libraries/browser-integration';
 import type { AppConfig } from '@keeco/config';
 import { pairingCodeFromCarrier } from '@keeco/contracts';
 
@@ -150,9 +146,11 @@ async function serveCommand(config: AppConfig): Promise<void> {
   // Playwright family at the executor seam below, and any alias the executor
   // cannot translate fail-closes there — so no provider membership is
   // demanded here (a pure-alias credential is the normal remote pairing).
+  const integration = browserIntegration;
+  if (!integration) throw Error('browser_provider_unavailable');
   if (!claims.kinds.includes('browser'))
     throw new Error(
-      `Credential scope (kinds ${claims.kinds.join('/')}) cannot be served by this node (browser/${PLAYWRIGHT_PROVIDER_ID}); re-pair with the right scope`
+      `Credential scope (kinds ${claims.kinds.join('/')}) cannot be served by this node (browser/${integration.providerId}); re-pair with the right scope`
     );
 
   const journal = new FileNodeJournal(nodeConfig.journalFile);
@@ -162,7 +160,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
     secret
   });
   const attachments = new RemoteAttachmentBridge(broker);
-  const provider = new PlaywrightProvider({
+  const provider = integration.driver({
     launch: {
       rootDir: nodeConfig.launchRoot,
       headless: nodeConfig.headless,
@@ -177,7 +175,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
   });
   // The control plane addresses this node under the pairing alias; the local
   // driver validates its real family id — translate at the executor seam.
-  const providerAliases = new Map<string, string>([[claims.providers[0]!, PLAYWRIGHT_PROVIDER_ID]]);
+  const providerAliases = new Map<string, string>([[claims.providers[0]!, integration.providerId]]);
   const executor = new NodeBrowserExecutor({ provider, broker, providerAliases, attachments });
   const link = new NodeRemoteLink({
     claims,
@@ -198,7 +196,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
     // alias as the provider identity and routes on it.
     const report: NodeProviderReport = {
       providerId: claims.providers[0]!,
-      providerVersion: pinnedPlaywrightVersion(),
+      providerVersion: integration.version(),
       available: described.available,
       ...(described.availabilityReason !== undefined
         ? { availabilityReason: described.availabilityReason }

@@ -29,7 +29,7 @@ import {
 import { composeExecutionWorker, createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
-import { type OfficeHost } from '@keeco/plugins/documents';
+import type { OfficeHost } from '@keeco/plugins/composition/libraries/documents/runtime';
 import { buildApp } from '../apps/api/src/app.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
@@ -664,7 +664,7 @@ describePg('personal and shared Document execution through production assemblies
           const fiber = scope.plugin(createOfficePlugin(options));
           officeFibers.add(fiber);
           await fiber;
-          firstOfficeHost ??= scope.office;
+          firstOfficeHost ??= scope.office as OfficeHost;
           return {
             host: scope.office,
             release: async () => {

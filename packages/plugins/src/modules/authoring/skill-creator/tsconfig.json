@@ -7,21 +7,20 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../../browser/service" },
     {
-      "path": "../creator-runtime"
+      "path": "../../../../../creator-runtime"
     },
     {
       "path": "../../../../../cordis"
     },
     {
-      "path": "../../skills/service"
+      "path": "../../../../../skills"
     },
     {
       "path": "../../../../../ids"
     },
     {
-      "path": "../authoring-guidance"
+      "path": "../../../../../authoring-guidance"
     }
   ]
 }

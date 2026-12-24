@@ -14,8 +14,9 @@ import { deflateRawSync } from 'node:zlib';
 import {
   installMobileOfficeFacilities,
   mobileOfficeComputeFactory
-} from '../apps/mobile/host/office-platform.js';
-import { openTrustedOffice } from '../apps/mobile/host/trusted-office-entries.js';
+} from '../packages/plugins/dist/modules/office/mobile-platform.js';
+import { openTrustedOffice } from '../packages/plugins/dist/modules/office/mobile-entries.js';
+import { TrustedEntryFailure } from '../apps/mobile/host/trusted-engine-core.js';
 import { openTrustedAttachments } from '../apps/mobile/host/trusted-attachment-entries.js';
 import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 import { nativeBytes } from './helpers/mobile-artifact-native.js';
@@ -52,6 +53,7 @@ it('assembles the shared Office owner, persists all three formats, exports and f
       context,
       composition,
       driver: db,
+      invalidPayload: (detail) => new TrustedEntryFailure('trusted_payload_invalid', detail),
       attachments,
       resolve
     });

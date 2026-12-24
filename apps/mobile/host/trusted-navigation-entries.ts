@@ -27,7 +27,7 @@ import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { buildTrustedFilesEntries } from './trusted-files-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
-import type { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
+import { mobileFeature, type openTrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { sameTrustedOwner, trustedRouteEntry } from './trusted-route-entry.js';
 
 /** Reuses the desktop SQLite owners, with a live principal on every request. */
@@ -40,6 +40,9 @@ export function buildTrustedNavigationEntries(
   permissions?: Pick<CapabilityPermissions, 'withApplicationPolicy'>
 ): Map<string, TrustedEntryHandler> {
   const entries = new Map<string, TrustedEntryHandler>();
+  const projectProvider = mobileFeature('projectStorage');
+  const sessionProvider = mobileFeature('sessionStorage');
+  const documentProvider = mobileFeature('documentReader');
   const authorized = async <T>(userId: string, permission: string, task: () => Promise<T>) => {
     if (!plugins && !permissions) return task();
     try {
@@ -62,7 +65,7 @@ export function buildTrustedNavigationEntries(
     }
   };
   const projectPolicy = projectApplicationGuardOf({ withApplicationPolicy: authorized });
-  for (const route of projectNavigationRoutes)
+  for (const route of projectProvider ? projectNavigationRoutes : [])
     entries.set(
       route.operation,
       trustedRouteEntry<ProjectNavigationRouteContext>(route, {
@@ -96,8 +99,10 @@ export function buildTrustedNavigationEntries(
           let sessions: WorkspaceSearchGrant | undefined;
           const sessionAccess: ProjectSessionAccess = async (permission, task) => {
             const allowed = () => authorized(userId, permission, task);
+            if (!sessionProvider)
+              throw new RouteError(503, 'session_application_unavailable', '会话服务暂不可用。');
             if (!plugins) return allowed();
-            sessions ??= await plugins.retain('sessions').catch(() => {
+            sessions ??= await plugins.retain(sessionProvider.domain).catch(() => {
               throw new RouteError(503, 'session_application_unavailable', '会话服务暂不可用。');
             });
             return sessions.run(allowed);
@@ -117,9 +122,9 @@ export function buildTrustedNavigationEntries(
                       create: (input) => projects.create(owner, input),
                       update: (id, input) => projects.update(owner, id, input),
                       async materials(id) {
-                        if (!listMaterials || !plugins)
+                        if (!listMaterials || !plugins || !documentProvider)
                           throw new RouteError(503, 'project_unavailable', '项目资料暂不可用。');
-                        const use = await plugins.retain('documents');
+                        const use = await plugins.retain(documentProvider.domain);
                         return use.run(() => listMaterials(owner, id));
                       },
                       assign: (sessionId, input) =>
@@ -148,6 +153,7 @@ export function buildTrustedNavigationEntries(
     const owner = await resolveOwner();
     if (owner?.scope.status !== 'active')
       return { ok: false, status: 401, code: 'unauthenticated', message: '请重新打开 KeeCo。' };
+    if (!sessionProvider && !plugins) throw new Error('search_source_unavailable');
     const { tenantId, userId } = owner.scope;
     const actor = { tenantId, userId };
     let projectNames = false;
@@ -174,9 +180,10 @@ export function buildTrustedNavigationEntries(
             return { ...hit, title, excerpt: message.preview === title ? '' : message.preview };
           });
         },
-        projects: plugins
-          ? (query, take) => stores().projects.search(actor, query, take)
-          : undefined,
+        projects:
+          plugins && projectProvider
+            ? (query, take) => stores().projects.search(actor, query, take)
+            : undefined,
         files:
           plugins && searchFiles
             ? (query, take) =>
@@ -193,7 +200,13 @@ export function buildTrustedNavigationEntries(
       const retain = async (
         domain: 'projects' | 'sessions' | 'documents'
       ): Promise<WorkspaceSearchGrant> => {
-        const use = await plugins.retain(domain);
+        const provider = {
+          projects: projectProvider,
+          sessions: sessionProvider,
+          documents: documentProvider
+        }[domain];
+        if (!provider) throw new Error('search_source_unavailable');
+        const use = await plugins.retain(provider.domain);
         const check = () => authorized(userId, domain + '.read', async () => undefined);
         await check();
         return {

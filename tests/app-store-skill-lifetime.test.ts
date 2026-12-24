@@ -6,8 +6,8 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
+import { SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import {
-  SkillPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -44,7 +44,7 @@ it('dispatches only the known Skill producer and refuses captured source calls a
       authorize: async (p) => p.kind === 'local-owner' && p.ownerId === owner.id,
       owner: async (creation) => creation.creator
     });
-    services.attachSkillSource(source);
+    services.attachSkillSource!(source);
     const skill = await skills.createNativeFromInstruction(principal, {
       tenantId: scope.tenantId,
       actor: scope.userId,

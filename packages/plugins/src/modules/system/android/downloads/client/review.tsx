@@ -1,12 +1,12 @@
 import { mobileDeviceLabels } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { downloadPreview } from '../../../../system-shared/client/deviceJobs';
+import { downloadPreview } from '../../../../../libraries/devices/downloads/client/preview';
 import {
   type Review,
   type Reviews,
   standard,
   jobResult
-} from '../../../../system-shared/client/reviews/core';
+} from '../../../../../libraries/devices/client/core';
 
 const download: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy(mobileDeviceLabels['downloads.start']);

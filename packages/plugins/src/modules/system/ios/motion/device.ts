@@ -1,4 +1,4 @@
-import { type DevicePlugin, confirmed } from '../../../system-shared/device/index.js';
+import { type DevicePlugin, confirmed } from '../../../../libraries/devices/define.js';
 export default {
   actions: {
     'steps.read': {

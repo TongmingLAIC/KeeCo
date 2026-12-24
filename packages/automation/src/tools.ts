@@ -9,6 +9,7 @@ export function automationCreatorNativeTools(resolve: () => AutomationCreatorHos
     description: tool.description,
     schema: tool.schema,
     sideEffect: tool.sideEffect,
+    parallelRead: false,
     display: { provider: '自动化任务', operation: tool.title },
     async run(
       input: Record<string, unknown>,

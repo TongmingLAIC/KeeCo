@@ -27,7 +27,9 @@ import {
   type ValidationEvidence
 } from '@keeco/shared/api/types/agentLifecycle';
 import type { ApiError } from '@keeco/shared/api/errors';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { workflowAuthoring } from '@keeco/shared/pluginUI/workflowAuthoring';
+import { skipToken } from '@tanstack/react-query';
+const workflowApi = workflowAuthoring?.workflowApi;
 import {
   type CompileWorkflowDebugRuntimeRevisionRequest,
   type ImportWorkflowRequest,
@@ -103,7 +105,7 @@ export function useWorkflows(options?: QueryOptions<Workflow[]>) {
   const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({
     queryKey: queryKeys.agentLifecycle.workflows,
-    queryFn: workflowApi.listWorkflows,
+    queryFn: workflowApi?.listWorkflows ?? skipToken,
     select: (data) => data.map(displayAsset),
     ...options
   });
@@ -116,7 +118,7 @@ export function useWorkflowApprovers(
   return useQuery<{ members: WorkflowApprover[] }, ApiError>({
     ...options,
     queryKey: ['workflow-approvers', tenantId],
-    queryFn: workflowApi.listApprovers,
+    queryFn: workflowApi?.listApprovers ?? skipToken,
     enabled: Boolean(tenantId) && (options?.enabled ?? true)
   });
 }
@@ -126,7 +128,7 @@ export function useWorkflowAuthorizationMode(
 ) {
   return useQuery<WorkflowAuthorizationModeStatus, ApiError>({
     queryKey: queryKeys.agentLifecycle.workflowAuthorizationMode,
-    queryFn: workflowApi.getAuthorizationMode,
+    queryFn: workflowApi?.getAuthorizationMode ?? skipToken,
     ...options
   });
 }
@@ -137,7 +139,7 @@ export function useUpdateWorkflowAuthorizationMode(
   const queryClient = useQueryClient();
   return useMutation<WorkflowAuthorizationModeStatus, ApiError, WorkflowAuthorizationMode>({
     ...options,
-    mutationFn: workflowApi.updateAuthorizationMode,
+    mutationFn: workflowApi?.updateAuthorizationMode,
     onSuccess: async (status, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.workflowAuthorizationMode, status);
       await options?.onSuccess?.(status, variables, context, mutationContext);
@@ -150,7 +152,7 @@ export function useSelfWorkflows(options?: QueryOptions<Workflow[]>) {
   const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({
     queryKey: queryKeys.agentLifecycle.selfWorkflows,
-    queryFn: ({ signal }) => workflowApi.listSelfWorkflows(signal),
+    queryFn: workflowApi ? ({ signal }) => workflowApi.listSelfWorkflows(signal) : skipToken,
     select: (data) => data.map(displayAsset),
     ...options
   });
@@ -162,7 +164,7 @@ export function useWorkflow(workflowId?: string, options?: QueryOptions<Workflow
     select: (data) => displayAsset(data),
     ...options,
     queryKey: queryKeys.agentLifecycle.workflow(workflowId ?? 'none'),
-    queryFn: () => workflowApi.getWorkflow(requireID(workflowId)),
+    queryFn: workflowApi ? () => workflowApi.getWorkflow(requireID(workflowId)) : skipToken,
     enabled: Boolean(workflowId) && (options?.enabled ?? true)
   });
 }
@@ -182,7 +184,8 @@ export function useRenameWorkflow(
   >({
     ...options,
     mutationFn: ({ workflowId, expectedVersion, name }) =>
-      workflowApi.renameWorkflow(workflowId, { expectedVersion, name }),
+      workflowApi?.renameWorkflow(workflowId, { expectedVersion, name }) ??
+      Promise.reject(new Error('工作流编辑功能暂不可用')),
     onSuccess: async (workflow, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.workflow(workflow.id), workflow);
       queryClient.setQueryData<Workflow[]>(queryKeys.agentLifecycle.workflows, (current) =>
@@ -241,7 +244,7 @@ export function useCreateWorkflow(
     { name: import('@keeco/contracts').AssetText; spec: WorkflowSpec }
   >({
     ...options,
-    mutationFn: workflowApi.createWorkflow,
+    mutationFn: workflowApi?.createWorkflow,
     onSuccess: async (workflow, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.workflow(workflow.id), workflow);
       await Promise.all([
@@ -259,7 +262,7 @@ export function useImportWorkflow(
   const queryClient = useQueryClient();
   return useMutation<ImportWorkflowResult, ApiError, ImportWorkflowRequest>({
     ...options,
-    mutationFn: workflowApi.importWorkflow,
+    mutationFn: workflowApi?.importWorkflow,
     onSuccess: async (result, variables, context, mutationContext) => {
       if (result.workflow) {
         queryClient.setQueryData(
@@ -309,7 +312,7 @@ export function useWorkflowDraft(workflowId?: string, options?: QueryOptions<Wor
   return useQuery<WorkflowDraft, ApiError>({
     ...options,
     queryKey: queryKeys.agentLifecycle.workflowDraft(workflowId ?? 'none'),
-    queryFn: () => workflowApi.getDraft(requireID(workflowId)),
+    queryFn: workflowApi ? () => workflowApi.getDraft(requireID(workflowId)) : skipToken,
     enabled: Boolean(workflowId) && (options?.enabled ?? true)
   });
 }
@@ -329,7 +332,8 @@ export function useUpdateWorkflowDraft(
   >({
     ...options,
     mutationFn: ({ workflowId, expectedVersion, spec }) =>
-      workflowApi.updateDraft(workflowId, { expectedVersion, spec }),
+      workflowApi?.updateDraft(workflowId, { expectedVersion, spec }) ??
+      Promise.reject(new Error('工作流编辑功能暂不可用')),
     onSuccess: async (draft, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.workflowDraft(draft.workflowId), draft);
       await queryClient.invalidateQueries({
@@ -347,7 +351,7 @@ export function useWorkflowEditorDocument(
   return useQuery<WorkflowEditorDocument, ApiError>({
     ...options,
     queryKey: queryKeys.agentLifecycle.workflowEditor(workflowId ?? 'none'),
-    queryFn: () => workflowApi.getEditorDocument(requireID(workflowId)),
+    queryFn: workflowApi ? () => workflowApi.getEditorDocument(requireID(workflowId)) : skipToken,
     enabled: Boolean(workflowId) && (options?.enabled ?? true)
   });
 }
@@ -375,7 +379,8 @@ export function useUpdateWorkflowEditorDocument(
   >({
     ...options,
     mutationFn: ({ workflowId, expectedVersion, document }) =>
-      workflowApi.updateEditorDocument(workflowId, { expectedVersion, document }),
+      workflowApi?.updateEditorDocument(workflowId, { expectedVersion, document }) ??
+      Promise.reject(new Error('工作流编辑功能暂不可用')),
     onSuccess: (editor, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.workflowEditor(editor.workflowId), editor);
       options?.onSuccess?.(editor, variables, context, mutationContext);
@@ -388,7 +393,7 @@ export function useCreateWorkflowDebugSnapshot(
 ) {
   return useMutation<WorkflowAuthoringSnapshot, ApiError, string>({
     ...options,
-    mutationFn: workflowApi.createWorkflowDebugSnapshot
+    mutationFn: workflowApi?.createWorkflowDebugSnapshot
   });
 }
 
@@ -414,7 +419,11 @@ export function useCompileWorkflowDebugRuntimeRevision(
   >({
     ...options,
     mutationFn: ({ workflowId, workflowAuthoringSnapshotId, body }) =>
-      workflowApi.compileWorkflowDebugRuntimeRevision(workflowId, workflowAuthoringSnapshotId, body)
+      workflowApi?.compileWorkflowDebugRuntimeRevision(
+        workflowId,
+        workflowAuthoringSnapshotId,
+        body
+      ) ?? Promise.reject(new Error('工作流编辑功能暂不可用'))
   });
 }
 
@@ -440,11 +449,11 @@ export function useTriggerWorkflowDebugRuntimeExecution(
   >({
     ...options,
     mutationFn: ({ workflowId, workflowDebugRuntimeRevisionId, body }) =>
-      workflowApi.triggerWorkflowDebugRuntimeExecution(
+      workflowApi?.triggerWorkflowDebugRuntimeExecution(
         workflowId,
         workflowDebugRuntimeRevisionId,
         body
-      )
+      ) ?? Promise.reject(new Error('工作流编辑功能暂不可用'))
   });
 }
 

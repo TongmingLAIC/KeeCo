@@ -11,15 +11,6 @@
       "path": "../credentials"
     },
     {
-      "path": "../plugins/src/modules/memory/engine"
-    },
-    {
-      "path": "../plugins/src/modules/websearch/service"
-    },
-    {
-      "path": "../plugins/src/modules/agents/platform"
-    },
-    {
       "path": "../agent-runtime"
     },
     {
@@ -47,10 +38,7 @@
       "path": "../secrets"
     },
     {
-      "path": "../plugins/src/modules/skills/service"
-    },
-    {
-      "path": "../plugins/src/modules/sessions/service"
+      "path": "../session"
     },
     {
       "path": "../storage"
@@ -74,9 +62,6 @@
       "path": "../document"
     },
     {
-      "path": "../plugins/src/modules/office/service"
-    },
-    {
       "path": "../automation"
     },
     {
@@ -92,43 +77,10 @@
       "path": "../cordis-plugin-loader"
     },
     {
-      "path": "../plugins/src/modules/authoring/creator-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/agent-creator"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/skill-creator"
-    },
-    {
       "path": "../plugins"
     },
     {
-      "path": "../plugins/src/modules/authoring/optimization-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/skill-optimizer"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/agent-optimizer"
-    },
-    {
-      "path": "../plugins/src/modules/authoring/authoring-guidance"
-    },
-    {
-      "path": "../plugins/src/modules/interactions/genui"
-    },
-    {
-      "path": "../plugins/src/modules/sessions/intent-router"
-    },
-    {
       "path": "../evaluation"
-    },
-    {
-      "path": "../bench-skillsbench"
-    },
-    {
-      "path": "../plugins/src/modules/knowledge/engine"
     },
     {
       "path": "../connections"
@@ -141,6 +93,36 @@
     },
     {
       "path": "../plugin-permissions"
+    },
+    {
+      "path": "../agent-platform"
+    },
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../websearch"
+    },
+    {
+      "path": "../creator-runtime"
+    },
+    {
+      "path": "../optimization-runtime"
+    },
+    {
+      "path": "../genui"
+    },
+    {
+      "path": "../intent-router"
+    },
+    {
+      "path": "../browser-use"
+    },
+    {
+      "path": "../computer-use"
+    },
+    {
+      "path": "../office"
     }
   ]
 }

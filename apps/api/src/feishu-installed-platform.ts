@@ -15,8 +15,8 @@ import {
 } from '@keeco/connections';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import type { AuthorizationPortService } from '@keeco/identity';
-import type { FeishuCalendarInstallationHost } from '@keeco/plugins/composition';
-import { readFeishuGrantedScopes, readFeishuPublishedApplication } from '@keeco/plugins/feishu';
+import type { InstalledCalendar as FeishuCalendarInstallationHost } from '@keeco/plugins/composition/libraries/calendar/installation';
+import { requireCollaboration } from './collaboration-bridge.js';
 import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 
 /** Human management observations through the original reference, management
@@ -137,11 +137,11 @@ export function installedFeishuPlatform(options: {
               grantedScopes: metadata.grantedScopes,
               signal
             };
-            const observed = await readFeishuGrantedScopes(input);
+            const observed = await requireCollaboration().scopes(input);
             // Publication lookup is optional and never requests administrative
             // scopes merely to display a version label.
             const published = metadata.grantedScopes.includes('application:application:self_manage')
-              ? await readFeishuPublishedApplication(input)
+              ? await requireCollaboration().publication(input)
               : null;
             await verify();
             return appStoreFeishuPlatformSchema.parse({

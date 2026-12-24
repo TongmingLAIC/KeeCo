@@ -8,20 +8,22 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { App, Button, Dropdown } from '@keeco/components/basic';
 import { Terminal, ChevronDown } from 'lucide-react';
-import type { TerminalTarget, UserTerminalEnvironment, UserTerminalInfo } from '@keeco/contracts';
+import { useAuth } from '@keeco/shared/auth';
+import type { WorkspaceResourceLauncherProps } from '@keeco/shared/pluginUI/workspaceResource';
+import type { UserTerminalEnvironment, UserTerminalInfo } from '@keeco/contracts';
 import { apiQuery, apiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { terminalCommand } from './terminalApi';
 import './TerminalPanel.css';
 
-export function TerminalLauncher({
-  target,
-  onOpen
-}: {
-  target: TerminalTarget;
-  onOpen: (info: UserTerminalInfo) => boolean;
-}) {
+export function TerminalLauncher(props: WorkspaceResourceLauncherProps) {
+  const { user } = useAuth();
+  if (user?.unavailableFeatures?.includes('userTerminals')) return null;
+  return <LaunchControl {...props} />;
+}
+
+function LaunchControl({ target, onOpen }: WorkspaceResourceLauncherProps) {
   useTranslation();
   const [environment, setEnvironment] = useState<UserTerminalEnvironment>();
   const [existing, setExisting] = useState<UserTerminalInfo[]>([]);

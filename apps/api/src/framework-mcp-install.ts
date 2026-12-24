@@ -1,5 +1,9 @@
 import type { McpFramework } from '@keeco/contracts';
-import { IntegrationFailure, missing, realDirectory } from '@keeco/plugins/skills/host/snapshots';
+import {
+  IntegrationFailure,
+  missing,
+  realDirectory
+} from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { applyEdits, modify } from 'jsonc-parser';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';

@@ -24,6 +24,8 @@ import { clearLoginContexts } from './loginFlow';
 
 export interface AuthUser {
   kind?: 'account' | 'local-owner';
+  defaultEnterpriseOrigin?: string;
+  defaultEnterpriseName?: string;
   ownerId?: string;
   deviceId?: string;
   deviceName?: string;
@@ -63,6 +65,8 @@ function mapMe(me: MeResponse): AuthUser {
   if (me.kind === 'local-owner') {
     return {
       kind: 'local-owner',
+      defaultEnterpriseOrigin: me.defaultEnterpriseOrigin,
+      defaultEnterpriseName: me.defaultEnterpriseOrigin ? me.defaultEnterpriseName : undefined,
       ownerId: me.ownerId,
       deviceId: me.deviceId,
       deviceName: me.deviceName,

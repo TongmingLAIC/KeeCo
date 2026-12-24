@@ -65,16 +65,16 @@ function fixture(
 it('checks the original receipt before loading a native data binding', async () => {
   const w = fixture('agent.result');
   const read = vi.fn(async () => w.run);
-  const validate = createNativeDataModelSourceValidator({
-    readToolEvidence: w.read,
-    consume: w.consume
-  });
+  const create = () =>
+    createNativeDataModelSourceValidator({ readToolEvidence: w.read, consume: w.consume });
   const source = { id: w.run.id, read };
+  const validate = create();
+  await validate(source, w.messages);
   await validate(source, w.messages);
   expect(w.read).toHaveBeenCalledOnce();
   expect(read).not.toHaveBeenCalled();
   w.read.mockResolvedValueOnce(null);
-  await expect(validate(source, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  await expect(create()(source, w.messages)).rejects.toThrow('data_model_evidence_invalid');
   expect(w.consume).not.toHaveBeenCalled();
 });
 

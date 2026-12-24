@@ -5,7 +5,13 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseLinuxDownloads } from '../../packages/contracts/src/download-publisher.ts';
+import {
+  historyUrl,
+  parseLinuxDownloads,
+  parseReleaseHistory,
+  releaseHistoryMaxBytes,
+  releaseHistoryMaxRecords
+} from '../../packages/contracts/src/download-publisher.ts';
 import { publishChannel } from '../release/channel-storage.mjs';
 import { publishUpdates, readUpdatePlan } from '../release/publish-updates.mjs';
 
@@ -14,6 +20,7 @@ const common = { schemaVersion: 1, origin, channel: 'stable' };
 const ios = { version: '1.0.0', build: 7, url: 'https://apps.apple.com/us/app/keeco/id12345' };
 const desktop = 'desktop/channels/stable/';
 const mobile = 'mobile/channels/stable/';
+const historyPath = desktop + 'history.json';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-updates-'));
@@ -79,11 +86,12 @@ test('publishes independent Mac App Store and TestFlight metadata without a down
   assert.deepEqual((await readUpdatePlan(file)).macos, macos);
   const stable = { schemaVersion: 1, platform: 'macos', channel: 'stable', ...macos };
   const requests = t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === historyUrl(common)) return globalThis.Response.json(await json(historyPath));
     assert.equal(url, origin + '/downloads/' + path);
     return globalThis.Response.json(await json(path));
   });
   await publishUpdates({ downloads, plan: { ...common, macos }, verifyOrigin: true });
-  assert.equal(requests.mock.callCount(), 1);
+  assert.equal(requests.mock.callCount(), 2);
   assert.deepEqual(await json(path), stable);
   assert.deepEqual(await readdir(join(downloads, 'desktop')), ['channels']);
   await publish({ ios });
@@ -144,12 +152,23 @@ test('partial publications retain other targets, isolate channels and reject rol
     notes: 'Release notes'
   };
   await publish(plan);
+  const [first] = parseReleaseHistory(await json(historyPath), common);
+  assert.equal(first.version, '2.0.0');
+  assert.equal(first.notes, plan.notes);
+  assert.deepEqual(
+    first.downloads.map((item) => item.format),
+    ['exe', 'deb', 'AppImage']
+  );
   await publish({ ios });
   await publish({
     channel: 'beta',
     ios: { ...ios, url: 'https://testflight.apple.com/join/Ab12' }
   });
   await publish(plan);
+  const records = parseReleaseHistory(await json(historyPath), common);
+  assert.equal(records.length, 2);
+  assert.equal(records[0].build, ios.build);
+  assert.deepEqual(records[1], first);
   assert.deepEqual(
     (await readdir(join(downloads, 'desktop/v2.0.0'))).sort(),
     [win, deb, image].sort()
@@ -195,6 +214,17 @@ test('publishes an optional direct PKG beside the DMG and keeps legacy EXE URLs 
   await writeFile(join(root, mac + '.pkg'), 'PKG');
   await publish(plan);
   assert.equal(await readFile(join(downloads, 'desktop/v1.2.3', mac + '.pkg'), 'utf8'), 'PKG');
+  const [record] = parseReleaseHistory(await json(historyPath), common);
+  assert.deepEqual(
+    record.downloads.map((item) => item.format),
+    ['dmg', 'pkg', 'exe']
+  );
+  assert.throws(() =>
+    parseReleaseHistory(
+      { schemaVersion: 1, channel: 'stable', records: [record] },
+      { ...common, origin: 'https://other.example.com' }
+    )
+  );
   const { downloads: entries } = await json(desktop + 'downloads.json');
   assert.deepEqual(entries[0].pkg, {
     url: origin + '/downloads/desktop/v1.2.3/' + mac + '.pkg',
@@ -205,6 +235,73 @@ test('publishes an optional direct PKG beside the DMG and keeps legacy EXE URLs 
     entries.map((item) => item.url.split('/').pop()),
     [mac + '.dmg', 'KeeCo-1.2.3-win-x64.exe']
   );
+});
+
+test('accepts only platform and channel specific release links', () => {
+  const url = origin + '/downloads/mobile/android/v1.0.0/KeeCo-1.0.0-android-production.apk';
+  const apk = { platform: 'android', format: 'apk', url };
+  const store = { platform: 'ios', format: 'store', url: ios.url };
+  const read = (downloads) =>
+    parseReleaseHistory(
+      {
+        schemaVersion: 1,
+        channel: 'stable',
+        records: [
+          { publishedAt: '2026-12-01T00:00:00.000Z', version: '1.0.0', build: 7, downloads }
+        ]
+      },
+      common
+    );
+  assert.deepEqual(read([apk, store])[0].downloads, [apk, store]);
+  for (const item of [
+    { ...apk, url: url.replace('1.0.0', '1.0.1') },
+    { ...apk, url: url + '?next=https://other.example.com' },
+    { ...apk, arch: 'x64' },
+    { ...store, url: 'https://testflight.apple.com/join/Mac42' },
+    { ...store, url: 'https://other.example.com/app/id12345' }
+  ])
+    assert.throws(() => read([item]));
+  assert.throws(() => read([apk, apk]));
+});
+
+test('trims the oldest builds to the channel history byte limit and rolls back stale history', async (t) => {
+  const { downloads, publish, json } = await fixture(t);
+  const previous = {
+    schemaVersion: 1,
+    channel: 'stable',
+    records: Array.from({ length: releaseHistoryMaxRecords }, (_, i) => ({
+      publishedAt: '2025-01-01T00:00:00.000Z',
+      version: ios.version,
+      build: releaseHistoryMaxRecords - i,
+      notes: '改'.repeat(800),
+      downloads: [{ platform: 'ios', format: 'store', url: ios.url }]
+    }))
+  };
+  await mkdir(join(downloads, desktop), { recursive: true });
+  await writeFile(join(downloads, historyPath), JSON.stringify(previous));
+  const plan = { ...common, ios: { ...ios, build: 100, notes: '新'.repeat(2000) } };
+  await publish(plan);
+  const history = await json(historyPath);
+  const records = parseReleaseHistory(history, common);
+  assert.equal(records[0].build, 100);
+  assert.equal(records[1].build, releaseHistoryMaxRecords);
+  assert.ok(records.length < releaseHistoryMaxRecords);
+  assert.ok(Buffer.byteLength(JSON.stringify(history)) < releaseHistoryMaxBytes);
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === historyUrl(common)) return globalThis.Response.json(history);
+    assert.equal(url, origin + '/downloads/' + mobile + 'ios.json');
+    return globalThis.Response.json(await json(mobile + 'ios.json'));
+  });
+  await assert.rejects(
+    publishUpdates({
+      downloads,
+      plan: { ...common, ios: { ...ios, build: 101 } },
+      verifyOrigin: true
+    }),
+    /metadata.*history\.json/
+  );
+  assert.deepEqual(await json(historyPath), history);
+  assert.equal((await json(mobile + 'ios.json')).build, 100);
 });
 
 test('signs notes and a verified payload, refuses unsigned or mismatched-key replacement', async (t) => {
@@ -311,6 +408,7 @@ test('verifyOrigin requires a valid public byte range before exposing any new me
     assert.equal(options.cache, 'no-store');
     assert.equal(options.redirect, 'error');
     assert.equal(options.credentials, 'omit');
+    if (url === historyUrl(common)) return globalThis.Response.json(await json(historyPath));
     if (url === origin + '/downloads/' + desktop + 'downloads.json')
       return globalThis.Response.json(await json(desktop + 'downloads.json'));
     assert.equal(url, origin + '/downloads/desktop/v1.0.0/' + name);

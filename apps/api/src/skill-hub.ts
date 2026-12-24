@@ -1,4 +1,4 @@
-import { CommunityError } from '@keeco/plugins/linkee-community';
+import { CommunityError } from '@keeco/plugins/composition/libraries/community/client';
 import { linkeePublicationStatementVersion } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -7,10 +7,11 @@ import {
   hubRemoteAssetIdPattern,
   SkillError,
   SkillHubError,
+  type HubAcquisitionPreview,
   type HubAcquisitionRecord,
   type SkillHubAcquisitionService,
   type SkillHubClient
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import {
   type HubTarget,
   type SkillService,
@@ -19,7 +20,7 @@ import {
   exportCommunitySkill,
   hubCompatibilitySchema,
   sha256Digest
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 
 /**
  * Skill Hub REST surface (§7.3 of the 2026-10-01 handoff). These are NEW
@@ -61,6 +62,7 @@ const WRITE = 'workspace.content.manage';
 
 const ERROR_STATUS: Record<string, number> = {
   hub_invalid_request: 400,
+  hub_incompatible_platform: 422,
   hub_source_not_configured: 404,
   hub_not_found: 404,
   hub_version_not_found: 404,
@@ -93,6 +95,11 @@ function sendHubError(error: unknown, reply: FastifyReply): FastifyReply {
   if (error instanceof CommunityError)
     return fail(reply, 'community_request_failed', error.message, error.status);
   if (error instanceof SkillHubError) {
+    if (error.platform) {
+      return reply.code(ERROR_STATUS[error.code] ?? 500).send({
+        error: { code: error.code, message: error.message, platform: error.platform }
+      });
+    }
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
   if (error instanceof SkillError) {
@@ -129,6 +136,24 @@ function acquisitionWire(record: HubAcquisitionRecord, token?: string): Record<s
     publicationDigest: record.publicationDigest,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt
+  };
+}
+
+function previewWire(
+  { record, entryHead, files, alreadyInstalled }: HubAcquisitionPreview,
+  token?: string
+) {
+  return {
+    ...acquisitionWire(record, token),
+    entryHead,
+    files,
+    alreadyInstalled: alreadyInstalled
+      ? {
+          skillId: alreadyInstalled.localSkillId,
+          revisionId: alreadyInstalled.localRevisionId,
+          version: alreadyInstalled.actualVersion
+        }
+      : null
   };
 }
 
@@ -699,7 +724,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         tenantId: actor.tenantId,
         actorUserId: actor.userId
       });
-      return { data: previews.map((p) => acquisitionWire(p.record)) };
+      return { data: previews.map((p) => previewWire(p)) };
     } catch (error) {
       return sendHubError(error, reply);
     }
@@ -731,20 +756,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         remoteAssetId: parsed.data.remoteAssetId,
         version: parsed.data.version
       });
-      return reply.code(201).send({
-        data: {
-          ...acquisitionWire(preview.record, preview.record.token),
-          entryHead: preview.entryHead,
-          files: preview.files,
-          alreadyInstalled: preview.alreadyInstalled
-            ? {
-                skillId: preview.alreadyInstalled.localSkillId,
-                revisionId: preview.alreadyInstalled.localRevisionId,
-                version: preview.alreadyInstalled.actualVersion
-              }
-            : null
-        }
-      });
+      return reply.code(201).send({ data: previewWire(preview, preview.record.token) });
     } catch (error) {
       return sendHubError(error, reply);
     }
@@ -807,6 +819,8 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       return reply.send({
         data: installed.map(({ record, skill, revision }) => ({
           acquisitionId: record.id,
+          skillName: record.findings.find((finding) => finding.code === 'skill_metadata')?.details
+            ?.name,
           sourceKey: record.sourceKey,
           remoteAssetId: record.remoteAssetId,
           version: record.actualVersion,

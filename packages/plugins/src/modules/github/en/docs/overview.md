@@ -2,7 +2,7 @@
 
 ## Connect an account
 
-After you connect your GitHub account, the agent can read the repositories you have access to. Writes need additional grants, given per operation.
+Start the connection in KeeCo, then review and approve the permissions on GitHub. If GitHub prompts you to install the GitHub App, choose which repositories KeeCo can access.
 
 ## Browse
 

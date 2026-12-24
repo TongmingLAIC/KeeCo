@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useContext, useState } from 'react';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { ManagementDraftBoundary } from '@keeco/plugins/console-ui/client/shells/ManagementDraftBoundary';
+import { ManagementDraftBoundary } from '@keeco/plugins/libraries/console/client/shells/ManagementDraftBoundary';
 import { ManagementTabContext, useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {

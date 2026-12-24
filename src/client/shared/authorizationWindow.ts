@@ -1,6 +1,6 @@
 import { readHostBridge } from './host/hostBridge';
 
-export { reserveAuthorizationWindow } from '@keeco/plugins/connections/authorization-window';
+export { reserveAuthorizationWindow } from '@keeco/client-ui';
 
 export function returnToDesktopAfterAuthorization() {
   void readHostBridge()

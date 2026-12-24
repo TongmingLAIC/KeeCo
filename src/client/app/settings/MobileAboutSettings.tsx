@@ -31,12 +31,11 @@ export function MobileAboutSettings({
   const browser = useRef<AbortController | null>(null);
   useEffect(() => () => browser.current?.abort(), []);
   const [copyFailed, setCopyFailed] = useState(false);
-  const native = hostCapability('mobileRuntime');
-  const update = useMobileAppUpdate(native);
+  const update = useMobileAppUpdate();
   const android = androidPresentation();
   const platform = android
     ? 'Android'
-    : native || /iPhone|iPad/i.test(navigator.userAgent)
+    : update || /iPhone|iPad/i.test(navigator.userAgent)
       ? 'iOS'
       : 'Web';
   const { chrome } = useMobilePageChrome({
@@ -47,7 +46,7 @@ export function MobileAboutSettings({
       </span>
     )
   });
-  const displayVersion = update.state?.currentVersion || version;
+  const displayVersion = update?.state?.currentVersion || version;
   const current = displayVersion
     ? platform + '  ' + displayVersion
     : interfaceCopy('版本信息暂不可用');
@@ -131,9 +130,9 @@ export function MobileAboutSettings({
             large
             title={interfaceCopy('版本与更新')}
             detail={
-              native
-                ? update.state?.phase === 'available'
-                  ? interfaceCopy('新版本 {{v0}}', { v0: update.state.version })
+              update
+                ? update.noticeVersion
+                  ? interfaceCopy('新版本 {{v0}}', { v0: update.noticeVersion })
                   : interfaceCopy('检查更新')
                 : interfaceCopy('查看当前版本')
             }
@@ -180,7 +179,7 @@ export function MobileAboutSettings({
               </StatusNotice>
             )}
           </>
-        ) : native ? (
+        ) : update ? (
           <MobileAppUpdate update={update} />
         ) : (
           <>

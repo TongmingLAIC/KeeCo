@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import type { CodeSandboxPort } from '@keeco/plugins/project-files';
+import type { CodeSandboxPort } from '@keeco/plugins/composition/libraries/workspace/sandbox';
 import type { AuthoringExecutionPort } from './authoring-execution.js';
 import { createLocalCodeSandbox } from './local-code-sandbox.js';
 import { DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';

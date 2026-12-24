@@ -1,15 +1,9 @@
 import { expect, test } from 'vitest';
-import { DRAWING_KINDS } from '../../packages/plugins/src/modules/office/kernel/src/drawing-kinds.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import {
-  applyCommands,
-  openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { DRAWING_KINDS } from '../../packages/office-kernel/src/drawing-kinds.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { applyCommands, openDocument } from '../../packages/office-kernel/src/document.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 import { designedPresentation } from './fixtures.js';
 import { testHost } from './host.js';
 

@@ -18,7 +18,7 @@ interface Writing {
 
 const SLOWEST_SCALARS_PER_SECOND = 40;
 const SHORTEST_MS = 160;
-const LONGEST_MS = 12_000;
+const LONGEST_MS = 1_200;
 const PAINT_INTERVAL_MS = 32;
 
 const length = (text: string) => [...text].length;
@@ -108,13 +108,20 @@ export function useOfficeWordWriting(
   following: boolean
 ) {
   const writing = useRef<Writing | undefined>(undefined);
-  const followingAtCommit = useRef(following);
-  followingAtCommit.current = following;
   const [frame, setFrame] = useState<Writing>();
   useLayoutEffect(() => {
-    if (!live) return;
+    if (!live) {
+      writing.current = undefined;
+      return;
+    }
     const base = writing.current;
-    if (base?.version === version) return;
+    if (base?.version === version) {
+      if (base.cursor) {
+        writing.current = { ...base, cursor: undefined, caretId: base.steps.at(-1)?.blockId };
+        setFrame(writing.current);
+      }
+      return;
+    }
     const arrivedAt = performance.now();
     const shown = new Map(
       (base
@@ -123,9 +130,7 @@ export function useOfficeWordWriting(
       ).map((block) => [block.blockId, block.text ?? ''])
     );
     const steps =
-      base &&
-      followingAtCommit.current &&
-      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      base && following && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         ? officeWordWritingSteps(shown, blocks)
         : [];
     const paragraphs = blocks.filter((block) => block.type !== 'table');
@@ -146,8 +151,15 @@ export function useOfficeWordWriting(
       SHORTEST_MS,
       Math.min((total * 1000) / SLOWEST_SCALARS_PER_SECOND, untilNext)
     );
+    // Large saves arrive together. Reveal whole paragraphs without replaying every keystroke.
+    const grouped = total > 240 && steps.length > 1;
     const paint = (written: number) => {
       const cursor = written < total ? cursorAfter(steps, written) : undefined;
+      if (cursor && grouped) {
+        cursor.visible = steps[cursor.step]!.to;
+        if (writing.current?.version === version && writing.current.cursor?.step === cursor.step)
+          return;
+      }
       writing.current = {
         ...next,
         cursor,
@@ -164,7 +176,7 @@ export function useOfficeWordWriting(
         paint(total);
         return;
       }
-      if (now - lastPaint >= PAINT_INTERVAL_MS) {
+      if (now - lastPaint >= (grouped ? 80 : PAINT_INTERVAL_MS)) {
         paint(Math.max(1, Math.floor((total * elapsed) / duration)));
         lastPaint = now;
       }
@@ -172,7 +184,7 @@ export function useOfficeWordWriting(
     };
     tick = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(tick);
-  }, [blocks, version, live]);
+  }, [blocks, version, live, following]);
   return useMemo(
     () =>
       live && frame?.version === version

@@ -1,6 +1,6 @@
 import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { type Review, type Reviews, plain } from '../../../../system-shared/client/reviews/core';
+import { type Review, type Reviews, plain } from '../../../../../libraries/devices/client/core';
 
 const home: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('操作家庭设备');

@@ -8,11 +8,12 @@ import {
 } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficeSession } from './useOfficeSession';
-import type { ReactNode } from 'react';
-import { EditorDraftScope, editorDraftKey } from './editorDraftStorage';
+import { useEffect, type ReactNode } from 'react';
+import { OfficeWritingFeedbackProvider, usePublishOfficeWriters } from './OfficeWritingFeedback';
+import { EditorDraftScope, editorDraftKey } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
-import { FileEditingProvider } from './FileEditingState';
-import type { EditorScopeContinuation } from './editorDraftStorage';
+import { FileEditingProvider } from '@keeco/components/advanced/FileEditingState';
+import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
 
 const confirmClose = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@keeco/components/basic', async (original) => {
@@ -108,6 +109,462 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+
+async function openWritingDocument() {
+  const format = latest.format!;
+  const name = `稿件.${format}`;
+  const { result, rerender } = renderHook(
+    ({ documentId }) => {
+      const publish = usePublishOfficeWriters();
+      useEffect(() => {
+        publish?.([{ documentId: 'doc', name, format, runId: 'run', version: 4 }]);
+      }, [publish]);
+      return useOfficeSession({ documentId, name });
+    },
+    {
+      initialProps: { documentId: 'doc' },
+      wrapper: ({ children }) => (
+        <OfficeWritingFeedbackProvider scope="session" runId="run">
+          <div data-office-document-id="doc">{children}</div>
+        </OfficeWritingFeedbackProvider>
+      )
+    }
+  );
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  const type = (text: string) =>
+    act(() =>
+      result.current.stage('block:p1', [{ type: 'setTextBody', blockId: 'p1', text }], text)
+    );
+  return { result, type, rerender };
+}
+
+function writingVersion(format: 'xlsx' | 'pptx', revision: number, value = '原文') {
+  const view = format === 'xlsx' ? sheetVersion(revision) : pptVersion(revision, value);
+  const sheet = view.result!.inspect!.sheets?.[0];
+  if (sheet) {
+    sheet.cells[0] = value.startsWith('=')
+      ? { cell: 'A1', value: '2', formula: value.slice(1) }
+      : { cell: 'A1', value };
+    sheet.cells.push({ cell: 'B1', value: String(revision) });
+  }
+  const slides = view.result!.inspect!.slides;
+  if (slides) {
+    const other = { ...slides[0]!.elements[0]!, elementId: 'other', text: String(revision) };
+    slides[0]!.elements.push(other);
+    if (revision > 4)
+      slides.push({ slideId: 'new-page', elements: [{ ...other, elementId: 'title' }] });
+  }
+  view.result!.replaySafeAfter = 4;
+  return view;
+}
+
+async function coedit(format: 'xlsx' | 'pptx') {
+  latest = writingVersion(format, 4);
+  const { result } = await openWritingDocument();
+  const key = format === 'xlsx' ? 'cell:sheet-1:A1' : 'text:body';
+  const type = (value: string) =>
+    act(() => {
+      const element = result.current.document?.result?.inspect?.slides?.[0]?.elements[0];
+      result.current.stage(
+        key,
+        element
+          ? pptTextCommands(element, value)
+          : [
+              value.startsWith('=')
+                ? {
+                    type: 'setCellFormula',
+                    sheetId: 'sheet-1',
+                    cell: 'A1',
+                    formula: value.slice(1)
+                  }
+                : { type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value }
+            ],
+        value
+      );
+    });
+  return { result, type, key };
+}
+
+const writes = () => vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact');
+const staleSave = () =>
+  vi
+    .mocked(invokeOffice)
+    .mockRejectedValueOnce(new ApiError(409, 'conflict', { code: 'version_conflict' }));
+
+it.each(['xlsx', 'pptx'] as const)(
+  'autosaves %s typing through independent updates and honors the toolbar switch',
+  async (format) => {
+    const { result, type, key } = await coedit(format);
+    const value = format === 'xlsx' ? '=1+1' : '我的标题';
+    vi.useFakeTimers();
+    const pass = async () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+    try {
+      act(() => result.current.setAutoSave(false));
+      type(value);
+      latest = writingVersion(format, 5);
+      await act(async () => {
+        await result.current.refresh();
+      });
+      expect(result.current.document?.version).toBe(5);
+      if (format === 'pptx')
+        expect(result.current.document?.result?.inspect?.slides).toHaveLength(2);
+      expect(result.current.values[key]).toBe(value);
+      await pass();
+      expect(writes()).toHaveLength(0);
+      const editor = document.querySelector('[data-office-document-id="doc"]')!;
+      const input = document.createElement('input');
+      editor.append(input);
+      if (format === 'xlsx') editor.className = 'office-formula-bar';
+      act(() => {
+        input.focus();
+        input.dispatchEvent(new Event('compositionstart'));
+        result.current.setAutoSave(true);
+      });
+      await pass();
+      expect(writes()).toHaveLength(0);
+      act(() => {
+        input.dispatchEvent(new Event('compositionend'));
+      });
+      vi.mocked(invokeOffice).mockResolvedValue(writingVersion(format, 6, value));
+      await pass();
+      if (format === 'xlsx') {
+        expect(writes()).toHaveLength(0);
+        input.blur();
+        await pass();
+      }
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]![1]).toMatchObject({
+        baseVersion: 5,
+        baseDigest: latest.digest,
+        commands: [
+          expect.objectContaining(
+            format === 'xlsx'
+              ? { type: 'setCellFormula', cell: 'A1', formula: '1+1' }
+              : { type: 'replaceTextRange', elementId: 'body', text: value }
+          )
+        ]
+      });
+      expect(result.current.dirty).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+it.each(['xlsx', 'pptx'] as const)(
+  'rebases %s typing during a save against its exact receipt',
+  async (format) => {
+    const { result, type, key } = await coedit(format);
+    const saved = format === 'xlsx' ? '=1+1' : '已提交';
+    type(saved);
+    const receipt = writingVersion(format, 5, saved);
+    latest = writingVersion(format, 6, saved);
+    latest.result!.replaySafeAfter = 5;
+    let finish!: () => void;
+    vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+      if (operation === 'transact') {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return receipt;
+      }
+      return input?.targetVersion === 5 ? receipt : latest;
+    });
+    let save!: Promise<boolean>;
+    act(() => {
+      save = result.current.save();
+    });
+    type(format === 'xlsx' ? '新值' : '原文');
+    await act(async () => {
+      finish();
+      await save;
+    });
+    expect(result.current.document?.version).toBe(6);
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.conflict).toBe(false);
+    expect(result.current.staged[key]).toEqual(
+      format === 'xlsx'
+        ? [
+            { type: 'setRangeValues', sheetId: 'sheet-1', range: 'A1', values: [[null]] },
+            { type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '新值' }
+          ]
+        : pptTextCommands(receipt.result!.inspect!.slides![0]!.elements[0]!, '原文')
+    );
+  }
+);
+
+it.each(['xlsx', 'pptx'] as const)(
+  'retries a stale %s transaction only on a confirmed safe revision',
+  async (format) => {
+    const { result, type } = await coedit(format);
+    type('我的修改');
+    latest = writingVersion(format, 5);
+    staleSave().mockImplementation(async (operation) => {
+      if (operation === 'transact') latest = writingVersion(format, 6, '我的修改');
+      return latest;
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]![1]).toMatchObject({ baseVersion: 5, commands: writes()[0]![1].commands });
+    expect(writes()[1]![2]).not.toEqual(writes()[0]![2]);
+  }
+);
+
+it.each([
+  ['xlsx', 'unverified'],
+  ['xlsx', 'moved'],
+  ['xlsx', 'changed'],
+  ['pptx', 'unverified'],
+  ['pptx', 'moved'],
+  ['pptx', 'changed'],
+  ['pptx', 'deleted'],
+  ['pptx', 'reordered']
+] as const)('keeps the %s draft if its target is %s', async (format, situation) => {
+  const { result, type, key } = await coedit(format);
+  type('保留草稿');
+  latest = writingVersion(format, 5, situation === 'changed' ? '智能体的修改' : '原文');
+  if (situation === 'unverified') delete latest.result!.replaySafeAfter;
+  if (situation === 'moved') {
+    if (format === 'xlsx') latest.result!.replaySafeAfter = 5;
+    else latest.result!.inspect!.slides![0]!.elements.reverse();
+  }
+  if (situation === 'reordered') latest.result!.inspect!.slides!.reverse();
+  if (situation === 'deleted') latest.result!.inspect!.slides![0]!.elements.shift();
+  staleSave();
+  await act(async () => {
+    expect(await result.current.save()).toBe(false);
+  });
+  expect(result.current.conflict).toBe(true);
+  if (situation === 'changed') expect(result.current.error).toContain('智能体的修改');
+  await act(async () => {
+    await result.current.keepDraft();
+  });
+  expect(result.current.conflict).toBe(situation !== 'changed');
+  expect(result.current.values[key]).toBe('保留草稿');
+  expect(writes()).toHaveLength(1);
+});
+
+it('keeps typing on the same paragraph when the agent inserts a paragraph above it', async () => {
+  const { result, type } = await openWritingDocument();
+  vi.useFakeTimers();
+  try {
+    const editor = document.querySelector('[data-office-document-id="doc"]')!;
+    act(() => {
+      editor.dispatchEvent(new Event('compositionstart'));
+    });
+    type('草');
+    latest = version(5);
+    latest.result!.inspect!.blocks!.unshift({ type: 'paragraph', blockId: 'p2', text: '新段落' });
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('office-document-updated', { detail: { documentId: 'doc', version: 5 } })
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(result.current.values['block:p1']).toBe('草');
+    expect(result.current.document?.version).toBe(4);
+    expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+    await act(async () => {
+      editor.dispatchEvent(new Event('compositionend'));
+    });
+    expect(result.current.document?.result?.inspect?.blocks?.[0]?.text).toBe('新段落');
+    type('草稿');
+    const saved = version(6);
+    saved.result!.inspect!.blocks!.unshift({ type: 'paragraph', blockId: 'p2', text: '新段落' });
+    saved.result!.inspect!.blocks![1]!.text = '草稿';
+    vi.mocked(invokeOffice).mockResolvedValue(saved);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toEqual([
+      [
+        'transact',
+        {
+          documentId: 'doc',
+          baseVersion: 5,
+          baseDigest: latest.digest,
+          commands: [{ type: 'setTextBody', blockId: 'p1', text: '草稿' }]
+        },
+        expect.any(String)
+      ]
+    ]);
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.document?.version).toBe(6);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['refresh', 'stale save'])(
+  'merges disjoint edits in one Word paragraph on %s',
+  async (mode) => {
+    const paragraph = (revision: number, text: string) => {
+      const view = version(revision);
+      view.result!.inspect!.blocks![0] = {
+        blockId: 'p1',
+        type: 'paragraph',
+        editable: true,
+        text,
+        runs: [{ text, format: {} }]
+      };
+      return view;
+    };
+    latest = paragraph(4, '去年产量为十吨，销往北京。');
+    const { result, type } = await openWritingDocument();
+    type('今年产量为十吨，销往北京。');
+    latest = paragraph(5, '去年产量为十吨，销往上海。');
+    const expected = '今年产量为十吨，销往上海。';
+    if (mode === 'refresh') {
+      await act(async () => {
+        await result.current.refresh();
+      });
+      expect(result.current.values['block:p1']).toBe(expected);
+      expect(result.current.conflict).toBe(false);
+    } else {
+      vi.mocked(invokeOffice).mockRejectedValueOnce(
+        new ApiError(409, 'conflict', { code: 'version_conflict' })
+      );
+    }
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact') latest = paragraph(6, expected);
+      return latest;
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    const writes = vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact');
+    expect(writes).toHaveLength(mode === 'refresh' ? 1 : 2);
+    if (mode === 'stale save') expect(writes[1]![2]).not.toEqual(writes[0]![2]);
+    expect(writes.at(-1)?.[1]).toMatchObject({
+      baseVersion: 5,
+      baseDigest: version(5).digest,
+      commands: [{ type: 'setTextBody', blockId: 'p1', text: expected }]
+    });
+    expect(result.current.values['block:p1']).toBeUndefined();
+  }
+);
+
+it('ignores a late Word receipt after switching to a different document', async () => {
+  const { result, type, rerender } = await openWritingDocument();
+  type('第一份稿件的修改');
+  let finish!: () => void;
+  vi.mocked(invokeOffice).mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    return version(5);
+  });
+  let save!: Promise<boolean>;
+  act(() => {
+    save = result.current.save();
+  });
+  latest = { ...version(1), documentId: 'other' };
+  rerender({ documentId: 'other' });
+  await waitFor(() => expect(result.current.document?.documentId).toBe('other'));
+  type('新文档的草稿');
+  await act(async () => {
+    finish();
+    expect(await save).toBe(false);
+  });
+  expect(result.current.document?.documentId).toBe('other');
+  expect(result.current.values['block:p1']).toBe('新文档的草稿');
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(1);
+});
+
+it.each(['a changed paragraph', 'a foreign document'])(
+  'does not replay the draft over %s',
+  async (reason) => {
+    const { result, type } = await openWritingDocument();
+    type('保留这段');
+    latest = version(5);
+    if (reason === 'a changed paragraph') latest.result!.inspect!.blocks![0]!.text = '同段新内容';
+    else latest.documentId = 'other';
+    vi.mocked(invokeOffice).mockRejectedValueOnce(
+      new ApiError(409, 'conflict', { code: 'version_conflict' })
+    );
+    await act(async () => {
+      expect(await result.current.save()).toBe(false);
+    });
+    expect(result.current.conflict).toBe(true);
+    if (reason === 'a changed paragraph') expect(result.current.error).toContain('同段新内容');
+    expect(result.current.document?.documentId).toBe('doc');
+    expect(result.current.document?.version).toBe(4);
+    expect(result.current.values['block:p1']).toBe('保留这段');
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(1);
+  }
+);
+
+it('does not reattach a Word draft to a replacement paragraph with the same text', async () => {
+  const { result, type } = await openWritingDocument();
+  type('保留这段');
+  latest = version(5);
+  latest.result!.inspect!.blocks![0]!.blockId = 'p2';
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await act(async () => {
+    await result.current.keepDraft();
+  });
+  expect(result.current.error).toContain('原第 1 段已删除');
+  expect(result.current.conflict).toBe(true);
+  expect(result.current.document?.version).toBe(4);
+  expect(result.current.values['block:p1']).toBe('保留这段');
+  expect(await result.current.save()).toBe(false);
+});
+
+it.each([false, true])(
+  'preserves typing across a Word receipt and newer conflicting text (lost inspect: %s)',
+  async (lostInspect) => {
+    const { result, type } = await openWritingDocument();
+    type('已保存的稿件');
+    const receipt = version(5);
+    receipt.result!.inspect!.blocks![0]!.text = '已保存的稿件';
+    latest = version(6);
+    latest.result!.inspect!.blocks![0]!.text = '智能体又改了同段';
+    let finish!: () => void;
+    vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+      if (operation === 'transact') {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return receipt;
+      }
+      if (lostInspect) throw new Error('offline');
+      return input?.targetVersion === 5 ? receipt : latest;
+    });
+    let save!: Promise<boolean>;
+    act(() => {
+      save = result.current.save();
+    });
+    type('未保存的后续修改');
+    await act(async () => {
+      finish();
+      await save;
+    });
+    if (lostInspect) {
+      expect(result.current.awaitingRefresh).toBe(true);
+      lostInspect = false;
+      await act(async () => {
+        await result.current.discard();
+      });
+    }
+    expect(result.current.conflict).toBe(true);
+    expect(result.current.error).toContain('智能体又改了同段');
+    await act(async () => {
+      await result.current.keepDraft();
+    });
+    expect(result.current.conflict).toBe(false);
+    expect(result.current.error).toContain('手动保存会用草稿替换');
+    expect(result.current.error).toContain('智能体又改了同段');
+    expect(result.current.values['block:p1']).toBe('未保存的后续修改');
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(1);
+  }
+);
 
 it('reports refresh failures without losing drafts and clears the warning after a safe retry', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
@@ -1097,6 +1554,30 @@ it('opens a document when crypto.randomUUID is unavailable', async () => {
     if (original) Object.defineProperty(globalThis.crypto, 'randomUUID', original);
     else delete (globalThis.crypto as { randomUUID?: unknown }).randomUUID;
   }
+});
+
+it('undoes a collaborator turn at the last immutable save of the previous writer', async () => {
+  latest = {
+    ...version(9),
+    result: {
+      ...latest.result,
+      collaborationVersions: [
+        { first: 1, last: 3, author: 'agent' },
+        { first: 4, last: 6, author: 'human' },
+        { first: 7, last: 9, author: 'agent' }
+      ]
+    }
+  };
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(9));
+  await act(async () => {
+    await result.current.undo();
+  });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'undo',
+    expect.objectContaining({ targetVersion: 6 }),
+    expect.any(String)
+  );
 });
 
 it('undoes and redoes local drafts, then restores exact saved versions', async () => {

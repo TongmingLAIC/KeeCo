@@ -1,5 +1,5 @@
-import { type DevicePlugin, text, summary } from '../../../system-shared/device/index.js';
-import shared from '../../../system-shared/device/print.js';
+import { type DevicePlugin, text, summary } from '../../../../libraries/devices/define.js';
+import shared from '../../../../libraries/devices/print/actions.js';
 export default {
   ...shared,
   catalog({ singleAttachment }) {

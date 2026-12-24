@@ -1523,7 +1523,8 @@
   background: #23303a; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
 }
 .office-grid-table td.is-active {
-  box-shadow: inset 0 0 0 1.5px #368476;
+  --office-active-cell-ring: inset 0 0 0 1.5px #368476;
+  box-shadow: var(--office-active-cell-ring);
   background: #f6fbf8;
 }
 /* A header cell holds the column letter plus, when the range is auto-filtered,
@@ -1943,4 +1944,13 @@
 }
 .office-review-details .office-proposal-change > .is-after {
   background: var(--keeco-color-success-soft);
+}
+.files-workbench .sess-tab-panel:has(> .office-document-editor) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.files-workbench .sess-tab-panel > .office-document-editor {
+  flex: 1;
+  min-height: 0;
 }

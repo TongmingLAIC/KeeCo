@@ -1,0 +1,271 @@
+{
+  "$defs": {
+    "list-inbox": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "limit": {
+          "description": "默认 20 封。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "beforeUid": {
+          "description": "获取更早的邮件时，使用上一页的 nextBeforeUid。",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        },
+        "unreadOnly": {
+          "description": "仅列出未读邮件。",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "read-message": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "description": "原收件列表返回的 mailbox，须与当前邮箱一致。"
+        },
+        "uidValidity": {
+          "type": "string",
+          "pattern": "^[1-9]\\d{0,9}$",
+          "description": "原收件列表返回的 uidValidity。"
+        },
+        "uid": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295,
+          "description": "原收件列表中的邮件 uid。"
+        }
+      },
+      "required": ["mailbox", "uidValidity", "uid"],
+      "additionalProperties": false
+    },
+    "create-draft": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "allOf": [
+            {
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+            },
+            {
+              "pattern": "^[^\\s<>]+$"
+            }
+          ],
+          "description": "保存草稿的邮箱地址，必须与选定的连接一致。"
+        },
+        "to": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 254,
+            "allOf": [
+              {
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              {
+                "pattern": "^[^\\s<>]+$"
+              }
+            ]
+          },
+          "description": "收件人地址。还未确定时传空数组。"
+        },
+        "cc": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 254,
+            "allOf": [
+              {
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              {
+                "pattern": "^[^\\s<>]+$"
+              }
+            ]
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[^\\p{Cc}]*$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 100000,
+          "pattern": "\\S",
+          "description": "纯文本正文。"
+        },
+        "replyTo": {
+          "description": "回复时指定同一收件箱的原邮件，新邮件省略。",
+          "type": "object",
+          "properties": {
+            "mailbox": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "description": "原收件列表返回的 mailbox，须与当前邮箱一致。"
+            },
+            "uidValidity": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,9}$",
+              "description": "原收件列表返回的 uidValidity。"
+            },
+            "uid": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 4294967295,
+              "description": "原收件列表中的邮件 uid。"
+            }
+          },
+          "required": ["mailbox", "uidValidity", "uid"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["email", "to", "subject", "text"],
+      "additionalProperties": false
+    },
+    "cloud-list-inbox": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "limit": {
+          "description": "默认 20 封。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "unreadOnly": {
+          "description": "仅列出未读邮件。",
+          "type": "boolean"
+        },
+        "pageToken": {
+          "description": "继续查询时使用上一页的 nextPageToken，保留筛选条件和每页封数。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9_+/=-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cloud-read-message": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "mailbox": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "description": "原收件列表返回的 mailbox，须与当前邮箱一致。"
+        },
+        "messageId": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^[A-Za-z0-9_+-]+={0,2}$",
+          "description": "原收件列表中的 messageId。"
+        }
+      },
+      "required": ["mailbox", "messageId"],
+      "additionalProperties": false
+    },
+    "cloud-create-draft": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "allOf": [
+            {
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+            },
+            {
+              "pattern": "^[^\\s<>]+$"
+            }
+          ],
+          "description": "保存草稿的邮箱地址，必须与选定的连接一致。"
+        },
+        "to": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 254,
+            "allOf": [
+              {
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              {
+                "pattern": "^[^\\s<>]+$"
+              }
+            ]
+          },
+          "description": "收件人地址。还未确定时传空数组。"
+        },
+        "cc": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 254,
+            "allOf": [
+              {
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              {
+                "pattern": "^[^\\s<>]+$"
+              }
+            ]
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[^\\p{Cc}]*$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 100000,
+          "pattern": "\\S",
+          "description": "纯文本正文。"
+        },
+        "replyTo": {
+          "description": "回复时指定同一收件箱的原邮件，新邮件省略。",
+          "type": "object",
+          "properties": {
+            "mailbox": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "description": "原收件列表返回的 mailbox，须与当前邮箱一致。"
+            },
+            "messageId": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^[A-Za-z0-9_+-]+={0,2}$",
+              "description": "原收件列表中的 messageId。"
+            }
+          },
+          "required": ["mailbox", "messageId"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["email", "to", "subject", "text"],
+      "additionalProperties": false
+    }
+  }
+}

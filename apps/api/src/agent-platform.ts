@@ -11,7 +11,7 @@ import {
   type AgentRevisionRecord,
   type DraftEditorDocumentRecord,
   type EditorDocument
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 
 /**
  * Agent authoring REST surface. Path/method/body shapes follow

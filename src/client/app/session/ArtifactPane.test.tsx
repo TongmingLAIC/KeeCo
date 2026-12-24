@@ -8,7 +8,7 @@ import {
   downloadSessionResource,
   readSessionResourceBlob,
   readSessionResourceText,
-  readSessionOfficeSnapshot
+  readSessionResourceSnapshot
 } from './sessionApi';
 import type { SessionItemView } from './types';
 
@@ -19,7 +19,10 @@ vi.mock('./sessionApi', () => ({
   downloadSessionResource: vi.fn(),
   readSessionResourceBlob: vi.fn(),
   readSessionResourceText: vi.fn(),
-  readSessionOfficeSnapshot: vi.fn()
+  readSessionResourceSnapshot: vi.fn()
+}));
+vi.mock('@keeco/shared/pluginUI/sessionDocuments', () => ({
+  useSessionDocuments: () => officeWorkspace
 }));
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({
@@ -38,7 +41,7 @@ const revokeObjectURL = vi.fn();
 beforeEach(() => {
   createObjectURL.mockReturnValue('blob:preview');
   Object.assign(URL, { createObjectURL, revokeObjectURL });
-  vi.mocked(readSessionOfficeSnapshot).mockImplementation(
+  vi.mocked(readSessionResourceSnapshot).mockImplementation(
     async (sessionId, resourceId, versionRef) => {
       const description = await describeSessionResource(sessionId, resourceId, versionRef);
       return {
@@ -324,7 +327,7 @@ describe('ArtifactPane', () => {
       />
     );
     expect((await screen.findByRole('alert')).textContent).toContain('无法读取这份文件');
-    expect(readSessionOfficeSnapshot).not.toHaveBeenCalled();
+    expect(readSessionResourceSnapshot).not.toHaveBeenCalled();
     expect(officeWorkspace.open).not.toHaveBeenCalled();
   });
   it('previews an Office file inline when the document workspace is not open', async () => {

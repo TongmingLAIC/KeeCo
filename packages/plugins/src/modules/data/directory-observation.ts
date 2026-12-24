@@ -4,12 +4,8 @@ import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { versionRefSchema, type DataInvocation, type VersionRef } from './contracts.js';
 import { dataCollectionReadGuard } from './collections.js';
 
-export const dataDirectorySchema = z.strictObject({
-  projectPath: z.string().max(1000).default(''),
-  recursive: z.boolean().default(false),
-  dryRun: z.boolean().default(true),
-  collectionId: z.string().uuid().optional()
-});
+import { dataDirectorySchema } from '../../libraries/analysis/directory.js';
+export { dataDirectorySchema } from '../../libraries/analysis/directory.js';
 export interface DataDirectoryPort {
   /** Trusted host binding, required for declaration selection; this grants no access. */
   assertInvocation?(invocation: DataInvocation): void | Promise<void>;

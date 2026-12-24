@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { sessionRuntimeTools } from '@keeco/plugins/sessions';
 import type {
   DelegationSource,
   RevisionTaskResult,
@@ -105,6 +106,7 @@ it('reconciles only affected inputs, preserves stable outputs and refuses obsole
               result: null,
               failure: null,
               taskPrompt: input.taskPrompt,
+              resultSchema: input.resultSchema,
               context: { inputs: input.contextInputs }
             } as SessionDelegationRecord;
             records.push(record);
@@ -173,6 +175,52 @@ it('reconciles only affected inputs, preserves stable outputs and refuses obsole
         expect.stringContaining('references.docx')
       ])
     );
+    const delegate = sessionRuntimeTools({
+      resolve: () => ({ revisionTasks: host }) as never,
+      interactions: []
+    }).find((tool) => tool.id === 'session.delegate')!;
+    const resultSchema = {
+      type: 'object',
+      properties: { rate: { type: 'number' } },
+      required: ['rate']
+    };
+    const typed = await delegate.run(
+      { task: 'rates', sources: [file], resultSchema },
+      run,
+      undefined,
+      { callId: 'rates' }
+    );
+    const upstream = records.at(-1)!;
+    expect(upstream.resultSchema).toEqual(resultSchema);
+    expect(upstream.taskPrompt).toContain('"rate":{"type":"number"}');
+    await submit('compare', [], [String(typed.delegationId)]);
+    const invalid = {
+      state: 'failed',
+      failure: { code: 'result_schema_invalid', message: '$.rate: expected a number' }
+    };
+    Object.assign(upstream, invalid);
+    await host.advance();
+    const repair = records.at(-1)!;
+    expect(repair.taskPrompt).toContain('$.rate: expected a number');
+    expect(repair.resultSchema).toEqual(resultSchema);
+    host = new LocalRevisionTasks(options);
+    await host.initialize();
+    await host.advance();
+    expect(records.at(-1)).toBe(repair);
+    Object.assign(repair, { state: 'settled', resultValid: true, result: { rate: 92 } });
+    await host.advance();
+    expect(records.at(-1)?.context.inputs.dependencyResults).toEqual([
+      { id: typed.delegationId, result: { rate: 92 } }
+    ]);
+    await delegate.run({ task: 'rates', sources: [file], resultSchema }, run, undefined, {
+      callId: 'unrecoverable'
+    });
+    Object.assign(records.at(-1)!, invalid);
+    await host.advance();
+    const rejected = Object.assign(records.at(-1)!, invalid);
+    await host.advance();
+    expect(records.at(-1)).toBe(rejected);
+    await expect(host.beforePublish(run)).rejects.toThrow('$.rate: expected a number');
     allowFile = false;
     docVersion++;
     await host.advance();

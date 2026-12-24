@@ -243,7 +243,7 @@ export async function openTrustedDeviceExecution(
       async (raw) => {
         const query = mobileDeviceExecutionPayloads['device.execution.query'].parse(raw);
         const owner = await actor();
-        const scope = JSON.stringify(await plugin.current('computer.query'));
+        const scope = JSON.stringify(await plugin.query());
         return queries.query(
           query,
           async () => {
@@ -251,7 +251,7 @@ export async function openTrustedDeviceExecution(
             if (
               live.ownerId !== owner.ownerId ||
               live.deviceId !== owner.deviceId ||
-              scope !== JSON.stringify(await plugin.current('computer.query'))
+              scope !== JSON.stringify(await plugin.query())
             )
               throw new Error('device_plugin_authority_changed');
           },

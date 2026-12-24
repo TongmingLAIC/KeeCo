@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { UISurfaceProvider } from '@keeco/shared/pluginUI';
+import { registerFilePanel } from '@keeco/shared/test/filePanel';
 import { NewDocumentButton } from './NewDocumentButton';
 
 const api = vi.hoisted(() => ({ capabilities: vi.fn(), invoke: vi.fn(), mobile: false }));
@@ -131,4 +133,28 @@ it('places the saved document in the originally chosen folder on retry', async (
   );
   expect(api.invoke).toHaveBeenCalledTimes(1);
   expect(place).toHaveBeenCalledTimes(2);
+});
+
+it('removes the template link from an open new-document dialog when the panel retires', async () => {
+  const panel = registerFilePanel('templates');
+  const view = render(
+    <MemoryRouter>
+      <UISurfaceProvider value={panel.registry}>
+        <NewDocumentButton onOpen={() => true} />
+      </UISurfaceProvider>
+    </MemoryRouter>
+  );
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '新建' }));
+    const link = await screen.findByRole('link', { name: '从模板新建' });
+    expect(link.getAttribute('href')).toBe('/files?section=templates');
+    act(() => {
+      panel.dispose();
+    });
+    expect(screen.queryByRole('link', { name: '从模板新建' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: '名称' })).toBeTruthy();
+  } finally {
+    view.unmount();
+    await panel.root.fiber.dispose();
+  }
 });

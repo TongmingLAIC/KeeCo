@@ -6,21 +6,29 @@ import type {
   MemoryScopeAuthority,
   ResourceMemoryProvider
 } from '@keeco/memory';
-import { CallGate, CoreMemory } from '@keeco/memory';
+import { CallGate, CoreMemory, memoryMaterialDigest } from '@keeco/memory';
 import type { StorageEngine } from '@keeco/storage';
-import { CoreMemoryHost, createMemoryPlugin } from '@keeco/plugins/memory';
+import { CoreMemoryHost, createMemoryPlugin, memoryTools } from '@keeco/plugins/memory';
+import { joinContextSections } from '@keeco/harness/runtime/context';
+import type { ToolRunContext } from '@keeco/harness/runtime/tools';
 import {
   CoreMemoryProvider,
+  defineNativeToolDefinitions,
   NativeAgentTools,
   PgCoreMemoryProvider,
   type MemoryAuthorityPolicy,
   type ScopedMemoryActor
 } from '@keeco/execution-plane';
-import { InMemoryRunStore, type RunStore } from '@keeco/agent-runtime';
+import {
+  createReferenceAssembly,
+  projectReferenceAssembly,
+  InMemoryRunStore,
+  type RunStore
+} from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
-it('updates or clears current memory through the model tool without exposing a version', async () => {
+it('limits a write without a read to creation and keeps the lock out of model arguments', async () => {
   const { run } = await evidenceFixture();
   run.status = 'running';
   run.binding = {
@@ -50,11 +58,137 @@ it('updates or clears current memory through the model tool without exposing a v
       { callId: newEntityId() }
     );
     expect(result).toEqual({ id, saved: true, replayed: false });
-    expect(command.mock.calls[0]?.[1]).toMatchObject({ text: '', forget: false });
-    expect(command.mock.calls[0]?.[1]).not.toHaveProperty('expectedRevision');
+    expect(command.mock.calls[0]?.[1]).toMatchObject({
+      text: '',
+      forget: false,
+      expectedRevision: 0
+    });
+    await expect(
+      tools.invokeTool(
+        'memory.write',
+        { text: 'blind overwrite', expectedRevision: 7 },
+        run,
+        undefined,
+        { callId: newEntityId() }
+      )
+    ).rejects.toThrow();
+    expect(command).toHaveBeenCalledTimes(1);
   } finally {
     await tools.close();
   }
+});
+
+it('recovers only the complete memory revision visible when the native call was proposed', async () => {
+  const { run } = await evidenceFixture();
+  run.executionKind = 'harness';
+  const command = vi.fn<MemoryCommands['command']>(async () => ({
+    id: 'record',
+    revision: 3,
+    replayed: false
+  }));
+  const [write] = memoryTools({ memoryCommands: () => ({ command }) });
+  const [tool] = defineNativeToolDefinitions({
+    specs: [
+      {
+        id: 'memory.write',
+        description: 'write',
+        schema: { type: 'object' },
+        sideEffect: 'idempotent'
+      }
+    ],
+    runFor: async () => run,
+    invoke: (_id, ...args) => write!.run(...args)
+  });
+  const document = { recordId: 'record', revision: 2, parts: 2 };
+  const materials = ['A', 'B'].map((text, i) => ({
+    source: {
+      provider: 'keeco.memory',
+      resourceType: 'team',
+      id: 'record',
+      part: 'body:' + i,
+      revision: '2',
+      digest: memoryMaterialDigest(text)
+    },
+    label: 'team',
+    visibility: 'resource',
+    form: 'original',
+    mediaType: 'text/plain',
+    text
+  }));
+  const content = (parts: number) =>
+    JSON.stringify({
+      format: 'keeco.resource-memory.v1',
+      scope: { kind: 'resource', tenantId: 'tenant', userId: 'owner', sessionId: 'session' },
+      trust: 'reference',
+      materials: materials.slice(0, parts)
+    });
+  const snapshot = (parts: number, version = document, body = content(parts)) => {
+    const request = { runId: run.id };
+    const assembly = createReferenceAssembly(request, [
+      {
+        id: 'keeco.memory-write-policy',
+        version: '1',
+        content: JSON.stringify({
+          scopes: [{ kind: 'team', id: 'group', enabled: true, document: version }]
+        })
+      },
+      { id: 'keeco.core-memory', version: '5', content: body }
+    ]);
+    const text = projectReferenceAssembly(request, assembly)
+      .transcript.map((entry) => entry.content)
+      .join('\n\n');
+    const sections = [{ name: 'keeco-context:references', text }];
+    return {
+      role: 'user',
+      source: { kind: 'runtime-context', form: 'snapshot', sections },
+      content: [{ type: 'text', text: joinContextSections(sections) }]
+    };
+  };
+  const call = (name: string) => ({
+    role: 'assistant',
+    content: [{ type: 'tool-call', name, id: name }]
+  });
+  const execute = (messages: unknown[]) =>
+    tool!.execute({ scope: 'team', text: 'A + B + C' }, {
+      signal: new AbortController().signal,
+      callId: 'memory.write',
+      agent: { session: { deriveMessages: () => structuredClone(messages) } }
+    } as unknown as ToolRunContext);
+  const proposal = call('memory.write');
+  const cleared = { role: 'user', source: { kind: 'runtime-context' }, content: [] };
+  await expect(execute([snapshot(1), proposal, snapshot(2)])).rejects.toMatchObject({
+    code: 'memory_conflict'
+  });
+  await expect(execute([snapshot(2), cleared, proposal])).rejects.toMatchObject({
+    code: 'memory_conflict'
+  });
+  await expect(
+    execute([snapshot(2, document, 'private broken payload'), proposal])
+  ).rejects.toMatchObject({
+    code: 'memory_invalid',
+    message: 'memory_invalid'
+  });
+  expect(command).not.toHaveBeenCalled();
+  await execute([snapshot(2), proposal, cleared]);
+  const earlierRead = [
+    call('memory.read'),
+    {
+      role: 'tool',
+      toolCallId: 'memory.read',
+      content: [{ type: 'text', text: JSON.stringify({ text: content(2) }) }]
+    }
+  ];
+  await expect(
+    execute([...earlierRead, snapshot(0, { ...document, revision: 3, parts: 0 }), proposal])
+  ).rejects.toMatchObject({ code: 'memory_conflict' });
+  await execute([...earlierRead, snapshot(1), proposal]);
+  expect(command).toHaveBeenCalledTimes(2);
+  for (const [, target] of command.mock.calls)
+    expect(target).toMatchObject({
+      expectedScopeId: 'group',
+      expectedRecordId: 'record',
+      expectedRevision: 2
+    });
 });
 
 /**
@@ -110,6 +244,89 @@ it('does not overwrite disabled Markdown that was withheld from model context', 
   expect(write).not.toHaveBeenCalled();
   expect(core.saveDocument).not.toHaveBeenCalled();
 });
+
+it.each(['audience', 'project', 'account', 'cancellation'] as const)(
+  'withholds private memory and write baselines across a mid-read %s change',
+  async (change) => {
+    const controller = new AbortController();
+    const request = { tenantId: 't', userId: 'u', sessionId: 's', signal: controller.signal };
+    const scope = { kind: 'project' as const, id: 'a', label: 'Project', writable: true };
+    const current = {
+      id: 'r',
+      revision: 3,
+      scope,
+      body: 'private note',
+      enabled: true,
+      private: true
+    };
+    let completed = false;
+    const loaded = () => {
+      completed = true;
+      if (change === 'cancellation') controller.abort(new Error('stopped'));
+    };
+    const core = {
+      currentMany: async () => {
+        loaded();
+        return [current];
+      },
+      recordScopes: async () => {
+        loaded();
+        return [{ id: current.id, scope, private: current.private }];
+      },
+      document: async () => {
+        loaded();
+        return { ...current, memory: { text: current.body } };
+      }
+    } as unknown as CoreMemoryPort<ScopedMemoryActor>;
+    const provider = new CoreMemoryProvider(core, {
+      destination: async () => ({
+        actor: {
+          account: {
+            kind: 'account-session',
+            accountId: completed && change === 'account' ? 'b' : 'a',
+            sessionId: 'auth'
+          }
+        },
+        scopes: completed && change === 'project' ? [{ ...scope, id: 'b' }] : [scope],
+        privateTask: !(completed && change === 'audience')
+      }),
+      write: vi.fn()
+    });
+    const observe = vi.fn();
+    const reason = change === 'cancellation' ? 'stopped' : 'memory_denied';
+    await expect(provider.readMaterials(request, observe)).rejects.toThrow(reason);
+    expect(observe).not.toHaveBeenCalled();
+    completed = false;
+    await expect(provider.readDocument(request, 'project')).rejects.toThrow(reason);
+    completed = false;
+    await expect(provider.writePolicy(request)).rejects.toThrow(reason);
+    completed = false;
+    await expect(
+      provider.authorizeHistory(request, {
+        format: 'keeco.resource-memory.v1',
+        scope: { kind: 'resource', tenantId: 't', userId: 'u', sessionId: 's' },
+        trust: 'reference',
+        materials: [
+          {
+            label: scope.label,
+            visibility: 'private',
+            form: 'original',
+            mediaType: 'text/plain',
+            text: current.body,
+            source: {
+              provider: 'keeco.memory',
+              resourceType: scope.kind,
+              id: current.id,
+              part: 'body',
+              revision: String(current.revision),
+              digest: memoryMaterialDigest(current.body)
+            }
+          }
+        ]
+      })
+    ).rejects.toThrow(reason);
+  }
+);
 
 it('accepts a replacement implementation of the narrow write port', async () => {
   const calls: string[] = [];

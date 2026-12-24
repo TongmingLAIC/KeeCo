@@ -609,7 +609,8 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "plugin.packages.list" -> {
-                if (payload != null && payload != mapOf("inventory" to "cordis")) {
+                if (payload != null && (payload.keys != setOf("inventory") ||
+                    payload["inventory"] !in setOf("cordis", "runtime-capabilities"))) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
                 }
@@ -1296,7 +1297,7 @@ object KeecoNativeBridge {
     // ---- v1.5 conversation-slice payload mirrors (shared contract parity) ----
 
     private val SUBMIT_FIELDS = setOf(
-        "submissionToken", "sessionId", "projectId", "kind", "targetRunId",
+        "submissionToken", "sessionId", "projectId", "kind", "budget", "targetRunId",
         "retryRunId", "expectedControlRevision", "discussionPolicyRevision", "discussionReference",
         "plugins", "connectors", "skills", "modelId", "externalAgent", "externalProjectGrantId",
         "agentId", "agentInstallationId", "agentInstallationRevisionId", "agentDebug", "agents",
@@ -1385,7 +1386,15 @@ object KeecoNativeBridge {
         if (operation == "plugin.installations.inspect") return payload.keys == setOf("id")
         if (operation == "plugin.packages.code-approval") return payload.keys == setOf("id", "digest", "approved") &&
             (payload["digest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) == true && payload["approved"] is Boolean
-        if (payload.keys.any { it !in setOf("id", "action", "expectedControlVersion", "reason") } || payload["action"] !in setOf("enable", "disable", "revoke")) return false
+        val fields = setOf("id", "action", "expectedControlVersion", "reason")
+        when (payload["action"]) {
+            "upgrade" -> if (payload.keys.any { it !in fields && it != "targetPackageId" } ||
+                (payload["targetPackageId"] as? String)?.matches(sessionEntityId) != true) return false
+            "enable" -> if (payload.keys.any { it !in fields && it != "approvedDigest" } ||
+                (payload.containsKey("approvedDigest") && (payload["approvedDigest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) != true)) return false
+            "disable", "revoke" -> if (payload.keys.any { it !in fields }) return false
+            else -> return false
+        }
         val revision = (payload["expectedControlVersion"] as? Number)?.toDouble() ?: return false
         if (!revision.isFinite() || revision < 1 || revision > 9007199254740991.0 || revision % 1.0 != 0.0) return false
         return !payload.containsKey("reason") || (payload["reason"] is String && (payload["reason"] as String).length <= 500)

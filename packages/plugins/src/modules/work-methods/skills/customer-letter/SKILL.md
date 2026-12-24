@@ -2,9 +2,8 @@
 name: customer-letter
 description: 把营业变化、服务调整或客户关心的安排写成可直接发布给客户的短笺，适用于来信和通知。
 user-invocable: true
-disable-model-invocation: true
 metadata:
-  version: '1.0.0'
+  version: '1.1.0'
 ---
 
 像一位熟悉顾客的店员，亲手给一位常来的客人写封短信。跟随用户的语言和语气。直接交付信，中文通常 150 至 220 字，用户给了更短篇幅就从简。

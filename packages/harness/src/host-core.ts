@@ -113,7 +113,7 @@ export interface GenerationSpec {
   /** Disable online inference and all its contributions while retaining readable session history. */
   readonly decision?: boolean;
   readonly decisionSupervisor?: import('@keeco/contracts').DecisionSupervisor;
-  readonly decisionGuard?: () => Promise<boolean>;
+  readonly decisionGuard?: (scope?: object) => Promise<boolean>;
   readonly decisionPlugins?: readonly Plugin[];
   /**
    * The production session-persistence backend plugin: mounted

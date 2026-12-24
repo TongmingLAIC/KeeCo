@@ -54,7 +54,7 @@ it.each(['success', 'timeout', 'cancel'])(
       const graph: GraphExecutionPort = {
         load: async () => ({ plan, input: parseGraphValue('"input"') }),
         prepare: (request, run) => driver.prepare(request, run),
-        decode: (...a) => driver.decode(...a),
+        decode: (request, call) => driver.decode(request, call),
         poll: (...a) => waits.poll(...a)
       };
       const runs = new AgentRunService({

@@ -75,10 +75,11 @@ it.each([true, false])(
       target: { value: '设备周报' }
     });
     fireEvent.click(screen.getByRole('button', { name: '前往会话' }));
-    const { materialDraft, launchPrompt } = JSON.parse(
+    const { pluginDraft, launchPrompt } = JSON.parse(
       (await screen.findByLabelText('handoff')).textContent!
     );
-    expect(materialDraft).toMatchObject({
+    expect(pluginDraft.pluginId).toBe('documents');
+    expect(pluginDraft.value).toMatchObject({
       title: '设备周报',
       owner: 'owner',
       template,

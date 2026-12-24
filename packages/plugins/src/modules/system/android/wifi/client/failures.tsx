@@ -1,5 +1,5 @@
 import type { DeviceFailures } from '@keeco/shared/pluginUI/deviceFailures';
-import common from '../../../../system-shared/client/failures/wifi';
+import common from '../../../../../libraries/devices/wifi/client/failures';
 
 export default {
   messages: {

@@ -35,6 +35,7 @@ export function KeeWaitingList({
 }
 
 export function KeeFollowUp({
+  feishu,
   runningTasks,
   goals,
   sessions,
@@ -46,6 +47,7 @@ export function KeeFollowUp({
   loadMore,
   loadingMore
 }: {
+  feishu?: ReactNode;
   runningTasks: ReactNode;
   goals: KeeActivityPage['goals'] | undefined;
   sessions: WaitingSession[] | undefined;
@@ -61,6 +63,7 @@ export function KeeFollowUp({
   const date = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' });
   return (
     <div className="kee-dashboard kee-follow-up">
+      {feishu}
       <div className="kee-pair">
         <div className="kee-card kee-running-card">{runningTasks}</div>
         <KeeCard

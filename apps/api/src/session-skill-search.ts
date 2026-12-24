@@ -4,10 +4,19 @@ import {
   type InstalledSkillEntry,
   type SessionCatalogItem
 } from '@keeco/contracts';
-import type { SessionSkillCatalog } from '@keeco/plugins/skills';
+import type { SessionSkillCatalog } from '@keeco/plugins/composition/libraries/catalog/skill-providers';
 import type { SessionStandardProduct } from './session-product-catalog.js';
 
 type Row = SessionCatalogItem & { keywords?: readonly string[] };
+
+/** A listed skill shows one language. The other one and its command name are matched as well. */
+export function skillSearchKeywords(entry: InstalledSkillEntry) {
+  return [
+    entry.invocationName ?? '',
+    localizedAssetField(entry, 'name', 'en'),
+    localizedAssetField(entry, 'description', 'en')
+  ].filter(Boolean);
+}
 
 export function skillSearchItem(entry: InstalledSkillEntry, denied = false): Row {
   const { source } = entry;
@@ -41,11 +50,7 @@ export function skillSearchItem(entry: InstalledSkillEntry, denied = false): Row
           : plugin,
     name: localizedAssetField(entry, 'name'),
     description: localizedAssetField(entry, 'description'),
-    keywords: [
-      entry.invocationName ?? '',
-      localizedAssetField(entry, 'name', 'en'),
-      localizedAssetField(entry, 'description', 'en')
-    ].filter(Boolean),
+    keywords: skillSearchKeywords(entry),
     status,
     ...(status === 'ready' ? { revision: pins![0]!.revisionId } : {}),
     ...(status === 'unauthorized' ? { admissionReason: 'enterprise_grant_required' as const } : {}),

@@ -1,4 +1,4 @@
-import type { WorkflowSpec, TriggerSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec, TriggerSpec } from '@keeco/contracts/graph-definition';
 
 export const STUDIO_SCHEDULE_TRIGGER_ID = 'studio-schedule';
 export const STUDIO_SCHEDULE_ID_PREFIX = 'studio-schedule';

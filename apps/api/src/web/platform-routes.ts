@@ -1,9 +1,10 @@
+import searchProviderEntries, {
+  type SearchProvider
+} from '@keeco/plugins/composition/bindings/search.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { auditKeyCopy, keyCatalog } from '../gateway-key-models.js';
-import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
-import { permissionControlProjection } from '@keeco/plugins/permission-control';
-import { starmapPackage, starmapProjection } from '@keeco/plugins/starmap';
-import { modelRoutingProjection } from '@keeco/plugins/model-routing';
-import { monitorPackage, monitorProjection } from '@keeco/plugins/monitor';
+import { assembleSkillProviders } from '../skill-providers.js';
 import { apiOrigin } from '@keeco/config';
 import { createDocumentContentStore } from '@keeco/document';
 import {
@@ -12,9 +13,8 @@ import {
   graphRuntimeRequirements,
   websearchTenantAuthorization
 } from '@keeco/execution-plane';
-import { createCodingPlugin } from '@keeco/plugins/coding';
-import { runtimeManagementEntries } from '@keeco/plugins/composition';
-import { pgProjects } from '@keeco/plugins/sessions';
+import { runtimeManagementEntries, sharedWebUI } from '@keeco/plugins/composition';
+import { pgProjects } from '@keeco/session';
 import { managementCookieName, managementRequestContext } from '../management-credentials.js';
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import {
@@ -26,25 +26,10 @@ import {
 import { PluginPlatformError, archiveFromEntries } from '@keeco/plugin-platform';
 import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { registerPluginRuntimeLifecycleRoutes } from '../plugin-runtime-lifecycle.js';
-import {
-  SqlConversionAuditWriter,
-  SqlConversionStore,
-  SqlConversionTransactor,
-  composeConversionPorts,
-  type ConversionService
-} from '@keeco/conversion';
-import {
-  conversionRegistration,
-  governedGatewayKeysRegistration,
-  webSearchRegistration
-} from '@keeco/plugins';
-import { AgentPlatformError } from '@keeco/plugins/agents';
-import { SqlHubContributionStore } from '@keeco/plugins/skills';
-import {
-  SqlProviderStore,
-  SqlWebSearchAudit,
-  createWebSearchUsageAdapter
-} from '@keeco/plugins/websearch';
+import resources, { type WebResource } from '@keeco/plugins/composition/bindings/web.resource';
+import { governedGatewayKeysRegistration } from '@keeco/plugins';
+import { AgentPlatformError } from '@keeco/agent-platform';
+import { SqlProviderStore, SqlWebSearchAudit, createWebSearchUsageAdapter } from '@keeco/websearch';
 import {
   SqlA2APeerApprovalStore,
   SqlA2APeerCredentialVault,
@@ -80,13 +65,14 @@ import { registerServiceAccountRoutes } from '../service-accounts.js';
 import { readSessionToken } from '../session-auth.js';
 import { registerTraceRoutes } from '../traces.js';
 import { registerWebSearchRoutes } from '../websearch.js';
-import { pgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/session';
 import type { AccountRoutesScope } from './account-routes.js';
+const searchProvider = optionalProvider<SearchProvider>(searchProviderEntries, 'search.provider');
 
 /** @internal */
 export async function mountPlatformRoutes(d: AccountRoutesScope) {
   const {
-    accountBundles,
+    webBundles,
     accountIdentity,
     agentLifecycle,
     agentPlatform,
@@ -99,7 +85,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     config,
     credentialStore,
     enterpriseSource,
-    feishuBundle,
     gatewayKeys,
     hasTenantPermission,
     host,
@@ -110,11 +95,9 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     managementSessionService,
     matter,
     monitor,
-    nativeBundles,
     nativeManagement,
     nonModelUsage,
     notificationPolicy,
-    officePluginOptions,
     pluginActor,
     pluginClientAssets,
     pluginPlatform,
@@ -131,6 +114,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     service,
     serviceAccounts,
     sessionGuard,
+    skillHubContributionStore,
     skillHubCredentialWriter,
     skillHubFor,
     skillHubTarget,
@@ -147,10 +131,10 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   // Search and fetch use the deployment's provider, durable non-model usage
   // metering and the platform QuotaGuard; authorization fails closed through
   // workspace.access. Without a database the routes stay unregistered (404).
-  if (pool && nonModelUsage) {
+  if (searchProvider && pool && nonModelUsage) {
     const websearchEngine = postgresIsolatedEngine(pool);
     await composition.mount(
-      webSearchRegistration({
+      searchProvider.register({
         dnsServers: config.websearch.dnsServers,
         proxyUrl: config.websearch.proxyUrl,
         proxyMode: config.websearch.proxyMode,
@@ -167,33 +151,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       })
     );
     d.websearch = runtime.context.websearch.service;
-  }
-  // P21e production wiring — capability conversion on the official-Cordis
-  // plugin: PG store/transactor/audit plus the REAL cross-domain adapters
-  // (artifacts sources, matter experience, collaboration starter/canceller/
-  // receipts, catalog product writer, skills native builder). The pinned
-  // construction agent and the native skill generator stay unbound until a
-  // configuration authority exists, so those paths keep their honest
-  // refusal instead of an echo. The plugin owns the recovery sweep and
-  // lifecycle; without a database the routes stay unregistered (404).
-  let conversion: ConversionService | null = null;
-  if (pool) {
-    const conversionEngine = postgresEngine(pool, { detached: true });
-    await composition.mount(
-      conversionRegistration({
-        store: new SqlConversionStore(conversionEngine),
-        transactor: new SqlConversionTransactor(conversionEngine),
-        audit: new SqlConversionAuditWriter(conversionEngine),
-        ...composeConversionPorts({
-          artifacts,
-          matter,
-          agentLifecycle,
-          agentPlatform: agentPlatformStore,
-          skills
-        })
-      })
-    );
-    conversion = runtime.context.conversion.conversion;
   }
   if (d.websearch && pool) {
     registerWebSearchRoutes(app, {
@@ -236,17 +193,30 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       }
     });
   }
-  if (conversion) {
-    registerConversionRoutes(app, {
-      service: conversion,
-      resolveActor: host.actor,
-      // Legacy runtime-scope gate: agent.manage from the directory,
-      // fail-closed like every other tenant permission judgment.
-      authorizeRuntime: async (actor) =>
-        (await hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'agent.manage'))
-          ? 'allow'
-          : 'deny'
-    });
+  if (pool) {
+    const hostResources = {
+      pool,
+      composition,
+      conversion: {
+        ports: { artifacts, matter, agentLifecycle, agentPlatform: agentPlatformStore, skills },
+        register: (conversion: import('@keeco/conversion').ConversionService) => {
+          registerConversionRoutes(app, {
+            service: conversion,
+            resolveActor: host.actor,
+            // Legacy runtime-scope gate: agent.manage from the directory,
+            // fail-closed like every other tenant permission judgment.
+            authorizeRuntime: async (actor) =>
+              (await hasTenantPermission(
+                { id: actor.userId, tenantId: actor.tenantId },
+                'agent.manage'
+              ))
+                ? 'allow'
+                : 'deny'
+          });
+        }
+      }
+    };
+    for (const mount of resources as readonly WebResource[]) await mount(hostResources);
   }
   // P01c C5 production wiring — the six legacy service-account governance
   // routes over the real C1 (identity ServiceAccountService) and C2
@@ -501,28 +471,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   // self paths as thin aliases). Personal ownership or directory permission
   // authorizes catalog access; private drafts always remain author-scoped.
   if (pool) {
-    const coding = skills
-      ? await runtime.composition.mount({
-          name: '@keeco/plugins/coding',
-          plugin: createCodingPlugin(skills)
-        })
-      : null;
-    const automationSkills = skills
-      ? await runtime.composition.mount({
-          name: '@keeco/automation/skills',
-          plugin: createAutomationSkillsPlugin(skills)
-        })
-      : null;
-    const prepareCatalog = coding
-      ? async (tenantId: string, active: ReadonlySet<string>) => {
-          await coding.ctx.codingSkills.ensure(tenantId);
-          await automationSkills?.ctx.automationSkills.ensure(tenantId);
-          if (active.has('@keeco/plugins/meeting'))
-            await runtime.context.get('meetingSkills')?.ensure(tenantId);
-          if (active.has('@keeco/plugins/documents') && officePluginOptions && skills && artifacts)
-            await runtime.context.get('officeSkills')?.ensure(tenantId);
-        }
-      : undefined;
+    const prepareCatalog = skills ? await assembleSkillProviders(runtime, skills) : undefined;
     // Unconfigured hub planes answer 404 through the route module; credentials
     // are sealed and plaintext is never echoed.
     d.product.skills({
@@ -544,14 +493,14 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         publications: skillPublications
       },
       hub: {
-        community: d.resolveCommunity,
+        community: d.skillHubLinkedPublisher ? d.resolveCommunity : async () => null,
         target: skillHubTarget,
-        ...(pool && skills && artifacts
+        ...(skillHubContributionStore && skills && artifacts
           ? {
               contributions: {
                 skills,
                 artifacts: artifactsSkillAccess(artifacts),
-                store: new SqlHubContributionStore(postgresEngine(pool, { detached: true }))
+                store: skillHubContributionStore
               }
             }
           : {}),
@@ -572,16 +521,13 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           }
         : {}),
       searchPlugins: (actor, language, query, take) =>
-        searchStandardPlugins(
-          standardPlugins,
-          [...nativeBundles, ...accountBundles, feishuBundle],
-          actor,
-          language,
-          query,
-          take
-        ),
-      withNotificationRead: (request, action) =>
-        notificationPolicy(request, 'notifications.read', action),
+        searchStandardPlugins(standardPlugins, webBundles, actor, language, query, take),
+      ...(d.notifications
+        ? {
+            withNotificationRead: (request, action) =>
+              notificationPolicy(request, resourceOperation('readNotifications'), action)
+          }
+        : {}),
       contentStore: createDocumentContentStore(config.artifacts),
       pool
     });
@@ -600,7 +546,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       lifecycle: agentLifecycle,
       ...(d.workflowRunsHost
         ? {
-            checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
+            checkGraph: (spec: import('@keeco/agent-platform').AgentSpec) => {
               try {
                 const plan = compileSealedPlan(spec);
                 assertExecutableGraphPlan(plan);
@@ -652,11 +598,14 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     });
   d.product.uiPluginState({
     clientAssets: standardPlugins ? pluginClientAssets : null,
+    clientAliases: new Map(
+      sharedWebUI.map(({ packageKey, projection }) => [packageKey, projection.key])
+    ),
     snapshot: () => composition.snapshot(),
     clientBindings: async (request, bindings) => {
       const actor = await pluginActor(request);
       const clients = await memoryLibraryUIBindings(
-        bindings.filter((binding) => binding.pluginKey !== modelRoutingProjection.key),
+        bindings,
         d.standardMcpSession,
         () => actor,
         'http-session'
@@ -665,15 +614,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       const rows = await standardPlugins.installationContext(actor, 'bundle-host');
       return [
         ...clients,
-        ...[
-          {
-            packageKey: '@keeco/plugins/permission-control',
-            projection: permissionControlProjection
-          },
-          { packageKey: starmapPackage, projection: starmapProjection },
-          { packageKey: monitorPackage, projection: monitorProjection },
-          { packageKey: '@keeco/plugins/model-routing', projection: modelRoutingProjection }
-        ].flatMap(({ packageKey, projection }) => {
+        ...sharedWebUI.flatMap(({ packageKey, projection }) => {
           const active = rows.find(
             (row) => row.revision.packageKey === packageKey && d.activeSharedBundle(row)
           );

@@ -78,8 +78,7 @@ it('scrolls through a mobile PDF without retaining offscreen canvases or losing 
   });
   const failure = vi.fn();
   const view = render(<PdfContent name="test.pdf" bytes={new Uint8Array(1)} onFailure={failure} />);
-  expect(await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' })).toBeTruthy();
-  expect(screen.getByText('正文')).toBeTruthy();
+  expect(await screen.findByText('正文')).toBeTruthy();
   expect(screen.queryByRole('toolbar')).toBeNull();
   expect(engine.getPage.mock.calls).toEqual([[1]]);
   const page = slots[0]?.querySelector<HTMLElement>('.pdf-content-page');

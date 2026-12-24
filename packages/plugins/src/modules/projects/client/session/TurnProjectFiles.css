@@ -1,0 +1,17 @@
+.sess-project-file .sess-file-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-file-open {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  white-space: nowrap;
+}
+.sess-project-file > .status-notice {
+  margin-block-start: var(--keeco-space-2);
+}

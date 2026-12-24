@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { registerTrustedMeetings } from '../apps/mobile/host/trusted-meeting-entries.js';
+import { registerTrustedMeetings } from '../packages/plugins/src/modules/meeting/mobile-entries.js';
 import { openTrustedPluginRegistry } from '../apps/mobile/host/trusted-plugin-registry.js';
 import { openTrustedSpeech } from '../apps/mobile/host/trusted-speech-entries.js';
 
@@ -13,8 +13,11 @@ const calls = vi.hoisted(() => ({
   restore: vi.fn().mockResolvedValue(undefined),
   rows: vi.fn().mockResolvedValue([])
 }));
-vi.mock('@keeco/local-schema', () => ({ applyMeetingSchema: calls.meetingSchema }));
-vi.mock('@keeco/plugins/meeting/portable', () => ({
+vi.mock('@keeco/local-schema', async (load) => ({
+  ...(await load<typeof import('@keeco/local-schema')>()),
+  applyMeetingSchema: calls.meetingSchema
+}));
+vi.mock('../packages/plugins/src/modules/meeting/portable.js', () => ({
   meetingProjection: {},
   interruptLocalMeetings: calls.interrupt,
   createMeetingStore: vi.fn(),
@@ -61,9 +64,11 @@ const resolve = async () =>
   ({ ownerId: 'owner', scope: { tenantId: 'tenant', userId: 'user' } }) as never;
 
 it('shares the first meeting open, defers personal speech storage and refuses use after disposal', async () => {
-  const meeting = await registerTrustedMeetings(
-    {
-      mount: async ({ plugin }) => {
+  const meeting = await registerTrustedMeetings({
+    composition: {
+      mount: async ({
+        plugin
+      }: import('@keeco/plugins/composition/portable').PluginRegistration) => {
         await (plugin as { apply(ctx: unknown): Promise<void> }).apply({
           effect: vi.fn(),
           provide: vi.fn()
@@ -71,11 +76,9 @@ it('shares the first meeting open, defers personal speech storage and refuses us
         return {} as never;
       }
     },
-    {} as never,
-    {} as never,
-    {} as never,
+    driver: {},
     resolve
-  );
+  } as never);
   const speech = await openTrustedSpeech({
     driver: {} as never,
     resolveCurrent: resolve,
@@ -113,7 +116,7 @@ it('reads the shipped catalog without probing or activating and refuses stale or
     artifacts: {} as never,
     runs: {} as never,
     permissions: { attachApplications: vi.fn() },
-    composition: {} as never,
+    composition: { mountAll: vi.fn() } as never,
     platform: 'android',
     resolve
   });

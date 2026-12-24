@@ -1,26 +1,30 @@
 import { Skeleton as AntSkeleton, type SkeletonProps } from 'antd';
 import type { ComponentType, ReactNode, PropsWithChildren } from 'react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LoadingLogo } from './LoadingLogo';
-import { useContentLoading } from './ContentLoadingBoundary';
+import { LoadingLogo, loadingMarkSize } from './LoadingLogo';
+import { useContentLoading, useLoadingIndicator } from './ContentLoadingBoundary';
 
 /** Keep the requested placeholder geometry while sharing the application's indicator. */
 function Placeholder({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
   useInterfaceLanguage();
   useContentLoading(true);
+  const showIndicator = useLoadingIndicator(true);
   return (
     <div
       className={`loading-placeholder${inline ? ' loading-placeholder--inline' : ''}`}
-      role="status"
+      role={showIndicator ? 'status' : undefined}
+      aria-hidden={!showIndicator || undefined}
       aria-busy="true"
       aria-label={interfaceCopy('读取中')}
     >
       <div className="loading-placeholder-shape" aria-hidden="true">
         {children}
       </div>
-      <span className="loading-placeholder-indicator">
-        <LoadingLogo size={inline ? 20 : 32} />
-      </span>
+      {showIndicator && (
+        <span className="loading-placeholder-indicator">
+          <LoadingLogo size={inline ? loadingMarkSize.compact : loadingMarkSize.section} />
+        </span>
+      )}
     </div>
   );
 }

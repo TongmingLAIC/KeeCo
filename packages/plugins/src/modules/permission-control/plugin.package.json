@@ -10,9 +10,20 @@
       "keeco-source": "./index.ts",
       "import": "./dist/plugin.mjs"
     },
+    "./permission-control/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
     "./permission-control/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "docs/overview.md", "en/docs/overview.md"],
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs",
+    "docs/overview.md",
+    "en/docs/overview.md"
+  ],
   "dependencies": {
     "@keeco/contracts": "0.1.0"
   },
@@ -20,7 +31,7 @@
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
-        "platforms": ["desktop", "web"],
+        "platforms": ["desktop", "mobile", "web"],
         "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./permission-control"
       }

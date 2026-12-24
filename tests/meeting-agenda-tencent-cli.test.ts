@@ -19,7 +19,7 @@ import {
 } from '@keeco/plugins/tencent-meeting';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { createAgendaService } from '@keeco/plugins/agenda';
-import { mountTencentMeetingConnection } from '../apps/api/src/tencent-meeting-connection.js';
+import { mountTencentMeetingConnection } from '../packages/plugins/src/modules/tencent-meeting/host/routes.js';
 import { createCaldavAuth } from '../packages/plugins/src/modules/tencent-meeting/caldav-auth.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { meetingJoinUrl } from '@keeco/contracts';

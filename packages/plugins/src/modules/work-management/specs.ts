@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { BuiltinToolContribution } from '../types.js';
-import type { WorkManagement } from './service.js';
+import type { ManagementPort } from '../../composition/slots/workspace.management.js';
 
 /**
  * Shared operation catalogue for the session-management and projects modules.
@@ -216,7 +216,7 @@ export const workManagementIds = new Set(workManagementSpecs.map((spec) => spec.
 /** The model-facing contributions of one domain; both share the service. */
 export function workManagementToolsFor(
   domain: WorkManagementDomain,
-  resolve: () => WorkManagement | undefined
+  resolve: () => ManagementPort | undefined
 ): BuiltinToolContribution[] {
   return workManagementSpecsFor(domain).map((spec) => ({
     id: spec.id,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { credentialKey } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import { systemCalendarEvent } from '@keeco/contracts';
-import type { CalendarAuthOptions } from '../feishu/connection/oauth.js';
+import type { CalendarAuthOptions } from '../../libraries/calendar/authorization.js';
 import { caldavLogin, caldavProviders, type CaldavProvider, type CaldavApi } from './caldav-api.js';
 
 export type CaldavAuthOptions = Omit<CalendarAuthOptions, 'localOrigin'> & { api?: CaldavApi };

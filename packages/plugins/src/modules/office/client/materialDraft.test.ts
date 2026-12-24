@@ -4,7 +4,8 @@ import { makeMaterialDraft, prepareMaterialDraft, selectDraftSources } from './m
 
 const entry = vi.hoisted(() => vi.fn());
 const office = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api', () => ({ apiQuery: entry }));
+const original = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api', () => ({ apiQuery: entry, apiRequest: original }));
 vi.mock('./api/office', () => ({ invokeOffice: office }));
 
 const file: FileEntry = {
@@ -38,6 +39,7 @@ const output = {
 beforeEach(() => {
   entry.mockReset();
   office.mockReset();
+  original.mockReset();
 });
 
 it('keeps the full text range and template revision pinned, and reuses the output creation key on retry', async () => {
@@ -96,4 +98,42 @@ it('submits a catalog attachment by its immutable published ID alongside an edit
   const sent = await prepareMaterialDraft(draft);
   expect(sent.attachments.map((a) => a.fileId)).toEqual(['original-bytes']);
   expect(sent.references.map((r) => r.selection.documentId)).toEqual(['output']);
+  expect(original).not.toHaveBeenCalled();
+});
+
+it('references a live catalog file at send time and never falls back to its older publication', async () => {
+  const local: FileEntry = {
+    ...file,
+    kind: 'attachment',
+    version: null,
+    localFile: true,
+    sizeBytes: 3
+  };
+  entry.mockResolvedValue(local);
+  const sources = await selectDraftSources([local]);
+  expect(original).not.toHaveBeenCalled();
+  const draft = makeMaterialDraft(template, '成稿', sources, 'person');
+  original.mockRejectedValueOnce(new Error('denied'));
+  await expect(prepareMaterialDraft(draft)).rejects.toThrow('denied');
+  expect(original).toHaveBeenCalledWith('/api/v1/files/local-reference', {
+    method: 'POST',
+    body: { id: local.id },
+    signal: undefined
+  });
+  entry.mockResolvedValueOnce({ ...local, localFile: undefined });
+  await expect(prepareMaterialDraft(draft)).rejects.toThrow('已更新');
+  entry.mockResolvedValueOnce({ ...local, localOnly: true });
+  await expect(selectDraftSources([local])).rejects.toThrow('已更新');
+  expect(original).toHaveBeenCalledTimes(1);
+  expect(office).not.toHaveBeenCalled();
+  original.mockResolvedValue({
+    id: 'live',
+    name: 'new.md',
+    mediaType: 'text/markdown',
+    sizeBytes: 42
+  });
+  office.mockResolvedValue(output);
+  expect((await prepareMaterialDraft(draft)).attachments).toEqual([
+    { fileId: 'live', name: 'new.md', mimeType: 'text/markdown', sizeBytes: 42 }
+  ]);
 });

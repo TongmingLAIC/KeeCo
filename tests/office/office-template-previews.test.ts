@@ -2,10 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-const templates = new URL(
-  '../../packages/plugins/src/modules/office/kernel/templates/',
-  import.meta.url
-);
+const templates = new URL('../../packages/office-kernel/templates/', import.meta.url);
 const gallery = new URL(
   '../../packages/plugins/src/modules/office/client/assets/template-thumbnails/',
   import.meta.url

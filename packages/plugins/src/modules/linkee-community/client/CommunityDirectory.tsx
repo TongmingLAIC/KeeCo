@@ -1,3 +1,5 @@
+import { skillInstallation } from '@keeco/shared/pluginUI/skillInstallation';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import type { ReactNode } from 'react';
@@ -25,6 +27,7 @@ import {
   Checkbox,
   ConfirmActionButton,
   ContentState,
+  StatusNotice,
   Dropdown,
   GlobalTagList,
   IconButton,
@@ -42,9 +45,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useNavigate } from 'react-router-dom';
 import { installedSkillCatalogKey, queryKeys } from '@keeco/shared/hooks/queryKeys';
-import { skillHubApi } from '@keeco/plugins/skills/client/api/skillHub';
-import { useSkillHubInstalled } from '@keeco/plugins/skills/client/hooks/skillHub';
-import { SessionSkillInstall } from '@keeco/plugins/skills/client/SessionSkillInstall';
+
 import { CommunityAccount } from './CommunityAccount';
 import './community.css';
 import {
@@ -232,7 +233,13 @@ export function CommunityPluginDirectory({
         )
       )}
       {canBrowse ? (
-        <DirectoryRows category={category} query={query} group={group} search={search} clear={clear} />
+        <DirectoryRows
+          category={category}
+          query={query}
+          group={group}
+          search={search}
+          clear={clear}
+        />
       ) : (
         // The CommunityAccount strip above already offers the account action
         // for this state, so the empty state itself carries none.
@@ -280,9 +287,7 @@ function CommunityDirectoryToolbar({
       <Popover
         trigger="click"
         placement="bottomLeft"
-        content={
-          <CommunityFilterPanel filters={filters} onFilters={onFilters} facets={facets} />
-        }
+        content={<CommunityFilterPanel filters={filters} onFilters={onFilters} facets={facets} />}
       >
         <IconButton label={copy('筛选')} icon={<SlidersHorizontal size={16} />} />
       </Popover>
@@ -392,9 +397,7 @@ function CommunityFilterPanel({
               value: entry.value,
               label: `${entry.label ?? entry.value}（${entry.count}）`
             }))}
-            onChange={(values) =>
-              onFilters({ ...filters, tags: values as string[] })
-            }
+            onChange={(values) => onFilters({ ...filters, tags: values as string[] })}
           />
         )}
       </fieldset>
@@ -419,9 +422,7 @@ function CommunityFilterPanel({
                 </span>
               )
             }))}
-            onChange={(values) =>
-              onFilters({ ...filters, publishers: values as string[] })
-            }
+            onChange={(values) => onFilters({ ...filters, publishers: values as string[] })}
           />
         )}
       </fieldset>
@@ -445,7 +446,10 @@ function CommunityFilterPanel({
         <legend>{copy('贡献主体')}</legend>
         <Radio.Group
           value={filters.contributor}
-          options={[{ value: '', label: copy('全部') }, ...contributorOptions.map((o) => ({ ...o }))]}
+          options={[
+            { value: '', label: copy('全部') },
+            ...contributorOptions.map((o) => ({ ...o }))
+          ]}
           onChange={(event) =>
             onFilters({ ...filters, contributor: event.target.value as ContributorFilter })
           }
@@ -455,7 +459,10 @@ function CommunityFilterPanel({
         <legend>{copy('客户端')}</legend>
         <Radio.Group
           value={filters.clientType}
-          options={[{ value: '', label: copy('全部') }, ...clientTypeOptions.map((o) => ({ ...o }))]}
+          options={[
+            { value: '', label: copy('全部') },
+            ...clientTypeOptions.map((o) => ({ ...o }))
+          ]}
           onChange={(event) =>
             onFilters({ ...filters, clientType: event.target.value as ClientFilter })
           }
@@ -484,6 +491,9 @@ function DirectoryRows({
   search: string;
   clear: () => void;
 }) {
+  if (!skillInstallation) return <UnavailableSurface />;
+  const { useSkillHubInstalled, skillHubApi, SessionSkillInstall } = skillInstallation;
+
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const installed = useSkillHubInstalled();
@@ -521,11 +531,13 @@ function DirectoryRows({
           detail.data.versions.find((entry) => entry.packageAvailable)?.version;
       }
       if (!version) throw new Error(copy('暂无可安装的版本。'));
-      const previewed = (await skillHubApi.previewAcquisition({
-        sourceKey: 'community',
-        remoteAssetId: row.id,
-        version
-      })).data;
+      const previewed = (
+        await skillHubApi.previewAcquisition({
+          sourceKey: 'community',
+          remoteAssetId: row.id,
+          version
+        })
+      ).data;
       if (!previewed.installable || previewed.status === 'failed' || previewed.failure) {
         // Blocking findings need the human confirmation surface; the previewed
         // acquisition already exists server-side, so the modal reviews it by id.
@@ -537,7 +549,8 @@ function DirectoryRows({
     } catch (error) {
       setInstallErrors((prev) => ({
         ...prev,
-        [row.id]: error instanceof Error && error.message ? error.message : copy('安装未完成，请重试。')
+        [row.id]:
+          error instanceof Error && error.message ? error.message : copy('安装未完成，请重试。')
       }));
     } finally {
       setInstalling((prev) => ({ ...prev, [row.id]: false }));
@@ -616,16 +629,16 @@ function DirectoryRows({
                         <Dropdown
                           menu={{
                             items: [
-                              { key: 'uninstall', label: copy('卸载'), onClick: requestConfirmation }
+                              {
+                                key: 'uninstall',
+                                label: copy('卸载'),
+                                onClick: requestConfirmation
+                              }
                             ]
                           }}
                           trigger={['click']}
                         >
-                          <Button
-                            type="text"
-                            aria-label={copy('更多操作')}
-                            icon={<Ellipsis />}
-                          />
+                          <Button type="text" aria-label={copy('更多操作')} icon={<Ellipsis />} />
                         </Dropdown>
                       )}
                       confirmationTone="danger"
@@ -650,13 +663,15 @@ function DirectoryRows({
                       {copy('安装')}
                     </Button>
                     {installErrors[row.id] && (
-                      <span
+                      <StatusNotice
+                        as="span"
+                        tone="error"
                         className="community-install-error"
                         role="alert"
                         title={installErrors[row.id]}
                       >
                         {installErrors[row.id]}
-                      </span>
+                      </StatusNotice>
                     )}
                   </>
                 )
@@ -706,11 +721,7 @@ function CommunityRowIcon({ row, category }: { row: CommunityDirectoryRow; categ
   );
 }
 
-function CommunityPublisherBadge({
-  publisher
-}: {
-  publisher: CommunityDirectoryRow['publisher'];
-}) {
+function CommunityPublisherBadge({ publisher }: { publisher: CommunityDirectoryRow['publisher'] }) {
   if (!publisher) return null;
   const label =
     publisher.kind === 'individual'

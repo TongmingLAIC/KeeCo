@@ -1,3 +1,4 @@
+import { SessionDirectoryProvider } from '../plugins/SessionDirectoryProvider';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
@@ -45,7 +46,7 @@ function History({
         </MobileSessionRow>
       ))}
       {list.footer}
-      {list.dialogs}
+      <SessionDirectoryProvider>{list.dialogs}</SessionDirectoryProvider>
     </MobileSessionListContext>
   );
 }

@@ -1,1 +1,1 @@
-export function boundedWorkerError(value: unknown, limit?: number): string;
+export function boundedWorkerError(message: unknown): string;

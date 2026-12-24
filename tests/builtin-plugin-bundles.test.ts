@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { openComposition, type HostBundle } from '@keeco/plugins/composition';
+import personalBundles from '@keeco/plugins/composition/bindings/personal.bundle';
+import platformServices from '@keeco/plugins/composition/bindings/platform.service';
 import { inheritedMobileStops } from '@keeco/plugins/composition/portable';
 import { toBundlePackageSupply } from '@keeco/imports';
 import { assembleManifestPackage, manifestPackageSupply } from '@keeco/imports/local-preview';
@@ -16,6 +18,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
+import { systemOneAdmission } from '../apps/api/src/system-one-admission.js';
 import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
@@ -35,6 +38,105 @@ import {
   readHostBundle,
   restoreLocalBundleResources
 } from '../apps/api/src/builtin-bundles.js';
+
+it('seeds System One once per scope and rejects stopped or removed installations independently', async () => {
+  const bundle = await readHostBundle('system-one');
+  const composition = openComposition(new Context(), bundle.entries);
+  const owner: HostBundleOwner = new HostBundleOwner({
+    bundles: [bundle],
+    composition,
+    platform: 'web',
+    ownership: 'shared',
+    service: (): StandardPluginService => service
+  });
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true },
+    owners: { 'bundle-host': owner }
+  });
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const other = { ...actor, tenantId: newEntityId(), subjectId: newEntityId() };
+  let installs = 0;
+  const access = (subject: StandardActor, scopeKind: 'user' | 'tenant') =>
+    systemOneAdmission(
+      service,
+      subject,
+      scopeKind,
+      () => {
+        installs++;
+        return initializeHostBundle(service, subject, bundle, { scopeKind });
+      },
+      (row, id) => owner.ready(row.installation.id, id)
+    );
+  try {
+    await composition.mount({ name: bundle.supply.packageKey, plugin: { apply() {} } });
+    const before = await access(actor, 'user');
+    const shared = await access(other, 'tenant');
+    expect(before).toBeTruthy();
+    expect(shared).toBeTruthy();
+    expect(await access(actor, 'user')).toBe(before);
+    const { installation } = (await service.listInstallations(actor))[0]!;
+    const stopped = await service.disable(actor, installation.id, installation.controlVersion);
+    expect(await access(actor, 'user')).toBeUndefined();
+    const enabled = await service.enable(actor, stopped.id, stopped.controlVersion);
+    const after = await access(actor, 'user');
+    expect(after).toBeTruthy();
+    expect(after).not.toBe(before);
+    const disabled = await service.disable(actor, enabled.id, enabled.controlVersion);
+    await service.revoke(actor, disabled.id, disabled.controlVersion, 'uninstall');
+    expect(await access(actor, 'user')).toBeUndefined();
+    expect(await access(other, 'tenant')).toBe(shared);
+    expect(installs).toBe(2);
+  } finally {
+    await composition.dispose();
+  }
+});
+
+it('provisions the template library independently of Office and preserves the user choice on restart', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const bundle = await readHostBundle('templates');
+  const registration = platformServices
+    .map((provider) => provider.registration(true))
+    .find((registration) => registration.name === bundle.supply.packageKey)!;
+  const context = new Context();
+  const composition = openComposition(
+    context,
+    bundle.entries.map((entry) => ({ ...entry, disabled: true }))
+  );
+  const owner: HostBundleOwner = new HostBundleOwner({
+    bundles: [bundle],
+    composition,
+    platform: 'desktop',
+    service: (): StandardPluginService => service
+  });
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true },
+    owners: { 'bundle-host': owner }
+  });
+  const provision = () => initializeHostBundle(service, actor, bundle, { enabled: true });
+  const projection = () => composition.snapshot()[0]?.runtime;
+  try {
+    expect(personalBundles).toContainEqual(
+      expect.objectContaining({ packageKey: registration.name, prepareOnStart: true })
+    );
+    await composition.mountAll([registration]);
+    expect(projection()?.ui?.active).toBe(false);
+    const installed = await provision();
+    expect(projection()).toMatchObject({ key: 'keeco.templates', ui: { active: true } });
+    const stopped = await service.disable(actor, installed.id, installed.controlVersion);
+    expect(await provision()).toEqual(stopped);
+    expect(projection()?.ui?.active).toBe(false);
+    const enabled = await service.enable(actor, stopped.id, stopped.controlVersion);
+    expect(projection()?.ui?.active).toBe(true);
+    const removed = await service.revoke(actor, enabled.id, enabled.controlVersion, 'uninstall');
+    expect(await provision()).toEqual(removed);
+    expect(projection()?.ui?.active).toBe(false);
+  } finally {
+    await composition.dispose();
+    await context.fiber.dispose();
+  }
+});
 
 it('preserves the permission plugin stop and uninstall across provisioning and allows explicit reinstall', async () => {
   const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
@@ -690,7 +792,7 @@ it.each(
       desiredState: 'disabled',
       observedState: 'installed_disabled'
     });
-    expect(updated.packageId).not.toBe(first.packageId);
+    expect(updated.packageId).toBe(first.packageId);
     expect(await initializeHostBundle(service, actor, current)).toEqual(updated);
     await expect(service.componentBinding(actor, updated.id, 'host')).rejects.toThrow();
   }
@@ -808,9 +910,7 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
         restored: 0,
         failed: 0
       });
-      const updated = await initializeHostBundle(service, actor, bundle, {
-        syncShippedRevision: true
-      });
+      const updated = await initializeHostBundle(service, actor, bundle);
       expect(updated).toMatchObject({
         id: original.id,
         desiredState: intent === 'enabled' ? 'enabled' : 'disabled',
@@ -827,9 +927,7 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
         restored: intent === 'enabled' ? 1 : 0,
         failed: 0
       });
-      expect(
-        await initializeHostBundle(service, actor, bundle, { syncShippedRevision: true })
-      ).toEqual(updated);
+      expect(await initializeHostBundle(service, actor, bundle)).toEqual(updated);
       expect(await service.listInstallations(actor)).toMatchObject([
         { codeApproved: intent === 'enabled' }
       ]);
@@ -869,7 +967,7 @@ it.each([
   );
   expect(await service.listRevisions(actor)).toEqual([]);
   expect(await service.listInstallations(actor)).toEqual([]);
-  expect(await service.updatablePackages(actor, new Map())).toEqual([]);
+  expect(await service.updatablePackages(actor)).toEqual([]);
   expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
     restored: 0,
     failed: 0
@@ -1367,6 +1465,118 @@ it('restores an installation under an import key when it carries the shipped byt
     desiredState: 'enabled',
     observedState: 'active'
   });
+});
+
+it('restores a system-migrated permission plugin across successive host updates', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const seed = await readHostBundle('permission-control');
+  const image = (text: string) => ({
+    ...seed,
+    supply: toBundlePackageSupply([
+      ...seed.supply.files,
+      { path: 'release-note.txt', content: new TextEncoder().encode(text) }
+    ])
+  });
+  const first = await bundleStart(store, artifacts, true);
+  const installed = await initializeHostBundle(first, actor, image('first'));
+  for (const bundle of [image('second'), image('third')]) {
+    expect(await restoreLocalBundleResources(first, actor, [bundle])).toEqual({
+      restored: 0,
+      failed: 0
+    });
+    const updated = await initializeHostBundle(first, actor, bundle);
+    expect(updated).toMatchObject({ id: installed.id, observedState: 'active' });
+    expect((await first.inspect(actor, installed.id)).revision.digest).toBe(bundle.supply.digest);
+  }
+  await store.transactStandard(actor.tenantId, (state) => {
+    delete state.controls[0]!.releasePolicy;
+    delete state.audits.find((audit) => audit.action === 'upgrade_requested')!.detail.initiatedBy;
+  });
+  expect(await restoreLocalBundleResources(first, actor, [seed])).toEqual({
+    restored: 0,
+    failed: 0
+  });
+  await systemCleanup(
+    await bundleStart(store, artifacts, false),
+    actor,
+    image('third'),
+    installed.id
+  );
+  const restarted = await bundleStart(store, artifacts, true);
+  const restored = await initializeHostBundle(restarted, actor, seed);
+  expect(restored).toMatchObject({ id: installed.id, observedState: 'active' });
+  expect((await restarted.inspect(actor, restored.id)).revision.digest).toBe(seed.supply.digest);
+});
+
+it('keeps the selected release and its stop across host upgrades, restarts and a rollback', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const first = await bundleStart(store, artifacts, true);
+  const seed = await readHostBundle('permission-control');
+  const makeRelease = (text: string) =>
+    toBundlePackageSupply([
+      ...seed.supply.files,
+      { path: 'release-note.txt', content: new TextEncoder().encode(text) }
+    ]);
+  const installed = await initializeHostBundle(first, actor, seed);
+  const next = await first.importPackage(
+    actor,
+    makeRelease('published'),
+    'release',
+    seed.supply.digest
+  );
+  expect(await first.updatablePackages(actor)).toContain(next.packageKey);
+  await first.setCodeApproval(actor, next.packageId, next.digest, true);
+  const upgraded = await first.upgrade(
+    actor,
+    installed.id,
+    installed.controlVersion,
+    next.packageId
+  );
+  expect(upgraded).toMatchObject({
+    id: installed.id,
+    observedState: 'active',
+    packageId: next.packageId
+  });
+  const restarted = await bundleStart(store, artifacts, true);
+  const newImage = { ...seed, supply: makeRelease('host') };
+  expect(await restoreLocalBundleResources(restarted, actor, [newImage])).toMatchObject({
+    restored: 1,
+    failed: 0
+  });
+  const restored = await initializeHostBundle(restarted, actor, newImage);
+  expect(restored).toMatchObject({
+    id: installed.id,
+    observedState: 'active',
+    packageId: next.packageId
+  });
+  expect((await restarted.listRevisions(actor, next.packageKey)).map((r) => r.digest)).toEqual([
+    next.digest,
+    seed.supply.digest
+  ]);
+  const stopped = await restarted.disable(actor, restored.id, restored.controlVersion);
+  const rollback = await restarted.upgrade(
+    actor,
+    stopped.id,
+    stopped.controlVersion,
+    installed.packageId
+  );
+  expect(rollback.observedState).toBe('installed_disabled');
+  expect(await initializeHostBundle(restarted, actor, newImage)).toEqual(rollback);
+  await store.transactStandard(actor.tenantId, (state) => {
+    delete state.controls[0]!.releasePolicy;
+  });
+  expect(await initializeHostBundle(restarted, actor, newImage)).toEqual(rollback);
+  const removed = await restarted.revoke(
+    actor,
+    rollback.id,
+    rollback.controlVersion,
+    'uninstalled'
+  );
+  expect(await initializeHostBundle(restarted, actor, newImage)).toEqual(removed);
 });
 
 it('leaves another package under a builtin name to its manual lifecycle', async () => {

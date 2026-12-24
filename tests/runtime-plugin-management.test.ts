@@ -6,7 +6,7 @@ import { memoryProjection } from '@keeco/plugins/memory';
 import {
   openComposition,
   platformProfile,
-  platformCatalogBundles,
+  hostRosters,
   pluginKeyEnabled,
   runtimeManagementEntries
 } from '@keeco/plugins/composition';
@@ -122,9 +122,8 @@ it('switches System One on a live harness and restores the workspace choice befo
     );
   const live = await open();
   const sibling = await open();
-  expect(
-    platformCatalogBundles.some(({ supply }) => supply.packageKey === '@keeco/plugins/system-one')
-  ).toBe(true);
+  expect(hostRosters.web).toContain('system-one');
+  expect(hostRosters.desktop).toContain('system-one');
   expect(runtimeManagementEntries(live.composition.snapshot())).toContainEqual(
     expect.objectContaining({ key })
   );

@@ -1,0 +1,32 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../imports"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../protocol-mcp"
+    },
+    {
+      "path": "../zip"
+    }
+  ]
+}

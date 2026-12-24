@@ -4,11 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { SessionItemView } from '@keeco/contracts';
 import { apiCommand, ApiError } from '@keeco/shared/api';
 import SessionResourceRequests from './SessionResourceRequests';
+import { SessionPluginSetup } from './SessionPluginSetup';
 import { catalogRequests } from './catalogRequests';
 
 vi.mock('@keeco/shared/api', async (load) => ({
   ...(await load<typeof import('@keeco/shared/api')>()),
   apiCommand: vi.fn()
+}));
+vi.mock('./SessionPluginSetup', () => ({
+  SessionPluginSetup: vi.fn<typeof SessionPluginSetup>(({ fallback }) => <>{fallback}</>)
 }));
 const command = vi.mocked(apiCommand);
 const input: SessionItemView = {
@@ -32,17 +36,18 @@ const skill = { ...plugin, kind: 'skill', id: 'ppt' };
 function call(
   result: object,
   parameters: object = { query: 'Office' },
-  extra: object = {}
+  extra: Record<string, unknown> & { tool?: string } = {}
 ): SessionItemView {
   const { requestedExecution: _, ...base } = input;
+  const callId = 'tool:' + (extra.tool ?? 'plugins.search');
   return {
     ...base,
-    itemId: 'native-call:run:tool:lookup',
+    itemId: 'native-call:run:' + callId,
     kind: 'call',
     payload: {
       kind: 'tool',
-      tool: 'catalog.search',
-      callId: 'tool:lookup',
+      tool: 'plugins.search',
+      callId,
       runId: 'run',
       status: 'succeeded',
       lastEventType: 'call.updated',
@@ -55,6 +60,12 @@ function call(
     }
   };
 }
+
+const requests = [
+  input,
+  call({ items: [plugin] }),
+  call({ items: [skill] }, { query: 'PPT' }, { tool: 'skill.search' })
+];
 
 const preview = {
   tenantId: 'tenant',
@@ -87,6 +98,7 @@ function mount(items: SessionItemView[]) {
 afterEach(() => {
   cleanup();
   command.mockReset();
+  vi.mocked(SessionPluginSetup).mockReset();
 });
 
 it('limits prompts to this viewer’s latest verified search and removes superseded denials', () => {
@@ -94,11 +106,14 @@ it('limits prompts to this viewer’s latest verified search and removes superse
     catalogRequests([input, ...items], 's', 'member', 'tenant');
   const result = { items: [plugin] };
   const denial = call(result);
-  expect(lookup(call(result, undefined, { tool: 'plugins.search' }))?.targets).toEqual([
-    { kind: 'plugin', id: plugin.id }
-  ]);
+  expect(lookup(denial)?.targets).toEqual([{ kind: 'plugin', id: plugin.id }]);
   expect(lookup(call(result, undefined, { tool: 'skill.search' }))).toBeUndefined();
   expect(lookup(call({ items: [{ ...plugin, kind: 'model' }] }))).toBeUndefined();
+  const offline = { unavailableSources: ['catalog'], items: [] };
+  expect(lookup(denial, call(offline))).toBeUndefined();
+  expect(lookup(denial, call(offline, undefined, { tool: 'skill.search' }))?.targets).toEqual([
+    { kind: 'plugin', id: plugin.id }
+  ]);
   expect(lookup(denial, denial)?.targets).toEqual([{ kind: 'plugin', id: plugin.id }]);
   for (const item of [
     call(result, {}),
@@ -124,7 +139,46 @@ it('limits prompts to this viewer’s latest verified search and removes superse
   expect(lookup(denial, call({ items: [{ ...plugin, status: 'ready' }] }))).toBeUndefined();
 });
 
-it('directs setup to the matching host page only, without sending an application', () => {
+it.each([
+  ['not-installed', 'install', 'connectors-github'],
+  ['disabled', 'enable', '019a5000-0000-7000-8000-000000000001']
+])('uses the host catalog id and live setup state for a %s plugin', (status, setup, id) => {
+  const url = '/market/plugins?plugin=%40keeco%2Fplugins%2Fgithub';
+  const item = { kind: 'plugin', name: 'GitHub', id, status, setup, url };
+  vi.mocked(SessionPluginSetup).mockImplementation(({ catalogId }) => (
+    <span>已启用 {catalogId}</span>
+  ));
+  mount([input, call({ items: [item] }, { query: 'GitHub' })]);
+  const state = screen.getByText('已启用 ' + id);
+  const toggle = screen.getByRole('button', { name: 'GitHub', expanded: true });
+  fireEvent.click(toggle);
+  expect(state.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(screen.getByText('已启用 ' + id)).toBe(state);
+  expect(screen.queryByText(/尚未安装|尚未启用/)).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('keeps non-plugin setup in the matching directory', () => {
+  const items = [
+    {
+      kind: 'skill',
+      id: 'ppt',
+      name: 'PPT',
+      status: 'not-installed',
+      setup: 'install',
+      url: '/market/skills'
+    }
+  ];
+  mount([input, call({ items }, { query: 'PPT' }, { tool: 'skill.search' })]);
+  expect(screen.getByRole('link', { name: '前往安装' }).getAttribute('href')).toBe(
+    '/market/skills'
+  );
+  expect(SessionPluginSetup).not.toHaveBeenCalled();
+});
+
+it('falls back to the matching host page only, without sending an application', () => {
   const row = {
     kind: 'plugin',
     id: 'office',
@@ -150,7 +204,7 @@ it('directs setup to the matching host page only, without sending an application
 
 it('preserves manual selections and a draft when toggling the entire header', async () => {
   command.mockResolvedValueOnce({ ...preview, items: [office, ppt] });
-  mount([input, call({ items: [plugin, skill] })]);
+  mount(requests);
   const toggle = await screen.findByRole('button', { name: '申请企业授权', expanded: true });
   const selected = screen.getByRole('checkbox', { name: office.name });
   fireEvent.click(selected);
@@ -187,7 +241,7 @@ it('submits only checked live resources and an explicit reason, tracks mixed dec
       items: [{ ...ppt, request: { id: '2', status: 'rejected', reviewReason: '请补充项目名' } }],
       approved: [{ ...office, id: '1' }]
     });
-  mount([input, call({ items: [plugin, skill] })]);
+  mount(requests);
   const textbox = await screen.findByRole('textbox');
   expect((textbox as HTMLTextAreaElement).value).toBe('');
   expect(command).toHaveBeenCalledTimes(1);
@@ -240,7 +294,7 @@ it('preserves an unfinished purpose when a different resource is approved', asyn
       items: [office],
       approved: [{ ...ppt, id: 'ppt' }]
     });
-  mount([input, call({ items: [plugin, skill] })]);
+  mount(requests);
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '整理报表' } });
   fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
   await screen.findByText('已通过');
@@ -281,7 +335,7 @@ it('displays only the submitted purpose with a protected admin link and waits fo
         { ...office, id: 'unique' }
       ]
     });
-  mount([input, call({ items: [plugin, skill] })]);
+  mount(requests);
   expect((await screen.findByRole('link', { name: '前往审批' })).getAttribute('href')).toBe(
     '/console/resource-grants?tid=tenant&requests=pending&requestId=unique'
   );

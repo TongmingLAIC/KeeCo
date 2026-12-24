@@ -1,11 +1,17 @@
 import { permissionSource } from '@keeco/plugin-permissions';
-import { localPathSearchId } from '@keeco/plugins/system-shared/desktop-file-copy';
 import {
-  desktopFileToolIds,
   isDesktopFileTool,
-  localWorkspaceSession,
-  localFileDefinition
-} from '@keeco/plugins/workspace-files';
+  localWorkspaceSession
+} from '@keeco/plugins/composition/libraries/desktop/files';
+import type { ProjectFileToolsPort } from '@keeco/plugins/composition/libraries/workspace/files';
+import { workspaceSources } from '@keeco/plugins/composition/resource-policy';
+import {
+  canCommitResource,
+  sessionNativeFailure,
+  sessionToolFor
+} from '@keeco/plugins/composition/session-policy';
+import { toolResourceAccess } from '@keeco/plugins/composition/tool-permissions';
+import { skillReader, catalogConsultant } from './session-tool-roles.js';
 import {
   registerCatalogSource,
   registerDiscoveryFilter,
@@ -20,6 +26,7 @@ import {
   workspaceProjectPermission
 } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
+import { sealedPlanRead } from './session-plan-read.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { capabilityDisplay } from './capability-presentation.js';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
@@ -32,7 +39,6 @@ import {
 } from './harness/native-tool-bridge.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { callBuiltinMcp } from './builtin-mcp.js';
-import type { IntentRouterService } from '@keeco/intent-router';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
@@ -42,47 +48,43 @@ import {
   type ExecutionReceipt,
   type McpRegistryEntry
 } from '@keeco/contracts';
-import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
-import { assertSessionToolNamespace, evidenceInputSchema } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace } from '@keeco/plugins/composition/tool-namespace';
+import { evidenceInputSchema } from '@keeco/plugins/composition/evidence-page';
+import {
+  type AgentRuntimeToolHost,
+  type SessionFinishChecks,
+  type SessionRuntimeHost
+} from '@keeco/plugins/composition/libraries/evidence/ports';
+import type { MemoryToolsHost } from '@keeco/plugins/composition/libraries/memory-source';
+import type { SkillToolsHost } from '@keeco/plugins/composition/libraries/catalog/skills-tools';
+import type { WebSearchToolsHost } from '@keeco/plugins/composition/libraries/catalog/websearch-tools';
+import type { ManagementPort } from '@keeco/plugins/composition';
+import type { SessionAutomationTools } from '@keeco/plugins/composition/automation-provider';
 
-import type { GenuiService } from '@keeco/plugins/interactions';
-
-export interface NativeSessionCapabilities {
-  planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
-  beforeCodingFinish?(
-    run: RunRecord,
-    checks: import('@keeco/plugins/sessions').SessionFinishChecks
-  ): Promise<void>;
+export interface NativeSessionCapabilities extends Omit<
+  SessionRuntimeHost,
+  'evidence' | 'revisionTasks'
+> {
+  beforeCodingFinish?(run: RunRecord, checks: SessionFinishChecks): Promise<void>;
+  deliveryReminder?: Pick<import('./delivery-reminder.js').DeliveryReminder, 'next'>;
+  deliveredDocuments?: import('./delivery-review.js').DeliveredDocuments;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
   resourceRunEvidence?: Readonly<
     Record<string, import('./run-evidence.js').RunEvidenceAuthorizer['authorize']>
   >;
-  management?: import('@keeco/plugins/work-management').WorkManagement;
-  intentRouter?: IntentRouterService;
-  automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
-  attachments?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['attachments']>;
-  remoteDelegation?: NonNullable<
-    import('@keeco/plugins/sessions').SessionRuntimeHost['remoteDelegation']
-  >;
-  delegations: SessionDelegation;
-  resources: SessionResources;
-  readProjectMaterial?: NonNullable<
-    import('@keeco/plugins/sessions').SessionRuntimeHost['readProjectMaterial']
-  >;
-  genui: GenuiService;
-  titles?: Pick<SessionTitles, 'rename'>;
+  management?: ManagementPort;
+  automations?: SessionAutomationTools;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read' | 'readCallResult'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
-  projectFiles?: import('@keeco/plugins/workspace-files').ProjectFileToolsPort;
+  projectFiles?: ProjectFileToolsPort;
   git?: import('./project-process-tools.js').ProjectGitToolsAccess;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {
-  ExecutionInstructionProvider,
   ExecutionRuntimeContext,
   ExecutionTarget,
   RunRecord,
@@ -91,29 +93,24 @@ import type {
 } from '@keeco/agent-runtime';
 import {
   executionValueDigest,
+  inheritsSessionCapabilities,
   toolUserArguments,
   invocationOf,
   withModelInvocationOrigin
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { HarnessError } from '@keeco/harness/runtime/types';
-import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
-import { WebSearchError, type WebSearchService } from '@keeco/plugins/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
-import type { SkillsAdmin } from '@keeco/plugins/skills';
-import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
-import type { MemoryCommands } from '@keeco/plugins/memory';
 
-const initialProjectSourceTools = [
-  'workspace.files.list',
-  'workspace.files.glob',
-  'workspace.files.search',
-  'workspace.files.read'
-];
-const localWorkspaceTools = [localFileDefinition.id, ...desktopFileToolIds];
-const projectSourceTools = [...initialProjectSourceTools, ...localWorkspaceTools];
+const localPathSearchId = sessionToolFor('localPathSearch');
+const projectSourceTools = workspaceSources
+  ? [...workspaceSources.initial, ...workspaceSources.local]
+  : [];
 
-export interface NativeAgentToolOptions {
+export interface NativeAgentToolOptions
+  extends MemoryToolsHost, Omit<SkillToolsHost, 'installedSkillCatalog' | 'skillHub'> {
+  installedSkillCatalog?: SkillToolsHost['installedSkillCatalog'];
+  skillHub?: SkillToolsHost['skillHub'];
   localSourceRoot?(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -157,17 +154,8 @@ export interface NativeAgentToolOptions {
   /** Host composition selects only core tools whose dependencies are mounted. */
   coreToolIds?: readonly string[];
   permissions?: CapabilityPermissions;
-  /** Neutral write port, lazily resolved like `memory`; never the engine or pool. */
-  memoryCommands?: () => MemoryCommands | null;
   store: RunStore;
-  memory?: () => AgentMemorySource | null;
-  memoryContexts?: AgentMemoryContexts;
-  web?: () => Pick<WebSearchService, 'search' | 'fetch'> | null;
-  instructions?: () => ExecutionInstructionProvider | null;
-  skillsAdmin?: () => SkillsAdmin | null;
-  installedSkillCatalog?: import('@keeco/plugins/skills').SkillToolsHost['installedSkillCatalog'];
-  skillHub?: import('@keeco/plugins/skills').SkillToolsHost['skillHub'];
-  skillSession?: (run: RunRecord) => Promise<string | null>;
+  web?: WebSearchToolsHost['web'];
   session?: () => NativeSessionCapabilities | null;
 }
 
@@ -177,20 +165,44 @@ type Tool = NativeAgentToolContribution;
 
 function parallelRead(tool: Tool) {
   return tool.parallelRead === true && tool.sideEffect === 'none'
-    ? { parallelRead: true as const }
+    ? {
+        parallelRead: true as const,
+        ...(tool.streamingRead ? { streamingRead: true as const } : {})
+      }
     : {};
 }
 
-function officeFailureCode(error: OfficeServiceError): string {
-  return 'office.' + ((error instanceof OfficeArgumentError && error.reason) || error.code);
+const outputSchemas = new WeakMap<
+  Tool,
+  {
+    outputSchema: Record<string, unknown>;
+    preparedSchema?: Record<string, unknown>;
+  }
+>();
+function declaredOutput(tool: Tool) {
+  if (!tool.outputSchema) return {};
+  let schemas = outputSchemas.get(tool);
+  if (!schemas) {
+    schemas = {
+      outputSchema: z.toJSONSchema(tool.outputSchema, { io: 'input' }),
+      ...(tool.prepare
+        ? { preparedSchema: z.toJSONSchema(tool.prepare.schema, { io: 'input' }) }
+        : {})
+    };
+    outputSchemas.set(tool, schemas);
+  }
+  return {
+    ...schemas,
+    ...(tool.verify ? { verify: tool.verify } : {}),
+    ...(tool.settles ? { settles: tool.settles } : {})
+  };
 }
 
 function nativeToolFailure(error: unknown): { code: string; message: string } {
   if (error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN')
     return { code: 'EXTERNAL_UNKNOWN', message: error.message };
-  if (error instanceof OfficeServiceError)
-    return { code: officeFailureCode(error), message: error.message };
-  if (error instanceof WebSearchError) return { code: error.code, message: error.message };
+  const failure = sessionNativeFailure(error);
+  if (failure) return { code: failure.code, message: failure.message };
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
       const path =
@@ -280,12 +292,15 @@ export class NativeAgentTools implements ExecutionTarget {
           store,
           catalog: this,
           beforeFinish: async (run, checks) => {
-            await this.sessionOwners?.()?.beforeCodingFinish?.(run, checks);
+            const owners = this.sessionOwners?.();
+            await owners?.beforeCodingFinish?.(run, checks);
+            const open = await owners?.deliveryReminder?.next(run.id);
+            if (open) throw new HarnessError(open, 'DISPATCH_REFUSED');
           },
           goalCompletionPreflight: async (run, report, signal) => {
             const validate = this.sessionOwners?.()?.goalCompletionPreflight;
             if (!validate) throw new Error('goal_completion_context_unavailable');
-            await validate(run, report, signal);
+            return validate(run, report, signal);
           },
           officeRunEvidence: () => this.sessionOwners?.()?.officeRunEvidence ?? null,
           historicalResult: (run, input, signal) =>
@@ -306,7 +321,7 @@ export class NativeAgentTools implements ExecutionTarget {
               signal
             );
           }
-        },
+        } satisfies AgentRuntimeToolHost,
         memory: {
           ...(options.memory ? { memory: options.memory } : {}),
           ...(options.memoryContexts ? { memoryContexts: options.memoryContexts } : {}),
@@ -476,7 +491,7 @@ export class NativeAgentTools implements ExecutionTarget {
       principal.delegatedBy ||
       run.parentRunId ||
       run.input.sessionContext.parentRunId ||
-      run.binding?.agent ||
+      (run.binding && !inheritsSessionCapabilities(run.binding)) ||
       run.binding?.agentDebug ||
       principal.source === 'automation'
     )
@@ -516,7 +531,7 @@ export class NativeAgentTools implements ExecutionTarget {
       !run.input.sessionContext ||
       run.parentRunId ||
       run.input.sessionContext.parentRunId ||
-      binding.agent ||
+      !inheritsSessionCapabilities(binding) ||
       binding.agentDebug ||
       binding.principal.delegatedBy ||
       binding.principal.source === 'automation' ||
@@ -576,12 +591,13 @@ export class NativeAgentTools implements ExecutionTarget {
     if (this.options.canUseDesktopTool)
       for (const id of visible) if (!this.options.canUseDesktopTool(id)) visible.delete(id);
     if (
+      localPathSearchId &&
       visible.has(localPathSearchId) &&
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
       visible.delete(localPathSearchId);
     const session = run.input.sessionContext;
-    const local = localWorkspaceTools.filter((id) => visible.has(id));
+    const local = workspaceSources?.local.filter((id) => visible.has(id)) ?? [];
     if (local.length) {
       const available = await this.hasLocalWorkspace(run);
       for (const id of local) {
@@ -622,12 +638,19 @@ export class NativeAgentTools implements ExecutionTarget {
     }
     if (
       this.options.runtimeCatalog &&
-      (visible.has('skill.read') || visible.has('catalog.consult'))
+      ((skillReader && visible.has(skillReader)) ||
+        (catalogConsultant && visible.has(catalogConsultant)))
     ) {
       const catalog = currentCatalog ?? (await this.liveCatalog(run));
-      if (!catalog.some((row) => !row.file)) visible.delete('catalog.consult');
-      if (!run.binding?.skills.length && !catalog.some((row) => row.kind === 'skill' && !row.file))
-        visible.delete('skill.read');
+      // A consultation child runs without the Agent, so an Agent's own Run cannot open one.
+      if (catalogConsultant && (run.binding?.agent || !catalog.some((row) => !row.file)))
+        visible.delete(catalogConsultant);
+      if (
+        skillReader &&
+        !run.binding?.skills.length &&
+        !catalog.some((row) => row.kind === 'skill' && !row.file)
+      )
+        visible.delete(skillReader);
     }
     if (
       this.options.availableAutomaticTools &&
@@ -680,8 +703,11 @@ export class NativeAgentTools implements ExecutionTarget {
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
         ...parallelRead(tool),
+        ...(tool.isIsolatedRead ? { isIsolatedRead: tool.isIsolatedRead } : {}),
         description: tool.description,
         inputSchema: this.schemaFor(tool),
+        ...declaredOutput(tool),
+        ...(tool.prepare ? { prepares: true } : {}),
         ...(tool.executionTimeoutMs !== undefined
           ? { executionTimeoutMs: tool.executionTimeoutMs }
           : {}),
@@ -756,15 +782,19 @@ export class NativeAgentTools implements ExecutionTarget {
           specs: [
             {
               ...this.toolSpec(tool),
+              ...(tool.isIsolatedRead ? { isIsolatedRead: tool.isIsolatedRead } : {}),
               ...(tool.presentationMeta ? { presentationMeta: tool.presentationMeta } : {}),
               ...(tool.activity ? { activity: tool.activity } : {}),
-              ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
-              ...(tool.streamingRead ? { streamingRead: true } : {})
+              ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {})
             }
           ],
           invoke: (id, args, run, signal, dispatch) =>
             this.invokeTool(id, args, run, signal, dispatch),
+          prepare: (id, args, run, callId, signal) =>
+            this.prepareTool(id, args, run, callId, signal),
           runFor: input.runFor,
+          deliveredDocuments: async (run, signal) =>
+            (await this.sessionOwners?.()?.deliveredDocuments?.(run, signal)) ?? [],
           ...(input.childWaitOf ? { childWaitOf: input.childWaitOf } : {}),
           ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
         });
@@ -797,22 +827,25 @@ export class NativeAgentTools implements ExecutionTarget {
               )
                 return [];
               if (run.binding.agent)
-                return (await this.options.canSearchLocalPaths?.(run).catch(() => false))
+                return localPathSearchId &&
+                  (await this.options.canSearchLocalPaths?.(run).catch(() => false))
                   ? [localPathSearchId]
                   : [];
+              if (!workspaceSources) return [];
               const scope = await fileScope(
                 { tenantId: principal.tenantId, userId: principal.subject.id },
                 session.sessionId,
-                'projects.files.read',
+                workspaceSources.readPermission,
                 Boolean(principal.peerAccess)
               ).catch(() => null);
               if (scope === 'workspace')
                 return (await this.options.sourceToolDeferral?.(run))
                   ? []
-                  : initialProjectSourceTools;
+                  : [...workspaceSources.initial];
               return scope === 'desktop' &&
                 principal.localOwnerAuthentication &&
-                !principal.peerAccess
+                !principal.peerAccess &&
+                localPathSearchId
                 ? [localPathSearchId]
                 : [];
             });
@@ -894,8 +927,15 @@ export class NativeAgentTools implements ExecutionTarget {
     sessionRole?: ToolCapability['sessionRole'];
     description: string;
     schema: Record<string, unknown>;
+    outputSchema?: Record<string, unknown>;
+    preparedSchema?: Record<string, unknown>;
+    readResult?: NonNullable<Tool['readResult']>;
+    verify?: NonNullable<Tool['verify']>;
+    settles?: NonNullable<Tool['settles']>;
+    prepares?: true;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
     parallelRead?: true;
+    streamingRead?: true;
     effects?: NonNullable<Tool['effects']>;
   }[] {
     return this.tools.filter((tool) => this.canExecute(tool.id)).map((tool) => this.toolSpec(tool));
@@ -909,10 +949,35 @@ export class NativeAgentTools implements ExecutionTarget {
       ...(display ? { display } : {}),
       description: tool.description,
       schema: this.schemaFor(tool),
+      ...(tool.readResult ? { readResult: tool.readResult } : {}),
+      ...declaredOutput(tool),
+      ...(tool.prepare ? { prepares: true as const } : {}),
       sideEffect: tool.sideEffect ?? 'none',
       ...parallelRead(tool),
       ...(tool.effects ? { effects: tool.effects } : {})
     };
+  }
+
+  /** Reads what the exact call needs. It holds no dispatch, so it can never write. */
+  async prepareTool(
+    id: string,
+    input: Record<string, unknown>,
+    run: RunRecord,
+    callId: string,
+    signal: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    if (this.closed) throw new Error('native_tool_owner_closed');
+    const tool = this.canExecute(id) ? this.toolIndex.get(id) : undefined;
+    if (!tool?.prepare) throw new Error(`native_tool_not_found:${id}`);
+    const pinned = run.binding?.tools.some(
+      (entry) => entry.capability === id && entry.capabilityVersion === '1.0.0'
+    );
+    if (!pinned) throw new Error('native_tool_binding_invalid');
+    // The user already chose these exact arguments, and the goal is bound to their digest.
+    if (run.binding?.goalOperation?.capability === id) return input;
+    return tool.prepare.schema.parse(
+      await tool.prepare.run(tool.schema.parse(input), run, callId, signal)
+    );
   }
 
   /**
@@ -930,6 +995,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly callId: string;
       readonly attemptId?: string;
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+      readonly ownerSnapshot?: unknown;
       readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
@@ -966,10 +1032,9 @@ export class NativeAgentTools implements ExecutionTarget {
     // Policy preparation records the exact invocation before schema defaults
     // are materialized. Keep that evidence separate from the business arguments.
     const declared = structuredClone(input);
+    const accepted = tool.prepare?.schema ?? tool.schema;
     const schema =
-      current.binding.sessionContinuityVersion === 1
-        ? evidenceInputSchema(id, tool.schema)
-        : tool.schema;
+      current.binding.sessionContinuityVersion === 1 ? evidenceInputSchema(id, accepted) : accepted;
     const parsed = schema.safeParse(declared);
     // Validation happens before the tool body: this call cannot have an external effect.
     if (!parsed.success)
@@ -981,11 +1046,11 @@ export class NativeAgentTools implements ExecutionTarget {
     // writer can read these resources or receive their asynchronous results.
     const guardedDispatch =
       current.executionKind === 'harness' &&
-      (id.startsWith('computer.') ||
+      (toolResourceAccess(id)?.guardDispatch ||
         isDesktopFileTool(id) ||
         isBoundResourceRead(id) ||
         supportsFolderWriteRecovery(id) ||
-        id === 'memory.write');
+        canCommitResource(id));
     const checkResourceDispatch = async () => {
       const invalid = isBoundResourceRead(id)
         ? 'native_read_dispatch_invalid'
@@ -1055,8 +1120,8 @@ export class NativeAgentTools implements ExecutionTarget {
       return await job;
     } catch (error) {
       // Preserve the owner's typed reason in the native tool receipt, alongside the model's text.
-      if (error instanceof OfficeServiceError)
-        throw new HarnessError(error.message, officeFailureCode(error), { cause: error });
+      const failure = sessionNativeFailure(error);
+      if (failure?.harness) throw new HarnessError(failure.message, failure.code, { cause: error });
       throw error;
     } finally {
       this.controllers.delete(controller);
@@ -1093,12 +1158,15 @@ export class NativeAgentTools implements ExecutionTarget {
         throw new Error('native_tool_unavailable');
       const { run, call } = await resolveBoundToolCall(this.options.store, command);
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
-      const input = tool.schema.parse(toolUserArguments(call.input));
+      const sealed = toolUserArguments(call.input);
+      const input = tool.schema.parse(sealed);
+      const planRead = (tool.sideEffect ?? 'none') === 'none' && sealedPlanRead(run, tool.id);
+      const policed = planRead ? sealed : input;
       const output = await withAgentBindingUse(
         run.binding,
         this.options.withBindingCommitGuard,
         async (effectCompleted) => {
-          await this.assertResourcePolicy(run, tool.id, input, command.callId);
+          await this.assertResourcePolicy(run, tool.id, policed, command.callId);
           const result = await withModelInvocationOrigin(
             invocationOf(
               { run, call, command },
@@ -1112,6 +1180,19 @@ export class NativeAgentTools implements ExecutionTarget {
                   const value = await tool.run(args, run, signal, {
                     callId: command.callId,
                     attemptId: command.attemptId,
+                    ...(planRead
+                      ? {
+                          declaredArguments: sealed,
+                          planRead: {
+                            kind: 'plan-read',
+                            runId: run.id,
+                            callId: 'tool:' + command.callId,
+                            attemptId: command.attemptId,
+                            generation: command.leaseGeneration,
+                            bindingDigest: run.binding!.closureDigest
+                          } as const
+                        }
+                      : {}),
                     ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
                   });
                   effectCompleted();
@@ -1121,7 +1202,7 @@ export class NativeAgentTools implements ExecutionTarget {
               )
           );
           runtime?.signal?.throwIfAborted();
-          await this.assertResourcePolicy(run, tool.id, input, command.callId, result);
+          await this.assertResourcePolicy(run, tool.id, policed, command.callId, result);
           return result;
         },
         tool.sideEffect ?? 'none',
