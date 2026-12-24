@@ -32,7 +32,14 @@ import type { SessionMonitorRun } from './useSessionMonitorRuns';
 import { SessionTraceReading } from './sessionTraceReading';
 import { RefreshControl, useDebouncedParam } from './monitorControls';
 
-import { presentMonitorEvent, states, type MonitorEvent } from './sessionMonitorEvents';
+import {
+  approvalModeLabel,
+  approvalReasonLabel,
+  eventStateLabel,
+  presentMonitorEvent,
+  sessionOwnerTypeLabel,
+  type MonitorEvent
+} from './sessionMonitorEvents';
 const base = '/api/v1/observability/sessions';
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -199,7 +206,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
                     variant="filled"
                     color={session.lifecycle === 'open' ? 'processing' : 'default'}
                   >
-                    {states[session.lifecycle] ?? session.lifecycle}
+                    {eventStateLabel(session.lifecycle)}
                   </Tag>
                   <Tag variant="filled">{contentAccess ? '正文已授权' : '正文未授权'}</Tag>
                 </>
@@ -324,7 +331,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
                 columns={1}
                 items={[
                   { label: '模型请求', value: `${modelRequests} 次` },
-                  { label: '最近运行', value: states[session.status] ?? session.status },
+                  { label: '最近运行', value: eventStateLabel(session.status) },
                   { label: '会话所属人', value: ownerLabel(session) }
                 ]}
               />
@@ -335,7 +342,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
                   items={[
                     {
                       label: '所属类型',
-                      value: ownerTypes[session.ownerType] ?? session.ownerType
+                      value: sessionOwnerTypeLabel(session.ownerType)
                     },
                     { label: '运行轮次', value: `${runIds.length} 轮` },
                     {
@@ -391,9 +398,8 @@ interface EnterpriseSession {
   createdAt: string;
   updatedAt: string;
 }
-const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体', service: '服务账号' };
 function ownerLabel(s: EnterpriseSession) {
-  return s.ownerName || s.ownerEmail || `${ownerTypes[s.ownerType] ?? '服务'}（未返回姓名）`;
+  return s.ownerName || s.ownerEmail || `${sessionOwnerTypeLabel(s.ownerType)}（未返回姓名）`;
 }
 function monitorPath(params: URLSearchParams, session?: string) {
   const q = new URLSearchParams(params);
@@ -442,19 +448,8 @@ function deciderLabel(a: Authorization) {
   for (const [prefix, label] of policyDeciderLabels) {
     if (decidedBy.startsWith(prefix)) return label;
   }
-  return decidedBy;
+  return '其他决定人';
 }
-const reasons: Record<string, string> = {
-  'delegation-required': '需要权限委派',
-  'operation-confirmation': '操作确认',
-  'mandatory-confirmation': '必须确认'
-};
-const modes: Record<string, string> = {
-  always_ask: '每次询问',
-  on_demand: '按需询问',
-  on_risk: '自动审查',
-  full_access: '完全访问'
-};
 function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; paused: boolean }) {
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
@@ -538,9 +533,9 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                   render: (_, a) => (
                     <div className="session-monitor-record">
                       <strong>
-                        {a.tool} · {states[a.status] ?? a.status}
+                        {a.tool} · {eventStateLabel(a.status)}
                       </strong>
-                      <span>{a.reason ? (reasons[a.reason] ?? a.reason) : '原因未记录'}</span>
+                      <span>{a.reason ? approvalReasonLabel(a.reason) : '原因未记录'}</span>
                       <span>决定人 · {deciderLabel(a) || '未记录'}</span>
                       <span>
                         申请 {formatFullDateTime(a.requestedAt)} · 决定{' '}
@@ -577,7 +572,7 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                               : undefined
                       }
                     >
-                      {v === 'pending' ? '等待授权' : (states[v] ?? v)}
+                      {v === 'pending' ? '等待授权' : eventStateLabel(v)}
                     </Tag>
                   )
                 }
@@ -598,7 +593,7 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                 items={[
                   {
                     label: '授权原因',
-                    value: a.reason ? (reasons[a.reason] ?? a.reason) : '未记录'
+                    value: a.reason ? approvalReasonLabel(a.reason) : '未记录'
                   },
                   {
                     label: '决定人',
@@ -608,7 +603,7 @@ function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; p
                   { label: '决定时间', value: a.decidedAt ? formatFullDateTime(a.decidedAt) : '—' },
                   {
                     label: '授权策略',
-                    value: a.mode ? (modes[a.mode] ?? a.mode) : '未记录'
+                    value: a.mode ? approvalModeLabel(a.mode) : '未记录'
                   },
                   {
                     label: '操作影响',
@@ -742,7 +737,7 @@ export default function SessionMonitorPage() {
             value={params.get('lifecycle') ?? ''}
             options={['', 'open', 'archived'].map((value) => ({
               value,
-              label: value ? states[value]! : '全部'
+              label: value ? eventStateLabel(value)! : '全部'
             }))}
             onChange={(lifecycle) => setFilters({ lifecycle })}
             search={{
@@ -776,7 +771,7 @@ export default function SessionMonitorPage() {
                 'failed',
                 'canceled',
                 'canceling'
-              ].map((value) => ({ value, label: value ? states[value] : '全部' }))}
+              ].map((value) => ({ value, label: value ? eventStateLabel(value) : '全部' }))}
             />
             <DatePicker.RangePicker
               className="session-monitor-range"
@@ -879,9 +874,9 @@ export default function SessionMonitorPage() {
                             </Link>
                             <span>
                               <Tag variant="filled" color={runTagColor(s.status)}>
-                                {states[s.status] ?? s.status}
+                                {eventStateLabel(s.status)}
                               </Tag>
-                              {ownerLabel(s)} · {states[s.lifecycle] ?? s.lifecycle}
+                              {ownerLabel(s)} · {eventStateLabel(s.lifecycle)}
                             </span>
                             <span>
                               模型请求 {s.requestCount ?? '未返回'} · 更新{' '}
@@ -933,7 +928,7 @@ export default function SessionMonitorPage() {
                         title: '最近运行',
                         dataIndex: 'status',
                         width: '17%',
-                        render: (v: string) => states[v] ?? v
+                        render: (v: string) => eventStateLabel(v)
                       },
                       {
                         title: '会话状态',
@@ -948,7 +943,7 @@ export default function SessionMonitorPage() {
                               variant="filled"
                               color={tone}
                             >
-                              {states[v] ?? v}
+                              {eventStateLabel(v)}
                             </Tag>
                           );
                         }

@@ -166,6 +166,45 @@ describe('session monitor continuity', () => {
     expect(screen.queryByText('service')).toBeNull();
   });
 
+  it('names an unknown session lifecycle and approval codes in Chinese', async () => {
+    apiGet.mockImplementation((url: string) =>
+      String(url).includes('/authorizations')
+        ? Promise.resolve({
+            authorizations: [
+              {
+                runId: 'run-1',
+                callId: 'call-1',
+                tool: 'files.write',
+                status: 'pending',
+                reason: 'some_future_reason',
+                requestedAt: '2026-11-05T01:42:18.000Z',
+                expiresAt: null,
+                decidedAt: null,
+                decidedBy: 'some_future_decider',
+                decidedByName: null,
+                sideEffect: 'unknown-effect',
+                mode: 'some_future_mode',
+                source: 'runtime'
+              }
+            ],
+            total: 1
+          })
+        : Promise.resolve({
+            ...events(true),
+            session: { ...session, lifecycle: 'tombstoned' }
+          })
+    );
+    renderPage(
+      '/tenant/session-monitor?tid=tenant-a&session=session-1&view=authorizations&approvalRun=run-1&approvalCall=call-1'
+    );
+    expect(await screen.findByText('已删除')).toBeTruthy();
+    expect(screen.queryByText('tombstoned')).toBeNull();
+    expect((await screen.findAllByText('其他授权原因')).length).toBeGreaterThan(0);
+    expect(screen.getByText('其他授权策略')).toBeTruthy();
+    expect(screen.getAllByText('其他决定人').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/some_future/)).toBeNull();
+  });
+
   it('names the on_risk approval mode instead of its raw code', async () => {
     apiGet.mockImplementation((url: string) =>
       String(url).includes('/authorizations')
