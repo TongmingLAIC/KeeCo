@@ -155,13 +155,13 @@ export function PluginProductDetail({
       loading={pendingAction && action.code === 'install'}
       onClick={() => onAction?.(action.code)}
     >
-      {actionLabels[action.code] ?? action.code}
+      {actionLabels[action.code] ?? '其他操作'}
     </Button>
   );
   const actionBlockers = (action: (typeof actions)[number]) =>
     action.blockers.length > 0 && (
       <p key={`blocker-${action.code}`}>
-        {action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}
+        {action.blockers.map((code) => blockerLabels[code] ?? '暂不可用').join('；')}
       </p>
     );
   const trial = onTry && examples[0] && (

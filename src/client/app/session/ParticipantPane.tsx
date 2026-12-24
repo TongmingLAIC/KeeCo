@@ -139,7 +139,7 @@ export default function ParticipantPane({
                 </span>{' '}
                 · {roleName(member.role)}
                 {member.status !== 'active'
-                  ? ` · ${interfaceCopy(memberStatusNames[member.status] ?? member.status)}`
+                  ? ` · ${interfaceCopy(memberStatusNames[member.status] ?? '状态未知')}`
                   : ''}
               </li>
             ))}
