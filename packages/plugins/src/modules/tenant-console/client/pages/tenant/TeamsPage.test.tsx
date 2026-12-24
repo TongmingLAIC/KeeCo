@@ -4,7 +4,7 @@ import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import TeamsPage from './TeamsPage';
+import TeamsPage, { teamErrorMessage, teamMembersErrorMessage } from './TeamsPage';
 
 const { members, teams } = vi.hoisted(() => ({
   teams: [] as Array<Record<string, unknown>>,
@@ -147,6 +147,28 @@ describe('TeamsPage member detail', () => {
     expect(dialog.getByText('80% · 100%')).toBeTruthy();
     expect(dialog.getByText('超额处理')).toBeTruthy();
     expect(dialog.getByText('拦截超额调用')).toBeTruthy();
+  });
+
+  it('names English team errors in Chinese and keeps Chinese server messages', () => {
+    const unavailable = new Error('Team or member is unavailable in this organization.');
+    expect(teamErrorMessage(unavailable, '保存团队失败')).toBe(
+      '团队或成员已不存在，请刷新后重试。'
+    );
+    expect(teamMembersErrorMessage(unavailable, '移出团队失败')).toBe(
+      '团队或成员已不存在，请刷新后重试。'
+    );
+    expect(teamErrorMessage(new Error('unexpected backend failure'), '保存团队失败')).toBe(
+      '保存团队失败'
+    );
+    expect(teamMembersErrorMessage(new Error('unexpected backend failure'), '移出团队失败')).toBe(
+      '移出团队失败'
+    );
+    expect(teamErrorMessage(new Error('请先移出成员及下级团队。'), '删除团队失败')).toBe(
+      '请先移出成员及下级团队。'
+    );
+    expect(teamErrorMessage(new Error('team name already exists under the same parent'), 'x')).toBe(
+      '同一上级团队下已存在同名团队'
+    );
   });
 
   it('dates when the member joined, matching the user management list', async () => {

@@ -3,7 +3,9 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  AudioLines,
   Blocks,
+  BookUser,
   Bot,
   Boxes,
   Cpu,
@@ -11,7 +13,9 @@ import {
   LineChart,
   ReceiptText,
   RefreshCw,
+  Server,
   Sparkles,
+  UsersRound,
   Workflow
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -35,10 +39,14 @@ import './ConnectedEnterpriseCards.css';
  * the catalog — skills, plugins, workflows, or a later kind — joins the same row. */
 const RESOURCE_KINDS: { key: string; label: string; Icon: LucideIcon }[] = [
   { key: 'models', label: '模型', Icon: Cpu },
+  { key: 'speechModels', label: '语音模型', Icon: AudioLines },
   { key: 'agents', label: '智能体', Icon: Bot },
   { key: 'skills', label: '技能', Icon: Sparkles },
   { key: 'plugins', label: '插件', Icon: Blocks },
-  { key: 'workflows', label: '工作流', Icon: Workflow }
+  { key: 'workflows', label: '工作流', Icon: Workflow },
+  { key: 'mcp', label: 'MCP 服务', Icon: Server },
+  { key: 'directories', label: '企业通讯录', Icon: BookUser },
+  { key: 'agentGroups', label: '智能体群', Icon: UsersRound }
 ];
 
 function resourceGroups(resources: AccountResourceCatalog | undefined, enterpriseId?: string) {
@@ -56,7 +64,7 @@ function resourceGroups(resources: AccountResourceCatalog | undefined, enterpris
       const meta = RESOURCE_KINDS.find((kind) => kind.key === key);
       return {
         key,
-        label: meta?.label ?? key,
+        label: meta?.label ?? '其他资源',
         Icon: meta?.Icon ?? Boxes,
         items: (record[key] ?? []).filter(
           (item) => !enterpriseId || item.source?.id === enterpriseId
