@@ -149,7 +149,7 @@ export function tagThemeLabel(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'
   if (!tag.colorTheme || tag.colorTheme === 'system' || tag.colorTheme === 'primary') {
     return systemTagColorLabel;
   }
-  return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? tag.colorTheme;
+  return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? '其他主题色';
 }
 
 function tagUsage(count: number, partial: boolean) {
