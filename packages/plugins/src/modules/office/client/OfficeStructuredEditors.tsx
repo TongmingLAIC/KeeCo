@@ -5688,6 +5688,45 @@ function invertCellColor(color: string | undefined, enabled: boolean): string | 
   return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** CSS background for an Excel fill pattern: the cell's own fill shows through
+ *  while a repeating gradient paints the pattern's foreground strokes. */
+function cellFillPatternImage(pattern: string | undefined):
+  | {
+      image: string;
+      size?: string;
+    }
+  | undefined {
+  if (!pattern || pattern === 'solid') return undefined;
+  // Strokes use a neutral grey so they read on any fill colour; Excel's
+  // pattern foreground colour is not part of the inspected format.
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
+  switch (pattern) {
+    case 'gray125':
+    case 'gray0625':
+    case 'lightGray':
+    case 'mediumGray':
+    case 'darkGray':
+      return {
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
+        size: '4px 4px'
+      };
+    case 'lightUp':
+    case 'darkUp':
+      return { image: `repeating-linear-gradient(45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightDown':
+    case 'darkDown':
+      return { image: `repeating-linear-gradient(-45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightHorizontal':
+    case 'darkHorizontal':
+      return { image: `repeating-linear-gradient(0deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightVertical':
+    case 'darkVertical':
+      return { image: `repeating-linear-gradient(90deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    default:
+      return undefined;
+  }
+}
+
 function columnName(column: number): string {
   let name = '';
   for (let value = column + 1; value > 0; value = Math.floor((value - 1) / 26))

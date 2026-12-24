@@ -197,4 +197,47 @@ describe('session monitor continuity', () => {
     expect(await screen.findByText('自动审查')).toBeTruthy();
     expect(screen.queryByText('on_risk')).toBeNull();
   });
+
+  it('names policy and system deciders instead of their raw audit codes', async () => {
+    const decided = [
+      ['policy:recheck:3', '授权策略复核'],
+      ['policy:tool-review:2:digest:decision', '风险审查放行'],
+      ['policy:denied:TOOL_INPUT_CHANGED', '策略拒绝'],
+      ['expired', '已过期'],
+      ['terminal-run', '运行已结束'],
+      ['external-call-closed', '外部调用已关闭'],
+      ['peer:device-1:grant:grant-1', '对端设备授权']
+    ] as const;
+    apiGet.mockImplementation((url: string) =>
+      String(url).includes('/authorizations')
+        ? Promise.resolve({
+            authorizations: decided.map(([decidedBy], index) => ({
+              runId: 'run-1',
+              callId: `call-${index}`,
+              tool: 'files.write',
+              status: 'approved',
+              reason: 'operation-confirmation',
+              requestedAt: '2026-11-05T01:42:18.000Z',
+              expiresAt: null,
+              decidedAt: '2026-11-05T01:42:20.000Z',
+              decidedBy,
+              decidedByName: null,
+              sideEffect: 'idempotent',
+              mode: 'on_risk',
+              source: 'runtime'
+            })),
+            total: decided.length
+          })
+        : Promise.resolve(events(true))
+    );
+    renderPage(
+      '/tenant/session-monitor?tid=tenant-a&session=session-1&view=authorizations&approvalRun=run-1&approvalCall=call-0'
+    );
+    for (const [, label] of decided) {
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+    }
+    expect(
+      screen.queryByText(/policy:|terminal-run|external-call-closed|expired|peer:/)
+    ).toBeNull();
+  });
 });

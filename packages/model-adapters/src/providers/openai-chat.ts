@@ -36,14 +36,6 @@ import { resolveProviderOptions } from './types.js';
 // next request replays it.
 const newCallId = () => `call_${newEntityId()}`;
 
-/** OpenAI-compatible providers emit reasoning under `reasoning_content` or `reasoning`. */
-function reasoningField(record: Record<string, unknown>): string | undefined {
-  if (typeof record['reasoning_content'] === 'string' && record['reasoning_content'])
-    return record['reasoning_content'];
-  if (typeof record['reasoning'] === 'string' && record['reasoning']) return record['reasoning'];
-  return undefined;
-}
-
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
 function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   let total = 0;
@@ -73,7 +65,7 @@ function parseOpenAiResponse(
       'model provider response carried no message'
     );
   const content = message['content'];
-  const reasoning = reasoningField(message);
+  const reasoning = message['reasoning_content'];
   const parts = Array.isArray(content) ? outputContent(content, 'openai.chat') : [];
   const audio = asRecord(message['audio']);
   if (typeof audio?.data === 'string')
@@ -106,14 +98,12 @@ function parseOpenAiResponse(
       ...(parts.length
         ? {
             contentParts: [
-              ...(typeof content === 'string' && content
-                ? [{ type: 'text' as const, text: content }]
-                : []),
+              ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : []),
               ...parts
             ]
           }
         : {}),
-      ...(reasoning ? { reasoning } : {}),
+      ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
       ...(usage ? { usage } : {})
@@ -144,13 +134,6 @@ async function consumeOpenAiSse(
   let done = false;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
-    if (frame.event === 'error')
-      throw new ProviderHttpError(
-        'provider_stream_interrupted',
-        200,
-        'model provider did not complete the stream',
-        usage
-      );
     if (frame.data === '[DONE]') {
       done = true;
       break;
@@ -168,13 +151,6 @@ async function consumeOpenAiSse(
         usage
       );
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
-    if (payload['error'])
-      throw new ProviderHttpError(
-        'provider_stream_interrupted',
-        200,
-        'model provider did not complete the stream',
-        usage
-      );
     const choices = asArray(payload['choices']) ?? [];
     for (const rawChoice of choices) {
       const choice = asRecord(rawChoice);
@@ -183,10 +159,9 @@ async function consumeOpenAiSse(
         finishRaw = choice['finish_reason'] as string;
       const delta = asRecord(choice['delta']);
       if (!delta) continue;
-      const reasoningChunk = reasoningField(delta);
-      if (reasoningChunk) {
-        reasoning += reasoningChunk;
-        onDelta?.({ reasoning: reasoningChunk });
+      if (typeof delta['reasoning_content'] === 'string' && delta['reasoning_content']) {
+        reasoning += delta['reasoning_content'];
+        onDelta?.({ reasoning: delta['reasoning_content'] });
       }
       if (typeof delta['content'] === 'string' && delta['content']) {
         content += delta['content'];
@@ -246,11 +221,7 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => ({
-      ...call,
-      id: callId(call.id),
-      arguments: call.arguments || '{}'
-    }));
+    .map(([, call]) => ({ ...call, id: callId(call.id) }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

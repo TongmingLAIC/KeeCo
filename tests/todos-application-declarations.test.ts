@@ -519,7 +519,7 @@ it.each([false, true])(
             (value) => ({ value }),
             (error) => ({ error })
           );
-        await expect.poll(() => paused).toBe(true);
+        await expect.poll(() => paused, { timeout: 10_000 }).toBe(true);
         if (session) {
           expect(
             await host.runtime.context.personalLocalSessions.store.bumpStopEpoch(

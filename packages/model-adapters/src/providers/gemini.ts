@@ -3,7 +3,6 @@ export { geminiBase } from './endpoint-base.js';
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient, ModelContentPart } from '@keeco/agent-protocol';
-import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import {
@@ -12,9 +11,9 @@ import {
   classifyGeminiFinish,
   damagedFrame,
   mergeUsage,
+  providerToolCallId,
   settleTurn,
   streamErrorReported,
-  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import type { JsonSseFrame } from './sse.js';
@@ -30,35 +29,27 @@ import { resolveProviderOptions } from './types.js';
 
 interface ParsedGeminiPayload {
   readonly content: string | null;
-  readonly reasoning: string | undefined;
   readonly contentParts: ModelContentPart[];
   readonly toolCalls: ProviderTurn['toolCalls'];
   readonly finishRaw: string | undefined;
   readonly usage: ProviderUsage | undefined;
 }
 
-function parseGeminiPayload(
-  body: Record<string, unknown>,
-  callId: (wireId: unknown) => string
-): ParsedGeminiPayload {
+function parseGeminiPayload(body: Record<string, unknown>): ParsedGeminiPayload {
   const candidate = asRecord(asArray(body['candidates'])?.[0]);
   const content = asRecord(candidate?.['content']);
   const parts = asArray(content?.['parts']) ?? [];
   let text = '';
-  let reasoning = '';
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
 
   for (const raw of parts) {
     const part = asRecord(raw);
     if (!part) continue;
-    if (typeof part['text'] === 'string') {
-      if (part['thought']) reasoning += part['text'];
-      else text += part['text'];
-    }
+    if (typeof part['text'] === 'string') text += part['text'];
     const fn = asRecord(part['functionCall']);
     if (fn) {
       toolCalls.push({
-        id: callId(fn.id),
+        id: providerToolCallId(fn.id),
         name: typeof fn.name === 'string' ? fn.name : '',
         arguments: JSON.stringify(fn['args'] ?? {})
       });
@@ -77,7 +68,6 @@ function parseGeminiPayload(
   const usage = usageFromUnknown(body['usageMetadata'], 'gemini');
   return {
     content: text || null,
-    reasoning: reasoning || undefined,
     contentParts: outputContent(parts, 'gemini.generate_content'),
     toolCalls,
     finishRaw,
@@ -85,14 +75,10 @@ function parseGeminiPayload(
   };
 }
 
-function parseGeminiBody(
-  body: Record<string, unknown>,
-  callId: (wireId: unknown) => string
-): ProviderTurn {
-  const parsed = parseGeminiPayload(body, callId);
+function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
+  const parsed = parseGeminiPayload(body);
   return settleTurn({
     content: parsed.content,
-    ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
     contentParts: parsed.contentParts,
     toolCalls: parsed.toolCalls,
     finishReason: classifyGeminiFinish(parsed.finishRaw, parsed.toolCalls.length > 0),
@@ -102,13 +88,11 @@ function parseGeminiBody(
 
 async function consumeGeminiSse(
   frames: AsyncIterable<JsonSseFrame>,
-  onDelta: AdapterGenerateRequest['onDelta'],
-  callId: (wireId: unknown) => string,
+  onDelta?: AdapterGenerateRequest['onDelta'],
   _wireBody?: Record<string, unknown>,
   onMediaProgress?: () => void
 ): Promise<ProviderTurn> {
   let text = '';
-  let reasoning = '';
   const media: ModelContentPart[] = [];
   const callsById = new Map<string, ProviderTurn['toolCalls'][number]>();
   let finishRaw: string | undefined;
@@ -129,14 +113,10 @@ async function consumeGeminiSse(
       );
     usage = mergeUsage(usage, usageFromUnknown(payload['usageMetadata'], 'gemini'));
     if (!asRecord(asArray(payload.candidates)?.[0])) continue;
-    const parsed = parseGeminiPayload(payload, callId);
+    const parsed = parseGeminiPayload(payload);
     const emitted = parsed.contentParts.filter((part) => part.type !== 'text');
     media.push(...emitted);
     if (emitted.length) onMediaProgress?.();
-    if (parsed.reasoning) {
-      reasoning += parsed.reasoning;
-      onDelta?.({ reasoning: parsed.reasoning });
-    }
     if (parsed.content) {
       // Chunks are deltas. One may start with the text received so far when a
       // token repeats, so appending is the only reading that never drops text.
@@ -170,10 +150,7 @@ async function consumeGeminiSse(
   return settleTurn(
     {
       content: text || null,
-      ...(reasoning ? { reasoning } : {}),
-      ...(media.length
-        ? { contentParts: [...(text ? [{ type: 'text' as const, text }] : []), ...media] }
-        : {}),
+      ...(media.length ? { contentParts: [{ type: 'text' as const, text }, ...media] } : {}),
       toolCalls: [...callsById.values()],
       finishReason: classifyGeminiFinish(finishRaw, callsById.size > 0),
       ...(usage ? { usage } : {})
@@ -199,7 +176,6 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
     const stream = request.stream === true;
     const operation = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     const system = joinedInstructions(request.instructions);
-    const callId = toolCallIds(rendered.transcript, newEntityId);
     const body: Record<string, unknown> = {
       contents: toGeminiContents(rendered.transcript)
     };
@@ -213,9 +189,8 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response) => parseGeminiBody(response, callId),
-      consumeSse: (frames, onDelta, wireBody, onMediaProgress) =>
-        consumeGeminiSse(frames, onDelta, callId, wireBody, onMediaProgress)
+      parseJson: parseGeminiBody,
+      consumeSse: consumeGeminiSse
     });
   }
 }

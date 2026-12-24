@@ -1,7 +1,7 @@
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import expand from './video/expand.svg';
 import type { SubscriptionPlan } from '@keeco/contracts';
-import { Button, CatalogSelect, MultilineInput, TextInput } from '@keeco/components/basic';
+import { Button, Input, Select, TextArea } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './PersonalPlanFields.css';
 
@@ -35,8 +35,7 @@ export function PersonalPlanFields({
       <p>{copy('写下想关注的主题和要求，选择公开来源和回溯天数。')}</p>
       <div>
         <label htmlFor={id + '-name'}>{copy('方案名称')}</label>
-        <TextInput
-          presentation="catalog"
+        <Input
           id={id + '-name'}
           required
           maxLength={80}
@@ -47,8 +46,7 @@ export function PersonalPlanFields({
       </div>
       <div>
         <label htmlFor={id + '-focus'}>{copy('关注点')}</label>
-        <MultilineInput
-          presentation="catalog"
+        <TextArea
           id={id + '-focus'}
           maxLength={1200}
           rows={3}
@@ -61,12 +59,7 @@ export function PersonalPlanFields({
         <div className="personal-plan-heading">
           <strong>{copy('公开来源')}</strong>
           <span>{draft.sources.length} / 12</span>
-          <Button
-            type="link"
-            presentation="inline-link"
-            aria-haspopup="dialog"
-            onClick={chooseSources}
-          >
+          <Button type="link" aria-haspopup="dialog" onClick={chooseSources}>
             {copy('管理来源')}
             <Glyph name="more" />
           </Button>
@@ -82,12 +75,7 @@ export function PersonalPlanFields({
               ))}
             </div>
           ) : (
-            <Button
-              type="text"
-              presentation="catalog-choice"
-              className="personal-plan-choose"
-              onClick={chooseSources}
-            >
+            <Button type="text" className="personal-plan-choose" onClick={chooseSources}>
               {copy('选择来源')}
             </Button>
           )}
@@ -96,7 +84,7 @@ export function PersonalPlanFields({
       <div className="personal-plan-options">
         <div>
           <label htmlFor={id + '-days'}>{copy('最近天数')}</label>
-          <CatalogSelect
+          <Select
             className="plan-control"
             suffixIcon={suffix}
             id={id + '-days'}
@@ -111,7 +99,7 @@ export function PersonalPlanFields({
         </div>
         <div>
           <label htmlFor={id + '-orientation'}>{copy('输出形式')}</label>
-          <CatalogSelect
+          <Select
             className="plan-control"
             suffixIcon={suffix}
             id={id + '-orientation'}
@@ -134,7 +122,7 @@ export function PersonalPlanFields({
         <div>
           <label htmlFor={id + '-time'}>{copy('生成时间')}</label>
           <div className="personal-plan-time">
-            <CatalogSelect
+            <Select
               className="plan-control"
               id={id + '-time'}
               prefix={<Glyph name="clock" />}
@@ -154,8 +142,7 @@ export function PersonalPlanFields({
               }
             />
             {schedule && (
-              <TextInput
-                presentation="catalog"
+              <Input
                 type="time"
                 required
                 aria-label={copy('生成时间')}

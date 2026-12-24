@@ -46,6 +46,32 @@ function reapSkipReasonLabel(reason: string) {
   return interfaceCopy(reapSkipReasonLabels[reason] ?? reason);
 }
 
+const statusReasonLabels: Record<string, string> = {
+  'cas-lost-requested': '资源状态已被其他操作改变',
+  'cas-lost-provisioning': '资源状态已被其他操作改变',
+  local_host_restarted: '本地宿主已重启'
+};
+
+const activationRefusedReasons: Record<string, string> = {
+  'resource-closed': '资源已关闭',
+  'resource-quarantined': '资源已隔离',
+  'activation-open': '已有进行中的激活'
+};
+
+function statusReasonLabel(reason: string) {
+  const colon = reason.indexOf(':');
+  const prefix = colon >= 0 ? reason.slice(0, colon) : reason;
+  const detail = colon >= 0 ? reason.slice(colon + 1) : '';
+  if (prefix === 'cleanup-leftovers') return `${interfaceCopy('清理残留')}：${detail}`;
+  if (prefix === 'activation-refused')
+    return `${interfaceCopy('激活被拒绝')}：${interfaceCopy(
+      activationRefusedReasons[detail] ?? detail
+    )}`;
+  if (prefix === 'provider-open-failed') return `${interfaceCopy('打开资源失败')}：${detail}`;
+  if (prefix === 'provider-close-failed') return `${interfaceCopy('关闭资源失败')}：${detail}`;
+  return interfaceCopy(statusReasonLabels[reason] ?? reason);
+}
+
 const labels: Record<string, string> = {
   requested: '已请求',
   provisioning: '准备中',
@@ -181,7 +207,7 @@ function ResourceList({
         row.statusReason ? (
           <div className="device-console-stack">
             <span>{statusTag(row)}</span>
-            <span className="device-console-secondary">{row.statusReason}</span>
+            <span className="device-console-secondary">{statusReasonLabel(row.statusReason)}</span>
           </div>
         ) : (
           statusTag(row)
@@ -236,7 +262,10 @@ function ResourceDetail({ row, owner }: { row: Resource; owner?: string }) {
           { label: '资源 ID', value: row.resourceId, copy: true },
           { label: '更新时间', value: formatFullDateTime(row.updatedAt) },
           { label: '资源状态', value: statusTag(row) },
-          Boolean(row.statusReason) && { label: '状态原因', value: row.statusReason },
+          row.statusReason && {
+            label: '状态原因',
+            value: statusReasonLabel(row.statusReason)
+          },
           { label: '账号 ID', value: row.ownerAccountId, copy: true },
           { label: '工作区 ID', value: row.workspaceId, copy: true },
           { label: '创建时间', value: formatFullDateTime(row.createdAt) }

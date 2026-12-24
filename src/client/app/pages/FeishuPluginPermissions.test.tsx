@@ -1423,20 +1423,11 @@ it.each([true, false])(
       expect(Object.fromEntries(link.searchParams)).toEqual({ mode: 'window', url });
       expect(launch.getAttribute('rel')).toContain('noreferrer');
       expect(dialog.querySelector('.keeco-qr')).toBeNull();
-      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-      const pollCalls = vi
-        .mocked(apiGet)
-        .mock.calls.filter(
-          ([path]) => path === '/api/v1/connections/attempts/phone-attempt'
-        ).length;
+      vi.spyOn(document, 'visibilityState', 'get')
+        .mockReturnValueOnce('hidden')
+        .mockReturnValue('visible');
       fireEvent(document, new Event('visibilitychange'));
-      expect(
-        vi
-          .mocked(apiGet)
-          .mock.calls.filter(([path]) => path === '/api/v1/connections/attempts/phone-attempt')
-          .length
-      ).toBe(pollCalls);
-      visibility.mockReturnValue('visible');
+      expect(apiGet).not.toHaveBeenCalledWith('/api/v1/connections/attempts/phone-attempt');
       fireEvent(document, new Event('visibilitychange'));
     } else {
       expect(waiting.getByText('用手机飞书扫码')).toBeTruthy();

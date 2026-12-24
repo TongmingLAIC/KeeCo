@@ -303,36 +303,6 @@ it('keeps projects and conversations available from the project directory', () =
   expect(screen.queryByText('电脑项目')).toBeNull();
 });
 
-it.each(['open', 'tombstoned', 'revoked'])(
-  'rechecks access to an older visit before allowing switch back (%s)',
-  async (lifecycle) => {
-    const id = '01900000-0000-7000-8000-000000000004';
-    if (lifecycle === 'revoked') state.detail.mockRejectedValueOnce(new Error('revoked'));
-    else
-      state.detail.mockResolvedValueOnce({
-        session: { id, title: '较早的会话', projectId: 'p', lifecycle }
-      });
-    show('/session/' + id);
-    expect(state.detail).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('link', { name: '第二条会话' }));
-    });
-    expect(state.detail).toHaveBeenCalledWith(id, expect.any(AbortSignal));
-    if (lifecycle === 'open') {
-      const previous = screen.getByRole('link', { name: /较早的会话.*切回/ });
-      fireEvent.click(previous);
-      expect(screen.getByLabelText('地址').textContent).toBe('/session/' + id);
-    } else expect(screen.queryByText('切回')).toBeNull();
-  }
-);
-
-it('keeps projects and conversations available from the project directory', () => {
-  show('/projects');
-  expect(screen.getByRole('link', { name: /打开项目.*工作项目/ })).toBeTruthy();
-  expect(screen.getByRole('link', { name: '第一条会话' })).toBeTruthy();
-  expect(screen.queryByText('设备会话列表')).toBeNull();
-});
-
 it('changes device through the guarded home route without offering local actions remotely', () => {
   show('/session/current');
   state.guard.mockReturnValueOnce(false);

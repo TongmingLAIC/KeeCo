@@ -399,8 +399,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { locked: true, readingOrder: 0 } }]
       }
     ]
@@ -409,8 +409,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -533,8 +533,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { wrapText: true, vertAlign: 'superscript' } }]
       }
     ]
@@ -543,8 +543,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -805,8 +805,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'thin' } }]
       }
     ],
@@ -816,8 +816,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'double' } }]
       }
     ],
@@ -1019,8 +1019,8 @@ it('shows spreadsheet print-setup changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 0,
         cells: [],
         pageOrientation: 'landscape',
         paperSize: 'A3',
@@ -1069,8 +1069,8 @@ it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 0,
         cells: [],
         tabColor: '#00FF00',
         hidden: true,
@@ -1091,8 +1091,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://a.example' }]
       }
     ]
@@ -1101,8 +1101,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://b.example' }]
       }
     ]

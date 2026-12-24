@@ -1,7 +1,3 @@
-.keeco-monitor {
-  --keeco-color-primary: var(--capability-accent, var(--keeco-catalog-accent));
-  --keeco-color-border: var(--capability-line, var(--keeco-catalog-border));
-}
 .keeco-monitor[data-standalone] {
   --mon-ink: var(--capability-ink, var(--keeco-catalog-heading));
   --mon-muted: var(--capability-muted, var(--keeco-catalog-secondary));
@@ -53,6 +49,8 @@
 .keeco-monitor .monitor-filter {
   display: inline-flex;
   align-items: center;
+  color: var(--mon-accent);
+  border-color: var(--mon-line);
 }
 .keeco-monitor .monitor-filter > span:first-child {
   max-width: 13ch;
@@ -71,6 +69,7 @@
 }
 .monitor-filters > button {
   justify-self: start;
+  padding-inline: 0;
 }
 .monitor-filters p,
 .monitor-settings p {

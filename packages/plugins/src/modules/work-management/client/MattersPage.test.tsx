@@ -29,11 +29,16 @@ const mocks = vi.hoisted(() => ({
     summary: string;
     sourceRef: string;
     recordedAt: string;
-    occurredAt?: string;
-    recordedById?: string;
+    occurredAt: string;
+    recordedById: string;
     validity: string;
     supersedes?: string;
   }>,
+  memory: { text: '保留的历史正文' } as {
+    text: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  },
   events: [] as Array<{
     eventId: string;
     type: string;
@@ -42,11 +47,6 @@ const mocks = vi.hoisted(() => ({
     payload: { summary?: string };
     occurredAt: string;
   }>,
-  memory: { text: '保留的历史正文' } as {
-    text: string;
-    updatedAt?: string;
-    updatedBy?: string;
-  },
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -322,6 +322,7 @@ it('names the fact that replaced a superseded one', () => {
       sourceRef: 'message-1',
       recordedAt: '2026-09-01T10:00:00Z',
       occurredAt: '2026-09-01T08:00:00Z',
+      recordedById: 'owner',
       validity: 'superseded'
     },
     {
@@ -331,6 +332,7 @@ it('names the fact that replaced a superseded one', () => {
       sourceRef: 'message-12',
       recordedAt: '2026-09-06T10:00:00Z',
       occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
       validity: 'effective',
       supersedes: 'fact-old'
     }

@@ -169,15 +169,8 @@ function recordRunStart(starts: Map<string, number>, runId: string, at: number) 
   if (Number.isFinite(at)) starts.set(runId, Math.min(starts.get(runId) ?? at, at));
 }
 
-function runInputClaimStart(input: SessionInputView, runId: string): number | undefined {
-  const claim = record(input.claim);
-  if (
-    (input.kind !== 'advance' && input.kind !== 'queue') ||
-    claim?.claimedByRun !== runId ||
-    claim.requestRef !== `session-input:${input.id}`
-  )
-    return undefined;
-  const claimedAt = claim.claimedAt;
+function queuedInputClaimStart(input: SessionInputView): number | undefined {
+  const claimedAt = input.kind === 'queue' ? record(input.claim)?.claimedAt : undefined;
   const start = typeof claimedAt === 'string' ? Date.parse(claimedAt) : NaN;
   return Number.isFinite(start) ? start : undefined;
 }
@@ -189,14 +182,9 @@ export function runInputStartTimes(
   const starts = new Map(observedStarts);
   for (const input of inputs) {
     const runId = record(input.claim)?.claimedByRun;
-    if (
-      (input.kind !== 'advance' && input.kind !== 'queue') ||
-      input.status === 'attached' ||
-      typeof runId !== 'string' ||
-      !runId
-    )
+    if ((input.kind !== 'advance' && input.kind !== 'queue') || typeof runId !== 'string' || !runId)
       continue;
-    const claimStart = runInputClaimStart(input, runId);
+    const claimStart = queuedInputClaimStart(input);
     if (claimStart !== undefined) starts.set(runId, claimStart);
     else recordRunStart(starts, runId, Date.parse(input.createdAt));
   }
@@ -853,7 +841,7 @@ export function presentationEntries(
         .filter((node) => node.process.runId === activeRunId)
         .flatMap((node) => (node.process.startedAt ? [Date.parse(node.process.startedAt)] : []));
       const input = state.inputs.find((input) => input.inputSeq === inputOfRun.get(activeRunId));
-      const claimStart = input && runInputClaimStart(input, activeRunId);
+      const claimStart = input && queuedInputClaimStart(input);
       if (claimStart !== undefined) turn.startedAt = claimStart;
       else {
         if (input) active.push(Date.parse(input.createdAt));

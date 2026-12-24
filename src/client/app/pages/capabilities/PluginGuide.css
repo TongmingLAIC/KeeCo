@@ -28,8 +28,13 @@
   > header {
     min-height: 108px;
     gap: 14px;
+    > button {
+      color: var(--capability-muted);
+    }
     > button:last-child {
       min-width: 108px;
+      color: var(--keeco-color-primary);
+      border-color: var(--capability-line);
     }
   }
   h1,
@@ -207,6 +212,7 @@
   }
   > button {
     margin-inline-start: auto;
+    color: var(--keeco-color-primary);
     min-width: 6.75rem;
     min-height: 36px;
     border-color: var(--capability-line);

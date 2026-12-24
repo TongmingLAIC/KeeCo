@@ -32,6 +32,10 @@
   .keeco-metric-card {
   background: var(--keeco-color-bg-fill);
 }
+.services-monitor-modal .services-monitor-toolbar .keeco-button:has(strong) {
+  padding-inline-start: 0;
+  font-size: var(--keeco-font-section);
+}
 .services-monitor-modal .services-latest {
   display: inline-flex;
   align-items: center;
@@ -60,6 +64,9 @@
 }
 .services-detail .platform-related-action {
   margin-block: var(--keeco-space-2) 0;
+}
+.services-list tbody .keeco-button {
+  font-weight: var(--keeco-weight-medium);
 }
 @media (max-width: 767px) {
   .services-monitor-modal .ops-services-page {

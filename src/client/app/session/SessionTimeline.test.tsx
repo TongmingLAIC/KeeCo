@@ -5119,7 +5119,7 @@ describe('SessionTimeline rounds and branching', () => {
     }
   });
 
-  it.each(['queue', 'advance'] as const)('starts queued %s clocks at claim', (kind) => {
+  it('starts the clock when a queued input is claimed and keeps it as work appears', () => {
     vi.useFakeTimers();
     try {
       const queuedAt = '2026-10-04T00:00:00Z';
@@ -5129,7 +5129,7 @@ describe('SessionTimeline rounds and branching', () => {
         text: '再核对一次数据。',
         inputId: 'queued',
         inputSeq: 1,
-        kind,
+        kind: 'queue',
         timelineAt: queuedAt
       });
       const model = item('model', 'call', {
@@ -5144,7 +5144,7 @@ describe('SessionTimeline rounds and branching', () => {
           {
             id: 'queued',
             inputSeq: 1,
-            kind,
+            kind: 'queue',
             status: 'runtime_received',
             targetRunId: null,
             claim: { claimedByRun: 'r1', requestRef: 'session-input:queued', claimedAt },

@@ -918,7 +918,6 @@ export default function ConnectionTopologyPage({
                 <Button
                   key={key}
                   type="text"
-                  presentation="navigation-tab"
                   aria-current={key === network ? 'page' : undefined}
                   onClick={() => navigateNetwork(key)}
                 >

@@ -13,7 +13,6 @@ export interface ConfirmActionButtonProps extends Omit<
   confirmTitle?: ReactNode;
   mobileSheet?: boolean;
   compactConfirmation?: boolean;
-  compactConfirmationPresentation?: 'catalog-danger';
   confirmationTone?: 'warning' | 'danger';
   confirmLabel?: string;
   confirmContent?: ReactNode;
@@ -28,7 +27,6 @@ export function ConfirmActionButton({
   confirmTitle,
   mobileSheet,
   compactConfirmation,
-  compactConfirmationPresentation,
   confirmationTone,
   confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
@@ -99,22 +97,8 @@ export function ConfirmActionButton({
         }
         okText={confirmLabel ?? interfaceCopy('确认')}
         cancelText={interfaceCopy('取消')}
-        okButtonProps={{
-          danger,
-          disabled,
-          className:
-            compactConfirmationPresentation === 'catalog-danger'
-              ? 'keeco-compact-confirm-danger'
-              : undefined
-        }}
-        cancelButtonProps={{
-          type: 'text',
-          disabled: pending,
-          className:
-            compactConfirmationPresentation === 'catalog-danger'
-              ? 'keeco-compact-confirm-cancel'
-              : undefined
-        }}
+        okButtonProps={{ danger, disabled }}
+        cancelButtonProps={{ type: 'text', disabled: pending }}
         confirmLoading={pending}
         closable={!pending}
         keyboard={!pending}

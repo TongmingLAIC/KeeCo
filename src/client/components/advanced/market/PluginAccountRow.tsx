@@ -217,7 +217,6 @@ export function ConnectAccountRow({
         {hint && <span className="plugin-connection-hint">{hint}</span>}
         <ConnectionActionButton
           ref={buttonRef}
-          presentation="catalog-primary"
           type="primary"
           href={href}
           disabled={disabled}

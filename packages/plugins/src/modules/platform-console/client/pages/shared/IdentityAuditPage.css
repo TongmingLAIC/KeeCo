@@ -21,9 +21,10 @@
     gap: var(--keeco-space-4);
   }
 }
-.identity-audit-toolbar .identity-audit-action-query {
+.identity-audit-toolbar .tm-search-input.identity-audit-action-query {
   width: calc(var(--keeco-space-12) * 5 + var(--keeco-space-6));
   max-width: 100%;
+  background-color: var(--keeco-color-bg-fill);
 }
 @container admin-content (max-width: 800px) {
   .identity-audit-filters,
@@ -84,6 +85,8 @@
   justify-content: space-between;
 }
 .identity-audit-return > .keeco-button:first-child {
+  padding-inline: 0;
+  color: var(--keeco-color-text-secondary);
 }
 .platform-related .identity-audit .keeco-panel-header {
   margin-inline: var(--platform-pad);

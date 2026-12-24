@@ -83,7 +83,7 @@ function printedHeaderFooter(text: string | undefined, sheetName: string): strin
       .replace(/&G/g, '')
       // Date and time fields have no value in a single-page preview.
       .replace(/&[DTZ]/g, '')
-      .replaceAll('\u0000', '&')
+      .replace(/\u0000/g, '&')
       .trim()
   );
 }

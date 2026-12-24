@@ -171,3 +171,52 @@ it('does not admit an image with missing or unbound metadata', async () => {
     expect(response?.status).toBe(503);
   }
 });
+
+it.each([
+  ['text/plain', 'ready', 'ready', false],
+  ['image/png', 'failed', 'failed', false],
+  ['application/pdf', 'ready', 'not_required', true]
+])(
+  'uses the host verdict and metadata for %s, not a MIME guess',
+  async (mediaType, status, textExtractionStatus, nativeInputReady) => {
+    const metadata = {
+      artifactId: id,
+      digest: 'digest',
+      mediaType,
+      name: '文档',
+      status,
+      textExtractionStatus,
+      nativeInputReady,
+      storedCharacters: 1234,
+      extractedCharacters: 2345,
+      truncated: true
+    };
+    const { bridge, request } = fixture(() => metadata);
+    const result = await mobileNativeAttachmentResponse(
+      bridge,
+      'GET',
+      '/api/self/v1/agent-attachments/detail',
+      new URLSearchParams({ attachmentId: id }),
+      undefined
+    );
+    expect(request.mock.calls[0]?.[0]).toBe('attachment.metadata');
+    expect(await result?.json()).toEqual({ ...metadata, id, contentDigest: 'digest' });
+  }
+);
+
+it('does not admit an image with missing or unbound metadata', async () => {
+  for (const metadata of [
+    { artifactId: id, mediaType: 'image/png' },
+    { artifactId: 'other', status: 'ready' }
+  ]) {
+    const { bridge } = fixture(() => metadata);
+    const response = await mobileNativeAttachmentResponse(
+      bridge,
+      'GET',
+      '/api/self/v1/agent-attachments/detail',
+      new URLSearchParams({ attachmentId: id }),
+      undefined
+    );
+    expect(response?.status).toBe(503);
+  }
+});

@@ -40,10 +40,12 @@
   padding: var(--keeco-space-4);
 }
 /* The settings cards follow the plans card as siblings: separate frames
-   need breathing room between them. */
+   need breathing room between them. On the plugin detail page the history
+   follows the host's feature overview, which is not one of our frames. */
 .knowledge-plans + .knowledge-settings,
 .knowledge-settings + .knowledge-settings,
-.knowledge-plans + .knowledge-history {
+.knowledge-plans + .knowledge-history,
+.plugin-feature-overview + .knowledge-history {
   margin-block-start: var(--keeco-space-6);
 }
 
@@ -123,6 +125,8 @@
   color: var(--keeco-color-text-heading);
 }
 .knowledge-history-issue ol {
+  /* A global `ol, ul, menu { list-style: none }` reset strips every marker. */
+  list-style-type: disc;
   margin-block: var(--keeco-space-2) 0;
   padding-inline-start: var(--keeco-space-5);
   line-height: var(--keeco-leading-body);
@@ -152,13 +156,15 @@
   text-decoration: underline;
 }
 
-/* A split line above the host-rendered "功能概览" section: our cards are
-   framed, and the reading column that follows needs a visible separation
-   instead of just whitespace. Whichever of our cards is last, the reading
-   column directly after it gets the rule. */
-.knowledge-settings + .plugin-detail-reading,
+/* A split line above the host-rendered "功能概览" section when it follows the
+   unframed plans list. The settings cards carry their own frame, so after one
+   of those only the breathing room is kept: a second line would double the
+   card's own bottom edge. */
 .knowledge-plans + .plugin-detail-reading {
   border-block-start: 1px solid var(--keeco-color-split);
+}
+.knowledge-settings + .plugin-detail-reading,
+.knowledge-plans + .plugin-detail-reading {
   padding-block-start: var(--keeco-space-6);
   /* Keep a little air between the line and the card above it. */
   margin-block-start: var(--keeco-space-4);
@@ -389,11 +395,11 @@
   gap: var(--keeco-space-2);
   min-width: 0;
 }
-.knowledge-voice-picker {
+.knowledge-voice-entry > .knowledge-voice-picker {
   flex: 1 1 auto;
   min-width: 0;
 }
-.knowledge-voice-save {
+.knowledge-voice-entry > button {
   flex: none;
 }
 .knowledge-voice-option-name {

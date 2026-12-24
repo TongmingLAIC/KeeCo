@@ -36,23 +36,3 @@
     }
   }
 }
-.keeco-compact-confirm .keeco-compact-confirm-cancel,
-.keeco-compact-confirm .keeco-compact-confirm-danger {
-  font-weight: var(--keeco-weight-medium);
-  border-radius: var(--keeco-radius-md);
-}
-.keeco-compact-confirm .keeco-compact-confirm-cancel:enabled {
-  color: var(--keeco-catalog-accent);
-  border-color: var(--keeco-catalog-border);
-}
-.keeco-compact-confirm .keeco-compact-confirm-cancel:enabled:hover {
-  background: var(--keeco-catalog-tint);
-}
-.keeco-compact-confirm .keeco-compact-confirm-danger:enabled {
-  color: var(--keeco-color-on-media);
-  background: var(--keeco-catalog-danger);
-  border-color: transparent;
-}
-.keeco-compact-confirm .keeco-compact-confirm-danger:enabled:hover {
-  filter: brightness(1.08);
-}

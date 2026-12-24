@@ -8,31 +8,6 @@ import type {
 import { KnowledgeSubscriptionError, type KnowledgeSubscriptionPlans } from './plans.js';
 import type { KnowledgeSubscriptionHost } from './service.js';
 
-const options = {
-  errorHandler(error: Error, request: FastifyRequest, reply: FastifyReply) {
-    if (!(error instanceof KnowledgeSubscriptionError)) throw error;
-    return reply.code(error.statusCode).send({
-      error: {
-        code: 'knowledge_subscription_request',
-        message: error.message,
-        requestId: request.id
-      }
-    });
-  }
-};
-
-export function registerBriefHistoryRoute(
-  { app, actor: actorFor, store, workspaceId }: PersonalProducerSessionRoutes,
-  plans: KnowledgeSubscriptionPlans
-) {
-  app.get('/api/v1/knowledge-subscription/history', options, (request, reply) => {
-    const actor = actorFor(request);
-    if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
-    reply.header('Cache-Control', 'private, no-store');
-    return plans.briefHistory(actor, store, workspaceId, request.query, request.signal);
-  });
-}
-
 export function registerKnowledgePlanRoutes(
   { app, actor: actorFor }: PersonalProducerRoutes,
   plans: KnowledgeSubscriptionPlans,
@@ -41,6 +16,18 @@ export function registerKnowledgePlanRoutes(
   const owner = (actor: LocalActor | null) => {
     if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
     return actor;
+  };
+  const options = {
+    errorHandler(error: Error, request: FastifyRequest, reply: FastifyReply) {
+      if (!(error instanceof KnowledgeSubscriptionError)) throw error;
+      return reply.code(error.statusCode).send({
+        error: {
+          code: 'knowledge_subscription_request',
+          message: error.message,
+          requestId: request.id
+        }
+      });
+    }
   };
   app.post('/api/v1/knowledge-subscription/sources/preview', options, (request) =>
     plans.preview(owner(actorFor(request)), request.body, request.signal)
@@ -129,6 +116,62 @@ export function registerKnowledgeTtsModelsRoute(
       const actor = actorFor(request);
       if (!actor?.ownerId) throw new KnowledgeSubscriptionError('请先登录。', 401);
       return { models: await ttsModels(actor) };
+    }
+  );
+}
+
+/** The newest brief one plan has delivered. Needs the session store, so it rides the session routes. */
+export function registerKnowledgePlanBriefRoute(
+  { app, actor: actorFor, store, workspaceId }: PersonalProducerSessionRoutes,
+  plans: KnowledgeSubscriptionPlans
+) {
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/knowledge-subscription/plans/:id/brief',
+    {
+      errorHandler(error, request, reply) {
+        if (!(error instanceof KnowledgeSubscriptionError)) throw error;
+        return reply.code(error.statusCode).send({
+          error: {
+            code: 'knowledge_subscription_request',
+            message: error.message,
+            requestId: request.id
+          }
+        });
+      }
+    },
+    async (request, reply) => {
+      const actor = actorFor(request);
+      if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
+      reply.header('Cache-Control', 'private, no-store');
+      return plans.planBrief(actor, store, workspaceId, request.params.id, request.signal);
+    }
+  );
+}
+
+/** Briefs delivered in the seven days ending at `day`, newest first. */
+export function registerKnowledgeBriefHistoryRoute(
+  { app, actor: actorFor, store, workspaceId }: PersonalProducerSessionRoutes,
+  plans: KnowledgeSubscriptionPlans
+) {
+  app.get(
+    '/api/v1/knowledge-subscription/history',
+    {
+      errorHandler(error, request, reply) {
+        if (!(error instanceof KnowledgeSubscriptionError)) throw error;
+        return reply.code(error.statusCode).send({
+          error: {
+            code: 'knowledge_subscription_request',
+            message: error.message,
+            requestId: request.id
+          }
+        });
+      }
+    },
+    async (request, reply) => {
+      const actor = actorFor(request);
+      if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
+      reply.header('Cache-Control', 'private, no-store');
+      return plans.briefHistory(actor, store, workspaceId, request.query, request.signal);
     }
   );
 }

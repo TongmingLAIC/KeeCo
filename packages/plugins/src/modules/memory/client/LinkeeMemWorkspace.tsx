@@ -158,9 +158,14 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
                 </Link>
               </li>
               <li>
-                <ChevronRight size={14} aria-hidden />
-                <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
-                  LinkeeMem
+                <Link
+                  to={
+                    materials
+                      ? '/files'
+                      : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
+                  }
+                >
+                  {copy(materials ? '资料' : '插件')}
                 </Link>
               </li>
               <li>

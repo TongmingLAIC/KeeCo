@@ -113,7 +113,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       expect.objectContaining({
         key: 'keeco-creation',
         packageKey: creationPackage.packageKey,
-        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
+        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
       })
     );
     expect(

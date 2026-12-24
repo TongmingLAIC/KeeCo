@@ -7,6 +7,7 @@ export function sessionReturnPath(value: unknown): string | undefined {
   return pluginOrigin(value) ? value : undefined;
 }
 
+
 export function mobileNavigationDevice(location: {
   pathname: string;
   search: string;

@@ -14,7 +14,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import './TabletNavigation.css';
 import { PanelLeft, Search, Plus, ChevronDown, House } from 'lucide-react';
-import { type MouseEvent, useRef } from 'react';
+import { type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { isDesktopHome, peerDirectoryView, peerHomePath } from '@keeco/shared/menu/homeDevice';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
@@ -44,11 +44,6 @@ export function WorkspaceMobileNav({
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const recent = history?.recentHistory;
-  const rememberedHome = useRef('/');
-  const rememberedSession = useRef<string | undefined>(undefined);
-  if (location.pathname === '/' && location.search) rememberedHome.current = `/${location.search}`;
-  if (/^\/session(?:\/|$)/.test(location.pathname))
-    rememberedSession.current = `${location.pathname}${location.search}${location.hash}`;
   const beforeNavigate = () => {
     if (history?.beforeNavigate?.() === false) return false;
     if (!tablet && history?.historyOpen) history.toggleHistory();
@@ -80,19 +75,13 @@ export function WorkspaceMobileNav({
     !tablet &&
     !device &&
     entries.some((entry) => entry.peerView && entry.matches(location.pathname, location.search));
-  const inSession = /^\/session(?:\/|$)/.test(location.pathname);
-  const inHomeArea = inSession || location.pathname === '/' || location.pathname === '/desktop';
   const home = device
     ? peerHomePath(device)
     : localDirectory
-      ? (recent?.home?.href ?? rememberedHome.current)
+      ? (recent?.home?.href ?? '/')
       : returnTo?.startsWith('/?') || returnTo === '/'
         ? returnTo
-        : !inHomeArea && recent?.activeSession
-          ? `/session/${encodeURIComponent(recent.activeSession.id)}`
-          : !inHomeArea && rememberedSession.current
-            ? rememberedSession.current
-            : '/';
+        : '/';
   if (showSwitcher && sessionNavigation.Switcher) {
     return (
       <MobileSessionListContext value={local ? list : null}>
@@ -105,37 +94,10 @@ export function WorkspaceMobileNav({
               list.footer
             ) : (
               <footer className="mobile-switcher-footer">
-                <Link to={home} onClick={guardLink}>
+                <Link to={device ? peerHomePath(device) : '/'} onClick={guardLink}>
                   <House size={20} strokeWidth={1.8} aria-hidden />
                   {interfaceCopy('主页')}
                 </Link>
-                {!hostCapability('deviceActions') && (
-                  <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
-                    {entries
-                      .filter((entry) => entry.key !== 'home')
-                      .map((entry) => {
-                        const retained = [...surfaces]
-                          .reverse()
-                          .find((item) =>
-                            entry.matches(item.location.pathname, item.location.search)
-                          );
-                        return (
-                          <Link
-                            key={entry.key}
-                            to={retained?.location ?? entry.href}
-                            onClick={(event) => {
-                              event.preventDefault();
-                              if (!beforeNavigate()) return;
-                              if (retained) activateApplication(retained.id, entry.href);
-                              else navigate(entry.href);
-                            }}
-                          >
-                            {entry.label}
-                          </Link>
-                        );
-                      })}
-                  </nav>
-                )}
                 <MobileHomeDevices
                   variant="footer"
                   selected={device}

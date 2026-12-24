@@ -1,9 +1,9 @@
-import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+﻿import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
-import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
 import { KnowledgeSources } from './KnowledgeSources';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import { PersonalPlanFields, type SchedulePreference } from './PersonalPlanFields';
 import {
@@ -527,7 +527,6 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               </AutoComplete>
               {voiceChanged && voiceTyped && (
                 <Button
-                  className="knowledge-voice-save"
                   type="primary"
                   disabled={saving || verifying || !!providerPreview}
                   onClick={() => commitVoice(voiceDraft)}
@@ -865,6 +864,8 @@ export function KnowledgeSettings() {
   const plans = useKnowledgePlans();
   return (
     <>
+      {/* Every plan's briefs. This page has no plan selected and never filters by one. */}
+      <KnowledgeBriefHistory />
       <HostSettings />
       <KnowledgeNetworkSettings />
       {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
@@ -1513,7 +1514,6 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
               <>
                 <Button
                   variant={workspace ? 'outlined' : 'text'}
-                  presentation={workspace ? 'catalog-footer-secondary' : undefined}
                   disabled={saving}
                   onClick={() => setDraft(undefined)}
                 >
@@ -1521,7 +1521,6 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                 </Button>
                 <SaveButton
                   variant="solid"
-                  presentation={workspace ? 'catalog-footer-primary' : undefined}
                   icon={null}
                   htmlType="submit"
                   form={formId}
@@ -1617,7 +1616,6 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
           </Modal>
         )}
       </section>
-      <KnowledgeBriefHistory />
       {!workspace && <KnowledgeSettings />}
     </>
   );

@@ -34,7 +34,6 @@ scripts/lib/*
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
-!scripts/system-plugin-registry.mjs
 !deploy
 deploy/*
 !deploy/container.yaml

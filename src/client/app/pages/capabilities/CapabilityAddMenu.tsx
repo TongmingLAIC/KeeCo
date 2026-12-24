@@ -239,7 +239,6 @@ export function CapabilityAddMenu({
       <Button
         ref={trigger}
         type="primary"
-        presentation={pluginPicker ? 'catalog-primary' : undefined}
         icon={pluginPicker && <Plus size={16} aria-hidden />}
         disabled={busy}
         aria-haspopup="dialog"
@@ -268,7 +267,6 @@ export function CapabilityAddMenu({
           onCancel={() => setChoosing(false)}
           footer={
             <Button
-              presentation="catalog-primary"
               type="primary"
               disabled={!!primary && busy}
               onClick={() => (primary ? choose(primary) : setChoosing(false))}

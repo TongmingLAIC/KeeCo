@@ -293,8 +293,18 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   if (!Array.isArray(event.mentions))
     throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
   const mentions = new Map<string, FeishuMention>();
+  let mentioned = false;
   for (const entry of event.mentions) {
-    const key = asText(entry?.key);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+      throw new ChannelError('channel_invalid', 'Invalid Feishu message mention.');
+    const key = asText(entry.key);
+    if (
+      event.chatType === 'group' &&
+      event.messageType === 'text' &&
+      entry.key === '' &&
+      entry.id?.open_id === credentials.botOpenId
+    )
+      mentioned = true;
     if (!/^@_user_\d+$/.test(key)) continue;
     if (mentions.has(key))
       throw new ChannelError('channel_invalid', 'Ambiguous Feishu message mention.');
@@ -309,7 +319,6 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   } catch {
     throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
   }
-  let mentioned = false;
   const mention = (key: string, fallback = '') => {
     const entry = mentions.get(key);
     if (event.chatType === 'group' && entry?.id?.open_id === credentials.botOpenId) {

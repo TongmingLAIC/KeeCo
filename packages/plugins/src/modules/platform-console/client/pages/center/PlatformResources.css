@@ -121,6 +121,11 @@
 .keeco-platform-console .platform-resource-toolbar .platform-resource-search {
   width: calc(var(--keeco-space-12) * 5 + var(--keeco-space-6));
   min-height: var(--console-field-height);
+  padding-inline: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+}
+.platform-resource-search input::placeholder {
+  color: var(--keeco-color-text-tertiary);
 }
 .platform-resource-options {
   display: flex;
@@ -130,6 +135,13 @@
 .keeco-platform-console .platform-resource-options .keeco-button {
   min-width: calc(var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1) / 2);
   min-height: calc(var(--keeco-space-8) + var(--keeco-space-1) / 2);
+  border-radius: var(--keeco-radius-md);
+  padding-block: var(--keeco-space-1);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-platform-console .platform-resource-options .keeco-button[aria-pressed='false']:not(:hover) {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
 }
 .platform-resource-toolbar .keeco-page-actions > .keeco-button[data-button-type='primary'] {
   min-width: calc(2 * var(--keeco-space-12) + var(--keeco-space-4));

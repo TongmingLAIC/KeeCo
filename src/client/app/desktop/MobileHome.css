@@ -91,6 +91,10 @@
   color: var(--keeco-mobile-secondary);
   --keeco-color-on-media: var(--keeco-mobile-accent);
 }
+.home-mobile-header .keeco-button.mobile-home-scan {
+  color: var(--keeco-mobile-ink);
+  background: radial-gradient(circle, var(--keeco-mobile-soft) 19px, transparent 19px);
+}
 .mobile-home-launch {
   display: flex;
   flex-direction: column;
@@ -98,6 +102,12 @@
 }
 .mobile-home-launch .keeco-button.mobile-home-search {
   min-height: 44px;
+  padding-inline: var(--keeco-space-3);
+  border: none;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-font-content);
   justify-content: flex-start;
 }
 .mobile-home-create {
@@ -108,7 +118,20 @@
 .mobile-home-create .keeco-button[data-button-type] {
   min-width: 0;
   min-height: var(--keeco-space-12);
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-mobile-compact-radius);
+  line-height: var(--keeco-leading-process);
+  font-weight: var(--keeco-weight-medium);
+  box-shadow: none;
   overflow-wrap: anywhere;
+}
+.mobile-home-create .keeco-button[data-button-type='default'] {
+  font-size: var(--keeco-font-content);
+}
+.mobile-home-create .keeco-button[data-button-type='default']:enabled {
+  background: var(--keeco-mobile-paper);
+  color: var(--keeco-mobile-body);
+  border-color: color-mix(in srgb, var(--keeco-mobile-accent) 15%, var(--keeco-mobile-paper));
 }
 .mobile-home-launch svg {
   flex: none;
@@ -172,10 +195,18 @@
 }
 .mobile-home-recents > header .keeco-button[data-button-type] {
   min-height: 44px;
+  padding: 0;
+  border: none;
+  color: var(--keeco-mobile-secondary);
+  font-weight: var(--keeco-weight-medium);
+}
+.mobile-home-recents > header h2 .keeco-button[data-button-type] {
+  font-size: inherit;
 }
 .mobile-home-recents > header .mobile-home-select {
   min-width: 46px;
   margin-inline-start: auto;
+  font-size: var(--keeco-font-body);
 }
 .mobile-home-waiting > span {
   display: inline-flex;
@@ -196,6 +227,11 @@
 }
 .mobile-home-waiting[aria-pressed='true'] > span {
   background: var(--keeco-mobile-selected);
+}
+.mobile-home-waiting[aria-pressed='true'] > span,
+.mobile-home-waiting[aria-pressed='true'] > span > span,
+.mobile-home-recents > header:has([aria-pressed='true']) .keeco-button.mobile-home-select {
+  color: var(--keeco-mobile-accent);
 }
 .mobile-home-confirmed {
   display: flex;

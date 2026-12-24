@@ -136,10 +136,10 @@ export function ScheduleDetails({
           {copy('内容来源')}
         </dt>
         <dd>
-          <Button type="text" onClick={sources}>
+          <button type="button" onClick={sources}>
             {copy('{{v0}} 个公开来源', { v0: plan.sources.length })}
             <Glyph name="chevron" />
-          </Button>
+          </button>
         </dd>
         <dt>
           <Glyph name="format" />

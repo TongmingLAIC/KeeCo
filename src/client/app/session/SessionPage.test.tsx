@@ -1750,8 +1750,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   const conversation = screen.getByText('既有正文');
   const opener = screen.getByRole('button', { name: '更多操作' });
   fireEvent.click(opener);
-  const actions = within(await screen.findByRole('dialog', { name: '会话操作' }));
-  fireEvent.click(await actions.findByRole('button', { name: '打开工作区' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1975,7 +1974,7 @@ it.each(['start', 'collapsed'])(
     });
     try {
       const mounted = render(authoringPage());
-      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+      await screen.findByRole('textbox', { name: '编辑第 1 段' });
       fireEvent.click(
         screen.getByRole('button', {
           name: target === 'start' ? '新建标签页' : '收起标签页'
@@ -2039,7 +2038,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
   );
   try {
     const first = render(page('initial-link'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' });
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
     first.unmount();
@@ -2053,7 +2052,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
     render(page('new-link-visit'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' });
     expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );

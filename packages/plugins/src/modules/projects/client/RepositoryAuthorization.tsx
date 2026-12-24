@@ -2,7 +2,7 @@ import type { AccountReview } from '@keeco/shared/pluginUI/workspaceConnections'
 import { ConnectionReview } from '@keeco/shared/pluginUI/connectionAccounts';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -18,7 +18,6 @@ import './RepositoryAuthorization.css';
 import { Alert, Button, Checkbox, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { createPollSignal, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ManagedConnection, RemoteRepositoryPage, RepositoryProvider } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
@@ -96,8 +95,6 @@ export function RepositoryAuthorization({
   useInterfaceLanguage();
   const path = `/api/v1/connectors/${provider}/authorization`;
   const [status, setStatus] = useState<Status>();
-  const statusRef = useRef(status);
-  statusRef.current = status;
   const [error, setError] = useState<string | Error>('');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -135,7 +132,7 @@ export function RepositoryAuthorization({
           error: '授权请求已变化，请重新授权。'
         };
         if (mounted.current) {
-          setStatus((prev) => (prev ? keepUnchangedJson(prev, changed) : changed));
+          setStatus(changed);
           setError('');
           setSelectedRepositories(new Set());
           setRepositoryPage(undefined);
@@ -149,7 +146,7 @@ export function RepositoryAuthorization({
           ? next
           : { ...presentation, phase: 'idle' as const };
       if (mounted.current) {
-        setStatus((prev) => (prev ? keepUnchangedJson(prev, current) : current));
+        setStatus(current);
         setError('');
       }
       return current;
@@ -270,83 +267,68 @@ export function RepositoryAuthorization({
     waiting.current = true;
     void run(() => loadRepositories(1));
   }, [status?.phase]);
-  const [retryEpoch, setRetryEpoch] = useState(0);
-  const pollSignal = useMemo(() => createPollSignal(), []);
+  const polling = useRef(false);
   const installing = status?.phase === 'installation';
-  const shouldPoll = Boolean(status && (installing || pollingPhases.includes(status.phase)));
-  useEffect(() => {
-    if (shouldPoll) waiting.current = true;
-  }, [shouldPoll, status?.phase]);
-  useIdlePoll({
-    enabled: shouldPoll && !disabled,
-    immediate: !installing,
-    signal: pollSignal,
-    resetKey: `${path}:${connectionId ?? ''}:${status?.phase ?? ''}:${retryEpoch}`,
-    intervalMs: installing ? 5000 : 1500,
-    idleIntervalsMs: installing ? [5000] : [1500, 3000, 6000],
-    maxErrorIntervalMs: 15000,
-    wakeOnFocus: true,
-    poll: async ({ signal }) => {
-      const current = attempt.current;
-      const isCurrent = () =>
-        !signal.aborted &&
-        mounted.current &&
-        waiting.current &&
-        !pending.current &&
-        current === attempt.current;
-      if (!isCurrent()) return 'active';
-      const previous = statusRef.current;
-      if (installing) setChecking(true);
-      let checkError = interfaceCopy('连接状态暂未更新，正在自动重试。');
-      try {
-        if (installing) {
-          // A failed check can still advance or expire the attempt on the host.
-          const result = await apiCommand<{ installed: boolean }>(path, {
-            action: 'check-installation',
-            attemptId: current
-          }).catch((cause: unknown) => {
-            if (cause instanceof ApiError) checkError = cause.message;
-            return undefined;
-          });
-          if (!isCurrent()) return 'active';
-          if (result?.installed === false) {
-            setStatus((value) =>
-              value?.phase === 'installation' && value.error ? { ...value, error: '' } : value
-            );
-            setError('');
-            return 'idle';
-          }
+  const poll = async () => {
+    const current = attempt.current;
+    const isCurrent = () =>
+      mounted.current && waiting.current && !pending.current && current === attempt.current;
+    if (polling.current || !isCurrent() || disabled) return;
+    polling.current = true;
+    if (installing) setChecking(true);
+    let checkError = interfaceCopy('连接状态暂未更新，正在自动重试。');
+    try {
+      if (installing) {
+        // A failed check can still advance or expire the attempt on the host.
+        const result = await apiCommand<{ installed: boolean }>(path, {
+          action: 'check-installation',
+          attemptId: current
+        }).catch((cause: unknown) => {
+          if (cause instanceof ApiError) checkError = cause.message;
+          return undefined;
+        });
+        if (!isCurrent()) return;
+        if (result?.installed === false) {
+          setStatus((previous) =>
+            previous?.phase === 'installation' && previous.error
+              ? { ...previous, error: '' }
+              : previous
+          );
+          setError('');
+          return;
         }
-        const next = await load(isCurrent);
-        if (!isCurrent()) return 'active';
-        if (installing && next.phase === 'installation' && !next.error) {
-          setError(checkError);
-          return 'idle';
-        }
-        if (next.phase === 'ready') {
-          await run(() => complete());
-          if (delivered.current || statusRef.current?.phase !== 'ready') return 'stop';
-          return 'idle';
-        }
-        if (next.phase === 'connected' && next.connection && !delivered.current) {
-          waiting.current = false;
-          delivered.current = true;
-          await callbacks.current.onConnected(next.connection);
-          return 'stop';
-        }
-        if (next.phase === 'failed' || next.phase === 'idle') {
-          waiting.current = false;
-          return 'stop';
-        }
-        return previous && keepUnchangedJson(previous, next) === previous ? 'idle' : 'active';
-      } catch (cause) {
-        if (isCurrent()) setError(installing ? checkError : '无法读取授权状态，请重试。');
-        throw cause;
-      } finally {
-        if (installing && mounted.current) setChecking(false);
       }
+      const next = await load(isCurrent);
+      if (!isCurrent()) return;
+      if (installing && next.phase === 'installation' && !next.error) {
+        setError(checkError);
+      } else if (next.phase === 'ready') {
+        await run(() => complete());
+      } else if (next.phase === 'connected' && next.connection && !delivered.current) {
+        waiting.current = false;
+        delivered.current = true;
+        await callbacks.current.onConnected(next.connection);
+      } else if (next.phase === 'failed' || next.phase === 'idle') waiting.current = false;
+    } catch {
+      if (isCurrent()) setError(installing ? checkError : '无法读取授权状态，请重试。');
+    } finally {
+      polling.current = false;
+      if (installing && mounted.current) setChecking(false);
     }
-  });
+  };
+  useEffect(() => {
+    const installation = status?.phase === 'installation';
+    if (!status || (!installation && !pollingPhases.includes(status.phase))) return;
+    waiting.current = true;
+    const refresh = () => void poll();
+    if (!installation) refresh();
+    const timer = window.setInterval(refresh, installation ? 5000 : 1500);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [status?.phase, load, path, disabled]);
   const waitingForConsent = status && pollingPhases.includes(status.phase);
   const selecting = status?.phase === 'selection';
   const installation = githubInstallationUrl(status?.installationUrl);
@@ -422,13 +404,10 @@ export function RepositoryAuthorization({
       disabled={disabled}
       loading={busy || checking}
       onClick={() => {
-        if (installing) return pollSignal.notify();
+        if (installing) return void poll();
         void run(async () => {
           if (selecting && !repositoryPage) await loadRepositories(1);
-          else {
-            await load();
-            setRetryEpoch((value) => value + 1);
-          }
+          else await load();
         });
       }}
     >

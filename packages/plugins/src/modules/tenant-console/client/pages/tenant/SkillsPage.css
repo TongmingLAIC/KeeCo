@@ -70,7 +70,7 @@
 }
 .keeco-skill-actions > .keeco-button {
   justify-content: space-between;
-
+  background: var(--keeco-color-bg-layout);
   min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
 }
 .keeco-skill-body {

@@ -161,3 +161,37 @@
   border-color: var(--keeco-color-primary);
   background: var(--keeco-color-primary-soft);
 }
+.connection-review .repository-authorization:empty {
+  display: none;
+}
+.connection-review .repository-authorization-selection {
+  border: none;
+  padding: 0;
+  margin-block-start: var(--keeco-space-6);
+}
+.connection-review .repository-authorization-repositories {
+  padding: 0;
+}
+.connection-review .repository-choice {
+  display: grid;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-heading);
+  overflow-wrap: anywhere;
+}
+.connection-review .repository-choice small {
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.connection-review .repository-authorization-repositories > label {
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  margin-inline: 0;
+  border: 1px solid var(--keeco-color-border);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+}
+.connection-review .repository-authorization-repositories > label:has(input:checked) {
+  border-color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}

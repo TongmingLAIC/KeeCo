@@ -86,6 +86,13 @@
   min-height: 49px;
   height: auto;
   gap: 10px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--capability-muted);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-body);
   text-align: start;
   white-space: normal;
 }
@@ -95,6 +102,10 @@
 }
 .capability-manage > span:last-child {
   white-space: normal;
+}
+.capabilities-sidebar .capability-manage.keeco-button[aria-expanded='true'] {
+  color: var(--capability-accent);
+  background: var(--keeco-color-bg-container);
 }
 .capability-shortcuts {
   max-height: min(40dvh, 26rem);
@@ -129,6 +140,11 @@
 }
 .capabilities-workspace .catalog-view-links .capabilities-update-count {
   margin-inline-start: var(--keeco-space-2);
+}
+.capabilities-sidebar .keeco-sidebar-link:hover,
+.capabilities-sidebar .capability-manage.keeco-button:hover {
+  background: var(--capability-soft);
+  color: var(--capability-ink);
 }
 .capabilities-sidebar .keeco-sidebar-link[aria-current='page'] {
   background: var(--keeco-color-bg-container);

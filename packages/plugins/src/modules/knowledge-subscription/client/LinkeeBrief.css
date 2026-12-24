@@ -130,6 +130,11 @@
 }
 .knowledge-workspace .brief-search {
   margin-inline-start: auto;
+  color: var(--keeco-catalog-secondary);
+  min-height: 38px;
+  min-width: 218px;
+  background: color-mix(in srgb, var(--keeco-catalog-canvas) 78%, var(--keeco-catalog-tint));
+  font-size: 13px;
 }
 .brief-search kbd {
   margin-inline-start: 48px;

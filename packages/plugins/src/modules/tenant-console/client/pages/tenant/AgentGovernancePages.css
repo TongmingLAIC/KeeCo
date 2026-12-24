@@ -588,6 +588,7 @@ a.agent-catalog-name:focus-visible {
     font-weight: var(--keeco-weight-medium);
   }
   .governance-directory-table .agent-directory-actions .keeco-button[data-button-type='link'] {
+    padding-inline: var(--keeco-space-1);
   }
   .console-frame[data-surface] .governance-directory-table table tr > :first-child {
     padding-inline-start: calc(var(--keeco-space-6) - 1px);

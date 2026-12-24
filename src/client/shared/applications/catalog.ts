@@ -7,6 +7,7 @@ export interface ApplicationIdentity {
   description: string;
   icon: LucideIcon;
   href: string;
+  mobilePlugin?: true | { requires: string };
 }
 
 export interface MobilePluginLaunch {
@@ -26,6 +27,7 @@ export const applicationCatalog = {
     href: '/kee'
   },
   agenda: {
+    mobilePlugin: { requires: 'meetingAgenda' },
     get name() {
       return interfaceCopy('日程');
     },
@@ -34,6 +36,7 @@ export const applicationCatalog = {
     href: '/session/agenda'
   },
   todos: {
+    mobilePlugin: true,
     get name() {
       return interfaceCopy('待办');
     },
@@ -140,6 +143,7 @@ export const applicationCatalog = {
     href: '/session'
   },
   projects: {
+    mobilePlugin: true,
     get name() {
       return interfaceCopy('项目');
     },
@@ -261,3 +265,13 @@ export const applicationCatalog = {
   }
 } satisfies Record<string, ApplicationIdentity>;
 export type ApplicationId = keyof typeof applicationCatalog;
+
+export function mobilePluginApplication(
+  host: string | undefined,
+  unavailable: readonly string[] = []
+) {
+  if (!host || !Object.hasOwn(applicationCatalog, host)) return;
+  const app: ApplicationIdentity = applicationCatalog[host as ApplicationId];
+  const launch = app.mobilePlugin;
+  if (launch && (launch === true || !unavailable.includes(launch.requires))) return app;
+}

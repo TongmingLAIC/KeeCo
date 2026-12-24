@@ -25,11 +25,6 @@ vi.mock('@keeco/shared/auth/subject', () => ({
   authSubjectId: () => 'owner',
   isLocalOwner: () => true
 }));
-vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
-  useLocation: () => ({ search: '' }),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()]
-}));
 vi.mock('@keeco/shared/pluginUI/workspaceServices', () => ({
   optionalWorkspaceService: () => ({ useResourceChoices: () => ({ data: undefined }) })
 }));

@@ -196,7 +196,6 @@ function GuideDocument({
             )}
             {pkg && (
               <Button
-                presentation="secondary-surface"
                 onClick={() => go(catalog + '?' + new URLSearchParams({ plugin: pkg.packageKey }))}
               >
                 {copy('查看插件')}
@@ -207,7 +206,6 @@ function GuideDocument({
         primaryAction={
           !!entry.steps?.length && (
             <Button
-              presentation="catalog-primary"
               type="primary"
               className="plugin-guide-usage"
               aria-haspopup="dialog"
@@ -272,7 +270,6 @@ function FeatureCards({
         <span>{count}</span>
         {openAll && (
           <Button
-            presentation="inline-link"
             type="link"
             className="plugin-all-features"
             aria-haspopup="dialog"
@@ -631,7 +628,7 @@ export function GuideContent({
         onCancel={close}
         footer={
           member ? (
-            <Button presentation="catalog-primary" type="primary" onClick={close}>
+            <Button type="primary" onClick={close}>
               {copy('完成')}
             </Button>
           ) : null
