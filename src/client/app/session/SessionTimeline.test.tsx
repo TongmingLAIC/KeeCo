@@ -2240,6 +2240,45 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
+  it('names delegation reconcile notices instead of showing the raw notice kind', () => {
+    const items = [
+      item('input1', 'user_message', { text: '委派远端任务', inputSeq: 1 }),
+      item('notice:stall', 'notice', {
+        orderKey: 'delegation:del-1',
+        targetScope: 'cloud:tenant-9',
+        reason: 'credential_rejected',
+        firstRefusedAt: 1,
+        observedAt: 2,
+        attempts: 3,
+        lastEventType: 'delegation.pending_stall'
+      }),
+      item('notice:refused', 'notice', {
+        orderKey: 'delegation:del-2',
+        targetScope: 'cloud:tenant-9',
+        outcome: 'refused',
+        reason: 'permission_denied',
+        observedAt: 2,
+        lastEventType: 'delegation.reconcile_refused'
+      }),
+      item('notice:local', 'notice', {
+        orderKey: 'delegation:del-3',
+        targetScope: 'cloud:tenant-9',
+        outcome: 'local_failure',
+        reason: 'socket hang up',
+        observedAt: 2,
+        lastEventType: 'delegation.reconcile_local_failure'
+      }),
+      item('notice:plain', 'notice', { lastEventType: 'some.future.event' })
+    ];
+    render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByText('委派长时间未推进 · 访问凭据被拒绝')).toBeTruthy();
+    expect(screen.getByText('委派核对被拒绝 · 没有权限')).toBeTruthy();
+    expect(screen.getByText('委派核对未通过')).toBeTruthy();
+    expect(screen.getByText('提示')).toBeTruthy();
+    expect(screen.queryByText('notice')).toBeNull();
+    expect(screen.queryByText(/credential_rejected|permission_denied|socket hang up/)).toBeNull();
+  });
+
   it('keeps an applied tool review out of the reply', () => {
     const items = [
       item('input1', 'user_message', { text: '你好', inputSeq: 1 }),

@@ -329,6 +329,31 @@ interface ItemPayload {
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
 
+/** Delegation reconcile notices are the only line a refused remote order contributes. */
+const delegationNoticeTitles: Record<string, string> = {
+  'delegation.reconcile_refused': '委派核对被拒绝',
+  'delegation.reconcile_local_failure': '委派核对未通过',
+  'delegation.pending_stall': '委派长时间未推进'
+};
+
+/** ReconcileRefusalReason is a closed vocabulary; name every refusal in the UI language. */
+const reconcileRefusalReasonLabels: Record<string, string> = {
+  credential_rejected: '访问凭据被拒绝',
+  permission_denied: '没有权限',
+  not_found: '未找到目标',
+  protocol_error: '协议不兼容',
+  unknown: '原因未知'
+};
+
+function delegationNoticeText(payload: ItemPayload): string | undefined {
+  const title = payload.lastEventType && delegationNoticeTitles[payload.lastEventType];
+  if (!title) return undefined;
+  // Local failures carry an arbitrary error message, never shown verbatim.
+  if (payload.lastEventType === 'delegation.reconcile_local_failure') return interfaceCopy(title);
+  const reason = payload.reason && reconcileRefusalReasonLabels[payload.reason];
+  return reason ? `${interfaceCopy(title)} · ${interfaceCopy(reason)}` : interfaceCopy(title);
+}
+
 /** Delivery targets are a closed enum; name every kind in the UI language. */
 const deliveryTargetKindLabels: Record<string, string> = {
   email: '邮件',
@@ -3232,7 +3257,10 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         // notice / resource_notice and any future kind: readable line.
         return (
           <p key={item.itemId} className="sess-notice-item" data-kind={item.kind}>
-            {payloadOf(item).text ?? payloadOf(item).summary ?? item.kind}
+            {payloadOf(item).text ??
+              payloadOf(item).summary ??
+              delegationNoticeText(payloadOf(item)) ??
+              interfaceCopy('提示')}
           </p>
         );
       }
