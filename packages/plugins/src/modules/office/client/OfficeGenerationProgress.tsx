@@ -10,7 +10,7 @@ import {
   type OfficeGeneration,
   type OfficeGenerationPage
 } from './officeGeneration';
-import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
+import { officeSlideLayoutLabel } from './OfficePptAdvancedTools';
 import './OfficeGenerationProgress.css';
 
 export function OfficeGenerationProgress({
@@ -172,7 +172,7 @@ export function OfficeGenerationProgress({
                         {page.layout ? (
                           <small>
                             {interfaceCopy('版式：')}
-                            {officeSlideLayoutLabels[page.layout] ?? page.layout}
+                            {officeSlideLayoutLabel(page.layout)}
                           </small>
                         ) : null}
                       </span>
