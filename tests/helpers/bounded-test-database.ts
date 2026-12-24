@@ -1,13 +1,31 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPool, migrate } from '@keeco/storage';
 import type { Pool, PoolClient, QueryConfig } from 'pg';
-import type { DatabaseConfig } from '@keeco/config';
+import { loadConfig, type DatabaseConfig } from '@keeco/config';
 
 export const testDatabaseConfigPath = resolve(
   process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
 );
+
+export async function loadIndependentTestDatabase(): Promise<DatabaseConfig> {
+  const { database } = await loadConfig(testDatabaseConfigPath);
+  if (!database) throw new Error('Independent test database required');
+  const endpoint = (value: string) => {
+    const { hostname, port, pathname } = new URL(value);
+    const host = ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? 'loopback' : hostname;
+    return [host, port || '5432', decodeURIComponent(pathname)].join(':');
+  };
+  for (const path of ['config/local.yaml', '.local/dev.yaml']) {
+    if (!existsSync(path)) continue;
+    const daily = (await loadConfig(path)).database;
+    if (daily && endpoint(daily.connectionString) === endpoint(database.connectionString))
+      throw new Error('Test database must differ from daily database');
+  }
+  return database;
+}
 
 const SCHEMA_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const LEDGER = 'public.keeco_test_schemas';

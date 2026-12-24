@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { loadConfig, configSchema } from '@keeco/config';
+import { configSchema } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
@@ -16,6 +16,8 @@ import {
   createRunToolApprovalPolicy
 } from '@keeco/execution-plane';
 import {
+  loadIndependentTestDatabase,
+  testDatabaseConfigPath,
   boundedTestDatabase,
   dropTestSchema,
   migrateTestSchema
@@ -23,25 +25,13 @@ import {
 import { buildApp } from '../apps/api/src/app.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
-it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
+it.skipIf(!existsSync(testDatabaseConfigPath))(
   'commits approval and delegation together, preserves retries, isolates executors and rechecks resource grants after a mandatory confirmation request',
   async () => {
-    const loaded = await loadConfig(
-      process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
-    );
-    if (!loaded.database) throw new Error('Independent test database required');
-    const daily = await loadConfig('config/local.yaml');
-    const endpoint = (value: string) => {
-      const u = new URL(value);
-      return `${u.hostname.replace('localhost', '127.0.0.1')}:${u.port || 5432}${u.pathname}`;
-    };
-    if (daily.database)
-      expect(endpoint(loaded.database.connectionString)).not.toBe(
-        endpoint(daily.database.connectionString)
-      );
+    const testDatabase = await loadIndependentTestDatabase();
     const schema = `permissionauthority_${newEntityId().replaceAll('-', '')}`;
     const directory = await mkdtemp(join(tmpdir(), 'keeco-permission-pg-'));
-    const database = boundedTestDatabase(loaded.database, schema);
+    const database = boundedTestDatabase(testDatabase, schema);
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
