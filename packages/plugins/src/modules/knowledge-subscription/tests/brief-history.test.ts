@@ -11,7 +11,7 @@ const owner = { tenantId: 'tenant', userId: 'owner', ownerId: 'local-owner' };
 const workspaceId = 'test-workspace';
 const signal = new AbortController().signal;
 
-function issue(title: string, date: string, partial = false): AppendEventInput {
+function issue(title: string, date: string, partial = false, planId?: string): AppendEventInput {
   const eventId = newEntityId();
   const runId = newEntityId();
   const callId = newEntityId();
@@ -38,7 +38,8 @@ function issue(title: string, date: string, partial = false): AppendEventInput {
         partial,
         artifactId: newEntityId(),
         evidenceId: newEntityId(),
-        mediaType: 'text/markdown'
+        mediaType: 'text/markdown',
+        ...(planId ? { subscriptionPlanId: planId } : {})
       }
     },
     occurredAt: new Date(date)
@@ -125,4 +126,78 @@ it('validates calendar dates and cursors', () => {
   expect(briefHistoryQuery.safeParse({ day: '2026-12-10', before: 'invalid' }).success).toBe(false);
   const before = '2026-12-10T08:30:00.000Z|' + newEntityId();
   expect(briefHistoryQuery.parse({ day: '2026-12-10', before }).before).toEqual(before.split('|'));
+  expect(briefHistoryQuery.safeParse({ day: '2026-12-10', planId: '' }).success).toBe(false);
+  expect(briefHistoryQuery.parse({ day: '2026-12-10' }).planId).toBeUndefined();
+});
+
+it('narrows a week to the briefs of one plan and pages over the others', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'keeco-brief-history-plan-'));
+  const path = join(dir, 'history.sqlite');
+  const db = await SqliteDatabase.open(path);
+  try {
+    const sessions = await openSqliteSessionStore(db);
+    const sessionId = newEntityId();
+    await sessions.createSession({
+      sessionId,
+      tenantId: owner.tenantId,
+      workspaceId,
+      ownerType: 'human',
+      ownerId: owner.userId,
+      title: '订阅',
+      now: new Date('2026-12-01T03:00:00Z')
+    });
+    const mine = newEntityId();
+    const other = newEntityId();
+    // Other plans' briefs and one without a plan sit between this plan's own,
+    // so paging must step over them rather than count them.
+    await sessions.appendEvents(
+      owner,
+      sessionId,
+      Array.from({ length: 22 }, (_, index) =>
+        issue('本方案 ' + index, '2026-12-05T05:00:00Z', false, mine)
+      )
+    );
+    await sessions.appendEvents(owner, sessionId, [
+      issue('其他方案', '2026-12-06T05:00:00Z', false, other),
+      issue('未记录方案', '2026-12-06T05:00:00Z'),
+      issue('其他方案更早', '2026-12-02T05:00:00Z', false, other)
+    ]);
+    const week = (query: Record<string, unknown> = {}) =>
+      listBriefHistory(
+        sessions,
+        workspaceId,
+        owner,
+        briefHistoryQuery.parse({ day: '2026-12-10', ...query }),
+        signal
+      );
+
+    const all = await week();
+    expect(all.issues).toHaveLength(20);
+    expect(all.issues.some((entry) => entry.planId === other)).toBe(true);
+    expect(all.issues.some((entry) => entry.planId === undefined)).toBe(true);
+
+    const first = await week({ planId: mine });
+    expect(first.issues).toHaveLength(20);
+    expect(first.issues.every((entry) => entry.planId === mine)).toBe(true);
+    expect(first.issues.every((entry) => entry.title.startsWith('本方案'))).toBe(true);
+    expect(first.next).not.toBeNull();
+    const second = await listBriefHistory(
+      sessions,
+      workspaceId,
+      owner,
+      briefHistoryQuery.parse({ day: '2026-12-10', planId: mine, before: first.next }),
+      signal
+    );
+    expect(second.issues).toHaveLength(2);
+    expect(second.issues.every((entry) => entry.planId === mine)).toBe(true);
+    expect(second.next).toBeNull();
+    expect(new Set([...first.issues, ...second.issues].map((item) => item.id)).size).toBe(22);
+
+    // A plan that never delivered reads as an empty week, not as everyone's briefs.
+    const none = await week({ planId: newEntityId() });
+    expect(none).toEqual({ issues: [], next: null });
+  } finally {
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

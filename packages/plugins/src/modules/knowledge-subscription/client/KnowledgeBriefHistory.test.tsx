@@ -79,3 +79,37 @@ it('shows a retryable history error if the endpoint returns an unexpected payloa
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('这个日期范围内没有简报。')).toBeTruthy();
 });
+
+it('never asks for one plan when mounted without a plan, and mounts exactly once', async () => {
+  // The plugin settings page has no plan selected: it always shows every
+  // plan's briefs, so no request may carry a plan filter.
+  get.mockClear();
+  get.mockResolvedValue({ issues: [], next: null });
+  mountHistory();
+  await screen.findAllByText('这个日期范围内没有简报。');
+  expect(get).toHaveBeenCalled();
+  for (const call of get.mock.calls) {
+    const query = call[1].query as Record<string, unknown>;
+    expect(query).not.toHaveProperty('planId');
+  }
+  expect(screen.getAllByRole('region', { name: '简报历史' })).toHaveLength(1);
+});
+
+it('asks for the selected plan only, and only when one is given', async () => {
+  get.mockClear();
+  get.mockResolvedValue({ issues: [], next: null });
+  const planId = '019a7000-0000-7000-8000-0000000000aa';
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <KnowledgeBriefHistory planId={planId} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await screen.findAllByText('这个日期范围内没有简报。');
+  expect(get).toHaveBeenCalled();
+  for (const call of get.mock.calls) {
+    expect((call[1].query as Record<string, unknown>).planId).toBe(planId);
+  }
+  expect(screen.getAllByRole('region', { name: '简报历史' })).toHaveLength(1);
+});

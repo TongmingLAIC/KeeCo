@@ -630,7 +630,7 @@ export function KnowledgeWorkspace({
           </div>
         </aside>
       </div>
-      <KnowledgeBriefHistory />
+      <KnowledgeBriefHistory planId={plan?.id} />
       {page === 'sources' && (
         <KnowledgeSources
           plan={plan ?? { name: copy('新建个人订阅'), sources: selected }}
