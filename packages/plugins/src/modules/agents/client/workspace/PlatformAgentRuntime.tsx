@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { runFailureLabel } from '@keeco/shared/runFailure';
 import { AgentConversationLayout, AgentInputComposer } from '@keeco/components/advanced';
 import type { ResolvedExperienceSurface } from '@keeco/shared/sandbox/experience';
 import {
@@ -230,7 +231,8 @@ function PlatformAgentRuntimeView({
             </strong>
             {terminalFailure ? (
               <Text type="secondary">
-                {current.failureCode || interfaceCopy('本次执行失败，请稍后重试。')}
+                {(current.failureCode && runFailureLabel(current.failureCode)) ||
+                  interfaceCopy('本次执行失败，请稍后重试。')}
               </Text>
             ) : null}
           </StatusNotice>

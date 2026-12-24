@@ -555,6 +555,82 @@ describe('AgentWorkspacePage', () => {
     expect(screen.queryByRole('button', { name: '运行智能体' })).toBeNull();
   });
 
+  it('names a failed workspace execution reason instead of leaking its raw failure code', async () => {
+    mockInstallations = installationWithSurfaces([
+      {
+        id: 'ui',
+        kind: 'workspace',
+        title: '工作区',
+        serviceName: 'webui',
+        path: '/sophclaw/webui'
+      }
+    ]);
+    mockRuntimeExecution = {
+      id: 'execution-failed',
+      tenantId: 'tenant-1',
+      agentId: 'project-1',
+      runtimeRevisionId: 'runtime-revision-1',
+      runtimeAuthority: 'production',
+      runtimeRevisionDigest:
+        'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      agentPlanDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+      triggerId: 'conversation-entry',
+      triggerKind: 'conversation',
+      runtimeSessionId: 'runtime-session-1',
+      conversationId: 'installation:install-1',
+      status: 'failed',
+      deadline: '2026-08-02T08:10:00Z',
+      failureCode: 'budget_exhausted',
+      attemptCount: 1,
+      maxAttempts: 3,
+      version: 3,
+      createdAt: '2026-08-02T08:00:00Z',
+      updatedAt: '2026-08-02T08:00:02Z'
+    };
+    renderWorkspace('/workspace/install-1');
+    expect(await screen.findByText('智能体工作区启动失败')).toBeTruthy();
+    expect(screen.getByText('本次执行已达到预算上限。')).toBeTruthy();
+    expect(screen.queryByText(/budget_exhausted|AgentExecution/)).toBeNull();
+  });
+
+  it('names a cancelled workspace execution instead of showing its English status', async () => {
+    mockInstallations = installationWithSurfaces([
+      {
+        id: 'ui',
+        kind: 'workspace',
+        title: '工作区',
+        serviceName: 'webui',
+        path: '/sophclaw/webui'
+      }
+    ]);
+    mockRuntimeExecution = {
+      id: 'execution-cancelled',
+      tenantId: 'tenant-1',
+      agentId: 'project-1',
+      runtimeRevisionId: 'runtime-revision-1',
+      runtimeAuthority: 'production',
+      runtimeRevisionDigest:
+        'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      agentPlanDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+      triggerId: 'conversation-entry',
+      triggerKind: 'conversation',
+      runtimeSessionId: 'runtime-session-1',
+      conversationId: 'installation:install-1',
+      status: 'cancelled',
+      deadline: '2026-08-02T08:10:00Z',
+      failureCode: '',
+      attemptCount: 1,
+      maxAttempts: 3,
+      version: 3,
+      createdAt: '2026-08-02T08:00:00Z',
+      updatedAt: '2026-08-02T08:00:02Z'
+    };
+    renderWorkspace('/workspace/install-1');
+    expect(await screen.findByText('智能体工作区启动失败')).toBeTruthy();
+    expect(screen.getByText('执行已取消')).toBeTruthy();
+    expect(screen.queryByText(/AgentExecution/)).toBeNull();
+  });
+
   it('does not reuse a terminal workspace execution after the page is reopened', async () => {
     mockInstallations = installationWithSurfaces([
       {
