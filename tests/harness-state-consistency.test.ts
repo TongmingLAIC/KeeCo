@@ -815,6 +815,28 @@ it('hands a run to recovery when its model receipt cannot be written', async () 
   }
 });
 
+it('releases the writer without a receipt when model entry committed but was not acknowledged', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  const enter = h.ledger.enterModelDispatch.bind(h.ledger);
+  vi.spyOn(h.ledger, 'enterModelDispatch').mockImplementationOnce(async (input) => {
+    if (!(await enter(input))) return false;
+    throw new Error('entry acknowledgement lost');
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).not.toHaveBeenCalled();
+    expect(h.client.calls).toHaveLength(0);
+    const calls = h.ledger.correlationsOf(h.runId);
+    expect(calls).toMatchObject([{ modelInput: { entry: { phase: 'entered' } } }]);
+    expect(calls[0]?.receipt).toBeUndefined();
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
 it('records a failed receipt when the ledger refuses to let a prepared model call start', async () => {
   const settled = vi.fn(async () => {});
   const h = await loopFixture(settled);
