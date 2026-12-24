@@ -123,3 +123,12 @@ export const workflowUsageSourceLabels: Record<string, string> = {
   input: '节点输入引用',
   binding: '插件绑定引用'
 };
+
+export function workflowUsageSourceLabel(source: string): string {
+  return workflowUsageSourceLabels[source] ?? '其他引用方式';
+}
+
+export function engineTypeLabel(engineType: string): string {
+  if (!engineType) return '未配置';
+  return engineType === 'ragflow' ? 'RAGFlow' : '其他引擎';
+}

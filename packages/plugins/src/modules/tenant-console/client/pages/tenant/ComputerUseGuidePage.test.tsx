@@ -175,6 +175,27 @@ describe('Computer Use authorization', () => {
     expect(text).not.toContain('respond_dialog');
   });
 
+  it('names an unknown permission and capability in Chinese instead of leaking raw codes', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      capabilities: {
+        ...grantedStatus.capabilities!,
+        observationModes: ['ax', 'future_mode'],
+        permissionStates: [
+          { permission: 'accessibility', state: 'granted' },
+          { permission: 'future_permission', state: 'prompt' }
+        ]
+      }
+    });
+    mount();
+    await screen.findByText('已通过');
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('其他权限');
+    expect(text).toContain('其他能力');
+    expect(text).not.toContain('future_permission');
+    expect(text).not.toContain('future_mode');
+  });
+
   it('returns to the checks when the driver confirms the missing permission', async () => {
     statusApi.status
       .mockResolvedValueOnce({

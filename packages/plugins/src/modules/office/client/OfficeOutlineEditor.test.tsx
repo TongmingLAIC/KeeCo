@@ -168,6 +168,33 @@ it('names the picture and data layouts in Chinese instead of leaking their ids',
   expect(visible).not.toContain('data');
 });
 
+it('names an unknown slide layout in Chinese instead of leaking its id', () => {
+  render(
+    <OfficeOutlineEditor
+      session={
+        {
+          run: vi.fn(async () => true),
+          capabilities: { layouts: ['cover', 'future-layout'] },
+          document: { result: { inspect: { layouts: ['cover', 'future-layout'] } } }
+        } as unknown as OfficeSession
+      }
+      generation={{
+        ...generation,
+        format: 'pptx',
+        designMode: 'newTheme',
+        pages: [{ title: '封面', purpose: '开场', status: 'pending', layout: 'future-layout' }]
+      }}
+      onClose={() => {}}
+    />
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '大纲第 1 页版式' }));
+  const visible = Array.from(document.querySelectorAll('.ant-select-item-option-content')).map(
+    (option) => option.textContent
+  );
+  expect(visible).toContain('其他版式');
+  expect(visible).not.toContain('future-layout');
+});
+
 it('reorders pending instructions, removes pending pages and adds a new page without restarting generation', async () => {
   const run = vi.fn(async () => true);
   render(<OfficeOutlineEditor session={session(run)} generation={generation} onClose={() => {}} />);

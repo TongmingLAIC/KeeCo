@@ -79,7 +79,8 @@ const capabilityNames: Record<string, string> = {
   android: 'Android'
 };
 const labels = (values: string[]) =>
-  values.map((value) => capabilityNames[value] ?? value).join('、') || '无';
+  values.map((value) => capabilityNames[value] ?? '其他能力').join('、') || '无';
+const permissionName = (key: string) => permissionNames[key] ?? '其他权限';
 
 function systemPermissions(status: ComputerUseStatus) {
   const { driver, composed, probeError } = status;
@@ -99,7 +100,7 @@ function systemPermissions(status: ComputerUseStatus) {
     (key) => !reported.has(key) || reported.get(key) === 'unknown'
   );
   const target = branded ? 'KeeComputerUse' : driver?.binaryPath;
-  const pendingNames = pending.map((key) => permissionNames[key] ?? key).join('、');
+  const pendingNames = pending.map((key) => permissionName(key)).join('、');
   const keeco = computerGates(status).keecoAuthorization;
   const blocked = keeco === 'denied' || keeco === 'revoked' || keeco === 'unset';
   return {
@@ -196,7 +197,7 @@ function ComputerStatus({
 
   const permissionFields = permissions.map((key) => (
     <Fragment key={key}>
-      <dt>{permissionNames[key] ?? key}</dt>
+      <dt>{permissionName(key)}</dt>
       <dd>{stateNames[reported.get(key) ?? ''] ?? '未确认'}</dd>
     </Fragment>
   ));
@@ -246,7 +247,7 @@ function ComputerStatus({
   for (const key of permissions) {
     const state = reported.get(key);
     checks.push([
-      permissionNames[key] ?? key,
+      permissionName(key),
       permissionDescriptions[key] ?? '驱动报告的系统权限',
       <DeviceStatusTag
         color={
@@ -263,7 +264,7 @@ function ComputerStatus({
         <Button
           type="link"
           inline
-          aria-label={`${permissionNames[key] ?? key} · 刷新复检`}
+          aria-label={`${permissionName(key)} · 刷新复检`}
           loading={refreshing}
           onClick={refresh}
         >
@@ -306,7 +307,7 @@ function ComputerStatus({
             <ol className="computer-guide-steps">
               {pending.map((key) => (
                 <li key={key}>
-                  系统设置 → 隐私与安全性 → {permissionNames[key] ?? key} → {target}
+                  系统设置 → 隐私与安全性 → {permissionName(key)} → {target}
                 </li>
               ))}
             </ol>
@@ -621,7 +622,7 @@ export function TenantComputerUseGuidePage() {
               items={[
                 ...info.permissions.map((key) => ({
                   key,
-                  label: permissionNames[key] ?? key,
+                  label: permissionName(key),
                   value: stateNames[info.reported.get(key) ?? ''] ?? '未确认'
                 })),
                 { label: '执行设备', value: info.device }

@@ -50,17 +50,13 @@ import {
   baseStatusTagColors,
   documentStatusLabel,
   documentTypeLabel,
+  engineTypeLabel,
   formatBytes,
   knowledgeKindLabel,
   maximumUploadBytes,
   visibilityLabel,
-  workflowUsageSourceLabels
+  workflowUsageSourceLabel
 } from './knowledgePresentation';
-
-function engineTypeLabel(engineType: string): string {
-  if (!engineType) return '未配置';
-  return engineType === 'ragflow' ? 'RAGFlow' : engineType;
-}
 
 function retrievalSourceTitle(result: KnowledgeRetrievalResult): string {
   const title = result.metadata?.title;
@@ -633,9 +629,7 @@ function WorkflowUsageTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
             <div key={usage.workflowId} className="knowledge-workflow-item">
               <div className="knowledge-workflow-item-header">
                 <strong>{usage.name}</strong>
-                <Tag variant="filled">
-                  {workflowUsageSourceLabels[usage.source] ?? usage.source}
-                </Tag>
+                <Tag variant="filled">{workflowUsageSourceLabel(usage.source)}</Tag>
               </div>
               <div className="knowledge-workflow-meta">
                 <span>v{usage.version}</span>

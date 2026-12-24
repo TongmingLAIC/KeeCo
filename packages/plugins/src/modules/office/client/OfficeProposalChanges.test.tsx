@@ -2043,6 +2043,75 @@ it('shows a Word block section, text segments and an unpreviewable image reason'
   expect(text).not.toContain('不可预览（external）');
 });
 
+it('names unknown layouts, transitions, elements and document codes in Chinese instead of leaking them', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            name: '',
+            kind: 'future-kind',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: []
+          }
+        ],
+        layout: 'cover',
+        transition: { effect: 'none' }
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    readOnlyCode: 'future_read_only',
+    statistics: { future_stat: 3 } as never,
+    sheets: [
+      {
+        sheetId: 'sheet-1',
+        name: '表',
+        rowCount: 0,
+        cells: [],
+        pageOrientation: 'future_orientation' as never
+      }
+    ],
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            name: '',
+            kind: 'future-kind',
+            capability: 'future_capability' as never,
+            text: '',
+            paragraphs: []
+          }
+        ],
+        layout: 'future_layout',
+        transition: { effect: 'future_effect' as never }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('版式：其他版式');
+  expect(text).toContain('切换效果：其他效果');
+  expect(text).toContain('第 1 页 · 其他元素');
+  expect(text).toContain('可编辑文字：否（不可编辑）');
+  expect(text).toContain('页面方向：其他方向');
+  expect(text).toContain('其他统计：3');
+  expect(text).not.toContain('future_layout');
+  expect(text).not.toContain('future_effect');
+  expect(text).not.toContain('future-kind');
+  expect(text).not.toContain('future_capability');
+  expect(text).not.toContain('future_orientation');
+  expect(text).not.toContain('future_stat');
+  expect(text).not.toContain('future_read_only');
+});
+
 it('names an unknown unpreviewable image reason in Chinese instead of leaking the raw code', () => {
   const before: OfficeInspectResult = {
     blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]

@@ -68,6 +68,25 @@ it('explains package incompatibility without offering installation on macOS', as
   expect(screen.queryByRole('button', { name: /确认安装/ })).toBeNull();
 });
 
+it('names an unknown platform in Chinese instead of leaking the raw platform code', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockRejectedValue(
+    new ApiError(422, 'Incompatible platform', {
+      error: {
+        code: 'hub_incompatible_platform',
+        platform: {
+          target: { operatingSystem: 'future_os', clientType: 'desktop' },
+          compatibility: { operatingSystems: ['future_os2'], clientTypes: [] }
+        }
+      }
+    })
+  );
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText(/不支持 其他平台，仅支持 其他平台/)).toBeTruthy();
+});
+
 it('names package findings in the UI language instead of the server message', async () => {
   vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
     data: [
