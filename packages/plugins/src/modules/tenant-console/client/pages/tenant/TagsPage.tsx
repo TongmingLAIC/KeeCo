@@ -536,7 +536,7 @@ export default function TagsPage() {
           </div>
           <div className="tenant-tag-metadata">
             <span>
-              {tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type}
+              {tagTypeOptions.find((item) => item.value === record.type)?.label ?? '其他类型'}
             </span>
             <span>{tagThemeLabel(record)}</span>
             <span>{tagUsage(record.usageCount, usagePartial)}</span>
@@ -573,7 +573,7 @@ export default function TagsPage() {
       search: false,
       width: '18.78%',
       render: (_dom, record) =>
-        tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type
+        tagTypeOptions.find((item) => item.value === record.type)?.label ?? '其他类型'
     },
     {
       title: '主题',

@@ -91,7 +91,7 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
             render: (_, job) => (
               <Space orientation="vertical">
                 <Tag bordered={false} color={statusColors[job.status] ?? 'default'}>
-                  {labels[job.status] ?? job.status}
+                  {labels[job.status] ?? '未知状态'}
                   {job.cancelRequested && job.status !== 'cancelled' ? ' · 已请求取消' : ''}
                 </Tag>
                 {job.status === 'running' && job.progress != null && (

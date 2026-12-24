@@ -13,7 +13,7 @@ import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useCreateKnowledgeBase, useKnowledgeBase, useKnowledgeBases } from './hooks';
 import { KnowledgeBaseDetail } from './KnowledgeBaseDetail';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
-import { baseStatusLabels } from './knowledgePresentation';
+import { baseStatusLabel } from './knowledgePresentation';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -169,7 +169,7 @@ export default function KnowledgeWorkspacePage() {
       // must not read a failed base as healthy by leaving only the count.
       const nonReady =
         base.status === 'provisioning' || base.status === 'failed'
-          ? (baseStatusLabels[base.status] ?? base.status)
+          ? baseStatusLabel(base.status)
           : '';
       return {
         id: scope + ':' + base.id,

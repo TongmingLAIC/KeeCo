@@ -46,14 +46,14 @@ import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
 import {
   allowedDocumentMimeTypes,
-  baseStatusLabels,
+  baseStatusLabel,
   baseStatusTagColors,
-  documentStatusLabels,
+  documentStatusLabel,
   documentTypeLabel,
   formatBytes,
   knowledgeKindLabel,
   maximumUploadBytes,
-  visibilityLabels,
+  visibilityLabel,
   workflowUsageSourceLabels
 } from './knowledgePresentation';
 
@@ -180,7 +180,7 @@ function DocumentsTab({
     });
   }
   const items = (documents ?? []).map((document) => {
-    const status = documentStatusLabels[document.status];
+    const status = documentStatusLabel(document.status);
     const detail =
       document.status === 'parsing'
         ? `${document.parseProgress}%`
@@ -534,7 +534,7 @@ function SettingsTab({
             )}
           </SettingsField>
           <SettingsField label={interfaceCopy('可见范围')}>
-            {visibilityLabels[base.visibility] ?? base.visibility}
+            {visibilityLabel(base.visibility)}
           </SettingsField>
           <SettingsField label={interfaceCopy('状态')}>
             <Tag variant="filled" color={base.enabled ? 'green' : 'default'}>
@@ -558,7 +558,7 @@ function SettingsTab({
               <h2>{interfaceCopy('检索引擎')}</h2>
             </div>
             <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-              {baseStatusLabels[base.status] ?? base.status}
+              {baseStatusLabel(base.status)}
             </Tag>
           </header>
           <dl className="knowledge-settings-fields">
@@ -741,7 +741,7 @@ export function KnowledgeBaseDetail({
                 // header must not present it as healthy by leaving the status
                 // only in the settings tab.
                 <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-                  {baseStatusLabels[base.status] ?? base.status}
+                  {baseStatusLabel(base.status)}
                 </Tag>
               )}
             </>
@@ -756,7 +756,7 @@ export function KnowledgeBaseDetail({
           {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
           {nonReadyStatus && (
             <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-              {baseStatusLabels[base.status] ?? base.status}
+              {baseStatusLabel(base.status)}
             </Tag>
           )}
           {base.description && (
