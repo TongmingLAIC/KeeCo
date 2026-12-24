@@ -20,9 +20,10 @@ export function callIdFrom(wireId: unknown, mint: () => string): string {
  */
 export function toolCallIds(
   transcript: readonly DriverTranscriptEntry[],
-  mint: () => string
+  mint: () => string,
+  reserved?: readonly string[]
 ): (wireId: unknown) => string {
-  const used = new Set<string>();
+  const used = new Set<string>(reserved);
   for (const entry of transcript) {
     for (const call of entry.toolCalls ?? []) used.add(call.id);
     if (entry.toolCallId) used.add(entry.toolCallId);

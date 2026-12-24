@@ -2,7 +2,11 @@ import { unmountedSourceValidators } from '../local-data-model-sources.js';
 import { profileEntries } from '@keeco/plugins/composition';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { localizedAssetField } from '@keeco/contracts';
-import { createSkillMetadataSource, sessionCompactionEvents } from '@keeco/execution-plane';
+import {
+  createSkillMetadataSource,
+  sessionCompactionEvents,
+  sessionHistoryWithheldEvents
+} from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import {
   applyMonitorTimingSchema,
@@ -490,7 +494,8 @@ export async function composeRunRouting(
               connected: d.connectedModels,
               observe: sessionCompactionEvents(sessions.store)
             })
-          : undefined
+          : undefined,
+        sessionHistoryWithheldEvents(sessions.store)
       ),
       instructions: {
         instructionsFor: async (binding, context) => {

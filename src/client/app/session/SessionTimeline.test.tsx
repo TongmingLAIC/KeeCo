@@ -728,6 +728,19 @@ describe('SessionTimeline', () => {
     expect(notice.closest('[data-item-id]')?.getAttribute('data-item-id')).toBe('input:second');
   });
 
+  it('says on the message that unverifiable earlier material was not used', () => {
+    const state = stateWith([
+      item('input:work', 'user_message', { excerpt: '继续', inputSeq: 1, historyWithheld: true })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={state} />);
+    expect(
+      screen
+        .getByText(/较早的部分资料已无法核验/)
+        .closest('[role]')
+        ?.getAttribute('role')
+    ).toBe('status');
+  });
+
   it('shows the changed collaboration input version on the original message', () => {
     const state = stateWith([
       item('input:work', 'user_message', {
@@ -4091,7 +4104,9 @@ describe('SessionTimeline', () => {
 
     update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
     expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
-    update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
+    update(5, { attempt: 11, reason: 'provider_unreachable' });
+    expect(screen.getByText('连接不上模型服务，网络恢复后自动继续')).toBeTruthy();
+    update(6, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
     expect(screen.getByText('正在重试 10/10，模型服务暂时不可用')).toBeTruthy();
     const statusRow = view.container.querySelector('.sess-turn-model-status');
     state = sessionViewReducer(state, {

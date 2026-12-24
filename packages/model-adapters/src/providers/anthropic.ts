@@ -298,7 +298,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
-    const callId = toolCallIds(rendered.transcript, newToolUseId);
+    const callId = toolCallIds(rendered.transcript, newToolUseId, request.reservedToolCallIds);
     const body: Record<string, unknown> = {
       ...anthropicInput(rendered, this.options.model),
       stream: request.stream === true

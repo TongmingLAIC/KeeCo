@@ -547,6 +547,10 @@ export interface RunStore {
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Only names from committed native discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
+  /** How much sealed history this Run's model requests use. Null before its first request. */
+  readNativeHistoryBoundary?(
+    runId: string
+  ): Promise<{ withheld?: import('../context-evidence.js').WithheldHistory } | null>;
   /** Successful native calls by last use. Names confer no visibility or execution rights. */
   listNativeUsedTools?(runId: string): Promise<string[]>;
   /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */

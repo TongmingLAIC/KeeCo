@@ -1,7 +1,12 @@
 import { isDataSourceCandidate } from './local-data-model-sources.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { AgentInputGuard } from '@keeco/agent-context';
-import { sessionToolEvidence, type RunStore, type RunRecord } from '@keeco/agent-runtime';
+import {
+  sectionsWithoutWithheld,
+  sessionToolEvidence,
+  type RunStore,
+  type RunRecord
+} from '@keeco/agent-runtime';
 import {
   authorizeSessionEvidenceCopy,
   readDomainHistoryRun,
@@ -43,10 +48,8 @@ export function dataHistoryInputGuard(
     async validate(request) {
       const live = await readDomainHistoryRun(runs, request, 'data_history_context_mismatch');
       if (!live) return;
-      const {
-        run,
-        session: { sections }
-      } = live;
+      const { run, session } = live;
+      const sections = sectionsWithoutWithheld(session.sections, request.withheldHistory);
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
       const selected = historical.filter((entry) => isDataSourceCandidate(entry.tool));

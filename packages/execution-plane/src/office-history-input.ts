@@ -1,6 +1,7 @@
 import { readDomainHistoryRun } from './domain-history-evidence.js';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
+  sectionsWithoutWithheld,
   sessionToolEvidence,
   withoutNativeToolReceipt,
   type AgentInputRequest,
@@ -152,10 +153,8 @@ export function officeHistoryInputGuard(
         );
       }
       if (!live) return;
-      const {
-        run,
-        session: { sections }
-      } = live;
+      const { run, session } = live;
+      const sections = sectionsWithoutWithheld(session.sections, request.withheldHistory);
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
       const selected = historical.filter((entry) => isOfficeHistoryTool(entry.tool));

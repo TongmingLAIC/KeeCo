@@ -4,6 +4,7 @@ import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   nativeToolReceiptLocator,
   readRunScope,
+  sectionsWithoutWithheld,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
@@ -224,12 +225,14 @@ export function coreMemoryInputGuard(
         if ('bindingProof' in run) throw new Error('core_memory_input_context_changed');
         return run;
       };
-      const historical = run.input.sessionContext
-        ? sessionToolEvidence(run.input.sessionContext.sections)
-        : [];
+      const sections = sectionsWithoutWithheld(
+        run.input.sessionContext?.sections ?? [],
+        request.withheldHistory
+      );
+      const historical = sessionToolEvidence(sections);
       // A known memory trace must not fall through to opaque user text when
       // the Session decoder cannot prove a complete call/result pair.
-      for (const section of run.input.sessionContext?.sections ?? []) {
+      for (const section of sections) {
         if (section.role !== 'notice') continue;
         let wrapper: unknown;
         let trace: unknown;
@@ -540,7 +543,8 @@ export function coreMemoryInputGuard(
             typeof parameters.digest !== 'string'
           )
             throw new Error('core_memory_input_copy_invalid');
-          const sources = historical.filter(
+          // A read in this Run was authorized on its own, even for a source left out of the history.
+          const sources = sessionToolEvidence(run.input.sessionContext?.sections ?? []).filter(
             (entry) =>
               entry.reference === parameters.reference && entry.digest === parameters.digest
           );

@@ -20,7 +20,8 @@ import {
   SessionDecisionStore,
   TOOL_EXECUTION_DECISION,
   type DecisionBinding,
-  type GenerationSpec
+  type GenerationSpec,
+  type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
@@ -109,7 +110,15 @@ async function loopFixture(
   };
 }
 
-it('unknown side effect with a durable receipt never settles as success: the run fails as unknown_side_effect', async () => {
+async function withLocalRun(
+  test: (world: {
+    store: SqliteRunStore;
+    ledger: ReturnType<typeof localRunLedger>;
+    runId: string;
+    tenantId: string;
+    claim: () => Promise<SessionOwnershipRecord>;
+  }) => Promise<void>
+) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-state-audit-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
   try {
@@ -138,7 +147,7 @@ it('unknown side effect with a durable receipt never settles as success: the run
     });
     expect(submitted.outcome).toBe('created');
     const ledger = localRunLedger(db);
-    const claim = await ledger.claimQueuedRun({
+    const record = {
       tenantId,
       conversationId: newEntityId(),
       runId,
@@ -146,9 +155,21 @@ it('unknown side effect with a durable receipt never settles as success: the run
       publicationId: newEntityId(),
       generationId: newEntityId(),
       createdAt: new Date().toISOString()
-    });
-    expect(claim.claimed).toBe(true);
-    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+    };
+    const claim = async () => {
+      expect((await ledger.claimQueuedRun(record)).claimed).toBe(true);
+      return (await ledger.resolveRunForSession(runtimeSessionId))!;
+    };
+    await test({ store, ledger, runId, tenantId, claim });
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+it('unknown side effect with a durable receipt never settles as success: the run fails as unknown_side_effect', () =>
+  withLocalRun(async ({ store, ledger, runId, tenantId, claim }) => {
+    const ownership = await claim();
     for (const outcome of ['succeeded', 'external-unknown'] as const) {
       const callId = newEntityId(),
         attemptId = newEntityId();
@@ -211,11 +232,61 @@ it('unknown side effect with a durable receipt never settles as success: the run
         (c) => c.receipt?.outcome === 'external-unknown'
       )
     ).toHaveLength(1);
-  } finally {
-    await db.close();
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+  }));
+
+it('gives calls of a dead holder one final receipt and never touches the live holder', () =>
+  withLocalRun(async ({ store, ledger, runId, claim }) => {
+    const dead = await claim();
+    const begin = (ownership: SessionOwnershipRecord, name: string) =>
+      ledger.beginDispatch({
+        ownership,
+        callId: `tool:${name}`,
+        attemptId: `tool:${runId}:${name}`,
+        providerOrTool: name,
+        kind: 'tool',
+        intent: {
+          arguments: {},
+          schemaDigest: 'sha256:' + 'a'.repeat(64),
+          sideEffect: 'external-unknown',
+          executionPin: { capability: 'audit.effect' }
+        }
+      });
+    for (const name of ['read', 'send']) expect((await begin(dead, name)).state).toBe('new');
+    await ledger.releaseWriter(dead);
+    const live = await claim();
+    expect((await begin(live, 'current')).state).toBe('new');
+    const settle = (ownership: SessionOwnershipRecord, reason: string) =>
+      ledger.settleInterruptedCalls(
+        ownership,
+        new Map([
+          ['tool:read', { outcome: 'cancelled', reason }],
+          ['tool:send', { outcome: 'external-unknown', reason }],
+          ['tool:current', { outcome: 'cancelled', reason }]
+        ])
+      );
+    await expect(settle(dead, 'fenced out')).rejects.toThrow('late write refused');
+    await settle(live, 'first');
+    await settle(live, 'second');
+    await expect(
+      ledger.settleInterruptedCalls(live, new Map([['tool:send', { outcome: 'succeeded' }]]))
+    ).rejects.toThrow('interrupted_call_outcome_invalid');
+    const calls = await ledger.loadCorrelations(runId);
+    expect(
+      calls.map((call) => [
+        call.callId,
+        call.dispatchState,
+        call.receipt?.reason,
+        call.runtimeCallId
+      ])
+    ).toEqual([
+      ['tool:read', 'completed', 'first', 'read'],
+      ['tool:send', 'external-unknown', 'first', 'send'],
+      ['tool:current', 'in-flight', undefined, undefined]
+    ]);
+    expect((await begin(live, 'send')).state).toBe('external-unknown');
+    await ledger.settleBridgedRun(runId, { output: null, writerFence: live.writerFence });
+    expect((await store.getRun(runId))?.status).toBe('running');
+  }));
 
 it('reports the model failure and retains the accepted input without a processing receipt', async () => {
   const settled = vi.fn(async () => {});

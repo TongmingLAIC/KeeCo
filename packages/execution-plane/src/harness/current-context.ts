@@ -29,7 +29,7 @@ export function nativeCurrentRunContext(
   capacityOf?: NativeCapacityResolver
 ): GovernedHistoryProjection {
   return {
-    async project(invocation, request, hasNativeSessionHistory) {
+    async project(invocation, request, hasNativeSessionHistory, withheldHistory) {
       const read =
         runs.createContextReader?.(invocation.runId) ?? (() => runs.getRun(invocation.runId));
       // The sealed identity rides the return value instead of closure
@@ -110,6 +110,7 @@ export function nativeCurrentRunContext(
         sealed.binding.sessionContinuityVersion === 1
           ? { sessionContinuityVersion: 1 as const }
           : {};
+      const checks = { ...continuity, ...(withheldHistory ? { withheldHistory } : {}) };
       const projected = await composer.projectHistory({
         ...continuity,
         ...facts,
@@ -129,7 +130,7 @@ export function nativeCurrentRunContext(
       const adoption = projected.historyAdoption;
       if (adoption) assertHistoryAdoption(facts, adoption, projected.transcript, request.tools);
       const inputValidators = await composer.validateInput?.({
-        ...continuity,
+        ...checks,
         ...facts,
         transcript: projected.transcript,
         ...(request.signal ? { signal: request.signal } : {})
@@ -161,7 +162,7 @@ export function nativeCurrentRunContext(
                 );
               await composer.validateInput?.(
                 {
-                  ...continuity,
+                  ...checks,
                   ...facts,
                   transcript: projected.transcript,
                   ...(signal ? { signal } : {})

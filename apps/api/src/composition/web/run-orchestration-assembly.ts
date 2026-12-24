@@ -19,7 +19,8 @@ import {
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
-  sessionCompactionEvents
+  sessionCompactionEvents,
+  sessionHistoryWithheldEvents
 } from '@keeco/execution-plane';
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
@@ -281,7 +282,8 @@ export function assembleRunRouting(
                     sessionCompactionEvents(sessions)
                   )(input)
                 : false;
-            }
+            },
+            sessionHistoryWithheldEvents(sessions)
           ),
           onRoute: (runId, outcome, note) =>
             monitor.record({

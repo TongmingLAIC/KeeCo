@@ -48,7 +48,7 @@ import {
   type ContentBlock
 } from '@keeco/harness/runtime/types';
 import { joinContextSections } from '@keeco/harness/runtime/context';
-import { SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
+import { nativeWithheldHistory, SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
 import { receiptUsageToRuntime } from './native-model-receipt.js';
 import type {
   ModelContentPart,
@@ -106,7 +106,8 @@ export interface GovernedHistoryProjection {
   project(
     invocation: InvocationContext,
     request: ModelGenerateRequest,
-    hasNativeSessionHistory?: boolean
+    hasNativeSessionHistory?: boolean,
+    withheldHistory?: import('@keeco/agent-runtime').WithheldHistory
   ): Promise<{
     transcript: DriverTranscriptEntry[];
     strategyVersion: string;
@@ -272,7 +273,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
               ...request,
               ...(options.signal ? { signal: options.signal } : {})
             },
-            !!mapped.history
+            !!mapped.history,
+            mapped.history && nativeWithheldHistory(options.contextEvidence)
           )
         : undefined;
     request.transcript = [
@@ -291,11 +293,19 @@ export class GovernedLlmAdapter extends LlmAdapter {
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.history') ?? [];
     if (historyReceipts.length > 1) throw new Error('native_history_adoption_ambiguous');
     const history = historyReceipts[0]?.value as
-      | { strategyVersion: string; adoption: import('@keeco/agent-runtime').AgentHistoryAdoption }
+      | {
+          strategyVersion: string;
+          adoption?: import('@keeco/agent-runtime').AgentHistoryAdoption;
+          withheld?: import('@keeco/agent-runtime').WithheldHistory;
+        }
       | undefined;
-    if (historyReceipts.length && (!history?.adoption?.containerDigest || !options.beforeDispatch))
+    if (
+      historyReceipts.length &&
+      (!options.beforeDispatch ||
+        !(history?.adoption ? history.adoption.containerDigest : history?.withheld))
+    )
       throw new Error('native_history_adoption_validator_unavailable');
-    if (history && history.strategyVersion !== history.adoption.strategy.version)
+    if (history?.adoption && history.strategyVersion !== history.adoption.strategy.version)
       throw new Error('native_history_strategy_mismatch');
     let sessionAdoption = history?.adoption;
     if (mapped.history && sessionAdoption) {
@@ -321,7 +331,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     request.contextPack = createContextPackManifest(request, {
       strategyVersion: projected?.adoption
         ? projected.strategyVersion
-        : (history?.strategyVersion ?? 'native-complete-v2'),
+        : ((history?.adoption && history.strategyVersion) ?? 'native-complete-v2'),
       ...(historyAdoption ? { historyAdoption } : {}),
       ...(projected?.inputValidators ? { inputValidators: projected.inputValidators } : {}),
       ...(references ? { references } : {})
@@ -380,10 +390,11 @@ export class GovernedLlmAdapter extends LlmAdapter {
         return dispatchWithModelRetry(
           initial.client,
           request,
-          (progress) => {
-            if (!progress && retry) selection?.close(retry.attemptId);
-            retry?.publish(progress);
-          },
+          retry &&
+            ((progress) => {
+              if (!progress) selection?.close(retry.attemptId);
+              retry.publish(progress);
+            }),
           (startedAt, reason) =>
             publishNativeTiming(options, 'retry', startedAt, { errorCode: reason }),
           retry && selection
@@ -505,9 +516,9 @@ class StreamingBlocks {
   onDelta(delta: ModelStreamDelta): StreamChunk[] {
     const chunks: StreamChunk[] = [];
     if (delta.reset) {
-      if (this.confirmedIds.size) throw new Error('provider_reset_after_tool_declaration');
       chunks.push({ type: 'stream-reset' });
       this.toolCalls.clear();
+      this.confirmedIds.clear();
       this.text = this.reasoning = this.summary = null;
     }
     if (delta.text !== undefined) {

@@ -86,7 +86,17 @@ export function nativeAssistantBoundary(
     : undefined;
 }
 
-/** All effects are known. Supersession is valid only with its reciprocal
+/** A recorded unknown outcome is final: nothing more will arrive for it. */
+export function nativeCallSettled(call: CallCorrelationRecord): boolean {
+  return (
+    !!call.receiptRecordedAt &&
+    !!call.receipt &&
+    call.dispatchState ===
+      (call.receipt.outcome === 'external-unknown' ? 'external-unknown' : 'completed')
+  );
+}
+
+/** Every call has its final receipt. Supersession is valid only with its reciprocal
  * ledger-owned successor link; it is not an invented success receipt. */
 export function nativeRecoveryCallsSettled(
   runId: string,
@@ -108,11 +118,6 @@ export function nativeRecoveryCallsSettled(
         successor.modelInput.entry.continuedFrom.requestDigest === call.modelInput.requestDigest
       );
     }
-    return (
-      call.dispatchState === 'completed' &&
-      !!call.receiptRecordedAt &&
-      !!call.receipt &&
-      ['succeeded', 'failed', 'cancelled'].includes(call.receipt.outcome)
-    );
+    return nativeCallSettled(call);
   });
 }

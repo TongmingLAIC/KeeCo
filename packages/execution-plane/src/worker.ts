@@ -348,6 +348,7 @@ import {
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
 import { sessionCompactionEvents } from './context-compaction-progress.js';
+import { sessionHistoryWithheldEvents } from './history-withheld-event.js';
 import { createNativeRunCompaction } from './harness/run-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
@@ -2679,7 +2680,8 @@ async function composeExecutionWorkerWithPool(
           createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }),
           sessionCompactionEvents(nativeSessionStore)
         )
-      : undefined
+      : undefined,
+    sessionHistoryWithheldEvents(nativeSessionStore)
   );
   const signalReader = pgAutomationSignalReader(pool);
   const signals = automationSignals(signalReader, 'pg', ({ tenantId, userId }) =>

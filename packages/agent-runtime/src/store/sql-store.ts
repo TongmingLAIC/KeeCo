@@ -19,6 +19,7 @@ import {
   type NativeToolPreparationReference
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import type { WithheldHistory } from '../context-evidence.js';
 import { nativeDiscoveryNames, releasedToolNames } from '../native-discovery.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
@@ -3685,6 +3686,21 @@ export class SqlRunStore {
         for (const name of releasedToolNames(receipt.result.value)) released.add(name);
       return held;
     });
+  }
+
+  async readNativeHistoryBoundary(runId: string) {
+    const { rows } = await this.engine.query(
+      `SELECT intent -> 'request' -> 'contextEvidence' AS evidence FROM agent_call_correlations
+       WHERE run_id = ? AND kind = 'model' AND call_id LIKE 'dsh:%:boundary:%'
+       ORDER BY intent_recorded_at DESC, call_id DESC LIMIT 1`,
+      [runId]
+    );
+    if (!rows[0]) return null;
+    const evidence = parse<{ kind?: unknown; value?: { withheld?: WithheldHistory } }[]>(
+      rows[0]['evidence']
+    );
+    const withheld = evidence?.find((entry) => entry.kind === 'keeco.history')?.value?.withheld;
+    return withheld ? { withheld } : {};
   }
 
   async listNativeUsedTools(runId: string): Promise<string[]> {

@@ -1386,6 +1386,39 @@ export class SqlRunLedger implements RunLedgerPort {
       });
   }
 
+  async settleInterruptedCalls(
+    ownership: SessionOwnershipRecord,
+    receipts: ReadonlyMap<string, DispatchReceipt>
+  ): Promise<void> {
+    if (
+      [...receipts.values()].some(({ outcome }) => outcome === 'succeeded' || outcome === 'failed')
+    )
+      throw new Error('interrupted_call_outcome_invalid');
+    await this.exclusive(ownership.runId, async (tx) => {
+      await this.assertLiveHold(tx, ownership);
+      const now = (await this.now(tx)).toISOString();
+      for (const [callId, receipt] of receipts)
+        await tx.query(
+          `UPDATE agent_call_correlations
+              SET receipt = ?, receipt_recorded_at = ?, dispatch_state = ?,
+                  runtime_call_id = COALESCE(runtime_call_id, ?)
+            WHERE run_id = ? AND call_id = ? AND receipt IS NULL
+              AND dispatch_state IN ('in-flight', 'external-unknown')
+              AND (writer_fence IS NULL OR writer_fence <> ?)`,
+          [
+            json(receipt),
+            now,
+            receipt.outcome === 'external-unknown' ? 'external-unknown' : 'completed',
+            callId.startsWith('tool:') ? callId.slice(5) : null,
+            ownership.runId,
+            callId,
+            ownership.writerFence
+          ],
+          'ledger.settleInterrupted'
+        );
+    });
+  }
+
   async hasCorrelation(runId: string, callId: string): Promise<boolean> {
     const result = await this.engine.query(
       'SELECT 1 FROM agent_call_correlations WHERE run_id = ? AND call_id = ?',

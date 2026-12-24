@@ -465,6 +465,7 @@ export function nativeToolRecoveryPlan(
       }
       concluded ||= committed.data.continuation.concludesTurn;
     } else {
+      if (receipt.outcome === 'external-unknown') return;
       // Never append into an already closed step/turn, or rewrite synthetic errors.
       if (
         events.some(

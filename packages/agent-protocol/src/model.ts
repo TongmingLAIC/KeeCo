@@ -97,6 +97,8 @@ export interface ModelGenerateRequest {
     claim(): boolean;
     readonly providerReadyAt: Map<string, number>;
   };
+  /** Tool identities a discarded attempt already used; a replacement response gets new ones. */
+  reservedToolCallIds?: readonly string[];
   transcript: DriverTranscriptEntry[];
   tools: ModelToolSpec[];
   /**

@@ -623,7 +623,10 @@ try {
           (scenario.modelBehavior !== 'max-tokens-first' || (await effects('model')) > 1)
             ? [
                 {
-                  id: 'confirmed-tool',
+                  // Adapters never reuse an id the transcript already holds.
+                  id: JSON.stringify(request.transcript).includes('confirmed-tool')
+                    ? 'repeated-tool'
+                    : 'confirmed-tool',
                   name: 'durable_probe',
                   arguments:
                     scenario.partialToolArguments && (await effects('model')) === 1

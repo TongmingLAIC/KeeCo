@@ -656,21 +656,14 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               boundary === 'model-entered-unconfirmed' ||
               boundary === 'tool-intent-unconfirmed'
             ) {
-              expect(result.kind).toBe('refused');
-              const unknown = await expectUnrecoverable(runId, before);
-              expect(unknown).toHaveLength(boundary === 'model-entered-unconfirmed' ? 1 : 2);
-              expect(unknown.filter((call) => !call.receipt)).toHaveLength(1);
-              expect((await ledger.loadRunInputs(runId))[0]?.processedAt).toBeUndefined();
-              const effects = (
-                await pool.query<{ kind: string }>(
-                  'SELECT kind FROM native_crash_effects WHERE run_id=$1',
-                  [runId]
-                )
-              ).rows;
-              expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(0);
-              expect(effects.filter((row) => row.kind === 'model')).toHaveLength(
-                boundary === 'model-entered-unconfirmed' ? 0 : 1
-              );
+              expect(result, JSON.stringify(result)).toMatchObject({
+                kind: 'done',
+                settlement: { settled: true, outcome: 'succeeded' }
+              });
+              const open = before.find((call) => !call.receipt)!;
+              const [settled] = await ledger.loadCorrelations(runId, [open.callId]);
+              expect(settled?.receipt?.outcome).toBe('cancelled');
+              expect((await ledger.loadRunInputs(runId))[0]?.processedAt).toBeTruthy();
               return;
             }
             if (boundary === 'settled') expect(result.kind).toBe('refused');
@@ -1217,20 +1210,24 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             ).rows;
             const calls = await ledger.loadCorrelations(runId);
             const inputs = await ledger.loadRunInputs(runId);
+            if (mode === 'tool-receipt-unknown') {
+              expect(result, JSON.stringify(result)).toMatchObject({
+                kind: 'done',
+                settlement: { settled: true, outcome: 'failed' }
+              });
+              expect((await store.getRun(runId))?.failure?.code).toBe('unknown_side_effect');
+              expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
+              expect(effects.filter((row) => row.kind === 'model')).toHaveLength(2);
+              return;
+            }
             if (
-              [
-                'tool-receipt-unknown',
-                'tool-receipt-invalid',
-                'tool-receipt-deny',
-                'tool-receipt-schema'
-              ].includes(mode)
+              ['tool-receipt-invalid', 'tool-receipt-deny', 'tool-receipt-schema'].includes(mode)
             ) {
               expect(result.kind).toBe('refused');
               expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
               expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
               expect(inputs.every((row) => !row.processedAt)).toBe(true);
-              if (mode === 'tool-receipt-unknown' || mode === 'tool-receipt-invalid')
-                await expectUnrecoverable(runId, before);
+              if (mode === 'tool-receipt-invalid') await expectUnrecoverable(runId, before);
               else expect((await store.getRun(runId))?.status).toBe('running');
               return;
             }
@@ -1267,8 +1264,8 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             ).toHaveLength(
               unsafe
                 ? mode === 'provider'
-                  ? 1
-                  : 0
+                  ? 2
+                  : 1
                 : responseCorrection
                   ? 3
                   : earlierMaxTokens ||
@@ -1278,16 +1275,14 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                     : 1
             );
             if (unsafe) {
-              expect(result.kind).toBe('refused');
-              expect(result.error).toContain('input_reconciliation_required');
-              const external = await expectUnrecoverable(runId, before);
-              expect(external).toHaveLength(1);
-              expect(external[0]).toMatchObject({
-                dispatchState: 'external-unknown',
-                modelInput: { entry: { phase: 'entered' } }
+              expect(result, JSON.stringify(result)).toMatchObject({
+                kind: 'done',
+                settlement: { settled: true, outcome: 'succeeded' }
               });
-              expect(external[0]!.receipt).toBeUndefined();
-              expect(inputs.every((row) => !row.processedAt)).toBe(true);
+              expect(
+                calls.find((call) => call.callId === originalCall.callId)?.receipt?.outcome
+              ).toBe('cancelled');
+              expect(inputs.every((row) => row.processedAt)).toBe(true);
               return;
             }
             expect(result, JSON.stringify(result)).toMatchObject({
@@ -1723,7 +1718,18 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 [`session:${runId}`]
               )
             ).rows.map((row) => row.event);
-            if (mode === 'unknown' || mode === 'proof-mismatch') {
+            if (mode === 'unknown') {
+              expect(result, JSON.stringify(result)).toMatchObject({
+                kind: 'done',
+                settlement: { settled: true, outcome: 'failed' }
+              });
+              const ids = effects.flatMap((row) => (row.kind === 'tool' ? [row.body.callId] : []));
+              expect(ids.filter((id) => id === 'confirmed-tool')).toHaveLength(1);
+              expect(ids).not.toContain('remaining-tool');
+              expect(inputs.every((row) => row.processedAt)).toBe(true);
+              return;
+            }
+            if (mode === 'proof-mismatch') {
               expect(result).toMatchObject({ kind: 'refused' });
               expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
               expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);

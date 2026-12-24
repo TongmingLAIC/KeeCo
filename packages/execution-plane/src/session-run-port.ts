@@ -1,6 +1,6 @@
 import { attachmentToolNames, referenceToolNames } from '@keeco/plugins/composition/session-policy';
 import { externalAgentRunCapability } from '@keeco/contracts';
-import { catalogDelegateDigest } from '@keeco/agent-runtime';
+import { catalogDelegateDigest, sectionsWithoutWithheld } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
@@ -312,6 +312,7 @@ export function createAgentRunSessionExecutionPort(options: {
     | 'revalidateSessionRun'
     | 'reserveChildBudget'
     | 'listNativeDiscoveredTools'
+    | 'readNativeHistoryBoundary'
   >;
   workspaceId: string;
   nativeTools: readonly string[];
@@ -1936,30 +1937,44 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         let refresh: Awaited<ReturnType<SessionHistoryRefresh>> | undefined;
-        if (
-          options.refreshHistory &&
-          'digest' in built &&
-          built.sections.length &&
-          input.actor.type === 'human' &&
-          position.audience === 'owner' &&
-          position.historyFromInputSeq <= 1
-        ) {
+        if ('digest' in built && built.sections.length) {
           const previous = session.mainRunId
             ? await options.runStore.getRun(session.mainRunId)
             : null;
           const previousContext = previous?.input.sessionContext;
-          refresh = await options.refreshHistory({
-            principal,
-            sessionId: session.id,
-            snapshot: built,
-            previous:
-              previous?.tenantId === principal.tenantId &&
-              previous.workspaceId === principal.workspaceId &&
-              previous.input.principal?.subject.id === principal.subject.id &&
-              previousContext?.sessionId === session.id
-                ? (previousContext.sourceRefreshes ?? [])
-                : []
-          });
+          const ranges: SourceRefreshRanges[number][] = [];
+          if (
+            previous?.tenantId === principal.tenantId &&
+            previous.workspaceId === principal.workspaceId &&
+            previous.input.principal?.subject.id === principal.subject.id &&
+            previousContext?.sessionId === session.id
+          ) {
+            ranges.push(...(previousContext.sourceRefreshes ?? []));
+            // Its reply never saw the material it left out, so that reply may stay.
+            const boundary = await options.runStore.readNativeHistoryBoundary?.(previous.id);
+            if (boundary?.withheld) ranges.push(boundary.withheld);
+          }
+          if (
+            options.refreshHistory &&
+            input.actor.type === 'human' &&
+            position.audience === 'owner' &&
+            position.historyFromInputSeq <= 1
+          )
+            refresh = await options.refreshHistory({
+              principal,
+              sessionId: session.id,
+              snapshot: built,
+              previous: ranges
+            });
+          else if (ranges.length)
+            refresh = {
+              sections: ranges.reduce(
+                (sections, range) => sectionsWithoutWithheld(sections, range),
+                built.sections
+              ),
+              ranges,
+              changed: false
+            };
         }
         const sections = [...(refresh?.sections ?? built.sections)];
         if (truncatedGoalRound)

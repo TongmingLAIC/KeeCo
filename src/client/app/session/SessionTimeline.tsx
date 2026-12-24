@@ -281,6 +281,7 @@ interface ItemPayload {
   rejected?: boolean;
   retrying?: boolean;
   sourceRevisionChanged?: boolean;
+  historyWithheld?: boolean;
   collaborationSourcesChanged?: boolean;
   collaborationSourceRevisions?: {
     kind: string;
@@ -592,6 +593,11 @@ function UserMessageItem({
               v{change.from} → v{change.to}
             </span>
           ))}
+        </StatusNotice>
+      ) : null}
+      {payload.historyWithheld ? (
+        <StatusNotice as="span" tone="info" className="sess-item-flag" role="status">
+          {interfaceCopy('较早的部分资料已无法核验，本轮没有使用。需要时可让 KeeCo 重新读取。')}
         </StatusNotice>
       ) : null}
       {payload.retrying && !payload.rejected ? (

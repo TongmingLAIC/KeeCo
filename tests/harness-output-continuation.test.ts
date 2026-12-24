@@ -1,3 +1,4 @@
+import { ProviderHttpError } from '@keeco/model-adapters';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { HarnessBootstrap, AgentRunOrchestrator } from '@keeco/execution-plane';
@@ -676,6 +677,7 @@ it.each([
   'ask',
   'unconfirmed',
   'disconnect',
+  'interrupted',
   'changed-id',
   'duplicate-id',
   'cancel',
@@ -745,6 +747,8 @@ it.each([
       declared.release();
       await finish.promise;
       if (mode === 'disconnect') throw new Error('fixture stream disconnected');
+      if (mode === 'interrupted')
+        throw new ProviderHttpError('provider_stream_interrupted', 0, 'interrupted stream');
       return {
         content: null,
         toolCalls:
@@ -756,6 +760,11 @@ it.each([
       };
     })
     .mockResolvedValue({ content: 'all done', toolCalls: [] });
+  if (mode === 'interrupted')
+    vi.mocked(f.client.generate).mockResolvedValueOnce({
+      content: null,
+      toolCalls: calls.map((call) => ({ ...call, id: `replacement-${call.id}` }))
+    });
   const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
   try {
     const selected = await orchestrator.selectOrCreate(f.start);
@@ -809,6 +818,21 @@ it.each([
       )?.receipt;
       expect(receipt?.outcome).toBe('cancelled');
       expect(JSON.stringify(receipt)).not.toContain('available');
+      return;
+    }
+    if (mode === 'interrupted') {
+      const rows = await f.ledger.loadCorrelations(f.runId);
+      expect(rows.find((row) => row.callId === 'tool:' + readId)?.receipt?.outcome).toBe(
+        'cancelled'
+      );
+      expect(committed.map((e) => [e.data.message.source.callId, e.data.message.isError])).toEqual(
+        calls.map((call) => [`replacement-${call.id}`, false])
+      );
+      expect(f.effect).toHaveBeenCalledOnce();
+      expect(selected.run.agent.session.workingEvents().at(-1)).toMatchObject({
+        type: 'turn/end',
+        data: { reason: { kind: 'completed' } }
+      });
       return;
     }
     if (mode === 'revoke') {

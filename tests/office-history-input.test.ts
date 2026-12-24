@@ -178,7 +178,7 @@ it.each(['status', 'generation', 'principal', 'snapshot'] as const)(
       return true;
     });
     await expect(w.assemble()).rejects.toThrow(
-      /(?:office_history|session_evidence)_context_changed/
+      /(?:office_history|session_evidence)_context_changed|native_history_context_unauthorized/
     );
   }
 );
@@ -240,7 +240,7 @@ it('delegates summary-only input to the original summary source reader before di
   );
   Object.assign(w.reader, { readSummarySources: check });
   const projected = await w.assemble();
-  expect(check).toHaveBeenCalledTimes(2);
+  expect(check).toHaveBeenCalledTimes(1);
   expect(projected.text).toContain('Derived private summary');
   check.mockRejectedValueOnce(new Error('summary_source_revoked'));
   await expect(projected.validate()).rejects.toThrow('summary_source_revoked');
@@ -266,7 +266,7 @@ it('revalidates current Run authority after awaited summary source authorization
       w.run.status = 'canceled';
     }
   });
-  await expect(w.assemble()).rejects.toThrow('office_history_context_changed');
+  await expect(w.assemble()).rejects.toThrow('native_history_context_unauthorized');
 });
 
 async function copyWorld(

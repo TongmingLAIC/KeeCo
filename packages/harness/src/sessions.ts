@@ -599,6 +599,12 @@ export interface RunLedgerPort {
   /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
    * Implementations retain call/input evidence and verify the current fence. */
   failUnrecoverableRun?(ownership: SessionOwnershipRecord, reason: string): Promise<boolean>;
+  /** Record the final receipts of calls an earlier holder left open, by call id. A receipt that
+   * already exists stays, and a missing one may only become cancelled or unknown. */
+  settleInterruptedCalls?(
+    ownership: SessionOwnershipRecord,
+    receipts: ReadonlyMap<string, DispatchReceipt>
+  ): Promise<void>;
   /** Explicit capability: callers must not infer that optional input evidence is persisted. */
   readonly modelInputProtocol?: 'native-model-input-v1';
   readonly modelEntryProtocol?: 'native-model-entry-v1';

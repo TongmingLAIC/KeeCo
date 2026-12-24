@@ -2425,13 +2425,12 @@ async function* validateLlmStream(
 ): AsyncIterable<StreamChunk> {
   const open = new Map<number, string>();
   let usageSeen = false;
-  let confirmedTool = false;
   let finished = false;
   for await (const chunk of source) {
     if (finished) fail(`LLM stream emitted ${chunk.type} after terminal finish`);
     switch (chunk.type) {
       case 'stream-reset':
-        if (usageSeen || confirmedTool) fail('LLM stream reset after usage or tool confirmation');
+        if (usageSeen) fail('LLM stream reset after usage');
         open.clear();
         break;
       case 'block-start':
@@ -2457,7 +2456,6 @@ async function* validateLlmStream(
           fail(
             `LLM stream block-end index ${chunk.index} closes ${chunk.block.type}, expected ${blockType}`
           );
-        if (chunk.block.type === 'tool-call' && chunk.providerConfirmed) confirmedTool = true;
         open.delete(chunk.index);
         break;
       }
