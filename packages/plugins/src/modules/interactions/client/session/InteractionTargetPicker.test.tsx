@@ -49,11 +49,11 @@ it('无 controllerToken 时不可执行；域答案回显', () => {
       dom={dom}
       controllerToken=""
       onSubmit={() => {}}
-      lastOutcome="已执行：completed"
+      lastOutcome="执行结果：已完成"
     />
   );
   expect(screen.getByRole('button', { name: '执行动作' })).toHaveProperty('disabled', true);
-  expect(screen.getByText('已执行：completed')).toBeTruthy();
+  expect(screen.getByText('执行结果：已完成')).toBeTruthy();
 });
 
 it('标注手势：选中目标并填写说明后上抛；无需 controllerToken', () => {
