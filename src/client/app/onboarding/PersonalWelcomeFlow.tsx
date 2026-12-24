@@ -1,5 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { useEffect, useRef, useState } from 'react';
 import { ActionCard, Alert, Button, Modal, PrimaryActionButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';

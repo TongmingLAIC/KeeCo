@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
     occurredAt?: string;
     validity: string;
     supersedes?: string;
+    recordedById?: string;
   }>,
   memory: { text: '保留的历史正文' } as {
     text: string;
@@ -46,11 +47,6 @@ const mocks = vi.hoisted(() => ({
     payload: { summary?: string };
     occurredAt: string;
   }>,
-  memory: { text: '保留的历史正文' } as {
-    text: string;
-    updatedAt?: string;
-    updatedBy?: string;
-  },
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({

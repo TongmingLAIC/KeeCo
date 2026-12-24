@@ -100,7 +100,6 @@ describe('automation run reason projection', () => {
       {
         id: 'run-1',
         tenantId: 'tenant-1',
-        ownerUserId: 'user-1',
         taskId: 'task-1',
         status: 'failed',
         scheduledAt: '2026-12-23T00:00:00Z',
@@ -121,13 +120,12 @@ describe('automation run reason projection', () => {
       {
         id: 'run-2',
         tenantId: 'tenant-1',
-        ownerUserId: 'user-1',
         taskId: 'task-1',
         status: 'failed',
         scheduledAt: '2026-12-23T00:00:00Z',
-        startedAt: null,
-        finishedAt: null,
-        agentExecutionId: null,
+        startedAt: undefined,
+        finishedAt: undefined,
+        agentExecutionId: undefined,
         reason: '所属项目不可用，请检查项目状态与访问权限。',
         createdAt: '2026-12-23T00:00:00Z'
       },

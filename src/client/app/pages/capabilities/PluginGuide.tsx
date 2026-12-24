@@ -434,8 +434,8 @@ export function WorkflowFeatures({
         features={steps.slice(0, 3)}
         count={count}
         icons={icons}
-        allLabel={allLabel}
         openAll={steps.length > 3 ? () => setOpen(true) : undefined}
+        openItem={() => setOpen(true)}
       />
       <GuideModal
         open={open}
@@ -543,9 +543,7 @@ export function GuideContent({
         ? BookOpen
         : panel?.kind === 'item' && skills?.includes(panel.item)
           ? Sparkles
-          : panel?.kind === 'examples'
-            ? MessageSquare
-            : LayoutGrid;
+          : LayoutGrid;
   const close = () => {
     show(undefined);
     onCloseUsage?.();

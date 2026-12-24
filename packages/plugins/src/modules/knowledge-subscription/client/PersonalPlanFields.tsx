@@ -1,3 +1,4 @@
+import { Clock3 } from 'lucide-react';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import expand from './video/expand.svg';
 import type { SubscriptionPlan } from '@keeco/contracts';
@@ -17,7 +18,9 @@ export function PersonalPlanFields({
   available,
   orientationOptions,
   schedule,
-  setSchedule
+  setSchedule,
+  choosing,
+  setChoosing
 }: {
   draft: Draft;
   change(value: Draft): void;
@@ -28,6 +31,8 @@ export function PersonalPlanFields({
   orientationOptions: { value: Draft['orientation']; label: string }[];
   schedule: SchedulePreference | undefined;
   setSchedule(value?: SchedulePreference): void;
+  choosing: boolean;
+  setChoosing(value: boolean): void;
 }) {
   const suffix = <img src={expand} alt="" />;
   return (
@@ -142,7 +147,9 @@ export function PersonalPlanFields({
             { value: 'manual', label: copy('手动生成') },
             { value: 'schedule', label: copy('保存后设置定时任务') }
           ]}
-          onChange={(value) => setSchedule(value === 'schedule')}
+          onChange={(value) =>
+            setSchedule(value === 'schedule' ? { weekdays: true, time: '08:30' } : undefined)
+          }
         />
       </div>
     </div>
