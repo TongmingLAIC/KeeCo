@@ -329,6 +329,14 @@ interface ItemPayload {
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
 
+/** Delivery targets are a closed enum; name every kind in the UI language. */
+const deliveryTargetKindLabels: Record<string, string> = {
+  email: '邮件',
+  publish: '发布',
+  release: '版本发布',
+  export: '导出'
+};
+
 function retainsFailedWork(item: SessionItemView): boolean {
   const payload = payloadOf(item);
   if (
@@ -3114,7 +3122,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
                           : 'pending')
                       }
                     >
-                      {target.kind} · {target.destination} ·{' '}
+                      {interfaceCopy(deliveryTargetKindLabels[target.kind] ?? target.kind)} ·{' '}
+                      {target.destination} ·{' '}
                       {outcome === 'succeeded'
                         ? interfaceCopy('已送达')
                         : outcome === 'failed'

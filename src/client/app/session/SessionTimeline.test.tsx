@@ -4639,8 +4639,34 @@ describe('SessionTimeline', () => {
     expect(screen.queryByText(/版本 3/)).toBeNull();
     expect(screen.queryByText(/res-1|d1d1d1/)).toBeNull();
     // Per-target outcomes are individual facts — never bulk-failed (B07).
-    expect(screen.getByText('email · a@example.com · 已送达')).toBeTruthy();
-    expect(screen.getByText('export · exports/2026 · 发送失败')).toBeTruthy();
+    expect(screen.getByText('邮件 · a@example.com · 已送达')).toBeTruthy();
+    expect(screen.getByText('导出 · exports/2026 · 发送失败')).toBeTruthy();
+  });
+
+  it('names every delivery target kind instead of leaking its raw code', () => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('delivery:dm3', 'delivery', {
+            manifestId: 'dm3',
+            status: 'approved',
+            items: [{ resourceId: 'res-3', versionRef: 'v1', digest: 'abababababababababab' }],
+            targets: [
+              { targetId: 't-publish', kind: 'publish', destination: 'site/news' },
+              { targetId: 't-release', kind: 'release', destination: 'rel/2.0' }
+            ],
+            receipts: [],
+            summary: '交付已确认'
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    expect(screen.getByText('发布 · site/news · 待发送')).toBeTruthy();
+    expect(screen.getByText('版本发布 · rel/2.0 · 待发送')).toBeTruthy();
+    expect(screen.queryByText(/publish ·/)).toBeNull();
+    expect(screen.queryByText(/release ·/)).toBeNull();
   });
 
   it('keeps an unreached delivery target honestly pending', () => {
@@ -4661,7 +4687,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('交付 · 已确认，待发送')).toBeTruthy();
-    expect(screen.getByText('export · exports/q4 · 待发送')).toBeTruthy();
+    expect(screen.getByText('导出 · exports/q4 · 待发送')).toBeTruthy();
   });
 
   it('hides ordinary resource links but preserves stale-version and removal notices', () => {
