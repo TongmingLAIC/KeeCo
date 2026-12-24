@@ -14,7 +14,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import { parseJsonData, type JsonSseFrame } from './sse.js';
 import { openAiToolNameRestorer } from './transcript.js';
 import { responsesInput } from './request-input.js';
 import type {
@@ -49,14 +49,10 @@ function extractResponsesBody(
   let reasoningSummary = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
-  for (const [index, raw] of output.entries()) {
+  for (const raw of output) {
     const item = asRecord(raw);
     if (!item) continue;
     const type = typeof item['type'] === 'string' ? (item['type'] as string) : '';
-    if (type === 'reasoning') {
-      summary.item(index, item);
-      continue;
-    }
     parts.push(
       ...outputContent(
         type === 'message' ? (asArray(item.content) ?? []) : [item],

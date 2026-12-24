@@ -1,9 +1,6 @@
 export { knowledgeConsentCard } from './knowledge-actions.js';
 import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
-import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
-export { knowledgeConsentCard } from './knowledge-actions.js';
-export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';
 import { feishuMessagingApplication } from './messaging.js';
 import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
@@ -254,11 +251,6 @@ function postText(
           const markdown = text.replace(/!\[[^\]\r\n]*\]\([^()\r\n]*\)/g, '[图片未读取]');
           hasText ||= !!markdown.replaceAll('[图片未读取]', '').trim();
           parts.push(markdown);
-          break;
-        }
-        case 'at':
-          hasText ||= !!text.trim();
-          parts.push(mention(asText(node['user_id']), asText(node['user_name'])));
           break;
         }
         case 'at': {
