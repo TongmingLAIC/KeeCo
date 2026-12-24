@@ -1,5 +1,5 @@
 import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { BrandLoading, Button, TextInput } from '@keeco/components/basic';
+import { BrandLoading, Button, IconButton, TextInput } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { briefHistoryPageSchema } from '@keeco/contracts';
 import { apiGet, apiURL } from '@keeco/shared/api/client';
@@ -7,6 +7,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Columns2, Download } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -41,12 +42,14 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
   const issues = query.data?.pages.flatMap((page) => page.issues) ?? [];
   return (
     <section aria-label={title} className="knowledge-history-week">
-      <h3>{title}</h3>
-      <p>
-        <time dateTime={shiftDay(day, -6)}>{shiftDay(day, -6)}</time>
-        {' – '}
-        <time dateTime={day}>{day}</time>
-      </p>
+      <header className="knowledge-history-range">
+        <h3>{title}</h3>
+        <p>
+          <time dateTime={shiftDay(day, -6)}>{shiftDay(day, -6)}</time>
+          {' – '}
+          <time dateTime={day}>{day}</time>
+        </p>
+      </header>
       {query.isPending && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
       {query.isError && (
         <StatusNotice tone="error" role="alert">
@@ -64,19 +67,20 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
           <time dateTime={issue.publishedAt}>{timeFormat.format(new Date(issue.publishedAt))}</time>
           <h4>{issue.title}</h4>
           {!!issue.headlines.length && (
-            <ul>
+            <ol>
               {issue.headlines.map((headline, index) => (
                 <li key={index}>{headline}</li>
               ))}
-            </ul>
+            </ol>
           )}
-          <div className="knowledge-history-controls">
+          <div className="knowledge-history-links">
             <Link
               to={
                 '/session/' + issue.sessionId + '?highlightItem=' + encodeURIComponent(issue.itemId)
               }
             >
               {copy('打开原简报')}
+              <ArrowUpRight size={15} aria-hidden />
             </Link>
             <a
               href={apiURL('/api/v1/agent-attachments/download', {
@@ -84,6 +88,7 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
               })}
               download
             >
+              <Download size={14} aria-hidden />
               {copy('下载 Markdown')}
             </a>
           </div>
@@ -107,33 +112,46 @@ export function KnowledgeBriefHistory() {
   const next = shiftDay(end, 7);
   return (
     <section className="knowledge-plans knowledge-history" aria-label={copy('简报历史')}>
-      <PluginDetailSectionHeading title={copy('简报历史')} />
+      <PluginDetailSectionHeading
+        title={copy('简报历史')}
+        actions={
+          <Button
+            size="small"
+            icon={<Columns2 size={15} aria-hidden />}
+            type={compare ? 'primary' : 'default'}
+            aria-pressed={compare}
+            onClick={() => setCompare(!compare)}
+          >
+            {compare ? copy('收起对照') : copy('对比上一周')}
+          </Button>
+        }
+      />
       <div className="knowledge-history-controls">
         <label htmlFor={inputId}>{copy('截至日期（北京时间）')}</label>
-        <TextInput
-          id={inputId}
-          type="date"
-          size="small"
-          className="knowledge-history-date"
-          max={today}
-          value={day}
-          onChange={(event) =>
-            setDay(event.currentTarget.validity.valid ? event.currentTarget.value : '')
-          }
-        />
-        <Button size="small" onClick={() => setDay(shiftDay(end, -7))}>
-          {copy('上一个七天')}
-        </Button>
-        <Button
-          size="small"
-          disabled={end >= today}
-          onClick={() => setDay(next > today ? today : next)}
-        >
-          {copy('下一个七天')}
-        </Button>
-        <Button size="small" aria-pressed={compare} onClick={() => setCompare(!compare)}>
-          {compare ? copy('收起对照') : copy('对比上一周')}
-        </Button>
+        <div className="knowledge-history-navigation">
+          <IconButton
+            label={copy('上一个七天')}
+            icon={<ChevronLeft size={16} />}
+            onClick={() => setDay(shiftDay(end, -7))}
+          />
+          <TextInput
+            id={inputId}
+            type="date"
+            size="small"
+            className="knowledge-history-date"
+            max={today}
+            value={day}
+            onChange={(event) =>
+              setDay(event.currentTarget.validity.valid ? event.currentTarget.value : '')
+            }
+          />
+          <IconButton
+            label={copy('下一个七天')}
+            icon={<ChevronRight size={16} />}
+            disabled={end >= today}
+            onClick={() => setDay(next > today ? today : next)}
+          />
+        </div>
       </div>
       <div className="knowledge-history-weeks">
         <BriefWeek day={end} title={copy('所选七天')} />

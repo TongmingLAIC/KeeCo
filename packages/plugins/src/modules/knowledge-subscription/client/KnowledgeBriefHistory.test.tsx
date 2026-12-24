@@ -55,9 +55,21 @@ it('compares the selected week with the previous week and links to each original
   fireEvent.click(screen.getByRole('button', { name: '对比上一周' }));
   const previous = within(screen.getByRole('region', { name: '此前七天' }));
   expect(await previous.findByText('新闻 2026-12-10')).toBeTruthy();
+  expect(previous.getByRole('link', { name: '下载 Markdown' }).hasAttribute('download')).toBe(true);
   expect(previous.getByRole('link', { name: '打开原简报' }).getAttribute('href')).toBe(
     '/session/019a7000-0000-7000-8000-000000000001?highlightItem=delivery%3A2026-12-10'
   );
+  const forward = screen.getByRole('button', { name: '下一个七天' });
+  fireEvent.click(screen.getByRole('button', { name: '上一个七天' }));
+  expect(await selected.findByText('新闻 2026-12-10')).toBeTruthy();
+  expect(await previous.findByText('这个日期范围内没有简报。')).toBeTruthy();
+  fireEvent.click(forward);
+  expect(await previous.findByText('新闻 2026-12-10')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '收起对照' }));
+  expect(screen.queryByRole('region', { name: '此前七天' })).toBeNull();
+  fireEvent.click(forward);
+  expect(forward.hasAttribute('disabled')).toBe(true);
+  expect(await selected.findByText('这个日期范围内没有简报。')).toBeTruthy();
 });
 
 it('shows a retryable history error if the endpoint returns an unexpected payload', async () => {
