@@ -5120,10 +5120,7 @@ it.each(['agent', 'skill'] as const)(
     const category = kind === 'agent' ? 'agents' : 'skills';
     mount(`/market/${category}?status=active&q=${encodeURIComponent(title)}`);
     fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-    const card = await screen.findByRole('link', {
-      // The card's accessible name carries its meta, so match the title as a prefix.
-      name: new RegExp('^' + title)
-    });
+    const card = await screen.findByRole('link', { name: title });
     fireEvent.click(card);
     await screen.findByRole('button', { name: '管理' });
     const enabledSwitch = { name: '启用 ' + title, checked: true };
@@ -5605,9 +5602,10 @@ it('opens independent workflows on their original editor and installation receip
   ]);
   mount('/market/workflows?q=' + encodeURIComponent('月结'));
   const listKey = screen.getByLabelText('location').dataset.key;
-  expect((await screen.findByRole('link', { name: '月结' })).getAttribute('href')).toBe(
-    '/market/workflow?id=' + id(926)
-  );
+  // The first catalog render races the 1s async-util default under load; stay inside the 15s test budget.
+  expect(
+    (await screen.findByRole('link', { name: '月结' }, { timeout: 15_000 })).getAttribute('href')
+  ).toBe('/market/workflow?id=' + id(926));
   expect(await screen.findByRole('button', { name: '运行工作流' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '月结，查看详情' }));

@@ -464,7 +464,6 @@ it('keeps peer task runs dated and linked to their own sessions, with project as
     </MemoryRouter>
   );
   expect(screen.getByRole('button', { name: '空项目' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
   const tasks = within(screen.getByRole('region', { name: '定时任务运行记录' }));
   expect(tasks.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
     '/session/later?device=work&pairing=pair&grant=grant',
