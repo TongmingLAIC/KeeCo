@@ -56,6 +56,16 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
     row.promptTokens == null &&
     row.completionTokens == null &&
     row.totalTokens == null;
+  // A speech model may report both a character count and a token count. When it
+  // does, the tokens are what was actually metered, so they are shown and the
+  // character count is noted beside them; a character count alone, or one
+  // beside tokens the upstream pinned to zero, is shown as characters as before.
+  const hasTokens =
+    (row.promptTokens ?? 0) !== 0 ||
+    (row.completionTokens ?? 0) !== 0 ||
+    (row.totalTokens ?? 0) !== 0;
+  const byCharacters = characters != null && !hasTokens;
+  const charactersNote = characters != null && hasTokens ? characters : null;
   const reason = row.failureReason && failureLabels[row.failureReason];
   const model = row.modelLabel ?? interfaceCopy('未记录模型');
   const provider = row.providerLabel ?? interfaceCopy('未记录供应商');
@@ -118,7 +128,7 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
               </dd>
             </>
           )}
-          {characters != null ? (
+          {byCharacters ? (
             <>
               <dt>{interfaceCopy('字符')}</dt>
               <dd>{characters}</dd>
@@ -136,6 +146,12 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
               <dd>{[amount(row.completionTokens), reasoning].filter(Boolean).join(' · ')}</dd>
               <dt>{interfaceCopy('合计 Token')}</dt>
               <dd>{amount(row.totalTokens)}</dd>
+              {charactersNote && (
+                <>
+                  <dt>{interfaceCopy('字符')}</dt>
+                  <dd>{charactersNote}</dd>
+                </>
+              )}
             </>
           )}
         </dl>
@@ -159,11 +175,13 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
           <span className="model-usage-result" data-status={row.status}>
             <span>{result}</span>
             <small>
-              {characters != null
+              {byCharacters
                 ? characters + ' ' + interfaceCopy('字符')
                 : row.totalTokens == null
                   ? interfaceCopy('未返回 Token 用量')
-                  : amount(row.totalTokens) + ' tokens'}
+                  : amount(row.totalTokens) +
+                    ' tokens' +
+                    (charactersNote ? ` · ${charactersNote} ${interfaceCopy('字符')}` : '')}
             </small>
           </span>
           <img alt="" src={chevron} />
@@ -209,7 +227,7 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输入 Token')}
             </span>
-            {characters != null ? (
+            {byCharacters ? (
               <>
                 {characters}
                 <small>{interfaceCopy('字符')}</small>
@@ -217,6 +235,7 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
             ) : (
               amount(row.promptTokens)
             )}
+            {charactersNote && <small>{interfaceCopy('{{n}} 字符', { n: charactersNote })}</small>}
             {read && <small>{read}</small>}
             {write && <small>{write}</small>}
           </td>
@@ -224,14 +243,14 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输出 Token')}
             </span>
-            {characters != null ? '—' : amount(row.completionTokens)}
+            {byCharacters ? '—' : amount(row.completionTokens)}
             {reasoning && <small>{reasoning}</small>}
           </td>
           <td className="model-usage-amount model-usage-total">
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('合计 Token')}
             </span>
-            {characters != null ? '—' : amount(row.totalTokens)}
+            {byCharacters ? '—' : amount(row.totalTokens)}
           </td>
         </>
       )}

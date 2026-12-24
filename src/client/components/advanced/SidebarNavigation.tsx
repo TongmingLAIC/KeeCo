@@ -61,10 +61,11 @@ export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
     kind?: 'entry' | 'mobile' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
+    appearance?: 'management';
     nested?: boolean;
     recent?: boolean;
   }
->(function SidebarLink({ kind = 'entry', nested, recent, className, ...props }, ref) {
+>(function SidebarLink({ kind = 'entry', appearance, nested, recent, className, ...props }, ref) {
   return (
     <Link
       {...props}
@@ -72,6 +73,7 @@ export const SidebarLink = forwardRef<
       className={[
         'keeco-sidebar-link',
         `keeco-sidebar-link--${kind}`,
+        appearance && `keeco-sidebar-link--${appearance}`,
         nested && 'keeco-sidebar-link--nested',
         recent && 'keeco-sidebar-link--recent',
         className
@@ -155,8 +157,13 @@ export function SidebarItemButton({
   className,
   kind,
   nested,
+  appearance,
   ...props
-}: ButtonProps & { kind: 'disclosure' | 'pagination'; nested?: boolean }) {
+}: ButtonProps & {
+  kind: 'disclosure' | 'pagination';
+  nested?: boolean;
+  appearance?: 'management';
+}) {
   return (
     <Button
       type="text"
@@ -164,6 +171,7 @@ export function SidebarItemButton({
       className={[
         'keeco-sidebar-item-button',
         `keeco-sidebar-item-button--${kind}`,
+        appearance && `keeco-button-sidebar-${appearance}`,
         nested && 'keeco-sidebar-item-button--nested',
         className
       ]

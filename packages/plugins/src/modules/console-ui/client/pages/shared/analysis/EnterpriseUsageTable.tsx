@@ -40,7 +40,7 @@ export function EnterpriseUsageTable({
   const columns: DataTableProps<UsageRow>['columns'] = [
     {
       title: object,
-      width: compact ? undefined : '26%',
+      width: compact ? undefined : '28.35%',
       render: (_, row) => (
         <div className="enterprise-usage-object">
           <strong>{row.name}</strong>
@@ -59,9 +59,10 @@ export function EnterpriseUsageTable({
   ];
   if (!compact) {
     columns.push(
-      { title: countLabel, dataIndex: 'count' },
+      { title: countLabel, dataIndex: 'count', width: '18.78%' },
       {
         title: 'Token 用量',
+        width: '18.26%',
         render: (_, row) => (
           <div className="enterprise-usage-tokens">
             {row.tokens}
@@ -76,7 +77,7 @@ export function EnterpriseUsageTable({
     columns.push({
       title: <span>操作</span>,
       align: compact ? 'right' : 'left',
-      width: compact ? 100 : '16%',
+      width: compact ? 100 : '17.74%',
       render: (_, row) =>
         row.href ? (
           <Link
@@ -93,7 +94,7 @@ export function EnterpriseUsageTable({
   }
 
   return (
-    <div ref={host}>
+    <div className="enterprise-usage-table" ref={host}>
       <DataTable<UsageRow>
         sticky={false}
         zebra={false}

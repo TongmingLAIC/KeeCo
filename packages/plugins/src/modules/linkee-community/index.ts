@@ -1,3 +1,4 @@
+import { publicEditions, readPublicEdition } from './briefings.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
@@ -48,10 +49,27 @@ const record = z.object({
   invalid: z.boolean().default(false),
   pending: z.array(revocation).default([])
 });
+const multiValue = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 export const directoryQuery = z.object({
   locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
   category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins'),
   q: z.string().trim().max(256).default(''),
+  // The remote falls back to installs when sort is missing, so an invalid sort
+  // lands on `default` (the layered order) rather than omitting the parameter.
+  sort: z.enum(['recent', 'updated', 'installs', 'name', 'default', 'heat']).catch('default').optional(),
+  tag: z.preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z.array(z.string().trim().min(1).max(128)).max(24).optional()
+  ),
+  publisher: z.preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z.array(z.string().trim().min(1).max(128)).max(24).optional()
+  ),
+  system: z.enum(['linux', 'windows', 'macos', 'android', 'ios']).optional(),
+  clientType: z.enum(['desktop', 'web', 'mobile']).optional(),
+  contributor: z.enum(['team', 'individual']).optional(),
+  industry: z.string().trim().min(1).max(128).optional(),
   // The market loads incrementally: pure hubs page at the source, mixed hubs
   // slice the read page here.
   limit: z.preprocess(
@@ -63,6 +81,12 @@ export const directoryQuery = z.object({
     z.number().int().min(0).max(100_000).default(0)
   )
 });
+export const facetsQuery = directoryQuery.omit({ limit: true, offset: true, sort: true });
+export type CommunityDirectoryPublisher = {
+  label: string;
+  logoUrl?: string | null;
+  kind: 'official' | 'team' | 'individual' | 'catalog';
+};
 export type CommunityDirectoryRow = {
   id: string;
   name: string;
@@ -70,7 +94,26 @@ export type CommunityDirectoryRow = {
   tags: string[];
   version: string | null;
   detailUrl: string;
+  iconUrl?: string | null;
+  heat?: number | null;
+  latestVersion?: string;
+  publisher: CommunityDirectoryPublisher | null;
+  sourceOrgName?: string;
+  sourceOrgKind?: string;
 };
+const remoteTeam = z.object({
+  id: z.string().min(1).max(256),
+  name: z.string().min(1).max(512),
+  logoUrl: z.string().max(4096).nullish(),
+  website: z.string().max(4096).nullish(),
+  verified: z.boolean().nullish()
+});
+const remoteSourceOrg = z.object({
+  name: z.string().max(512).nullish(),
+  url: z.string().max(4096).nullish(),
+  orgKind: z.string().max(128).nullish(),
+  country: z.string().max(128).nullish()
+});
 const catalog = z
   .array(
     z.object({
@@ -80,10 +123,41 @@ const catalog = z
       protocol: z.string().optional(),
       summary: z.string().max(16000),
       latestVersion: z.string().max(256).nullish(),
-      catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish()
+      iconUrl: z.string().max(4096).nullish(),
+      heat: z.number().nullish(),
+      catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish(),
+      team: remoteTeam.nullish(),
+      publishSource: z.string().max(128).nullish(),
+      // A value outside the known set must not fail the whole page; the row
+      // publisher derivation only matches the two values below.
+      contributorType: z.string().max(64).nullish(),
+      sourceOrg: remoteSourceOrg.nullish()
     })
   )
   .max(10_000);
+const facetEntry = z.object({
+  value: z.string().max(256),
+  count: z.number().int().nonnegative(),
+  label: z.string().max(512).optional(),
+  image: z.string().max(4096).nullish(),
+  heat: z.number().nullish()
+});
+const facetsResponse = z.object({
+  platforms: z.array(facetEntry).max(200).nullish(),
+  publishers: z.array(facetEntry).max(2000).nullish(),
+  tags: z.array(facetEntry).max(2000).nullish()
+});
+export type CommunityDirectoryFacets = z.infer<typeof facetsResponse>;
+// Mirrors the Linkee hub card badge: team logo, Linkee official, personal
+// publish, then cataloged external work.
+function directoryPublisher(item: z.infer<typeof catalog>[number]): CommunityDirectoryPublisher | null {
+  if (item.team) return { label: item.team.name, logoUrl: item.team.logoUrl ?? null, kind: 'team' };
+  if (item.publishSource?.startsWith('linkee')) return { label: '灵玑', kind: 'official' };
+  if (item.contributorType === 'individual') return { label: '个人发布', kind: 'individual' };
+  if (item.contributorType === 'catalog' || item.sourceOrg)
+    return { label: item.sourceOrg?.name ?? '外部收录', kind: 'catalog' };
+  return null;
+}
 const catalogResponse = z.union([
   catalog,
   z
@@ -219,6 +293,19 @@ export class LinkeeCommunity {
     if (response.statusCode !== 200) throw new CommunityError(502, '社区未返回目录数据。');
     return JSON.parse(response.body.toString('utf8'));
   }
+  async latestBriefing(actor: CommunityActor) {
+    const { data, site } = await this.catalogRequest(
+      actor,
+      '/api/briefings/published',
+      new URLSearchParams({ page: '1' })
+    );
+    const first = publicEditions.parse(data).items[0];
+    if (!first) return null;
+    // Never combine an index from one publisher with a different site's detail.
+    const url = new URL('/api/briefings/published/detail', site.origin);
+    url.searchParams.set('id', first.id);
+    return readPublicEdition(await this.readCatalog(actor, url), first.id);
+  }
   async skillSource(actor: CommunityActor, id: string) {
     try {
       const { data } = await this.catalogRequest(
@@ -240,9 +327,42 @@ export class LinkeeCommunity {
       throw new CommunityError(502, '无法核对来源技能的社区归属，请重试。');
     }
   }
+  private appendDirectoryFilters(
+    query: URLSearchParams,
+    filters: {
+      q?: string | undefined;
+      tag?: unknown;
+      publisher?: unknown;
+      system?: string | undefined;
+      clientType?: string | undefined;
+      contributor?: string | undefined;
+      industry?: string | undefined;
+    }
+  ) {
+    if (filters.q) query.set('q', filters.q);
+    for (const tag of multiValue(filters.tag)) query.append('tag', tag);
+    for (const publisher of multiValue(filters.publisher)) query.append('publisher', publisher);
+    if (filters.system) query.set('system', filters.system);
+    if (filters.clientType) query.set('clientType', filters.clientType);
+    if (filters.contributor) query.set('contributor', filters.contributor);
+    if (filters.industry) query.set('industry', filters.industry);
+  }
   async search(
     actor: CommunityActor,
-    { category, locale = 'zh-CN', q, limit, offset }: z.input<typeof directoryQuery>
+    {
+      category,
+      locale = 'zh-CN',
+      q,
+      limit,
+      offset,
+      sort,
+      tag,
+      publisher,
+      system,
+      clientType,
+      contributor,
+      industry
+    }: z.input<typeof directoryQuery>
   ): Promise<{ items: CommunityDirectoryRow[]; total: number }> {
     await this.requireMarketAuthorization(actor);
     const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
@@ -253,12 +373,22 @@ export class LinkeeCommunity {
     const query = new URLSearchParams({
       hub,
       ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
-      ...(q ? { q } : {}),
       locale,
-      sort: 'name',
+      // The remote sorts by installs when sort is missing; the market keeps
+      // its layered default order by sending the parameter explicitly.
+      sort: sort ?? 'default',
       ...(pagedRemotely
         ? { limit: String(limit), ...(offset ? { offset: String(offset) } : {}) }
         : {})
+    });
+    this.appendDirectoryFilters(query, {
+      q,
+      tag,
+      publisher,
+      system,
+      clientType,
+      contributor,
+      industry
     });
     try {
       const { data, site } = await this.catalogRequest(actor, '/api/capabilities', query);
@@ -285,6 +415,12 @@ export class LinkeeCommunity {
             summary: item.summary,
             tags: item.catalogMetadata?.tags ?? [],
             version: item.latestVersion ?? null,
+            ...(item.latestVersion ? { latestVersion: item.latestVersion } : {}),
+            iconUrl: item.iconUrl ?? null,
+            heat: item.heat ?? null,
+            publisher: directoryPublisher(item),
+            ...(item.sourceOrg?.name ? { sourceOrgName: item.sourceOrg.name } : {}),
+            ...(item.sourceOrg?.orgKind ? { sourceOrgKind: item.sourceOrg.orgKind } : {}),
             detailUrl: url.href
           };
         });
@@ -298,6 +434,35 @@ export class LinkeeCommunity {
           ? (data as { total?: unknown }).total
           : undefined;
       return { items: rows, total: typeof declared === 'number' ? declared : rows.length };
+    } catch {
+      throw new CommunityError(502, '灵玑社区目录暂时无法读取，请重试。');
+    }
+  }
+  async facets(
+    actor: CommunityActor,
+    { category, locale = 'zh-CN', q, tag, publisher, system, clientType, contributor, industry }: z.input<
+      typeof facetsQuery
+    >
+  ): Promise<CommunityDirectoryFacets> {
+    await this.requireMarketAuthorization(actor);
+    const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
+    const query = new URLSearchParams({
+      hub,
+      ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
+      locale
+    });
+    this.appendDirectoryFilters(query, {
+      q,
+      tag,
+      publisher,
+      system,
+      clientType,
+      contributor,
+      industry
+    });
+    try {
+      const { data } = await this.catalogRequest(actor, '/api/capabilities/facets', query);
+      return facetsResponse.parse(data);
     } catch {
       throw new CommunityError(502, '灵玑社区目录暂时无法读取，请重试。');
     }

@@ -192,7 +192,7 @@ describePg('seven defects: durable business behavior', () => {
     await expect(sync.apply({ ...replace, tenantId: 'foreign' })).rejects.toThrow();
   });
 
-  it('purges WebSearch, Document, credentials and artifact metadata; byte failure remains retryable', async () => {
+  it('purges Document, credentials and artifact metadata; byte failure remains retryable', async () => {
     const identity = new IdentityService({
       store: new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
         purgeHost: purgePersonalHostData

@@ -3,7 +3,9 @@ import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
@@ -61,6 +63,7 @@ import { ProjectFolderSettings } from './ProjectFolderSettings';
 import { FolderAccessBadge } from './FolderAccessBadge';
 import { ProjectPanels } from './ProjectPanels';
 import { MobileProjectOverview, MobileProjectFiles } from './MobileProjects';
+import { isDesktopHome } from '../desktop/isDesktopHome';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
 import './projects.css';
 import './SessionHighlightsCard.css';
@@ -96,6 +99,7 @@ export function ProjectDetails({
   const location = useLocation();
   const navigate = useNavigate();
   const mobile = useMobileForm();
+  const { previous, back, backTo } = useRouteReturn();
   const native = hostCapability('mobileRuntime');
   const requestedView = new URLSearchParams(location.search).get('tab');
   const [internalView, setView] = useState('sessions');
@@ -361,6 +365,13 @@ export function ProjectDetails({
           <p className="sess-project-description">
             {project.description || interfaceCopy('尚未填写项目说明')}
           </p>
+          {/* The header dates only the last update; the project read also
+              returns createdAt, which the settings view must keep. */}
+          <p className="sess-muted">
+            {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+            {' · '}
+            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+          </p>
           {!native && (
             <ProjectFolderSettings
               project={project}
@@ -491,6 +502,25 @@ export function ProjectDetails({
   const title = project?.name ?? interfaceCopy('项目');
   const mobileOverview = mobile && view === 'sessions' && Boolean(project);
   const mobileSubview = mobile && view !== 'sessions';
+  const fromHome = mobile && previous && isDesktopHome(previous);
+  const projectBack = {
+    label: interfaceCopy(fromHome ? '返回首页' : '全部项目'),
+    onBack:
+      fromHome || (mobile && previous && previous.pathname + previous.search === backHref)
+        ? back
+        : () => navigate(backHref)
+  };
+  function returnToOverview() {
+    const returned = backTo(({ pathname, search }) => {
+      const params = new URLSearchParams(search);
+      return (
+        pathname === '/projects' &&
+        params.get('project') === projectId &&
+        (params.get('tab') ?? 'sessions') === 'sessions'
+      );
+    });
+    if (!returned) selectView('sessions');
+  }
   const { hoisted, chrome } = useMobilePageChrome(
     {
       title: mobileSubview ? (
@@ -503,8 +533,8 @@ export function ProjectDetails({
         title
       ),
       back: mobileSubview
-        ? { onBack: () => selectView('sessions'), label: interfaceCopy('项目空间') }
-        : { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') },
+        ? { onBack: returnToOverview, label: interfaceCopy('项目空间') }
+        : projectBack,
       actions: mobileSubview ? undefined : projectMenu
     },
     !mobileOverview
@@ -528,7 +558,8 @@ export function ProjectDetails({
         <MobileProjectOverview
           project={project}
           settingsHref={viewHref('settings')}
-          backHref={backHref}
+          back={projectBack}
+          listHref={backHref}
           views={views}
           onView={selectView}
           startConversation={startConversation}
@@ -583,6 +614,16 @@ export function ProjectDetails({
                   !native &&
                   project.lifecycle === 'active' && <FolderAccessBadge access="write" />}
                 <NativeAgentBadge source={project.externalAgent} />
+                {view !== 'files' && (
+                  <span className="project-detail-count">
+                    {interfaceCopy('{{count}} 个会话', { count: project.sessionCount })}
+                  </span>
+                )}
+                {view !== 'files' && (
+                  <time className="project-detail-updated" dateTime={project.updatedAt}>
+                    {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+                  </time>
+                )}
               </div>
             )}
             <ViewTabs
@@ -914,6 +955,12 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
                   : state.lastCommand.exitCode
             })
           : ''}
+        {state?.lastCommand?.at && (
+          <>
+            {' · '}
+            <time dateTime={state.lastCommand.at}>{formatDateTime(state.lastCommand.at)}</time>
+          </>
+        )}
       </p>
       <div className="sess-project-workspace-actions">
         <TextButton

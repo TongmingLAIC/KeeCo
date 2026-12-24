@@ -68,7 +68,7 @@ npx vitest run tests/application-engine-host.test.ts \
   tests/local-connected-models.test.ts tests/model-governance-request-id.test.ts
 ```
 
-真实验收脚本只读已配置桌面宿主的模型连接，在独立 SQLite、附件、cookie 与冻结代码副本中，走正式安装、MCP 发现、Session 提交、真实模型和真实公网抓取，再检查最终回复与附件可读性。桌面宿主凭据服务需在线。网络有代理时显式传入 `--proxy`；不关闭 SSRF 校验。
+真实验收脚本只读已配置桌面宿主的模型连接，在独立 SQLite、附件、cookie 与冻结代码副本中，走正式安装、MCP 发现、Session 提交、真实模型和真实公网抓取，再检查最终回复与附件可读性。桌面宿主凭据服务需在线。网页抓取默认通过隔离的 Electron 宿主查询系统代理。可用 `--proxy` 指定代理。两种方式均保留 SSRF 校验。
 
 用户输入默认仅为“帮我看看最近的 AI 新闻，做一份图文简报。”，不提供工具名、调用顺序、JSON 参数或结果格式指令。可选 `--source` 只追加自然语言的来源偏好。模型必须自行使用已选择的应用；仅有工具调用成功不算通过，还须验证宿主交付结果持续显示、正文包含配图和简报链接、鉴权附件可下载。该单次验证不能替代持续可用性的验收。
 

@@ -16,6 +16,7 @@ import { A2AError, isJsonRpcError } from '@a2a-js/sdk/errors';
 import type { A2AAuthorizationPort, A2ATransportPrincipal } from './authz.js';
 import { subjectRefOf } from './authz.js';
 import {
+  canonicalJson,
   outboundRequestDigest,
   scopeKeyOf,
   sha256Hex,
@@ -485,7 +486,7 @@ export class A2AOutboundService {
   private readonly deps: A2AOutboundDeps;
   private readonly now: () => Date;
   private readonly baseFetch: typeof fetch;
-  private readonly clients = new Map<string, Promise<Client>>();
+  private readonly clients = new Map<string, { fingerprint: string; client: Promise<Client> }>();
   private readonly abort = new AbortController();
   private closed = false;
   private active = 0;
@@ -523,7 +524,7 @@ export class A2AOutboundService {
 
       const params = this.buildSendParams(input, contextId, configuration);
       try {
-        const client = await this.clientFor(peer);
+        const client = await this.clientFor(peer, input.principal);
         const result = await client.sendMessage(
           params,
           await this.requestOptions(peer, input.principal, headers)
@@ -551,19 +552,25 @@ export class A2AOutboundService {
       if (guard.outcome !== 'fresh') return guard.result;
       const { intent, contextId, configuration, peer, headers } = guard;
 
-      const client = await this.clientFor(peer);
-      const options = await this.requestOptions(peer, input.principal, headers);
       try {
+        const client = await this.clientFor(peer, input.principal);
+        const options = await this.requestOptions(peer, input.principal, headers);
         for await (const event of client.sendMessageStream(
           this.buildSendParams(input, contextId, configuration),
           options
         )) {
-          yield event;
           const payload = event.payload;
+          // Persist the observation BEFORE yielding so early consumer breaks or
+          // generator cancellation never strand the claimed intent in 'sent'.
           if (payload !== undefined && payload.$case === 'task') {
             await this.observeSendEvent(intent, peer.peerId, snapshotOfTask(payload.value));
-          }
-          if (payload !== undefined && payload.$case === 'statusUpdate') {
+          } else if (payload !== undefined && payload.$case === 'message') {
+            await this.deps.protocolStore.updateOutboundIntent({
+              intentId: intent.intentId,
+              state: 'observed',
+              now: this.now()
+            });
+          } else if (payload !== undefined && payload.$case === 'statusUpdate') {
             // Status updates carry the same settlement facts as a task event
             // (id + state); observing them keeps the ledger current even when
             // the peer streams only status updates. Arrays this event type
@@ -584,6 +591,7 @@ export class A2AOutboundService {
               );
             }
           }
+          yield event;
         }
       } catch (error) {
         const classified = classifySendFailure(error);
@@ -638,7 +646,7 @@ export class A2AOutboundService {
     try {
       const { peer, scopeKey } = await this.authorizeRemoteRead(principal, peerId);
       await this.requireOwnedRemoteTask(scopeKey, peerId, remoteTaskId);
-      const client = await this.clientFor(peer);
+      const client = await this.clientFor(peer, principal);
       const params: GetTaskRequest = { tenant: '', id: remoteTaskId };
       const task = await client.getTask(params, await this.requestOptions(peer, principal));
       const snapshot = snapshotOfTask(task);
@@ -682,7 +690,7 @@ export class A2AOutboundService {
       });
       if (inContext.length === 0)
         throw new A2AOutboundNotOwnedError(`context ${contextId} on peer ${peerId}`);
-      const client = await this.clientFor(peer);
+      const client = await this.clientFor(peer, principal);
       const params: ListTasksRequest = {
         tenant: '',
         contextId,
@@ -769,7 +777,7 @@ export class A2AOutboundService {
           `Remote cancel on peer ${peerId} forbidden`
         );
       await this.requireOwnedRemoteTask(scopeKey, peerId, remoteTaskId);
-      const client = await this.clientFor(peer);
+      const client = await this.clientFor(peer, principal);
       const params: CancelTaskRequest = { tenant: '', id: remoteTaskId, metadata: {} };
       await this.markCancelRequested(scopeKey, peerId, remoteTaskId);
       try {
@@ -779,9 +787,10 @@ export class A2AOutboundService {
         return { outcome: 'observed', snapshot, detail: null };
       } catch (error) {
         const classified = classifySendFailure(error);
-        if (classified.kind === 'refused') throw error;
-        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-        return { outcome: 'unknown', snapshot: null, detail };
+        if (classified.kind === 'refused') {
+          throw new A2AOutboundRefusedError(String(classified.code), classified.message);
+        }
+        return { outcome: 'unknown', snapshot: null, detail: classified.detail };
       }
     } finally {
       leave();
@@ -816,7 +825,7 @@ export class A2AOutboundService {
 
       if (existing.remoteTaskId !== null) {
         try {
-          const client = await this.clientFor(peer);
+          const client = await this.clientFor(peer, principal);
           const task = await client.getTask(
             { tenant: '', id: existing.remoteTaskId },
             await this.requestOptions(peer, principal)
@@ -831,7 +840,7 @@ export class A2AOutboundService {
       for (const candidate of candidates) {
         const history = await this.taskHistory(peer, candidate.taskId, principal);
         if (history.some((message) => message.messageId === messageId)) {
-          const client = await this.clientFor(peer);
+          const client = await this.clientFor(peer, principal);
           const task = await client.getTask(
             { tenant: '', id: candidate.taskId },
             await this.requestOptions(peer, principal)
@@ -1037,12 +1046,22 @@ export class A2AOutboundService {
    * JSONRPC interface URL must sit on the approved origin — a card whose URL
    * points elsewhere is refused outright (no connection is attempted).
    */
-  private async clientFor(peer: A2AApprovedPeer): Promise<Client> {
-    const cached = this.clients.get(peer.peerId);
-    if (cached) return cached;
-    const created = approvedCardClient(peer.cardJson, peer.baseUrl, this.baseFetch);
-    this.clients.set(peer.peerId, created);
-    return created;
+  private async clientFor(peer: A2AApprovedPeer, scope: A2APeerScope): Promise<Client> {
+    const cacheKey = canonicalJson([scope.tenantId, scope.workspaceId, peer.peerId]);
+    const fingerprint = sha256Hex(
+      canonicalJson({ baseUrl: peer.baseUrl, cardJson: peer.cardJson })
+    );
+    const cached = this.clients.get(cacheKey);
+    if (cached && cached.fingerprint === fingerprint) return cached.client;
+    const entry = {
+      fingerprint,
+      client: approvedCardClient(peer.cardJson, peer.baseUrl, this.baseFetch)
+    };
+    this.clients.set(cacheKey, entry);
+    void entry.client.catch(() => {
+      if (this.clients.get(cacheKey) === entry) this.clients.delete(cacheKey);
+    });
+    return entry.client;
   }
 
   /**
@@ -1288,7 +1307,7 @@ export class A2AOutboundService {
     taskId: string,
     principal: A2ATransportPrincipal
   ): Promise<Message[]> {
-    const client = await this.clientFor(peer);
+    const client = await this.clientFor(peer, principal);
     const task = await client.getTask(
       { tenant: '', id: taskId },
       await this.requestOptions(peer, principal)

@@ -1,16 +1,17 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveProviderIdentityLogo } from '@keeco/shared/brandLogos';
 import { ProviderModelDialog } from '@keeco/components/advanced/ProviderModelDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import {
-  ProviderAdministration,
-  ProviderDirectory
-} from '@keeco/components/advanced/ProviderConnectionFields';
+import { ProviderAdministration } from '@keeco/components/advanced/ProviderConnectionFields';
+import { modelServiceText } from '@keeco/shared/modelServicePresentation';
+import { RecordOverlayTitle } from './RecordOverlayTitle';
 import {
   modelAdapterPaths,
   modelConnectionOptions,
   providerDirectoryChoices
 } from '@keeco/shared/modelConfiguration';
-import { useModelServices } from '@keeco/shared/hooks/modelServices';
-import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
+import { useModelServiceCatalog } from '@keeco/shared/hooks/modelServices';
+import { ManagementTabContext, useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   ManagementScopeContext,
@@ -91,8 +92,16 @@ import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons'
 import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Activity, ChartColumn, Cloud, RefreshCw, Server } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Cloud, KeyRound, Layers, RefreshCw, Server } from 'lucide-react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent
+} from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { openModelDetailInNewTab } from './modelDetailNavigation';
@@ -376,8 +385,13 @@ export function providerModelDraftSearchParams(
 
 type ProviderDrawerTab = 'config' | 'protocols' | 'models';
 
+function ProviderMark({ provider, size }: { provider: ProviderView; size: number }) {
+  const logo = resolveProviderIdentityLogo(provider.providerKey, provider.name);
+  return logo ? <BrandLogoAvatar logo={logo} size={size} /> : <Cloud size={size} aria-hidden />;
+}
+
 export default function ProvidersPage() {
-  useModelServices();
+  const registry = useModelServiceCatalog();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -458,8 +472,9 @@ export default function ProvidersPage() {
     return rows;
   }, [providerRows, providerSearchQuery, providerStatusFilter]);
   const saving = createProvider.isPending || updateProvider.isPending;
-  useManagementDraft(editor.open && dirty, saving);
-  const rememberDirectory = () => {
+  const drafts = useManagementDraft(editor.open && dirty, saving);
+  const tab = useContext(ManagementTabContext);
+  const rememberDirectory = useCallback(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     directoryScroll.current = directoryRef.current?.closest('.console-page-scroll')?.scrollTop ?? 0;
     setDirty(false);
@@ -467,7 +482,7 @@ export default function ProvidersPage() {
     setSaveClearedSecret(false);
     setSaveNotice(null);
     setProtocolFault(null);
-  };
+  }, []);
   useEffect(() => {
     if (!editor.open) return;
     if (compact || editor.mode === 'edit')
@@ -496,9 +511,9 @@ export default function ProvidersPage() {
     });
   };
 
-  const [presetId, setPresetId] = useState<string>();
+  const [presetId, setPresetId] = useState('custom');
   const openCreate = () => {
-    setPresetId(undefined);
+    setPresetId('custom');
     rememberDirectory();
     form.resetFields();
     form.setFieldsValue({
@@ -514,22 +529,35 @@ export default function ProvidersPage() {
     setEditor({ open: true, mode: 'create' });
   };
 
-  const openEdit = (provider: ProviderView, tab: ProviderDrawerTab = 'config') => {
-    rememberDirectory();
-    form.resetFields();
-    form.setFieldsValue({
-      providerKey: provider.providerKey,
-      name: provider.name,
-      baseUrl: provider.baseUrl,
-      apiKey: '',
-      rpmLimit: provider.rpmLimit ?? 0,
-      tpmLimit: provider.tpmLimit ?? 0,
-      spendLimitMicros: provider.spendLimitMicros ?? 0,
-      status: provider.status
-    });
-    setDrawerTab(tab);
-    setEditor({ open: true, mode: 'edit', providerId: provider.id });
-  };
+  const openEdit = useCallback(
+    (provider: ProviderView, tab: ProviderDrawerTab = 'config') => {
+      rememberDirectory();
+      form.resetFields();
+      form.setFieldsValue(providerFormFromSaved(provider));
+      setDrawerTab(tab);
+      setEditor({ open: true, mode: 'edit', providerId: provider.id });
+    },
+    [form, rememberDirectory]
+  );
+
+  useEffect(() => {
+    const id = searchParams.get('provider');
+    if (!id || providersQuery.error || !providersQuery.data || editor.open) return;
+    const provider = providersQuery.data.find((row) => row.id === id);
+    if (provider) openEdit(provider);
+    else message.warning('供应商已不可用');
+    const next = new URLSearchParams(searchParams);
+    next.delete('provider');
+    setSearchParams(next, { replace: true });
+  }, [
+    editor.open,
+    message,
+    openEdit,
+    providersQuery.data,
+    providersQuery.error,
+    searchParams,
+    setSearchParams
+  ]);
 
   const applySavedProvider = (saved: ProviderView) => {
     applyingResult.current = true;
@@ -648,13 +676,17 @@ export default function ProvidersPage() {
     ''
   );
 
+  const templates = useMemo(
+    () => (editor.open && editor.mode === 'create' ? providerDirectoryChoices(true, registry) : []),
+    [editor.open, editor.mode, registry]
+  );
   const configForm = (
     <Form
       form={form}
       layout={compact ? 'vertical' : 'horizontal'}
       labelAlign="left"
       labelWrap
-      labelCol={compact ? undefined : { flex: '12.5em' }}
+      labelCol={compact ? undefined : { flex: '11.5em' }}
       wrapperCol={compact ? undefined : { flex: '1' }}
       colon={false}
       disabled={saving}
@@ -669,94 +701,141 @@ export default function ProvidersPage() {
       scrollToFirstError={{ focus: true }}
     >
       {!isEditMode && (
-        <ProviderDirectory
-          value={presetId}
-          includeOperations
-          onChange={(id) => {
-            const preset = providerDirectoryChoices(true).find((item) => item.id === id);
-            setPresetId(id);
-            form.setFieldsValue({
-              providerKey:
-                preset?.id
-                  .replace(/[^a-z0-9._-]+/gi, '-')
-                  .toLowerCase()
-                  .slice(0, 64) ?? '',
-              name: preset?.label ?? '',
-              baseUrl: preset?.baseUrl ?? '',
-              apiKey: ''
-            });
-            setDirty(true);
-          }}
-        />
+        <Form.Item label="供应商模板" htmlFor="provider-template">
+          <Select
+            id="provider-template"
+            value={presetId}
+            showSearch
+            optionFilterProp="searchLabel"
+            options={[
+              { value: 'custom', label: '自定义', searchLabel: '自定义 custom' },
+              ...templates.map((item) => {
+                const name = modelServiceText(item.label, item.labels);
+                const operations = registry
+                  .routesForEndpoint(item.modelService.id, item.modelService.endpoint)
+                  .flatMap(({ protocol, operations, operationSchemas }) => [
+                    protocol,
+                    ...Object.keys(operations),
+                    ...Object.values(operationSchemas ?? {}).map(({ description }) => description)
+                  ]);
+                return {
+                  value: item.id,
+                  label: 'route' in item ? name + ' · ' + item.protocol : name,
+                  searchLabel: [
+                    item.id,
+                    item.label,
+                    name,
+                    item.baseUrl,
+                    item.protocol,
+                    'suggestedModel' in item ? item.suggestedModel : '',
+                    ...operations
+                  ].join(' ')
+                };
+              })
+            ]}
+            onChange={(id) => {
+              const preset = templates.find((item) => item.id === id);
+              setPresetId(id);
+              form.setFieldsValue({
+                providerKey:
+                  preset?.id
+                    .replace(/[^a-z0-9._-]+/gi, '-')
+                    .toLowerCase()
+                    .slice(0, 64) ?? '',
+                name: preset?.label ?? '',
+                baseUrl: preset?.baseUrl ?? '',
+                apiKey: ''
+              });
+              setDirty(true);
+              setSaveError(null);
+              setSaveClearedSecret(false);
+            }}
+          />
+        </Form.Item>
       )}
-      {(isEditMode || presetId) && (
-        <ProviderConfigFields
-          editing={isEditMode}
-          showStatus={isEditMode}
-          requireApiKey={editor.mode === 'create'}
-          limitsOptional
-          saved={editingProvider}
-          apiKeyExtra={isEditMode ? '仅填写新密钥时替换，不回显已保存密钥。' : '保存后不回显原文。'}
-          suffixFields={
-            editor.mode === 'create' ? (
-              <StatusNotice tone="info" className="provider-note">
-                创建后默认启用。保存后密钥不再显示，请另行检测协议是否可用。
-              </StatusNotice>
-            ) : undefined
-          }
-        />
-      )}
+      <ProviderConfigFields
+        editing={isEditMode}
+        showStatus={isEditMode}
+        requireApiKey={editor.mode === 'create'}
+        limitsOptional
+        saved={editingProvider}
+        apiKeyExtra={
+          isEditMode ? '仅在更换密钥时填写。连接配置变更后，请重新检测协议。' : undefined
+        }
+        suffixFields={
+          editor.mode === 'create' ? (
+            <StatusNotice tone="info" className="provider-note">
+              创建后默认启用。保存后密钥不再显示，请另行检测协议是否可用。
+            </StatusNotice>
+          ) : undefined
+        }
+      />
     </Form>
   );
 
   const catalogReady = Boolean(catalogQuery.data) && !catalogQuery.error;
   const detailTitle = isEditMode ? (editingProvider?.name ?? '供应商详情') : '新增供应商';
   const scope = editingProvider?.modelOrigin?.endsWith('personal') ? '个人资源' : '企业资源';
-  const dismiss = () => {
-    if (!saving) closeEditor();
+  const dismiss = async () => {
+    if (saving) return;
+    if (dirty && drafts && tab && !(await drafts.confirm('close', new Set([tab.key])))) return;
+    closeEditor();
   };
   const editingModelCount = editingProvider
     ? (modelCountsByProvider.get(editingProvider.id) ?? 0)
     : 0;
+  const deleteReason = !catalogReady
+    ? '尚未确认关联模型'
+    : editingModelCount
+      ? `仍关联 ${editingModelCount} 个模型，请先解除模型绑定`
+      : undefined;
   const detailBody = editor.open && (
     <>
-      <DetailSummary
-        icon={editingProvider ? <Cloud size={22} aria-hidden /> : <Server size={20} aria-hidden />}
-        title={
-          <span ref={detailHeading} tabIndex={-1} className="provider-detail-title">
-            {detailTitle}
-          </span>
-        }
-        meta={
-          editingProvider ? (
-            <>
-              <Tag
-                bordered={false}
-                color={editingProvider.status === 'active' ? 'success' : 'default'}
-              >
-                {editingProvider.status === 'active' ? '启用' : '停用'}
-              </Tag>
-              <Tag
-                bordered={false}
-                color={credentialStatusColor(editingProvider.credentialStatus)}
-                title={editingProvider.credentialMessage}
-              >
-                凭据{credentialStatusLabel(editingProvider.credentialStatus)}
-              </Tag>
-            </>
-          ) : undefined
-        }
-        subtitle={
-          isEditMode
-            ? [tenantName, scope].filter(Boolean).join(' · ')
-            : [tenantName, '企业资源'].filter(Boolean).join(' · ')
-        }
-        actions={
-          <Button onClick={dismiss} disabled={saving}>
-            {compact || isEditMode ? '返回' : '关闭'}
-          </Button>
-        }
-      />
+      {(compact || isEditMode) && (
+        <DetailSummary
+          icon={
+            editingProvider ? (
+              <ProviderMark provider={editingProvider} size={26} />
+            ) : (
+              <Server size={20} aria-hidden />
+            )
+          }
+          title={
+            <span ref={detailHeading} tabIndex={-1} className="provider-detail-title">
+              {detailTitle}
+            </span>
+          }
+          meta={
+            editingProvider ? (
+              <>
+                <Tag
+                  variant="filled"
+                  color={editingProvider.status === 'active' ? 'success' : 'default'}
+                >
+                  {editingProvider.status === 'active' ? '启用' : '停用'}
+                </Tag>
+                <Tag
+                  variant="filled"
+                  color={credentialStatusColor(editingProvider.credentialStatus)}
+                  title={editingProvider.credentialMessage}
+                >
+                  凭据{credentialStatusLabel(editingProvider.credentialStatus)}
+                </Tag>
+              </>
+            ) : undefined
+          }
+          subtitle={
+            isEditMode
+              ? [tenantName, scope].filter(Boolean).join(' · ')
+              : [tenantName, '企业资源'].filter(Boolean).join(' · ')
+          }
+          actions={
+            <Button onClick={dismiss} disabled={saving}>
+              返回
+            </Button>
+          }
+        />
+      )}
       {isEditMode && editingProvider ? (
         <InlineTabs
           type="card"
@@ -841,34 +920,48 @@ export default function ProvidersPage() {
       )}
     </>
   );
-  const footer = drawerTab === 'config' &&
-    (editingProvider || (editor.mode === 'create' && presetId)) && (
-      <div className="provider-footer">
-        <ProviderSaveErrorAlert error={saveError} secretCleared={saveClearedSecret} />
-        <div className="provider-footer-actions">
-          {saveNotice === 'saved' ? (
-            <StatusNotice as="span" tone="success" role="status" className="provider-save-result">
-              已保存
-            </StatusNotice>
-          ) : dirty ? (
-            <span className="provider-dirty">有未保存修改</span>
-          ) : null}
-          <Button type="link" disabled={saving} onClick={dismiss}>
-            取消
-          </Button>
-          <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {saveError ? '重试保存' : isEditMode ? '保存' : '创建供应商'}
-          </Button>
-        </div>
+  const footer = drawerTab === 'config' && (editingProvider || editor.mode === 'create') && (
+    <div className="provider-footer">
+      <ProviderSaveErrorAlert error={saveError} secretCleared={saveClearedSecret} />
+      <div className="provider-footer-actions">
+        {editingProvider && (
+          <Tooltip title={deleteReason}>
+            <span className="provider-remove">
+              <Button
+                type="link"
+                danger
+                inline
+                disabled={saving || !!deleteReason}
+                onClick={() => setRemoveId(editingProvider.id)}
+              >
+                删除供应商
+              </Button>
+            </span>
+          </Tooltip>
+        )}
+        {saveNotice === 'saved' ? (
+          <StatusNotice as="span" tone="success" role="status" className="provider-save-result">
+            已保存
+          </StatusNotice>
+        ) : dirty ? (
+          <span className="provider-dirty">有未保存修改</span>
+        ) : null}
+        <Button color="primary" variant="filled" disabled={saving} onClick={dismiss}>
+          取消
+        </Button>
+        <Button type="primary" loading={saving} onClick={() => form.submit()}>
+          {saveError ? '重试保存' : isEditMode ? '保存配置' : '创建供应商'}
+        </Button>
       </div>
-    );
+    </div>
+  );
   const page = Math.min(current, Math.max(1, Math.ceil(filteredProviderRows.length / pageSize)));
   const visibleRows = filteredProviderRows.slice((page - 1) * pageSize, page * pageSize);
   const activeProviders = providerRows.filter((provider) => provider.status === 'active');
-  const missingCredentials = activeProviders.filter(
+  const missingCredentials = providerRows.filter(
     (provider) => provider.credentialStatus === 'missing'
   ).length;
-  const unavailableCredentials = activeProviders.filter(
+  const unavailableCredentials = providerRows.filter(
     (provider) => provider.credentialStatus === 'unavailable'
   ).length;
   const enabledModels = catalog.filter((model) => model.status === 'enabled').length;
@@ -939,36 +1032,30 @@ export default function ProvidersPage() {
             value={providerRows.length.toLocaleString(interfaceLocale())}
             unit="个"
             meta={
-              providersQuery.data
-                ? `启用 ${activeProviders.length} · 停用 ${providerRows.length - activeProviders.length}`
-                : '供应商列表暂不可用'
+              providersQuery.data ? `已启用 ${activeProviders.length} 个` : '供应商列表暂不可用'
             }
           />
           <MetricCard
             label="凭据待处理"
-            icon={Activity}
+            icon={KeyRound}
             loading={providersQuery.isLoading}
             unavailable={!providersQuery.data}
             value={(missingCredentials + unavailableCredentials).toLocaleString(interfaceLocale())}
             unit="个"
             meta={
               providersQuery.data
-                ? `未配置 ${missingCredentials} · 不可用 ${unavailableCredentials}`
+                ? `未配置 ${missingCredentials} 个${unavailableCredentials ? ' · 不可用 ' + unavailableCredentials + ' 个' : ''}`
                 : '供应商列表暂不可用'
             }
           />
           <MetricCard
             label="已配置模型"
-            icon={ChartColumn}
+            icon={Layers}
             loading={catalogQuery.isLoading}
             unavailable={!catalogReady}
             value={catalog.length.toLocaleString(interfaceLocale())}
             unit="个"
-            meta={
-              catalogReady
-                ? `启用 ${enabledModels} · 停用 ${catalog.length - enabledModels}`
-                : '模型目录暂不可用'
-            }
+            meta={catalogReady ? `已启用 ${enabledModels} 个` : '模型目录暂不可用'}
             to={rebaseAdminHref(tenantRoute(tenantId, 'models'), pathname)}
           />
         </MetricGrid>
@@ -1026,7 +1113,7 @@ export default function ProvidersPage() {
                 <table className="provider-directory" aria-label="供应商">
                   <thead>
                     <tr>
-                      {['供应商', '凭据', '模型数量', '协议检测', '状态', '操作'].map((label) => (
+                      {['供应商', '凭据', '模型数量', '状态', '操作'].map((label) => (
                         <th scope="col" key={label}>
                           {label}
                         </th>
@@ -1036,16 +1123,11 @@ export default function ProvidersPage() {
                   <tbody>
                     {visibleRows.map((provider) => {
                       const count = modelCountsByProvider.get(provider.id) ?? 0;
-                      const deleteReason = !catalogReady
-                        ? '尚未确认关联模型'
-                        : count
-                          ? `仍关联 ${count} 个模型，请先解除模型绑定`
-                          : undefined;
                       return (
                         <tr key={provider.id} onClick={(event) => openFromRow(event, provider)}>
                           <td>
                             <div className="provider-row-identity">
-                              <Cloud size={18} aria-hidden />
+                              <ProviderMark provider={provider} size={21} />
                               <div>
                                 <ListItemButton variant="row" onClick={() => openEdit(provider)}>
                                   <span className="provider-name">{provider.name}</span>
@@ -1060,21 +1142,19 @@ export default function ProvidersPage() {
                             </div>
                           </td>
                           <td data-label="凭据">
-                            <Tag
-                              variant="filled"
-                              className="tenant-list-badge"
-                              data-tone={credentialStatusColor(provider.credentialStatus)}
-                              color={credentialStatusColor(provider.credentialStatus)}
+                            <span
+                              data-credential={provider.credentialStatus}
                               title={provider.credentialMessage}
                             >
                               {credentialStatusLabel(provider.credentialStatus)}
-                            </Tag>
+                            </span>
                           </td>
                           <td data-label="模型数量">
                             {catalogReady ? (
                               <Button
                                 inline
-                                type="link"
+                                type="text"
+                                aria-label={`${provider.name} 的上游模型，已配置 ${count} 个`}
                                 onClick={() => openEdit(provider, 'models')}
                               >
                                 {count.toLocaleString(interfaceLocale())} 个
@@ -1083,66 +1163,57 @@ export default function ProvidersPage() {
                               '—'
                             )}
                           </td>
-                          <td data-label="协议检测">
-                            <ProviderProtocolLink
-                              provider={provider}
-                              onOpen={() => openEdit(provider, 'protocols')}
-                            />
-                          </td>
                           <td data-label="状态">
-                            <div className="provider-row-status">
-                              <Tag
-                                variant="filled"
-                                className="tenant-list-badge"
-                                data-tone={provider.status === 'active' ? 'success' : 'default'}
-                              >
-                                {provider.status === 'active' ? '启用' : '停用'}
-                              </Tag>
-                              <small>
-                                {provider.spendLimitMicros
+                            <Tag
+                              variant="filled"
+                              className="tenant-list-badge"
+                              data-tone={provider.status === 'active' ? 'success' : 'default'}
+                              title={
+                                provider.spendLimitMicros
                                   ? `日限额 ${provider.spendLimitMicros.toLocaleString(interfaceLocale())} 微单位`
-                                  : '日限额不限'}
-                              </small>
-                            </div>
+                                  : '日限额不限'
+                              }
+                            >
+                              {provider.status === 'active' ? '启用' : '停用'}
+                            </Tag>
                           </td>
                           <td className="provider-row-actions">
-                            <Button inline type="link" onClick={() => openEdit(provider)}>
-                              配置
-                            </Button>
-                            <Tooltip title={deleteReason}>
-                              <span>
-                                <Button
-                                  inline
-                                  type="link"
-                                  danger
-                                  disabled={Boolean(deleteReason)}
-                                  aria-label={`删除 ${provider.name}`}
-                                  onClick={() => setRemoveId(provider.id)}
-                                >
-                                  删除
-                                </Button>
-                              </span>
-                            </Tooltip>
+                            {provider.status === 'active' && provider.credentialStatus === 'ok' ? (
+                              <ProviderProtocolLink
+                                provider={provider}
+                                onOpen={() => openEdit(provider, 'protocols')}
+                              />
+                            ) : (
+                              <Button inline type="link" onClick={() => openEdit(provider)}>
+                                配置
+                              </Button>
+                            )}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
-                <div className="provider-pagination">
-                  <Text type="secondary">共 {filteredProviderRows.length} 个供应商</Text>
-                  <Pagination
-                    size="small"
-                    current={page}
-                    total={filteredProviderRows.length}
-                    pageSize={pageSize}
-                    showSizeChanger={!compact}
-                    simple={compact}
-                    onChange={(next, size) =>
-                      setTableState({ page: size === pageSize ? next : 1, pageSize: size })
-                    }
-                  />
-                </div>
+                {filteredProviderRows.length <= pageSize ? (
+                  <div className="enterprise-record-count">
+                    当前显示 {visibleRows.length} 条记录
+                  </div>
+                ) : (
+                  <div className="provider-pagination">
+                    <Text type="secondary">共 {filteredProviderRows.length} 个供应商</Text>
+                    <Pagination
+                      size="small"
+                      current={page}
+                      total={filteredProviderRows.length}
+                      pageSize={pageSize}
+                      showSizeChanger={!compact}
+                      simple={compact}
+                      onChange={(next, size) =>
+                        setTableState({ page: size === pageSize ? next : 1, pageSize: size })
+                      }
+                    />
+                  </div>
+                )}
               </>
             )}
           </QueryState>
@@ -1191,13 +1262,18 @@ export default function ProvidersPage() {
         ) : (
           <Drawer
             open
-            headerHidden
+            title={<RecordOverlayTitle icon={Cloud}>{detailTitle}</RecordOverlayTitle>}
             aria-label={detailTitle}
             overlaySize="standard"
             onClose={dismiss}
             footer={footer || undefined}
           >
-            <div className="provider-detail-body">{detailBody}</div>
+            <div className="provider-detail-body">
+              <p className="provider-detail-scope">
+                {[tenantName, '企业资源'].filter(Boolean).join(' · ')}
+              </p>
+              {detailBody}
+            </div>
           </Drawer>
         ))}
     </ProPageContainer>
@@ -1239,24 +1315,17 @@ function ProviderProtocolLink({
     checkedCount: protocols.length
   });
   return (
-    <Button
-      inline
-      type="link"
-      color={summary.tone === 'error' ? 'danger' : summary.tone === 'muted' ? 'default' : undefined}
-      onClick={onOpen}
-    >
-      <span
-        className={
-          summary.tone === 'error'
-            ? 'provider-status-alert'
-            : summary.tone === 'muted'
-              ? 'provider-status-muted'
-              : undefined
-        }
+    <Tooltip title={`协议检测 · ${summary.label}`}>
+      <Button
+        inline
+        type="link"
+        aria-label={`检测 ${provider.name} · ${summary.label}`}
+        danger={summary.tone === 'error'}
+        onClick={onOpen}
       >
-        {summary.label}
-      </span>
-    </Button>
+        {summary.tone === 'link' ? '检测' : summary.label}
+      </Button>
+    </Tooltip>
   );
 }
 
@@ -1917,6 +1986,26 @@ export function ProviderModelRows({
             <div>
               <strong>{title}</strong>
               {title !== model.id && <span>{model.id}</span>}
+              {model.vision && (
+                <Tag bordered={false} color="blue">
+                  视觉
+                </Tag>
+              )}
+              {model.reasoning && (
+                <Tag bordered={false} color="purple">
+                  推理
+                </Tag>
+              )}
+              {model.contextLength != null && (
+                <Text type="secondary" className="provider-model-context">
+                  上下文 {model.contextLength.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
+              {model.maxOutputTokens != null && (
+                <Text type="secondary" className="provider-model-context">
+                  输出上限 {model.maxOutputTokens.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
             </div>
             <Tag
               bordered={false}

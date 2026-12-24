@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { PeerConnectionView } from '@keeco/contracts';
-import { Button, Checkbox, FormActions, ProductStatus } from '@keeco/components/basic';
+import { Button, Checkbox, ProductStatus } from '@keeco/components/basic';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ConnectionVerification } from './ConnectionVerification';
@@ -59,11 +59,6 @@ export function PeerPairingStatus({
   const [useOwnerSessions, setUseOwnerSessions] = useState(() => !mobile);
   const grantOwnerSessions = ownerSessionAccessAvailable && useOwnerSessions;
   const complete = pair.state === 'paired' && pair.acknowledged && !pair.revocationPending;
-  const reject = (
-    <Button variant="outlined" disabled={busy} onClick={() => onDecide(false)}>
-      {interfaceCopy('拒绝')}
-    </Button>
-  );
   if (pair.state === 'pending' && pair.direction === 'incoming') {
     return (
       <div className="local-peer-verification peer-pairing-confirmation">
@@ -103,8 +98,10 @@ export function PeerPairingStatus({
             )}
           </p>
         </div>
-        <FormActions align={mobile ? 'start' : 'end'} className="peer-pairing-actions">
-          {!mobile && reject}
+        <div className="keeco-decision-actions peer-pairing-actions">
+          <Button className="keeco-decision-cancel" disabled={busy} onClick={() => onDecide(false)}>
+            {interfaceCopy('拒绝')}
+          </Button>
           <Button
             type="primary"
             loading={busy}
@@ -113,8 +110,7 @@ export function PeerPairingStatus({
           >
             {interfaceCopy('一致，允许连接')}
           </Button>
-          {mobile && reject}
-        </FormActions>
+        </div>
       </div>
     );
   }

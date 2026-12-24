@@ -70,7 +70,9 @@ import {
   projectNavigationKey,
   readProjectNavigation,
   type NavigationPreferences,
+  type ProjectDisplayMode
 } from './projectNavigationPreferences';
+export type { ProjectDisplayMode } from './projectNavigationPreferences';
 
 interface ProjectNavigationProps {
   onOpen: () => void;
@@ -846,27 +848,33 @@ function ProjectTreeRow({
         <div className="sess-project-children" data-open={expanded || undefined}>
           <div className="sess-project-children-clip" inert={!expanded || undefined}>
             {visible.map((session) => (
-              <SessionProjectMenu key={session.id} session={session}>
-                <BrowserActivityRow sessionId={session.id}>
-                  <SidebarLink
-                    nested
-                    draggable={false}
-                    className="sess-history-entry"
-                    to={'/session/' + encodeURIComponent(session.id)}
-                    onClick={onOpen}
-                    aria-current={session.id === activeId ? 'page' : undefined}
-                    title={sessionTitle(session)}
-                  >
-                    <NativeAgentBadge
-                      iconOnly
-                      fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                      source={session.externalAgent}
-                    />
-                    <SessionHistoryLabel session={session} />
-                    <SessionActivityIndicator sessionId={session.id} />
-                  </SidebarLink>
-                </BrowserActivityRow>
-              </SessionProjectMenu>
+              <li key={session.id}>
+                <SessionProjectMenu session={session}>
+                  <BrowserActivityRow sessionId={session.id}>
+                    <SidebarLink
+                      nested
+                      draggable={false}
+                      className="sess-history-entry"
+                      to={'/session/' + encodeURIComponent(session.id)}
+                      state={home ? { sessionReturnTo: '/' } : undefined}
+                      onClick={onOpen}
+                      aria-current={session.id === activeId ? 'page' : undefined}
+                      title={sessionTitle(session)}
+                    >
+                      <NativeAgentBadge
+                        iconOnly
+                        fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                        source={session.externalAgent}
+                      />
+                      <SessionHistoryLabel session={session} />
+                      <SessionActivityIndicator sessionId={session.id} />
+                      {session.lifecycle === 'archived' ? (
+                        <small>{interfaceCopy('归档')}</small>
+                      ) : null}
+                    </SidebarLink>
+                  </BrowserActivityRow>
+                </SessionProjectMenu>
+              </li>
             ))}
             {showMore ? (
               <SidebarItemButton

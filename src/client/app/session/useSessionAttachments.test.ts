@@ -288,3 +288,24 @@ it('removing a restore does not settle an unrelated in-flight upload', async () 
   });
   expect(result.current.attachments[0]!.state).toBe('ready');
 });
+
+it('keeps unsupported attachments visible with a clear error on import and restore', async () => {
+  api.get.mockResolvedValue({ ...view, status: 'failed', textExtractionStatus: 'failed' });
+  const open = () =>
+    renderHook(() =>
+      useSessionAttachments({
+        userId: 'owner',
+        scope: 'new',
+        scopeKey: 'a',
+        restoreRefs: () => loadSessionAttachmentRefs('owner', 'new')
+      })
+    );
+  const initial = open();
+  await act(async () => initial.result.current.importAttachment(view.id));
+  expect(initial.result.current.attachments[0]?.error).toContain('换用支持的格式');
+  initial.unmount();
+  const restored = open();
+  await waitFor(() => expect(restored.result.current.restoreSettled).toBe(true));
+  expect(restored.result.current.attachments[0]?.error).toContain('换用支持的格式');
+  expect(restored.result.current.submitRefs).toHaveLength(0);
+});

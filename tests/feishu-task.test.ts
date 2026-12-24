@@ -37,7 +37,11 @@ describe('Feishu Task reads through the user connection', () => {
       return { task: task(taskGuid, 'Review', { completed_at: '0' }) };
     });
     await expect(f.invoke('read-task', { taskGuid })).resolves.toMatchObject({
-      task: { guid: taskGuid, summary: 'Review' }
+      task: {
+        guid: taskGuid,
+        summary: 'Review',
+        appLink: 'https://applink.feishu.cn/client/todo/detail?guid=task123&mode=app'
+      }
     });
     expect(f.send).toHaveBeenCalledTimes(1);
   });
@@ -87,14 +91,18 @@ describe('Feishu Task reads through the user connection', () => {
   });
 
   it('lists related tasks and keeps the completed filter on the request', async () => {
+    const open = task('task1', 'Follow up', { completed_at: '0' });
     const f = fixture((req) => {
       const url = new URL(req.url);
       expect(url.pathname).toBe('/open-apis/task/v2/task_v2/list_related_task');
       expect(url.searchParams.get('completed')).toBe('false');
-      return { items: [task('task1', 'Follow up')], has_more: false };
+      return {
+        items: [open, task('task2', 'Closed', { completed_at: '1675742789470' })],
+        has_more: false
+      };
     });
     await expect(f.invoke('get-related-tasks', { completed: false })).resolves.toEqual({
-      items: [task('task1', 'Follow up')]
+      items: [open]
     });
     expect(f.send).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +121,7 @@ describe('Feishu Task reads through the user connection', () => {
           due_time: { start_time: '2026-11-01T00:00:00Z' }
         }
       });
-      return { items: [task('task1', 'Release checklist')], has_more: false };
+      return { items: [{ id: 'task1', summary: 'Release checklist' }], has_more: false };
     });
     await expect(
       f.invoke('search', {
@@ -122,7 +130,7 @@ describe('Feishu Task reads through the user connection', () => {
         completed: false,
         dueFrom: '2026-11-01T00:00:00Z'
       })
-    ).resolves.toEqual({ items: [task('task1', 'Release checklist')] });
+    ).resolves.toEqual({ items: [{ id: 'task1', guid: 'task1', summary: 'Release checklist' }] });
     expect(f.send).toHaveBeenCalledTimes(1);
   });
 
@@ -135,6 +143,83 @@ describe('Feishu Task reads through the user connection', () => {
     });
     await expect(f.invoke('list-tasklists', {})).resolves.toEqual({ items: [tasklist] });
     expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps list filters across an empty page and converts creation bounds to milliseconds', async () => {
+    const input = {
+      tasklistGuid: 'list1',
+      completed: false,
+      createdFrom: '2026-11-01T08:00:00+08:00',
+      createdTo: '2026-11-03T00:00:00Z'
+    };
+    const summary = { guid: 'parent', summary: 'Release', completed_at: '0', subtask_count: 2 };
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(req.method).toBe('GET');
+      expect(url.pathname).toBe('/open-apis/task/v2/tasklists/list1/tasks');
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        completed: 'false',
+        created_from: String(Date.parse(input.createdFrom)),
+        created_to: String(Date.parse(input.createdTo)),
+        user_id_type: 'open_id'
+      });
+      if (!url.searchParams.has('page_token'))
+        return { items: [], has_more: true, page_token: 'a+b/=' };
+      expect(url.searchParams.get('page_token')).toBe('a+b/=');
+      return { items: [summary], has_more: false };
+    });
+    await expect(f.invoke('list-tasklist-tasks', input)).resolves.toEqual({
+      tasklistGuid: 'list1',
+      items: [summary]
+    });
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns only summaries of matching direct subtasks and rejects mismatched parents', async () => {
+    const open = task('child1', 'Draft', { parent_task_guid: taskGuid, completed_at: '0' });
+    const closed = task('child2', 'Revise', {
+      parent_task_guid: taskGuid,
+      completed_at: '1675742789470'
+    });
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe('/open-apis/task/v2/tasks/task123/subtasks');
+      expect(url.searchParams.has('completed')).toBe(false);
+      return {
+        items: [open, { ...closed, attachments: [{ file_token: 'excluded' }] }],
+        has_more: false
+      };
+    });
+    await expect(f.invoke('list-subtasks', { taskGuid, completed: true })).resolves.toEqual({
+      taskGuid,
+      items: [closed]
+    });
+    const mismatch = fixture(() => ({ items: [open], has_more: false }));
+    await expect(mismatch.invoke('list-subtasks', { taskGuid: 'other' })).rejects.toMatchObject({
+      code: 'feishu_response_invalid'
+    });
+  });
+
+  it('refuses unsafe IDs and invalid or reversed time bounds before reading task lists', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    for (const input of [
+      { tasklistGuid: '../other' },
+      { tasklistGuid: 'list', createdFrom: '2026-11-01' },
+      {
+        tasklistGuid: 'list',
+        createdFrom: '2026-11-02T00:00:00Z',
+        createdTo: '2026-11-01T00:00:00Z'
+      }
+    ])
+      await expect(f.invoke('list-tasklist-tasks', input)).rejects.toMatchObject({
+        code: 'feishu_invalid_input'
+      });
+    await expect(f.invoke('list-subtasks', { taskGuid: 'parent/tasks' })).rejects.toMatchObject({
+      code: 'feishu_invalid_input'
+    });
+    expect(f.send).not.toHaveBeenCalled();
   });
 
   it('refuses invalid search input before calling Feishu', async () => {
@@ -180,13 +265,18 @@ describe('Feishu Task reads through the user connection', () => {
       Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })
     );
     await expect(f.invoke('get-my-tasks', {})).rejects.toMatchObject({
-      code: 'feishu_scope_missing'
+      code: 'feishu_scope_missing',
+      message: expect.stringContaining('任务读取权限')
+    });
+    await expect(f.invoke('list-tasklist-tasks', { tasklistGuid: 'list1' })).rejects.toMatchObject({
+      code: 'feishu_scope_missing',
+      message: expect.stringContaining('任务清单读取权限')
     });
   });
 
   it('points the read-task GUID at the list and search tools', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-task');
-    expect(operation?.title).toBe('按 GUID 读取飞书任务详情');
+    expect(operation?.title).toBe('查看任务详情');
     expect(operation?.inputSchema).toMatchObject({
       properties: { taskGuid: { description: expect.stringContaining('get-my-tasks') } }
     });
@@ -194,6 +284,16 @@ describe('Feishu Task reads through the user connection', () => {
   });
 
   it('advertises the task and tasklist scope alternatives', () => {
+    for (const [operation, resource] of [
+      ['list-tasklist-tasks', 'tasklist'],
+      ['list-subtasks', 'task']
+    ])
+      expect(connector.operations.find((entry) => entry.id === operation)).toMatchObject({
+        requiredScopeAlternatives: [[`task:${resource}:read`]],
+        dataClasses: ['personal-read'],
+        credentialIdentities: ['user'],
+        effect: 'none'
+      });
     expect(
       connector.operations.find((entry) => entry.id === 'get-my-tasks')?.requiredScopeAlternatives
     ).toEqual([['task:task:read']]);

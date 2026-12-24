@@ -24,6 +24,13 @@
   gap: 2px;
   pointer-events: auto;
 }
+.wb-updated {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.6;
+}
 .wb-save-state {
   display: flex;
   color: var(--text-secondary, #888);

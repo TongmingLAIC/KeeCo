@@ -1,11 +1,11 @@
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { EnterpriseResult } from './EnterpriseResult';
 import { formatSharePercent } from './usage-share-percent';
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Activity,
+  CalendarDays,
   ChartColumn,
   ChevronRight,
   Database,
@@ -13,13 +13,15 @@ import {
   RotateCw,
   SquarePen
 } from 'lucide-react';
-import { Button, ContentState, InlineTabs, Disclosure } from '@keeco/components/basic';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { Button, ContentState, PickerPopover, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
 import { EnterpriseUsageTable } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTable';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import {
   DetailSection,
   FieldGrid,
@@ -76,6 +78,8 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
   const navigate = useNavigate();
   const { pathname } = location;
   const [params, setParams] = useSearchParams();
+  const trendId = useId();
+  const distributionId = useId();
   const range = readCostRange(params);
   const defaultRange = readCostRange(new URLSearchParams());
   const metric = (metrics.find((x) => x.key === params.get('metric'))?.key ??
@@ -126,13 +130,14 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
   const stamp = report && new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false });
   const refresh = (
     <Button
-      type={detail === 'missing' ? 'primary' : 'default'}
+      type={detail === 'missing' ? 'primary' : 'text'}
+      aria-label={detail === 'missing' ? '刷新数据' : '刷新'}
       icon={detail === 'missing' ? undefined : <RotateCw size={14} aria-hidden />}
       disabled={!tenantId}
       loading={query.isFetching}
       onClick={() => void query.refetch()}
     >
-      {detail === 'missing' ? '刷新数据' : '刷新'}
+      {detail === 'missing' ? '刷新数据' : null}
     </Button>
   );
   const exportButton = (
@@ -299,7 +304,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                     )}
                   </>
                 }
-                icon={ChartColumn}
+                icon={usageMetricIcons.tokens}
                 unavailable={summary.tokens === null}
                 value={
                   summary.tokens === null ? undefined : (
@@ -323,7 +328,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                     )}
                   </>
                 }
-                icon={Activity}
+                icon={usageMetricIcons.cost}
                 unavailable={!mainCost && moneyLabel(summary) === '未返回'}
                 value={
                   mainCost
@@ -341,7 +346,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
               />
               <MetricCard
                 label="请求数"
-                icon={ChartColumn}
+                icon={usageMetricIcons.requests}
                 tone="primary"
                 value={countLabel(summary.requests)}
                 unit="次"
@@ -374,6 +379,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
               </StatusNotice>
             )}
             <CostTrend
+              id={trendId}
               report={report}
               range={range}
               metric={metric}
@@ -381,11 +387,41 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
               note={note}
               extra={
                 <>
-                  {!separateToolbar && rangeFields}
-                  <div className="keeco-cost-chart-actions">
-                    <InlineTabs
-                      aria-label="趋势指标"
-                      activeKey={metric}
+                  {!separateToolbar && (
+                    <PickerPopover
+                      trigger="click"
+                      placement="bottomRight"
+                      overlaySize="standard"
+                      content={<div className="keeco-cost-picker">{rangeFields}</div>}
+                    >
+                      <Button
+                        type="text"
+                        aria-haspopup="dialog"
+                        icon={<CalendarDays size={16} aria-hidden />}
+                        title={range.start + ' — ' + range.end}
+                      >
+                        {range.period === 'custom'
+                          ? range.start + ' — ' + range.end
+                          : periodOptions.find((item) => item.value === range.period)?.label}
+                      </Button>
+                    </PickerPopover>
+                  )}
+                  {!incomplete && (
+                    <Link
+                      className="keeco-cost-gap-link"
+                      to={detailHref('missing')}
+                      state={{ usageDetail: 'missing' }}
+                    >
+                      统计缺口
+                    </Link>
+                  )}
+                  <div className="keeco-cost-chart-actions keeco-toolbar-options">
+                    <ViewTabs
+                      id={trendId}
+                      panelId={trendId}
+                      appearance="pills"
+                      label="趋势指标"
+                      value={metric}
                       items={metrics}
                       onChange={(key) => update({ metric: key })}
                     />
@@ -396,7 +432,8 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
               }
             />
             <PagePanel
-              title="用量分布"
+              className="keeco-usage-distribution"
+              title={distribution === 'agent' ? '智能体分布' : '模型用量'}
               flush
               extra={
                 <>
@@ -405,10 +442,13 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                       查看全部模型
                     </Button>
                   )}
-                  <div ref={distributionRef}>
-                    <InlineTabs
-                      aria-label="用量分布"
-                      activeKey={distribution}
+                  <div ref={distributionRef} className="keeco-toolbar-options">
+                    <ViewTabs
+                      id={distributionId}
+                      panelId={distributionId}
+                      appearance="pills"
+                      label="用量分布"
+                      value={distribution}
                       items={distributions}
                       onChange={(key) => update({ distribution: key, model: null })}
                     />
@@ -416,38 +456,44 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                 </>
               }
             >
-              <EnterpriseUsageTable
-                object={distribution === 'agent' ? '智能体' : '模型'}
-                action="查看请求"
-                countLabel="请求数"
-                empty={
-                  distribution === 'agent'
-                    ? '此日期范围暂无智能体记录'
-                    : model
-                      ? '此日期范围暂无该模型的记录'
-                      : '此日期范围暂无模型记录'
-                }
-                rows={(rows ?? [])
-                  .filter((row) => !model || row.id === model)
-                  .map((row) => ({
-                    id: row.id,
-                    name:
-                      row.label ??
-                      row.id ??
-                      (distribution === 'agent' ? '未归因智能体' : '未记录模型'),
-                    count: countLabel(row.requests),
-                    tokens:
-                      countLabel(row.tokens) +
-                      (row.missingTokens && row.tokens !== null ? '（部分）' : ''),
-                    tokenDetail: `输入 ${countLabel(row.input)} · 输出 ${countLabel(row.output)}`,
-                    cost: moneyLabel(row),
-                    href: row.id
-                      ? tracesHref(
-                          distribution === 'agent' ? { agentId: row.id } : { model: row.id }
-                        )
-                      : undefined
-                  }))}
-              />
+              <div
+                role="tabpanel"
+                id={distributionId}
+                aria-labelledby={distributionId + '-' + distribution + '-tab'}
+              >
+                <EnterpriseUsageTable
+                  object={distribution === 'agent' ? '智能体' : '模型'}
+                  action="查看请求"
+                  countLabel="请求数"
+                  empty={
+                    distribution === 'agent'
+                      ? '此日期范围暂无智能体记录'
+                      : model
+                        ? '此日期范围暂无该模型的记录'
+                        : '此日期范围暂无模型记录'
+                  }
+                  rows={(rows ?? [])
+                    .filter((row) => !model || row.id === model)
+                    .map((row) => ({
+                      id: row.id,
+                      name:
+                        row.label ??
+                        row.id ??
+                        (distribution === 'agent' ? '未归因智能体' : '未记录模型'),
+                      count: countLabel(row.requests),
+                      tokens:
+                        countLabel(row.tokens) +
+                        (row.missingTokens && row.tokens !== null ? '（部分）' : ''),
+                      tokenDetail: `输入 ${countLabel(row.input)} · 输出 ${countLabel(row.output)}`,
+                      cost: moneyLabel(row),
+                      href: row.id
+                        ? tracesHref(
+                            distribution === 'agent' ? { agentId: row.id } : { model: row.id }
+                          )
+                        : undefined
+                    }))}
+                />
+              </div>
             </PagePanel>
           </>
         )}
@@ -649,6 +695,9 @@ function MissingDetail({
 }) {
   const enterprise = useContext(ManagementToolbarContext)?.name;
   const period = periodOptions.find((item) => item.value === range.period)?.label ?? range.period;
+  const hasGaps = Boolean(
+    summary.missingTokens || summary.missingCost || summary.missingRate || unattributed
+  );
   const currencies = summary.costs.map((item) => item.currency).join('、') || '未返回';
   const items: DetailField[] = [
     {
@@ -696,10 +745,17 @@ function MissingDetail({
           }
         />
         <FieldGrid columns={1} items={items} />
-        <StatusNotice as="p" tone="warning" role="status" className="keeco-cost-feedback">
-          {unattributed
-            ? '未归因请求计入企业总量，不分配给其他智能体。'
-            : gapSentence(summary, unattributed)}
+        <StatusNotice
+          as="p"
+          tone={hasGaps ? 'warning' : 'success'}
+          role="status"
+          className="keeco-cost-feedback"
+        >
+          {!hasGaps
+            ? '当前范围内未发现统计缺口。'
+            : unattributed
+              ? '未归因请求计入企业总量，不分配给其他智能体。'
+              : gapSentence(summary, unattributed)}
         </StatusNotice>
         <footer className="enterprise-detail-actions">
           <EnterpriseDetailBack onBack={onBack} />

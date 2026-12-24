@@ -1,3 +1,8 @@
+import { computerProjection } from '@keeco/plugins/computer/identity';
+import { z } from 'zod';
+import { mobileDeviceQuerySchema } from '@keeco/contracts/mobile-device-execution';
+import { shippedDeclaration } from '@keeco/plugins/composition/portable';
+import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
 import {
   deviceExecutionDescriptionSchema,
@@ -5,48 +10,86 @@ import {
   type TrustedDeviceExecutionFacility
 } from '../src/trusted-device-execution.js';
 
-/** The original native incarnation and OS permissions remain independent of
- * the Bundle installation. Reopening native access never re-enables a stop. */
 export async function openTrustedDevicePlugin(input: {
   plugins: TrustedPluginRegistry;
   facility: TrustedDeviceExecutionFacility;
   active(): boolean;
+  registerDeviceCapabilities: TrustedChatServices['registerDeviceCapabilities'];
 }) {
-  const probe = () => {
+  const describe = () => {
     if (!input.active()) throw new Error('device_plugin_disposed');
-    const description = deviceExecutionDescriptionSchema.parse(
+    return deviceExecutionDescriptionSchema.parse(
       parseDeviceExecutionJson(input.facility.describe())
     );
-    if (
-      (!description.capabilities.available && !description.readQueries) ||
-      description.capabilities.permissionStates.some(
-        (permission) => !['granted', 'not_applicable'].includes(permission.state)
-      )
-    )
-      throw new Error('device_execution_unavailable');
-    return description;
   };
+  let incarnation: string | undefined;
   const host = await input.plugins.register('computer', {
-    destination: '本机设备操作',
+    view: computerProjection,
+    destination: '本机 Android 系统和指定应用信息',
     active: input.active,
-    probe: async () => {
-      probe();
+    async probe() {
+      // Mount before requesting OS access. An unconnected device can still open setup.
+      describe();
+    },
+    async activate() {
+      const query = shippedDeclaration('computer').capabilities.find(
+        ({ id }) => id === 'computer.query'
+      );
+      if (!query) throw new Error('device_query_declaration_missing');
+      const unregister = input.registerDeviceCapabilities([
+        {
+          name: query.id,
+          description: query.description,
+          display: { provider: 'Android', operation: query.title, summary: query.description },
+          parameters: z.toJSONSchema(mobileDeviceQuerySchema),
+          sideEffect: 'none'
+        }
+      ]);
+      return async () => {
+        unregister();
+        incarnation = undefined;
+        input.facility.control?.('disconnect');
+      };
     }
   });
-  let incarnation: string | undefined;
+  async function verified(scope: 'query' | 'screen' | 'connected') {
+    const probe = () => {
+      const { capabilities, readQueries, incarnation } = describe();
+      const supported =
+        scope === 'query'
+          ? readQueries
+          : scope === 'screen'
+            ? capabilities.available &&
+              capabilities.observationModes.includes('image') &&
+              capabilities.executionModes.includes('foreground')
+            : capabilities.available || readQueries;
+      if (
+        !supported ||
+        capabilities.permissionStates.some(
+          (permission) => !['granted', 'not_applicable'].includes(permission.state)
+        )
+      )
+        throw new Error('device_execution_unavailable');
+      return incarnation;
+    };
+    const native = probe();
+    if (incarnation && incarnation !== native) throw new Error('device_plugin_authority_changed');
+    const binding = await host.scope(scope === 'query' ? 'computer.query' : undefined);
+    if (probe() !== native) throw new Error('device_plugin_authority_changed');
+    incarnation = native;
+    return binding;
+  }
   return {
     service: input.plugins.service,
     store: input.plugins.store,
     declarations: input.plugins.declarations,
+    setup: () => host.scope('computer.query'),
+    // Only the native test host offers a display. A query grant never grants observation.
+    screen: () => verified('screen'),
     async current(capability?: string) {
-      const native = probe();
-      if (incarnation && incarnation !== native.incarnation)
-        throw new Error('device_plugin_authority_changed');
-      const scope = await host.scope(capability);
-      if (probe().incarnation !== native.incarnation)
-        throw new Error('device_plugin_authority_changed');
-      incarnation = native.incarnation;
-      return scope;
+      if (capability !== undefined && capability !== 'computer.query')
+        throw new Error('plugin_host_unavailable');
+      return verified(capability === 'computer.query' ? 'query' : 'connected');
     },
     resetNative() {
       incarnation = undefined;

@@ -1,6 +1,7 @@
 import { externalAgentRunCapability } from '@keeco/contracts';
 import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
 import { canProposeTaskHandoff } from './session-task-handoff.js';
@@ -17,6 +18,8 @@ import {
   buildExecutionBinding,
   isOnDemandSessionTool,
   executionValueDigest,
+  readRunScope,
+  readRunSession,
   SessionRunAdmissionError,
   type AgentRunService,
   type ExecutionBinding,
@@ -33,6 +36,7 @@ import {
   SessionItemProjection,
   readingPositionOf,
   type ContextSection,
+  type ReadHistoryBudget,
   type ContextSnapshot,
   type SessionActorRef,
   type SessionExecutionPort,
@@ -42,7 +46,7 @@ import {
 import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
-import type { DocumentActor, DocumentAttachments } from '@keeco/document';
+import type { DocumentActor, DocumentAttachmentsPort } from '@keeco/document';
 import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
@@ -298,10 +302,16 @@ export function createAgentRunSessionExecutionPort(options: {
   graphRuns?: () => AgentRunService | null;
   runStore: Pick<
     RunStore,
-    'getRun' | 'revalidateSessionRun' | 'reserveChildBudget' | 'listNativeDiscoveredTools'
+    | 'getRun'
+    | 'getRunScope'
+    | 'getRunSession'
+    | 'revalidateSessionRun'
+    | 'reserveChildBudget'
+    | 'listNativeDiscoveredTools'
   >;
   workspaceId: string;
   nativeTools: readonly string[];
+  readHistory?: ReadHistoryBudget;
   /** Discovered tools whose owners enforce the sealed document references. */
   documentReferenceTools?: readonly string[];
   /** Product-owned service lanes may narrow the discovered tool surface and budget. */
@@ -404,7 +414,8 @@ export function createAgentRunSessionExecutionPort(options: {
       validate: () => Promise<void>,
       action: () => Promise<T>
     ) => Promise<T>;
-    attachments?: DocumentAttachments | null;
+    attachments?: Pick<DocumentAttachmentsPort, 'read'> | null;
+    nativePdfMaxBytes?: number;
     /** Original immutable input evidence; hosts may add application policy without inventing a Run. */
     validateAttachmentInput?: (
       actor: import('@keeco/document').DocumentActor,
@@ -1730,6 +1741,9 @@ export function createAgentRunSessionExecutionPort(options: {
           input.runRole === 'child'
             ? { sections: [] }
             : await context.buildSnapshot(scope, session.id, {
+                ...(options.readHistory && !options.autoCompaction && !options.refreshHistory
+                  ? { readHistory: options.readHistory }
+                  : {}),
                 position: { ...position, audience: 'members' },
                 beforeInputSeq: accepted!.inputSeq,
                 planRunIds
@@ -2157,7 +2171,12 @@ export function createAgentRunSessionExecutionPort(options: {
           if (historical) attachmentInputs.set(historical.id, historical);
         }
         if (accepted) attachmentInputs.set(accepted.id, accepted);
-        let currentAttachmentPartial = false;
+        const attachmentOptions = sessionAttachmentOptions(
+          saved.tools,
+          new Set([...attachmentInputs.values()].flatMap((entry) => entry.attachmentVersionIds))
+            .size
+        );
+        let needsReader = false;
         const seenAttachments = new Set<string>();
         for (const attachmentInput of attachmentInputs.values())
           for (const attachmentId of attachmentInput.attachmentVersionIds) {
@@ -2224,6 +2243,8 @@ export function createAgentRunSessionExecutionPort(options: {
                   : work();
               prepared = await prepareAttachmentInput({
                 attachment,
+                ...attachmentOptions,
+                nativePdfMaxBytes: options.session.nativePdfMaxBytes,
                 protocol:
                   saved.model?.routing?.protocol ?? saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
@@ -2239,7 +2260,9 @@ export function createAgentRunSessionExecutionPort(options: {
                     }
                   : {})
               });
-            } catch {
+            } catch (error) {
+              if (error instanceof Error && error.message === 'attachment_reader_unavailable')
+                return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
               return { outcome: 'refused', reason: 'attachment_understanding_failed' };
             }
             try {
@@ -2247,8 +2270,7 @@ export function createAgentRunSessionExecutionPort(options: {
             } catch {
               return { outcome: 'refused', reason: 'attachment_authorization_changed' };
             }
-            if (prepared.partial && accepted?.attachmentVersionIds.includes(attachmentId))
-              currentAttachmentPartial = true;
+            if (prepared.partial || goalFence) needsReader = true;
             if (options.session.resources && attachmentInput.id === accepted?.id) {
               const linked = await options.session.resources.link(
                 scope,
@@ -2294,13 +2316,10 @@ export function createAgentRunSessionExecutionPort(options: {
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
         const initial = executionOptions.initialTools ?? [];
-        if (currentAttachmentPartial && initial.length < 16) {
-          const attachmentReaders = saved.tools
-            .filter((tool) => tool.sessionRole === 'attachmentReader')
-            .map((tool) => tool.capability);
-          const visible = [...new Set([...initial, ...attachmentReaders])];
-          if (visible.length > initial.length) executionOptions.initialTools = visible.slice(0, 16);
-        }
+        if (needsReader && attachmentOptions.reader)
+          executionOptions.initialTools = [
+            ...new Set([attachmentOptions.reader, ...initial])
+          ].slice(0, 16);
         if (
           input.runRole !== 'child' &&
           (!executionOptions.taskMode || executionOptions.taskMode === 'execute') &&
@@ -2536,14 +2555,14 @@ export function createAgentRunSessionExecutionPort(options: {
       return result.outcome !== 'rejected';
     },
     async revalidateRun(tenantId, runId) {
-      const run = await options.runStore.getRun(runId);
+      const run = await readRunScope(options.runStore, runId);
       if (!run || run.tenantId !== tenantId) return { ok: false, reason: 'run_missing' };
       return options.runStore.revalidateSessionRun
         ? options.runStore.revalidateSessionRun(runId)
         : { ok: false, reason: 'session_authorization_unavailable' };
     },
     async runStatus(tenantId, runId) {
-      const run = await options.runStore.getRun(runId);
+      const run = await readRunSession(options.runStore, runId);
       return run?.tenantId === tenantId
         ? {
             status: run.status,

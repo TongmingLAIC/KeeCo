@@ -7,6 +7,7 @@ export function catalogFilters(search?: URLSearchParams) {
     'provider',
     'status',
     'modelSource',
+    'details',
     'page',
     'pageSize',
     'sort',

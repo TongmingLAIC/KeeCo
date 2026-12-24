@@ -34,6 +34,8 @@ import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/cre
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
+import { createCalendarUIPlugin, calendarProjection } from '@keeco/plugins/calendar/client';
+import { createComputerUIPlugin, computerProjection } from '@keeco/plugins/computer/client';
 import { createStarmapUIPlugin, starmapProjection } from '@keeco/plugins/starmap/client';
 import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
@@ -42,6 +44,7 @@ import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
 import { pluginClientModuleSchema } from '@keeco/contracts';
 import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
+import { deviceSettingsFactories } from './deviceSettings';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
 import {
@@ -75,6 +78,15 @@ export function createApplicationUI(
   const root = new Context(),
     registry = new UISurfaceRegistry(root);
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
+    ...deviceSettingsFactories,
+    [
+      calendarProjection.key,
+      { versions: [calendarProjection.version], create: createCalendarUIPlugin }
+    ],
+    [
+      computerProjection.key,
+      { versions: [computerProjection.version], create: createComputerUIPlugin }
+    ],
     ['keeco.creation', { versions: ['0.1.0'], create: createKeeCoCreationUIPlugin }],
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [

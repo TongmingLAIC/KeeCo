@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { hostOperatingSystem } from '@keeco/plugins/composition';
+import { setHostPluginEnabled, stopHostPlugin } from './helpers/host-plugin.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it.each(['desktop', 'mobile'] as const)(
-  'prepares original files on %s through the core catalog without a file plugin installation',
+  'keeps the %s catalog independent from the installation controlling native delivery',
   async (hostProfile) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-files-plugin-'));
     const localFiles = join(root, 'data', 'artifacts');
@@ -121,6 +123,16 @@ it.each(['desktop', 'mobile'] as const)(
         const opened = await post('/api/v1/files/open-native', { id, reveal: true });
         expect(opened.statusCode, opened.body).toBe(200);
         expect(openRequests).toEqual([{ parts: nativePath, reveal: true }]);
+        const stopped = await stopHostPlugin(
+          host,
+          hostOperatingSystem(process.platform) + '-files'
+        );
+        expect((await get('/api/v1/files')).json().nativeDelivery.actions).toEqual([]);
+        expect((await post('/api/v1/files/open-native', { id, reveal: true })).statusCode).toBe(
+          503
+        );
+        expect(openRequests).toHaveLength(1);
+        await setHostPluginEnabled(host, stopped.id, true);
         await writeFile(originalPath, '从本机编辑器保存。\n');
         const edited = await get('/api/v1/files/entry?kind=document&id=' + id);
         expect(edited.statusCode, edited.body).toBe(200);

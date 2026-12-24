@@ -11,17 +11,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 permissions:
   contents: read
-env:
-  DEBIAN_MIRROR: ${{ vars.CI_DEBIAN_MIRROR || 'http://deb.debian.org' }}
 jobs:
   scope:
-    # Keep lightweight gates out of the four ECS build/test workers' queue.
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
+      build-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
+      plugin-tests: ${{ steps.classify.outputs.plugin-tests }}
       client-tests: ${{ steps.classify.outputs.client-tests }}
       client-builds: ${{ steps.classify.outputs.client-builds }}
       backend-tests: ${{ steps.classify.outputs.backend-tests }}
@@ -30,6 +33,68 @@ jobs:
       external-content-scanner: ${{ steps.classify.outputs.external-content-scanner }}
       backend-matrix: ${{ steps.classify.outputs.backend-matrix }}
     steps:
+      - id: overflow
+        if: github.repository == 'TongmingLAIC/KeeCo'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/github-script@v8
+        env:
+          ENABLE_OVERFLOW: ${{ vars.HYGON_OVERFLOW }}
+          TRUSTED_MEMBERS: ${{ vars.HYGON_TRUSTED_MEMBERS }}
+        with:
+          script: |
+            if (process.env.ENABLE_OVERFLOW !== 'true') return false;
+            const repo = context.repo;
+            const { actions, repos, pulls } = github.rest;
+            const { data: { jobs } } = await actions.listJobsForWorkflowRunAttempt({
+              ...repo, run_id: context.runId, attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT), per_page: 100
+            });
+            const scope = jobs.find(job => job.name === 'scope' && job.status === 'in_progress'
+              && job.labels.includes('ubuntu-latest'));
+            if (!scope) return false;
+            const wait = Date.parse(scope.started_at) - Date.parse(scope.created_at);
+            core.info(`Hosted scope queue: ${wait} ms`);
+            if (!(wait >= 60000)) return false;
+
+            async function writer(username) {
+              const { data } = await repos.getCollaboratorPermissionLevel({ ...repo, username });
+              return ['admin', 'maintain', 'write'].includes(data.permission);
+            }
+            if (['push', 'workflow_dispatch'].includes(context.eventName)) {
+              return /^refs\/heads\/(main|dev|release|master)$/.test(context.ref) && await writer(context.actor);
+            }
+            if (context.eventName !== 'pull_request') return false;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login.toLowerCase();
+            const association = pr.author_association;
+            if (pr.user.type !== 'User' || ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR'].includes(association)) return false;
+            if (context.actor.toLowerCase() === author && pr.head.repo?.id === context.payload.repository.id) {
+              const trusted = (process.env.TRUSTED_MEMBERS || '').toLowerCase().split(/[\s,]+/);
+              if (['MEMBER', 'OWNER'].includes(association) && trusted.includes(author)) return true;
+              if (await writer(author)) return true;
+            }
+
+            if (!['CONTRIBUTOR', 'COLLABORATOR', 'MEMBER', 'OWNER'].includes(association)) return false;
+
+            // Only a maintainer's current verdict on this exact head can authorize external code.
+            const params = { ...repo, pull_number: pr.number };
+            const { data: live } = await pulls.get(params);
+            if (live.head.sha !== pr.head.sha || live.state !== 'open') return false;
+            const reviews = await github.paginate(pulls.listReviews, { ...params, per_page: 100 });
+            const latest = new Map();
+            for (const review of reviews) {
+              if (review.user?.type === 'User' && review.user.login.toLowerCase() !== author &&
+                  ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) {
+                latest.set(review.user.login.toLowerCase(), review);
+              }
+            }
+            let approved = false;
+            for (const [login, review] of latest) {
+              if (review.state === 'DISMISSED' || !(await writer(login))) continue;
+              if (review.state === 'CHANGES_REQUESTED') return false;
+              if (review.commit_id === pr.head.sha) approved = true;
+            }
+            return approved;
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -41,13 +106,14 @@ jobs:
   prepare:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
       manifest-digest: ${{ steps.build-pack.outputs.manifest-digest }}
       plan-id: ${{ steps.plan-upload.outputs.artifact-id }}
+      plan-attempt: ${{ steps.plan-attempt.outputs.number }}
     steps:
       - uses: actions/checkout@v4
       - id: node
@@ -90,6 +156,8 @@ jobs:
           ENABLE_WINDOWS_DESKTOP: ${{ vars.ENABLE_WINDOWS_DESKTOP }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
         run: node scripts/ci/test-plan.mjs
+      - id: plan-attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - id: plan-upload
         uses: actions/upload-artifact@v4
         with:
@@ -101,7 +169,7 @@ jobs:
   local-sqlite:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +209,7 @@ jobs:
   source-checks:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -163,11 +231,30 @@ jobs:
         run: node scripts/ci/system-source.mjs format
       - if: needs.scope.outputs.scope == 'docs'
         run: node scripts/ci/system-source.mjs documents
+  plugin-tests:
+    needs: [scope, prepare]
+    if: needs.scope.outputs.plugin-tests == 'true'
+    name: Plugin unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+      - *install-linux-dependencies
+      - *download-build
+      - *restore-build
+      - *download-plan
+      - run: npm run setup -- --config-only
+      - name: Run plugin-module unit tests
+        run: node scripts/ci/run-tests.mjs plugin-unit
+      - *upload-reports
   client-tests:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -192,7 +279,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-builds == 'true'
     name: Build client
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -209,11 +296,13 @@ jobs:
     needs: [scope, prepare, source-checks]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ci/pw-browsers
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.scope.outputs.backend-matrix) }}
     services:
       postgres:
@@ -226,7 +315,7 @@ jobs:
         ports:
           - '5432'
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=2g
+          --shm-size 512m
           --health-cmd "pg_isready -U keeco -d keeco_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
@@ -238,14 +327,30 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
+      - name: Select tools for the backend queue
+        id: tools
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const plan = JSON.parse(fs.readFileSync(".local/ci/plan/plan.json", "utf8"));
+            const files = [
+              ...(plan.groups?.["backend-unit"] ?? []),
+              ...(plan.groups?.["backend-serial"] ?? [])
+            ];
+            const attach = files.some(
+              (file) =>
+                file === "tests/interaction/attach.test.ts" ||
+                file === "tests/interaction/attach-invalidation.test.ts"
+            );
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `attach=${attach}\n`);
+          '
       # The gated Klein tests need the upstream commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
-        if: matrix.project == 'unit'
         with:
           python-version: '3.12'
+          enable-cache: false
       - name: Prepare the upstream toolchain pinned by the Klein lock
-        if: matrix.project == 'unit'
         env:
           KLEIN_UPSTREAM_TOKEN: ${{ secrets.KLEIN_UPSTREAM_TOKEN }}
         run: node scripts/ci/klein-toolchain.mjs
@@ -258,22 +363,38 @@ jobs:
           /usr/bin/bwrap --version
           /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
       - name: Prepare Chromium for browser integration tests
+        run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+      - name: Restore the packaged sandbox for standalone Chromium
+        if: steps.tools.outputs.attach == 'true'
         run: |
-          browsers=/opt/keeco/pw-browsers
-          version=$(node -p "require('playwright-core/package.json').version")
-          if test -r "$browsers/playwright-core.version" &&
-             test "$(cat "$browsers/playwright-core.version")" = "$version" &&
-             PLAYWRIGHT_BROWSERS_PATH="$browsers" node -e \
-               "require('node:fs').accessSync(require('playwright-core').chromium.executablePath(), require('node:fs').constants.X_OK)"; then
-            echo "PLAYWRIGHT_BROWSERS_PATH=$browsers" >> "$GITHUB_ENV"
-            echo "Using preinstalled Chromium for Playwright $version"
-          else
-            npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
-          fi
+          source=/opt/google/chrome/chrome-sandbox
+          helper=/usr/lib/keeco-ci/chrome-sandbox
+          test "$(dpkg-query -S "$source")" = "google-chrome-stable: $source"
+          sudo install -d -o root -g root -m 0755 /usr/lib/keeco-ci
+          sudo install -o root -g root -m 0755 "$source" "$helper"
+          checksum=$(awk '$2 == "opt/google/chrome/chrome-sandbox" {print $1}' /var/lib/dpkg/info/google-chrome-stable.md5sums)
+          printf '%s  %s\n' "$checksum" "$helper" | md5sum --check --strict -
+          sudo chmod 4755 "$helper"
+          chrome=$(node -p "require('playwright').chromium.executablePath()")
+          CHROME_DEVEL_SANDBOX="$helper" timeout 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe" --dump-dom about:blank >/dev/null
+          echo "CHROME_DEVEL_SANDBOX=$helper" >> "$GITHUB_ENV"
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
-        run: docker build --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
-      - name: Run backend test shard with an isolated database
+        run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
+      - name: Restore prior worker receipts on a partial rerun
+        if: github.run_attempt != needs.prepare.outputs.plan-attempt
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ci-report-backend-tests-*
+          path: .local/ci/previous
+      - name: Configure isolated backend database
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          mkdir -p .local
+          printf 'database:\n  connectionString: postgresql://keeco:test_only@127.0.0.1:%s/keeco_test\n  maxConnections: 3\n' "$PG_PORT" > .local/test-database.yaml
+      - name: Run backend queue with an isolated database
+        uses: ./.github/actions/claim-batches
         env:
           KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
           KEECO_INCIDENT_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
@@ -282,22 +403,18 @@ jobs:
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
-          TEST_PROJECT: ${{ matrix.project }}
-          TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          mkdir -p .local
-          cat > .local/test-database.yaml <<YAML
-          database:
-            connectionString: $KEECO_A2A_PG_TEST_URL
-            maxConnections: 3
-          YAML
-          node scripts/ci/run-tests.mjs "backend-$TEST_PROJECT-${TEST_SHARD%/*}"
+          # One schema migration at a time on the runner's disk-backed PostgreSQL service.
+          VITEST_MAX_WORKERS: '1'
+          KEECO_CI_DEFER_BASELINE: '1'
+          GH_TOKEN: ${{ github.token }}
+          PLAN_ATTEMPT: ${{ needs.prepare.outputs.plan-attempt }}
+          WORKER_ID: ${{ matrix.worker }}
       - *upload-reports
   deployment-image:
     # Unblock every test shard before the independent image build occupies a runner.
     needs: [scope, prepare]
     if: needs.scope.outputs.deployment-image == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -307,7 +424,7 @@ jobs:
         with:
           node-version: 24
       - name: Build deployment image
-        run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
+        run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database
         run: sh scripts/smoke-container.sh "$DEPLOYMENT_IMAGE"
       - name: Remove the deployment image tag for this run
@@ -317,7 +434,7 @@ jobs:
             docker image rm "$DEPLOYMENT_IMAGE"
           fi
   verify:
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -327,6 +444,7 @@ jobs:
       - prepare
       - local-sqlite
       - source-checks
+      - plugin-tests
       - client-tests
       - client-builds
       - backend-tests
@@ -353,7 +471,7 @@ jobs:
           path: .local/ci/plan
           merge-multiple: true
       - uses: actions/download-artifact@v4
-        if: needs.scope.outputs.client-tests == 'true'
+        if: needs.scope.outputs.client-tests == 'true' || needs.scope.outputs.plugin-tests == 'true'
         with:
           pattern: ci-report-*
           path: .local/ci/reports
@@ -373,7 +491,7 @@ jobs:
   external-content-scanner:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
       postgres:
@@ -386,7 +504,6 @@ jobs:
         ports:
           - '5432'
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U scanner -d scanner_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
@@ -405,14 +522,6 @@ jobs:
         with:
           path: .local/app-store-scanner/tools
           key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/imports/src/scanning/external-scan-policy.ts') }}
-      - name: Reuse preinstalled scanner engines when available
-        run: |
-          policy=$(sha256sum packages/imports/src/scanning/external-scan-policy.ts | cut -d ' ' -f 1)
-          preinstalled="/opt/keeco/scanners/$policy"
-          if ! test -e .local/app-store-scanner/tools && test -d "$preinstalled"; then
-            mkdir -p .local/app-store-scanner
-            cp -R "$preinstalled" .local/app-store-scanner/tools
-          fi
       - run: npm run test:scanner:install
       - name: Cache verified scanner tools before running tests
         if: steps.scanner-cache.outputs.cache-hit != 'true'

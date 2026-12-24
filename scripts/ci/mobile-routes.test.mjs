@@ -171,6 +171,7 @@ test('mobile matchers are read with the method their condition requires', () => 
       if (route === 'GET /api/v1/files') return 1;
       if (barePath === '/api/v1/meetings' && method === 'GET') return 2;
       if (method === 'POST' && barePath.startsWith('/api/v1/lan/')) return 3;
+      if (method === 'GET' && barePath.startsWith('/api/v1/sessions?')) return 6;
       const project = /^\\/api\\/v1\\/projects\\/([^/]+)(\\/sessions)?$/u.exec(barePath);
       const segments = barePath.split('/').filter(Boolean);
       if (
@@ -202,6 +203,7 @@ test('mobile matchers are read with the method their condition requires', () => 
       'ANY /api/v1/projects/:/sessions',
       'GET /api/v1/files',
       'GET /api/v1/meetings',
+      'GET /api/v1/sessions',
       'GET|POST /api/v1/sessions/:/events',
       'GET|POST /api/v1/sessions/:/items',
       'POST /api/v1/lan/*'

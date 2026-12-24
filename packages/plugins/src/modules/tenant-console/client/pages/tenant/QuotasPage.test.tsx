@@ -17,10 +17,13 @@ const quota: TenantQuota = {
   monthlyCostLimitCents: 50_000,
   memberMonthlyTokenLimit: 0,
   memberMonthlyCostLimitCents: 0,
-  createdAt: '2026-11-01T00:00:00.000Z',
+  createdAt: '2026-09-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z'
 };
-const state = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const state = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  risks: [] as Array<import('@keeco/shared/api').QuotaRisk>
+}));
 vi.mock('@keeco/shared/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
   useCan: () => true
@@ -42,11 +45,14 @@ vi.mock('@keeco/shared/hooks', () => ({
     isFetching: false,
     refetch: vi.fn()
   }),
-  useQuotaRisks: () => ({ data: [], isFetching: false, refetch: vi.fn() }),
+  useQuotaRisks: () => ({ data: state.risks, isFetching: false, refetch: vi.fn() }),
   useUpdateTenantQuota: () => ({ mutateAsync: state.mutateAsync, isPending: false })
 }));
 
-afterEach(() => state.mutateAsync.mockReset());
+afterEach(() => {
+  state.mutateAsync.mockReset();
+  state.risks = [];
+});
 
 function open() {
   render(
@@ -70,12 +76,56 @@ async function saveTokenLimit(value: string) {
   });
 }
 
+it('shows how a quota risk handles overage so the reviewer knows the consequence', () => {
+  state.risks = [
+    {
+      tenantId: 'enterprise',
+      subjectType: 'team',
+      subjectId: 'team-1',
+      subjectLabel: '研发团队',
+      month: '2026-12',
+      tokenLimit: 1_000_000,
+      costLimitCents: 50_000,
+      usedTokens: 900_000,
+      usedCostCents: 45_000,
+      tokenPercent: 90,
+      costPercent: 90,
+      triggeredLevel: 90,
+      overagePolicy: 'block',
+      primarySource: 'tokens',
+      recommendedAction: 'monitor'
+    }
+  ];
+  render(
+    <App>
+      <MemoryRouter initialEntries={['/tenant/quotas?tid=enterprise&risk=team:team-1']}>
+        <ManagementScopeContext.Provider value={{ tenantId: 'enterprise' }}>
+          <QuotasPage />
+        </ManagementScopeContext.Provider>
+      </MemoryRouter>
+    </App>
+  );
+  expect(screen.getByText('超额处理')).toBeTruthy();
+  expect(screen.getByText('拦截超额调用')).toBeTruthy();
+  expect(screen.getByText('触发阈值')).toBeTruthy();
+  expect(screen.getByText('推荐处理')).toBeTruthy();
+  expect(screen.getByText('继续观察')).toBeTruthy();
+});
+
 it('shows the billing-period consumption against the enterprise budget', () => {
   open();
   expect(screen.getByText('900,000')).toBeTruthy();
   expect(screen.getByText('上限 1,000,000 Tokens · 已用 90%')).toBeTruthy();
   expect(screen.getByText('上限 ¥500.00 · 已用 24%')).toBeTruthy();
   expect(screen.getByText('12-01 — 12-31')).toBeTruthy();
+});
+
+it('dates the enterprise budget by creation and last update', () => {
+  open();
+  // TenantQuota carries createdAt and updatedAt; the footer showed only the last
+  // update and dropped when the budget was first set.
+  expect(screen.getByText(/2026\/9\/1/)).toBeTruthy();
+  expect(screen.getByText(/最近更新/)).toBeTruthy();
 });
 
 it('confirms and sends only the changed budget fields', async () => {

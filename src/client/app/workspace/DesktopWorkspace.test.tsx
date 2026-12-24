@@ -1,3 +1,4 @@
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { App as ComponentsApp, ContentState } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applicationCatalog } from '../../shared/applications/catalog';
@@ -20,15 +21,21 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
 import SessionLayout from '../session/SessionLayout';
-import type { SessionLayoutContext } from '../session/SessionLayoutContext';
+import { useSharedSessionLayout, type SessionLayoutContext } from '../session/SessionLayoutContext';
 import { applicationForLocation } from './applications';
 import { tenantMenu, testRegistry } from './menu/fixtures.test-support';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
+import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
 import { ResourcesCenter } from './ResourcesCenter';
 
+vi.mock('../settings/MobileSettings', () => ({
+  useMobileSettingDetails: () => ({}),
+  mobileSettingsIcon: () => null,
+  MobileSettingsDevice: () => null
+}));
 vi.mock('@keeco/shared/auth/useManagementScopes', () => ({
   useManagementScopes: () => ({
     offers: [],
@@ -200,7 +207,16 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     }
   ];
   const router = createMemoryRouter(
-    [{ element: <DesktopWorkspace routes={routes} />, children: routes }],
+    [
+      {
+        element: (
+          <RouteReturnProvider>
+            <DesktopWorkspace routes={routes} />
+          </RouteReturnProvider>
+        ),
+        children: routes
+      }
+    ],
     { initialEntries: [initial] }
   );
   render(
@@ -655,6 +671,27 @@ describe('unified application shell', () => {
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
+  it('returns from projects to the phone session list even after opening a conversation', async () => {
+    state.appearance = { style: 'ios', compact: true };
+    await desktopHomeRoute.preload();
+    const router = setup('/?homeView=grouped');
+    await screen.findByRole('textbox', { name: '首页草稿' });
+    await act(async () => {
+      await router.navigate('/session/one');
+    });
+    await screen.findByLabelText('会话草稿');
+    await act(async () => {
+      await router.navigate('/projects');
+    });
+    await screen.findByRole('textbox', { name: '项目草稿' });
+    fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+    const sidebar = within(screen.getByRole('complementary', { name: '主导航' }));
+    fireEvent.click(sidebar.getByRole('link', { name: '主页' }));
+    await screen.findByRole('textbox', { name: '首页草稿' });
+    expect(router.state.location.search).toBe('?homeView=grouped');
+    expect(screen.queryByRole('complementary', { name: '主导航' })).toBeNull();
+  });
+
   it('restores retained surfaces and drafts through the mobile menu', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
@@ -783,6 +820,98 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
     void finishModule;
     void finishRead;
+  });
+
+  const compactSettingsRoutes: RouteObject[] = [
+    { path: '/', element: <Editor name="主页" /> },
+    { path: '/session/:id', element: <Editor name="会话" /> },
+    { path: '/files', element: <Editor name="文件" /> },
+    {
+      element: (
+        <SettingsCenter>
+          <Outlet />
+        </SettingsCenter>
+      ),
+      children: [
+        { path: '/settings', element: <Editor name="常规" /> },
+        { path: '/settings/capabilities/plugins', element: <Editor name="插件" /> }
+      ]
+    }
+  ];
+
+  it('returns through the original settings entries and closes to the exact content entry', async () => {
+    state.appearance = { style: 'android', compact: true };
+    const router = setup('/session/one', compactSettingsRoutes);
+    const session = router.state.location;
+    await act(() =>
+      router.navigate('/files?folder=active#selection', { state: { item: 'draft' } })
+    );
+    const files = router.state.location;
+    await act(() => router.navigate('/settings'));
+    const settings = router.state.location;
+    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
+    await screen.findByLabelText('插件草稿');
+    await act(() => router.navigate('/settings/capabilities/plugins?q=todo', { replace: true }));
+    fireEvent.click(screen.getByRole('button', { name: '返回设置' }));
+    await waitFor(() => expect(router.state.location).toEqual(settings));
+    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
+    await screen.findByLabelText('插件草稿');
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+    await waitFor(() => expect(router.state.location).toEqual(files));
+    await act(() => router.navigate(-1));
+    expect(router.state.location).toEqual(session);
+    await act(() => router.navigate(1));
+    expect(router.state.location).toEqual(files);
+  });
+
+  it('closes nested settings after a direct launch without leaving settings behind home', async () => {
+    state.appearance = { style: 'android', compact: true };
+    const router = setup('/settings', compactSettingsRoutes);
+    await act(() =>
+      router.navigate('/settings', {
+        replace: true,
+        state: { settingsReturnTo: '//invalid.example' }
+      })
+    );
+    fireEvent.click(await screen.findByRole('link', { name: '插件' }));
+    await screen.findByLabelText('插件草稿');
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    const home = router.state.location;
+    await act(() => router.navigate(-1));
+    expect(router.state.location).toEqual(home);
+  });
+
+  it('leaves the current settings entry untouched when the draft guard rejects back or close', async () => {
+    state.appearance = { style: 'android', compact: true };
+    const guard = vi.fn(() => false);
+    function GuardedPanel() {
+      const register = useSharedSessionLayout()?.setDraftNavigationGuard;
+      useEffect(() => {
+        register?.(guard);
+        return () => register?.(undefined);
+      }, [register]);
+      return <p>未保存</p>;
+    }
+    const router = setup('/files', [
+      ...compactSettingsRoutes,
+      {
+        path: '/settings/models',
+        element: (
+          <SettingsCenter>
+            <GuardedPanel />
+          </SettingsCenter>
+        )
+      }
+    ]);
+    await act(() => router.navigate('/settings'));
+    fireEvent.click(await screen.findByRole('link', { name: '模型' }));
+    await screen.findByText('未保存');
+    const original = router.state.location;
+    fireEvent.click(screen.getByRole('button', { name: '返回设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+    expect(guard).toHaveBeenCalledTimes(2);
+    expect(router.state.location).toEqual(original);
   });
 
   it('keeps the settings menu mounted during lazy category loading, repeat clicks and back navigation', async () => {

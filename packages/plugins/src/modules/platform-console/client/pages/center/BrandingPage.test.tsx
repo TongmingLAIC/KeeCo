@@ -174,3 +174,23 @@ it('stages help links with the page draft and retains saved login copy', async (
   expect(harness.profile?.supportUrl).toBe('https://example.org/help');
   expect(harness.profile?.loginStoryLines).toEqual(stories);
 });
+
+it('keeps keyboard focus across tabs and discards the full draft when leaving', async () => {
+  show();
+  const basic = await screen.findByRole('tab', { name: '基本信息' });
+  basic.focus();
+  fireEvent.keyDown(basic, { key: 'ArrowRight' });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: '页面文案与链接' }))
+  );
+  const title = await field('应用浏览器标题');
+  const savedTitle = title.value;
+  fireEvent.change(title, { target: { value: '未保存标题' } });
+  fireEvent.click(screen.getByRole('tab', { name: '品牌图片' }));
+  fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+  fireEvent.click(await screen.findByRole('button', { name: '放弃修改并离开' }));
+  await screen.findByText('公司名称');
+  fireEvent.click(screen.getByRole('tab', { name: '页面文案与链接' }));
+  expect((await field('应用浏览器标题')).value).toBe(savedTitle);
+  expect(harness.reload).not.toHaveBeenCalled();
+});

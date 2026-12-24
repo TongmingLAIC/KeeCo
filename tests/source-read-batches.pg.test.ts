@@ -156,11 +156,18 @@ it.skipIf(!existsSync(configPath))(
       }));
       const documentQueries = vi.spyOn(engine, 'query');
       const batchSizes = (paramsPerReference: number) =>
-        documentQueries.mock.calls.map(([statement, values = []]) => {
-          expect(statement).not.toMatch(/(^|[\s,])(r\.)?content(\s*,|\s+FROM)/);
-          expect(values.slice(0, 2)).toEqual([actor.tenantId, actor.userId]);
-          return (values.length - 2) / paramsPerReference;
-        });
+        documentQueries.mock.calls
+          .filter(
+            ([statement]) =>
+              statement.includes('FROM document_revisions') &&
+              (statement.includes('document_id=? AND version=?') ||
+                statement.includes('document_id IN'))
+          )
+          .map(([statement, values = []]) => {
+            expect(statement).not.toMatch(/(^|[\s,])(r\.)?content(\s*,|\s+FROM)/);
+            expect(values.slice(0, 2)).toEqual([actor.tenantId, actor.userId]);
+            return (values.length - 2) / paramsPerReference;
+          });
       const revisions = await documents.readRevisionMetadataMany(actor, refs);
       expect(batchSizes(2)).toEqual([2]);
       expect(revisions.map(({ version }) => version)).toEqual(refs.map(({ version }) => version));
@@ -176,15 +183,18 @@ it.skipIf(!existsSync(configPath))(
       await expect(
         documents.readRevisionMetadataMany(actor, [...refs, { documentId: 'missing', version: 1 }])
       ).rejects.toMatchObject({ code: 'document_not_found' });
-      documentQueries.mockClear();
-      const heads = await documents.readCurrentMetadataMany(
-        actor,
-        refs.map((ref) => ref.documentId)
+      // Current heads batch over distinct documents, so 257 of them split in two.
+      await pool.query(
+        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
+         SELECT $1,$2,'head-' || n,1,'x',$3,'text','head.txt' FROM generate_series(1,257) AS n`,
+        [actor.tenantId, actor.userId, documentDigest(Buffer.from('x'))]
       );
-      expect(batchSizes(1)).toEqual([1]);
+      const headIds = Array.from({ length: 257 }, (_, index) => `head-${index + 1}`);
+      documentQueries.mockClear();
+      const heads = await documents.readCurrentMetadataMany(actor, headIds);
+      expect(batchSizes(1)).toEqual([256, 1]);
       expect(heads).toHaveLength(257);
-      expect(heads.every((head) => head.version === 2)).toBe(true);
-      expect(heads[0]).toEqual(revisions[1]);
+      expect(heads.every((head) => head.version === 1)).toBe(true);
       const distinct = documentIds.map((documentId) => ({ documentId, version: 1 }));
       documentQueries.mockClear();
       const history = await documents.readRevisionMetadataMany(actor, distinct);

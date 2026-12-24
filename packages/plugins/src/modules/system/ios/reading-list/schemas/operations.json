@@ -1,0 +1,23 @@
+{
+  "$defs": {
+    "readingList.add": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]:\\/\\/[^\\s/?#@]+(?:[/?#][^\\s]*)?$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    }
+  }
+}

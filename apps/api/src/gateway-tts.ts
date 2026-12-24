@@ -2,8 +2,9 @@
  * Gateway-backed host speech: resolves a speech-synthesis route from the personal
  * model catalog and synthesizes narration for it. Any OpenAI-compatible
  * `/audio/speech` provider works (DashScope compatible-mode qwen3-tts, OpenAI
- * itself, …); Volcengine Doubao speaks its own HTTPS protocol. Credentials stay
- * inside this trusted boundary; the host speech port never sees them.
+ * itself, …); Volcengine Doubao and Alibaba Cloud's native APIs speak their own
+ * HTTPS protocols. Credentials stay inside this trusted boundary; the host
+ * speech port never sees them.
  */
 import { connectionModelServiceRoute } from '@keeco/contracts/omniroute/model-service-setup';
 import { createGovernedNativeModelCall, type GovernedNativeOptions } from '@keeco/execution-plane';
@@ -29,6 +30,11 @@ import {
   type VolcengineTtsResource
 } from './volcengine-tts.js';
 import { VOLCENGINE_TTS_3_PROTOCOL, synthesizeVolcengineTts3 } from './volcengine-tts-3.js';
+import { DASHSCOPE_TTS_PROTOCOL, synthesizeDashscopeTts } from './dashscope-tts.js';
+import {
+  DASHSCOPE_AUDIO_TTS_PROTOCOL,
+  synthesizeDashscopeAudioTts
+} from './dashscope-audio-tts.js';
 import { SpeechTtsUsage } from './speech-usage-tts.js';
 import type { TimedWord } from './speech-cues.js';
 
@@ -58,8 +64,14 @@ export function transportReason(cause: unknown): string {
 /** Classifies a non-2xx provider answer by its JSON error code when present. */
 export function rejectionReason(body: string): string {
   try {
-    const parsed = JSON.parse(body) as { error?: { code?: unknown; type?: unknown } } | null;
-    return token(parsed?.error?.code) ?? token(parsed?.error?.type) ?? 'http';
+    const parsed = JSON.parse(body) as {
+      error?: { code?: unknown; type?: unknown };
+      code?: unknown;
+    } | null;
+    // OpenAI nests the code under `error`; Alibaba Cloud states it at the top level.
+    return (
+      token(parsed?.error?.code) ?? token(parsed?.error?.type) ?? token(parsed?.code) ?? 'http'
+    );
   } catch {
     return 'http';
   }
@@ -134,6 +146,8 @@ export type GatewayTtsOptions = Pick<
 > & {
   principal: ModelPrincipal;
   assertCurrent?: () => Promise<void>;
+  /** The host's public-network channel, for a protocol whose audio is downloaded from a URL it names. */
+  fetchMedia?: typeof fetch | undefined;
 };
 
 type SpeechCatalog = Pick<GatewayTtsOptions, 'store' | 'credentials' | 'principal'>;
@@ -170,6 +184,16 @@ export function speechDiagnosticOf(error: unknown): SpeechDiagnostic | undefined
   return detail && typeof detail === 'object' ? detail : undefined;
 }
 
+/**
+ * Synthesized audio with the media type the protocol actually produced. Every
+ * protocol but one answers MP3; a consumer that needs another format transcodes
+ * from this type rather than assuming one.
+ */
+export interface GatewayTtsAudio {
+  audio: Uint8Array;
+  mediaType: string;
+}
+
 export interface GatewayTtsVoice {
   modelId: string;
   voice: string;
@@ -178,14 +202,16 @@ export interface GatewayTtsVoice {
     model: string;
     voice: string;
     signal: AbortSignal;
-  }): Promise<Uint8Array>;
+  }): Promise<GatewayTtsAudio>;
 }
 
 /** The synthesis protocols a personal model catalog route can speak for narration. */
 export const GATEWAY_TTS_PROTOCOLS = [
   'openai.audio.speech',
   VOLCENGINE_TTS_PROTOCOL,
-  VOLCENGINE_TTS_3_PROTOCOL
+  VOLCENGINE_TTS_3_PROTOCOL,
+  DASHSCOPE_AUDIO_TTS_PROTOCOL,
+  DASHSCOPE_TTS_PROTOCOL
 ] as const;
 export type GatewayTtsProtocol = (typeof GATEWAY_TTS_PROTOCOLS)[number];
 
@@ -246,6 +272,7 @@ export async function resolveGatewayTts(
 /** A `word-timeline` synthesis: one utterance, the audio and the words it spoke. */
 export interface GatewayTtsTimeline {
   audio: Uint8Array;
+  mediaType: string;
   words: TimedWord[];
 }
 
@@ -260,10 +287,30 @@ export interface GatewayTtsTimelineVoice {
   }): Promise<GatewayTtsTimeline>;
 }
 
-/** The port the model media tool calls for a Volcengine speech synthesis. */
+/**
+ * The host speech protocols the model media tool can call: those with no
+ * gateway ingress, which only the trusted desktop host can reach.
+ */
+export const HOST_SPEECH_PROTOCOLS = [
+  VOLCENGINE_TTS_PROTOCOL,
+  VOLCENGINE_TTS_3_PROTOCOL,
+  DASHSCOPE_AUDIO_TTS_PROTOCOL,
+  DASHSCOPE_TTS_PROTOCOL
+] as const;
+export type HostSpeechProtocol = (typeof HOST_SPEECH_PROTOCOLS)[number];
+
+/** How a refusal names each host speech protocol, in the person's terms. */
+export const SPEECH_PROTOCOL_NAMES: Record<HostSpeechProtocol, string> = {
+  [VOLCENGINE_TTS_PROTOCOL]: '火山引擎语音合成 2.0',
+  [VOLCENGINE_TTS_3_PROTOCOL]: '火山引擎语音合成 3.0',
+  [DASHSCOPE_AUDIO_TTS_PROTOCOL]: '阿里云 Qwen-Audio-TTS',
+  [DASHSCOPE_TTS_PROTOCOL]: '阿里云 Qwen-TTS'
+};
+
+/** The port the model media tool calls for a host speech synthesis. */
 export interface GatewayTtsMediaSynthesisInput {
-  /** The Volcengine protocol the tool was called with; decides how the model is looked up. */
-  protocol: typeof VOLCENGINE_TTS_PROTOCOL | typeof VOLCENGINE_TTS_3_PROTOCOL;
+  /** The host protocol the tool was called with; decides how the model is looked up. */
+  protocol: HostSpeechProtocol;
   /**
    * A catalog model's id or alias. Empty means "the person's model for this
    * protocol", resolved from the catalog. The `providerKey/upstreamModelId` form
@@ -445,9 +492,8 @@ async function namedSpeechModel(
 export async function gatewayTtsMediaSynthesis(
   options: GatewayTtsOptions,
   input: GatewayTtsMediaSynthesisInput
-): Promise<Uint8Array> {
-  const name =
-    input.protocol === VOLCENGINE_TTS_3_PROTOCOL ? '火山引擎语音合成 3.0' : '火山引擎语音合成 2.0';
+): Promise<GatewayTtsAudio> {
+  const name = SPEECH_PROTOCOL_NAMES[input.protocol];
   const candidates = await speechModelsForProtocol(options, input.protocol);
   const refusal = speechModelRefusal(candidates, name);
   // A slash in a name is usually the `connection/model` form, which names no
@@ -459,7 +505,7 @@ export async function gatewayTtsMediaSynthesis(
   )
     throw speechRouteChanged(
       refusal.noneAdded ??
-        `火山引擎语音合成只能通过已添加的语音模型调用。model 可以留空，或填上游模型名、目录 ID，不要用「连接/模型 ID」的写法。当前可用：${refusal.known}。`
+        `${name}只能通过已添加的语音模型调用。model 可以留空，或填上游模型名、目录 ID，不要用「连接/模型 ID」的写法。当前可用：${refusal.known}。`
     );
   // The tool is told protocol names but not model names, so it often passes the
   // protocol itself as the model. That reads as "whatever model speaks this".
@@ -479,27 +525,30 @@ export async function gatewayTtsMediaSynthesis(
     : await unnamedSpeechModel(candidates, name, refusal);
   const resolved = await resolveGatewayTts(options, modelId);
   // The media tool synthesizes once; the per-segment path is the narration port's.
-  if (!resolved || resolved.speechCues !== 'word-timeline')
+  if (!resolved)
     throw speechRouteChanged(
       refusal.noneAdded ??
         (named
-          ? `模型「${input.modelIdentifier}」不是可用的火山引擎语音模型。model 可以留空，由系统按协议选择；或填其中一个：${refusal.known}。`
+          ? `模型「${input.modelIdentifier}」不是可用的${name}模型。model 可以留空，由系统按协议选择；或填其中一个：${refusal.known}。`
           : `这个协议对应的语音模型当前不可用。`)
     );
   if (resolved.binding.route.protocol !== input.protocol)
     throw speechRouteChanged(
       `模型「${resolved.binding.model.modelId}」用的是 ${resolved.binding.route.protocol}，不是 ${input.protocol}。请把 protocol 改成模型实际使用的协议，或把 model 留空。`
     );
-  const { audio } = await gatewayTtsSynthesizeTimeline(
-    options,
-    resolved.binding
-  )({
+  const request = {
     text: input.text,
     model: resolved.binding.route.upstreamModelId,
     voice: input.voice,
     signal: input.signal
-  });
-  return audio;
+  };
+  // Either caption style serves the tool, which has no use for the caption
+  // words; the audio keeps the media type its protocol produced.
+  const speech =
+    resolved.speechCues === 'word-timeline'
+      ? await gatewayTtsSynthesizeTimeline(options, resolved.binding)(request)
+      : await gatewayTtsSynthesize(options, resolved.binding)(request);
+  return { audio: speech.audio, mediaType: speech.mediaType };
 }
 
 function matchesSpeechRoute(
@@ -596,8 +645,13 @@ async function governed<T extends object>(
   const finish = async (
     status: 'succeeded' | 'failed' | 'cancelled',
     error?: unknown,
-    billedChars?: number
+    billed: {
+      billedChars?: number;
+      billedTokens?: { input: number; output: number };
+    } = {}
   ) => {
+    const billedChars = billed.billedChars;
+    const billedTokens = billed.billedTokens;
     const refusal =
       error instanceof QuotaExceededError
         ? { statusCode: 429, errorReason: 'quota_exceeded' }
@@ -617,12 +671,23 @@ async function governed<T extends object>(
               : 'failed')),
       responseSummary: {
         estimatedChars: inputChars,
-        ...(billedChars !== undefined ? { billedChars } : {})
+        ...(billedChars !== undefined ? { billedChars } : {}),
+        ...(billedTokens !== undefined
+          ? {
+              promptTokens: billedTokens.input,
+              completionTokens: billedTokens.output,
+              totalTokens: billedTokens.input + billedTokens.output
+            }
+          : {})
       },
       latencyMs: Date.now() - startedAt.getTime(),
       completedAt: new Date()
     });
-    await usage.settle({ status, ...(billedChars !== undefined ? { billedChars } : {}) });
+    await usage.settle({
+      status,
+      ...(billedChars !== undefined ? { billedChars } : {}),
+      ...(billedTokens !== undefined ? { billedTokens } : {})
+    });
   };
   try {
     if (quotaGuard && provider.rpmLimit !== null && provider.rpmLimit >= 1)
@@ -643,11 +708,20 @@ async function governed<T extends object>(
   }
   try {
     const result = await synthesize();
-    const billedChars =
-      'billedChars' in result && typeof result.billedChars === 'number'
-        ? result.billedChars
+    const reported = result as { billedChars?: unknown; billedTokens?: unknown };
+    const billedChars = typeof reported.billedChars === 'number' ? reported.billedChars : undefined;
+    const reportedTokens = reported.billedTokens as { input: unknown; output: unknown } | undefined;
+    const billedTokens =
+      typeof reportedTokens?.input === 'number' && typeof reportedTokens.output === 'number'
+        ? { input: reportedTokens.input, output: reportedTokens.output }
         : undefined;
-    await finish('succeeded', undefined, billedChars);
+    const billed: {
+      billedChars?: number;
+      billedTokens?: { input: number; output: number };
+    } = {};
+    if (billedChars !== undefined) billed.billedChars = billedChars;
+    if (billedTokens) billed.billedTokens = billedTokens;
+    await finish('succeeded', undefined, billed);
     return result;
   } catch (error) {
     await finish('failed', error);
@@ -678,13 +752,26 @@ async function peekGate(
     throw new QuotaExceededError(`provider:${provider.id}:${kind}`, peek.retryAfterMs);
 }
 
-/** Builds the one-shot synthesizer for a resolved `segment-duration` binding. */
+/**
+ * Builds the one-shot synthesizer for a resolved `segment-duration` binding.
+ *
+ * Two protocols answer in one shot. The OpenAI-compatible endpoint goes through
+ * the shared transport, governed like any other model call. Alibaba Cloud's
+ * Qwen-TTS speaks its own document format that the transport cannot read, so
+ * it is served by the host's own client through the same governance the
+ * Volcengine timelines use. Which one applies is decided by the route's own
+ * protocol, read here once.
+ */
 export function gatewayTtsSynthesize(
   settings: GatewayTtsOptions,
   binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
 ): GatewayTtsVoice['synthesize'] {
+  if (binding.route.protocol === DASHSCOPE_TTS_PROTOCOL)
+    return synthesizeDashscopeTtsRoute(settings, binding);
   const protocol = 'openai.audio.speech';
-  const { principal, assertCurrent, ...options } = settings;
+  // `fetchMedia` serves only the Qwen-TTS route above; the shared transport
+  // has its own channel and must not be handed an option it does not know.
+  const { principal, assertCurrent, fetchMedia: _downloadChannel, ...options } = settings;
   const policy = new PersonalLocalModelAccessPolicy(options.store, async (actor) => [actor]);
   const { provider, route } = binding;
   const adapter = connectionModelServiceRoute(provider, protocol)?.adapter;
@@ -750,7 +837,12 @@ export function gatewayTtsSynthesize(
     });
     if (!audio.length)
       throw failure('app_host_speech_upstream_invalid', 'empty_audio', result.status);
-    return audio;
+    // Labelled with what the upstream says it sent; it was asked for MP3, which
+    // is the fallback for an answer that only says "octet-stream".
+    return {
+      audio,
+      mediaType: type?.startsWith('audio/') ? type : 'audio/mpeg'
+    };
   };
 }
 
@@ -775,7 +867,11 @@ export function gatewayTtsSynthesizeTimeline(
       throw new Error('app_host_speech_route_changed');
     const { route, provider } = current.binding;
     const protocol = route.protocol;
-    if (protocol !== VOLCENGINE_TTS_PROTOCOL && protocol !== VOLCENGINE_TTS_3_PROTOCOL)
+    if (
+      protocol !== VOLCENGINE_TTS_PROTOCOL &&
+      protocol !== VOLCENGINE_TTS_3_PROTOCOL &&
+      protocol !== DASHSCOPE_AUDIO_TTS_PROTOCOL
+    )
       throw new Error('app_host_speech_route_changed');
     return governed(
       options,
@@ -788,8 +884,9 @@ export function gatewayTtsSynthesizeTimeline(
           apiKey: options.credentials.resolve(provider),
           ...(options.fetchImpl && { fetchImpl: options.fetchImpl })
         };
-        return protocol === VOLCENGINE_TTS_PROTOCOL
-          ? synthesizeVolcengineTts(
+        switch (protocol) {
+          case VOLCENGINE_TTS_PROTOCOL:
+            return synthesizeVolcengineTts(
               {
                 text,
                 resource: route.upstreamModelId as VolcengineTtsResource,
@@ -797,11 +894,59 @@ export function gatewayTtsSynthesizeTimeline(
                 signal
               },
               upstream
-            )
-          : synthesizeVolcengineTts3(
+            );
+          case VOLCENGINE_TTS_3_PROTOCOL:
+            return synthesizeVolcengineTts3(
               { text, model: route.upstreamModelId, voice, signal },
               upstream
             );
+          default:
+            return synthesizeDashscopeAudioTts(
+              { text, model: route.upstreamModelId, voice, signal },
+              upstream
+            );
+        }
+      }
+    );
+  };
+}
+
+/**
+ * The Qwen-TTS synthesizer for one resolved binding. Its document format is
+ * read by the host's own client, so the route is re-resolved and matched
+ * before the request, as the Volcengine timelines do, and the download of the
+ * audio it names goes over the host's public-network channel.
+ */
+function synthesizeDashscopeTtsRoute(
+  options: GatewayTtsOptions,
+  binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
+): GatewayTtsVoice['synthesize'] {
+  return async ({ text, model, voice, signal }) => {
+    signal.throwIfAborted();
+    const current = await resolveGatewayTts(options, binding.model.id);
+    if (
+      !current ||
+      !matchesSpeechRoute(binding, current.binding) ||
+      model !== binding.route.upstreamModelId
+    )
+      throw new Error('app_host_speech_route_changed');
+    const { route, provider } = current.binding;
+    const protocol = route.protocol;
+    if (protocol !== DASHSCOPE_TTS_PROTOCOL) throw new Error('app_host_speech_route_changed');
+    return governed(
+      options,
+      { binding: current.binding, provider, route, protocol, text, voice },
+      async () => {
+        await options.assertCurrent?.();
+        signal.throwIfAborted();
+        return synthesizeDashscopeTts(
+          { text, model, voice, signal },
+          {
+            baseUrl: provider.baseUrl,
+            apiKey: options.credentials.resolve(provider),
+            fetchMedia: options.fetchMedia ?? fetch
+          }
+        );
       }
     );
   };

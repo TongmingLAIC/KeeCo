@@ -1,3 +1,4 @@
+import { CallSummaries, RecordedCallDetail } from '../plugins/recordedCalls';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
@@ -16,7 +17,6 @@ import { useContext, useId, useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SessionCallOwner } from '@keeco/client-ui';
-import { DeviceCodeCopy } from '../genui/DeviceCodeCopy';
 import type { SessionItemView } from './types';
 import {
   callFamily,
@@ -141,10 +141,11 @@ function ToolCallTree({
   const failureId = useId();
   const { i18n } = useTranslation();
   const grouped = useContext(ProcessGroupContext);
+  const summary = useContext(CallSummaries)?.get(item.itemId);
   const view = presentCall(item.payload, i18n.language);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
-  const summaryOnly = executionRelation === true;
+  const summaryOnly = executionRelation === true || view.category === 'discovery';
   // A delivered report, document or resource stays an accessory beside the row. A plain file
   // is the row's subject, in the conversation as in the relation view.
   const file =
@@ -156,11 +157,12 @@ function ToolCallTree({
       : undefined;
   const fileTarget = linkedFile && !file ? linkedFile : undefined;
   const fileActivity = projectFileActivity(view.identity);
-  const subject = fileActivity
-    ? view.subject
-    : (linkedFile?.name ??
-      (view.activity || !summaryOnly ? view.subject : undefined) ??
-      officeTargetName(item, descendants));
+  const subject =
+    fileActivity || view.category === 'discovery'
+      ? view.subject
+      : (linkedFile?.name ??
+        (view.activity || !summaryOnly ? view.subject : undefined) ??
+        officeTargetName(item, descendants));
   if (view.role === 'internal') return null;
   if (
     view.role === 'skill-context' ||
@@ -274,13 +276,14 @@ function ToolCallTree({
           ...(typeof payload.tool === 'string' ? { tool: payload.tool } : {}),
           ...(typeof installationId === 'string' ? { installationId } : {}),
           identity: view.identity,
+          expanded,
           status: view.status,
           ...(openBrowserResource ? { openBrowserResource } : {}),
           ...(view.callResult != null ? { result: view.callResult } : {})
         }
       : undefined;
   const pending = hasPendingApproval(item.payload);
-  const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
+  const statusLabel = pending ? interfaceCopy('等待确认') : (summary?.status ?? view.statusLabel);
   const activity = view.activity;
   const errorText = summaryOnly
     ? (view.publicFailure ??
@@ -290,7 +293,9 @@ function ToolCallTree({
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
-  const outputText = activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined);
+  const outputText = summary
+    ? (summary.note ?? summary.status)
+    : (activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined));
   const inputFields = record(view.input);
   const command =
     !summaryOnly && view.category === 'command'
@@ -360,6 +365,7 @@ function ToolCallTree({
     file && plainSuccess && view.resultSummary === `${file.name} ${statusLabel}`;
   // What else the call says: what it found, or how it ended.
   const found =
+    !summary &&
     !completionSummary &&
     view.resultSummary !== subject &&
     view.resultSummary !== named &&
@@ -431,7 +437,7 @@ function ToolCallTree({
         errorSummary={
           failedFile || (view.rowDisplay?.structured && expanded) ? undefined : errorText
         }
-        resultTone={view.resultTone}
+        resultTone={summary?.tone === 'warning' ? 'warning' : view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
         summary={failedFile ? undefined : found}
@@ -440,7 +446,7 @@ function ToolCallTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={rowStatus}
+        status={summary?.status ?? rowStatus}
         grouped={grouped}
         subject={file ? undefined : subjectNode}
         fileLink={
@@ -460,11 +466,13 @@ function ToolCallTree({
         </p>
       ) : null}
       {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
-      <div hidden={!expanded}>
-        <ApprovalResult item={item} items={descendants} />
-      </div>
+      {!summary && (
+        <div hidden={!expanded}>
+          <ApprovalResult item={item} items={descendants} />
+        </div>
+      )}
       {expanded && view.status === 'succeeded' ? (
-        <DeviceCodeCopy tool={payload.tool} result={view.callResult} />
+        <RecordedCallDetail tool={payload.tool} result={view.callResult} />
       ) : null}
       {expanded ? (
         <div className={css.bodyWrap}>

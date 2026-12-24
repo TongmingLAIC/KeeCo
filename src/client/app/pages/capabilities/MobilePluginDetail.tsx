@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { pluginDigestSchema } from '@keeco/contracts';
+import { pluginDigestSchema, storedBuiltinPackageName } from '@keeco/contracts';
+import { mobileDevicePluginOrigins } from '@keeco/contracts/mobile-device';
 import { ChevronRight } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -14,7 +15,7 @@ import { apiCommand } from '@keeco/shared/api/client';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { standardPluginActionFailure } from '../../plugins/catalog/standardFailure';
 import { refreshUIPlugins } from '../../plugins/uiPluginRefresh';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
+import { mobilePluginApplication } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -39,10 +40,11 @@ import {
   pluginName,
   type PluginPackage
 } from '../pluginLibraryPresentation';
-import { usePluginCatalog } from '../usePluginCatalog';
+import { usePluginCatalog, useSessionGrantRequired } from '../usePluginCatalog';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { capabilityHref, pluginMemberHref } from './capabilityNavigation';
 import { CapabilityScreen, CapabilitySummary } from './MobileCapabilityDirectory';
-import { MobileDeviceAccess } from './MobileDeviceAccess';
+import { MobileDeviceAccess, deviceActionsOf } from './MobileDeviceAccess';
 import { MobilePluginControl } from './MobilePluginControl';
 import './MobilePluginDetail.css';
 
@@ -70,10 +72,51 @@ function selectPlugin(catalog: Catalog, params: URLSearchParams) {
   return { pkg, row: row && describeInstall(row, pkg.hostRequirement) };
 }
 
+function replacementsFor(catalog: Catalog, params: URLSearchParams) {
+  const key = storedBuiltinPackageName(params.get('plugin') ?? '');
+  return Object.entries(mobileDevicePluginOrigins).flatMap(([domain, origin]) => {
+    if (key !== '@keeco/plugins/' + origin) return [];
+    const replacement = catalog.packages.find(
+      ({ hostKey, builtin, packageKey }) =>
+        hostKey === domain && builtin === domain && packageKey === '@keeco/plugins/' + domain
+    );
+    return replacement ? [replacement] : [];
+  });
+}
+
+function pluginHref(pkg: PluginPackage) {
+  return capabilityHref(new URLSearchParams(), { plugin: pkg.packageKey }, marketPluginsPath);
+}
+
+function SystemPluginList({ packages }: { packages: PluginPackage[] }) {
+  const language = useInterfaceLanguage();
+  return (
+    <section className="mobile-plugin-replacements" data-installed="">
+      <p>{copy('原来的系统操作已分开管理。请选择要查看的插件。')}</p>
+      <div className="mobile-directory-rows">
+        {packages.map((pkg) => (
+          <Link key={pkg.packageKey} className="mobile-directory-item" to={pluginHref(pkg)}>
+            <span className="mobile-directory-mark">
+              <PluginMark pkg={pkg} />
+            </span>
+            <span className="mobile-directory-info">
+              <strong>{pluginName(pkg, language)}</strong>
+              <small>{localText(pkg.summary, language)}</small>
+            </span>
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function MobilePluginDetail() {
   const [params] = useSearchParams();
   const catalog = usePluginCatalog(null, false);
   const selected = catalog.isSuccess ? selectPlugin(catalog.data, params) : undefined;
+  const replacements = !selected && catalog.isSuccess ? replacementsFor(catalog.data, params) : [];
+  const replacement = replacements[0];
   const management = params.get('panel') === 'settings';
   const fallback = management
     ? capabilityHref(params, { panel: null }, marketPluginsPath)
@@ -89,7 +132,7 @@ export function MobilePluginDetail() {
         },
         marketPluginsPath
       );
-  const title = copy(management ? '插件设置' : '插件详情');
+  const title = copy(replacements.length > 1 ? '系统操作' : management ? '插件设置' : '插件详情');
   if (!selected)
     return (
       <CapabilityScreen title={title} fallback={fallback}>
@@ -97,6 +140,17 @@ export function MobilePluginDetail() {
           <LoadFailure title={copy('无法读取目录')} onRetry={catalog.refetch} />
         ) : catalog.isPending ? (
           <ContentState busy title={copy('正在读取目录')} />
+        ) : replacements.length > 1 ? (
+          <SystemPluginList packages={replacements} />
+        ) : replacement ? (
+          <ContentState
+            title={copy('此插件已按系统拆分')}
+            actions={
+              <Link replace to={pluginHref(replacement)}>
+                {copy('查看本机插件')}
+              </Link>
+            }
+          />
         ) : (
           <ContentState
             title={copy('此项已变更或不可用')}
@@ -159,7 +213,10 @@ function PluginRecord({
   const back = useMarketDetailBack(() => navigate(fallback, { replace: true }));
   const [panel, setPanel] = useState<PluginPanel | null>(null);
   const name = pluginName(pkg, language);
+  const review =
+    pkg.reinstallAfter || (builtin && Object.hasOwn(mobileDevicePluginOrigins, builtin));
   const state = row?.installation.observedState ?? 'not-installed';
+  const needsSessionGrant = useSessionGrantRequired(!management);
   const active = pluginInstallActive(state);
   const open = !!row && !!pkg.hostKey && canOpenPlugin(pkg, [row]);
   const manage = capabilityHref(
@@ -208,13 +265,9 @@ function PluginRecord({
       {label}
     </Button>
   );
-  const application =
-    open &&
-    (pkg.hostKey === 'todos' ||
-      pkg.hostKey === 'projects' ||
-      (pkg.hostKey === 'agenda' && !user?.unavailableFeatures?.includes('meetingAgenda')))
-      ? applicationCatalog[pkg.hostKey]
-      : undefined;
+  const application = open
+    ? mobilePluginApplication(pkg.hostKey, user?.unavailableFeatures)
+    : undefined;
   const sections = [...(detail.leadingSections ?? []), ...(detail.sections ?? [])];
   if (!management && detail.runtimeView)
     return (
@@ -266,6 +319,11 @@ function PluginRecord({
         status={catalogStatusLabel(state)}
         description={management || summary === name ? '' : summary}
       />
+      {needsSessionGrant(pkg) && (
+        <StatusNotice tone="warning">
+          {copy('当前企业未授权此账号在会话中使用该插件，请联系管理员。')}
+        </StatusNotice>
+      )}
       <section className="mobile-directory-facts mobile-plugin-facts">
         {row ? (
           <div className="mobile-plugin-state">
@@ -279,22 +337,46 @@ function PluginRecord({
               mobileSheet
               danger={false}
               disabled={busy}
-              confirmTitle={copy('安装并启用{{name}}？', { name })}
-              confirmLabel={copy('确认启用')}
-              confirmContent={<PluginVersion pkg={pkg} />}
+              confirmTitle={copy(review ? '安装本机插件？' : '安装并启用插件？')}
+              confirmLabel={copy(review ? '确认安装' : '确认启用')}
+              confirmContent={
+                <>
+                  <div className="mobile-plugin-install-review">
+                    <strong dir="auto">{name}</strong>
+                    {pkg.reinstallAfter ? (
+                      <p>{copy('恢复安装后，可以重新配置授权并启用服务。')}</p>
+                    ) : (
+                      review && (
+                        <p>
+                          {copy(
+                            '安装后会尝试启用。若曾停用旧版、撤回授权或权限有变，请先审核再启用。'
+                          )}
+                        </p>
+                      )
+                    )}
+                    {deviceActionsOf(pkg).length > 0 && (
+                      <p>{copy('启用插件不会自动授予系统权限。')}</p>
+                    )}
+                  </div>
+                  <PluginVersion pkg={pkg} />
+                </>
+              }
               describeError={standardPluginActionFailure}
               onConfirm={async () => {
                 try {
                   await apiCommand(
                     '/api/v1/standard-plugins/builtins/' + encodeURIComponent(builtin) + '/install',
-                    { digest: pkg.digest }
+                    {
+                      digest: pkg.digest,
+                      ...(pkg.reinstallAfter && { reinstallAfter: pkg.reinstallAfter })
+                    }
                   );
                 } finally {
                   await refreshUIPlugins(client);
                 }
               }}
             >
-              {copy('安装并启用')}
+              {copy(review ? '安装插件' : '安装并启用')}
             </ConfirmActionButton>
           </div>
         ) : (
@@ -324,9 +406,15 @@ function PluginRecord({
           {copy('版本信息')}
           {openPanel('version', copy('查看版本'))}
         </div>
-        {open && <ApplicationSurface slot="plugin.launch" pluginPackage={pkg.packageKey} />}
+        {open && (
+          <ApplicationSurface
+            slot="plugin.launch"
+            pluginPackage={pkg.packageKey}
+            installationId={row.installation.id}
+          />
+        )}
       </section>
-      {row && active && <MobileDeviceAccess pkg={pkg} />}
+      {row && active && <MobileDeviceAccess pkg={pkg} row={open ? row : undefined} busy={busy} />}
       {row &&
         (['skills', 'mcp'] as const).map((category) => {
           const members = capabilityMembers(category, pkg, language, row);

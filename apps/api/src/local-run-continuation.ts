@@ -104,9 +104,7 @@ export class LocalRunContinuation {
         !(await this.deps.runs.revalidateSessionRun?.(caller.id))?.ok
       )
         throw new PeerTrustError('peer_task_source_unavailable');
-      const grant = (await this.deps.peer.authorization.grants(pair.id)).find(
-        (value) => value.id === input.sourceGrantId
-      );
+      const grant = await this.deps.peer.authorization.grantById(pair.id, input.sourceGrantId);
       if (
         !grant ||
         grant.revoked ||

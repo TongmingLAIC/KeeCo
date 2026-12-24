@@ -30,11 +30,7 @@ import {
   type ProjectSessionBatchRow
 } from './project-session-pages.js';
 import { ProjectError } from './project-errors.js';
-import type {
-  ProjectActor,
-  ProjectDeletePreview,
-  ProjectRepository
-} from './project-store.js';
+import type { ProjectActor, ProjectDeletePreview, ProjectRepository } from './project-store.js';
 import type {
   SessionProjectAdmission,
   SessionProjectCommit,
@@ -836,7 +832,11 @@ export class SqlProjects implements ProjectRepository {
       ['local_coding_roots', false]
     ];
     const existing = new Set<string>();
-    for (const [table] of [...sessionTables, ...projectTables, ['session_coding_folders'] as [string]])
+    for (const [table] of [
+      ...sessionTables,
+      ...projectTables,
+      ['session_coding_folders'] as [string]
+    ])
       if (await present(table)) existing.add(table);
     try {
       await this.engine.transact(async (tx) => {
@@ -845,10 +845,9 @@ export class SqlProjects implements ProjectRepository {
         // go first (both engines check foreign keys per statement), so the
         // sessions delete cannot resolve them through the link table afterwards.
         const linkedIds = (
-          await tx.query(
-            'SELECT session_id,tenant_id FROM project_sessions WHERE project_id=?',
-            [id]
-          )
+          await tx.query('SELECT session_id,tenant_id FROM project_sessions WHERE project_id=?', [
+            id
+          ])
         ).rows;
         const ids = linkedIds.map((session) => text(session['session_id']));
         const idList = ids.length ? ids.map(() => '?').join(',') : null;
@@ -889,9 +888,7 @@ export class SqlProjects implements ProjectRepository {
             sql: 'DELETE FROM project_sessions WHERE project_id=? AND tenant_id=?',
             params: [...linkedParams]
           },
-          ...(idList
-            ? [{ sql: `DELETE FROM sessions WHERE id IN (${idList})`, params: ids }]
-            : []),
+          ...(idList ? [{ sql: `DELETE FROM sessions WHERE id IN (${idList})`, params: ids }] : []),
           // Material commands reference the project's material rows, not the project.
           ...(existing.has('project_material_commands')
             ? [

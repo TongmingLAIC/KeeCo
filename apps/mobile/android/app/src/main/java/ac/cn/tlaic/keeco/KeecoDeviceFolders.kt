@@ -6,29 +6,30 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.Settings
 import org.json.JSONObject
-import java.util.UUID
 
 /** Folders the person picked in the system picker. A request names one by the reference minted
  *  when it was picked and a path below it; every step of the path is looked up by name among that
  *  folder's own children, so no request can name a document outside the granted tree. */
-internal class KeecoDeviceFolders(private val context: Context, val action: String, private val input: JSONObject) : KeecoDeviceOperation {
+internal class KeecoDeviceFolders(private val context: Context, val action: String, private val input: JSONObject,
+    private val ticket: Any?, private val active: () -> Boolean) : KeecoDeviceOperation {
     companion object {
         val actions = listOf("folder.grant", "folders.read", "folder.list", "folder.fetch", "folder.revoke")
-        private fun preferences(context: Context) = context.getSharedPreferences("keeco-device-folders", Context.MODE_PRIVATE)
-        private fun name(context: Context, tree: Uri): String = context.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty().ifEmpty { "文件夹" }
-        /** The folders still granted, by reference. A grant the person withdrew in system settings drops out here. */
-        @Synchronized private fun granted(context: Context): Map<String, Uri> {
-            val held = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
-            val known = preferences(context).all.mapNotNull { (ref, value) -> (value as? String)?.let { ref to Uri.parse(it) } }.toMap()
-            known.filterValues { it !in held }.keys.takeIf { it.isNotEmpty() }?.let { gone -> preferences(context).edit().apply { gone.forEach { remove(it) } }.apply() }
-            return known.filterValues { it in held }
+        // A provider may be offline while the person still needs to see and revoke its grant.
+        // Never use a placeholder to identify a target in a confirmation sheet.
+        internal fun displayName(confirmation: Boolean, query: () -> String?): String {
+            val value = try { query() }
+            catch (refused: KeecoDeviceData.Refused) { throw refused }
+            catch (_: SecurityException) { throw KeecoDeviceData.Refused(KeecoFolderGrants.UNAVAILABLE) }
+            catch (_: Exception) { null }
+            if (!value.isNullOrBlank() && value.none { it.isISOControl() }) return KeecoDeviceData.clip(value, 500)
+            if (confirmation) throw KeecoDeviceData.Refused(KeecoFolderGrants.UNAVAILABLE)
+            return "文件夹名称不可用"
         }
-        @Synchronized fun grant(context: Context, tree: Uri): JSONObject {
-            require(tree.scheme == "content" && DocumentsContract.isTreeUri(tree))
-            context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val ref = granted(context).entries.firstOrNull { it.value == tree }?.key ?: UUID.randomUUID().toString().also { check(preferences(context).edit().putString(it, tree.toString()).commit()) }
-            return JSONObject().put("ref", ref).put("name", KeecoDeviceData.clip(name(context, tree), 500))
+
+        fun name(context: Context, tree: Uri, confirmation: Boolean = false): String = displayName(confirmation) {
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }
     }
 
@@ -39,9 +40,17 @@ internal class KeecoDeviceFolders(private val context: Context, val action: Stri
     private val path = if (input.has("path")) input.getString("path").also { value ->
         require(value.length in 1..1024 && value.none { it == '\\' || it.code < 32 } && value.split("/").none { it.isEmpty() || it == "." || it == ".." })
     } else null
-    private val tree: Uri? = if (ref == null) null else granted(context)[ref] ?: throw KeecoDeviceData.Refused("folder_unavailable")
+    private val tree: Uri? = ref?.let { KeecoFolderGrants.tree(context, ticket, it) }
+
+    fun checkAccess() {
+        if (!active()) throw KeecoDeviceData.Refused(KeecoFolderGrants.EXPIRED)
+        KeecoFolderGrants.requireOwner(ticket)
+        if (ref != null && KeecoFolderGrants.tree(context, ticket, ref) != tree)
+            throw KeecoDeviceData.Refused(KeecoFolderGrants.UNAVAILABLE)
+    }
 
     init {
+        KeecoFolderGrants.requireOwner(ticket)
         require(action in actions && action != "folder.grant")
         if (action == "folder.fetch") require(path != null)
     }
@@ -49,7 +58,11 @@ internal class KeecoDeviceFolders(private val context: Context, val action: Stri
     override val confirms get() = action == "folder.list" || action == "folder.fetch"
     override val title get() = if (action == "folder.fetch") "取用文件夹里的文件" else "列出文件夹内容"
     override val scope: String
-        get() = name(context, tree!!) + (path?.let { "/$it" } ?: "") + if (action == "folder.fetch") "\n把这个文件交给当前任务。" else "\n第 ${offset + 1}–${offset + limit} 项"
+        get() {
+            checkAccess()
+            val label = name(context, tree!!, confirmation = true)
+            return label + (path?.let { "/$it" } ?: "") + if (action == "folder.fetch") "\n把这个文件交给当前任务。" else "\n第 ${offset + 1}–${offset + limit} 项"
+        }
     override val permissions get() = emptyArray<String>()
     override val granted get() = true
     override val refusal get() = ""
@@ -58,6 +71,7 @@ internal class KeecoDeviceFolders(private val context: Context, val action: Stri
 
     private class Entry(val id: String, val name: String, val folder: Boolean, val size: Long?, val modified: Long?, val type: String)
     private fun children(parent: String): List<Entry> {
+        checkAccess()
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         val found = ArrayList<Entry>()
         (context.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree!!, parent), columns, null, null, null) ?: error("provider")).use {
@@ -73,7 +87,7 @@ internal class KeecoDeviceFolders(private val context: Context, val action: Stri
     private fun resolve(segments: List<String>, file: Boolean): Entry? {
         var parent = DocumentsContract.getTreeDocumentId(tree!!); var entry: Entry? = null
         for ((index, segment) in segments.withIndex()) {
-            entry = children(parent).firstOrNull { it.name == segment && (it.folder || file && index == segments.lastIndex) } ?: throw KeecoDeviceData.Refused("folder_unavailable")
+            entry = children(parent).singleOrNull { it.name == segment && (it.folder || file && index == segments.lastIndex) } ?: throw KeecoDeviceData.Refused("folder_unavailable")
             parent = entry.id
         }
         return entry
@@ -83,16 +97,21 @@ internal class KeecoDeviceFolders(private val context: Context, val action: Stri
         if (action != "folder.fetch") return null
         val entry = resolve(path!!.split("/"), true) ?: error("path")
         if (entry.folder || entry.size == null || entry.size !in 1..KeecoDeviceData.LIMIT) throw KeecoDeviceData.Refused("file_unavailable_or_too_large")
-        val bytes = context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree!!, entry.id))?.use { KeecoDeviceAccess.bounded(it) } ?: throw KeecoDeviceData.Refused("file_unavailable_or_too_large")
+        checkAccess()
+        val bytes = context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree!!, entry.id))?.use { KeecoDeviceAccess.bounded(it) { KeecoFolderGrants.requireOwner(ticket); check(active()) } } ?: throw KeecoDeviceData.Refused("file_unavailable_or_too_large")
+        checkAccess()
         if (bytes.isEmpty()) throw KeecoDeviceData.Refused("file_unavailable_or_too_large")
         return KeecoDeviceFile(bytes, entry.type.takeIf { Regex("^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$").matches(it) } ?: "application/octet-stream", KeecoDeviceData.clip(entry.name, 180))
     }
 
     override fun perform(): JSONObject = when (action) {
-        "folders.read" -> page(granted(context).entries.map { it.key to name(context, it.value) }.sortedWith(compareBy({ it.second }, { it.first }))) { JSONObject().put("ref", it.first).put("name", KeecoDeviceData.clip(it.second, 500)) }
-        "folder.revoke" -> synchronized(Companion) {
-            runCatching { context.contentResolver.releasePersistableUriPermission(tree!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            check(preferences(context).edit().remove(ref).commit())
+        "folders.read" -> page(KeecoFolderGrants.list(context, ticket).entries.map {
+            checkAccess()
+            it.key to name(context, it.value)
+        }.sortedWith(compareBy({ it.second }, { it.first }))) { JSONObject().put("ref", it.first).put("name", it.second) }
+        "folder.revoke" -> {
+            checkAccess()
+            KeecoFolderGrants.revoke(context, ticket, checkNotNull(ref))
             JSONObject()
         }
         "folder.list" -> {

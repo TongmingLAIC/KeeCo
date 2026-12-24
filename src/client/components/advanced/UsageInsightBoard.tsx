@@ -39,7 +39,12 @@ import {
   resolveCacheTokenBuckets,
   sumCacheTokenBuckets
 } from '../../shared/cacheTokens';
-import { formatCost, formatCostByCurrency, formatTokens } from '../../shared/format';
+import {
+  formatCost,
+  formatCostByCurrency,
+  formatMillisecondsAsSeconds,
+  formatTokens
+} from '../../shared/format';
 import { resolveThemeStyleRoot } from '../../shared/themeDom';
 import {
   UsageNaturalPeriodControl,
@@ -1473,7 +1478,14 @@ export function buildTrendTooltipRows(
   return [
     ['请求', formatRequestCount(point.requestCount)],
     ['成功', formatRequestCount(point.successCount)],
-    ['失败', formatRequestCount(point.failureCount)]
+    ['失败', formatRequestCount(point.failureCount)],
+    // Latency percentiles describe the request bucket; only show what the server returned.
+    ...(point.latencyP50Ms != null
+      ? [['P50 延迟', formatMillisecondsAsSeconds(point.latencyP50Ms)] as [string, string]]
+      : []),
+    ...(point.latencyP95Ms != null
+      ? [['P95 延迟', formatMillisecondsAsSeconds(point.latencyP95Ms)] as [string, string]]
+      : [])
   ];
 }
 

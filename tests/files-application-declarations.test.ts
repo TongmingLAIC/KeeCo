@@ -183,7 +183,7 @@ it.each([
       const budget = {
         maxCalls: restart ? 20 : 10,
         maxAttemptsPerCall: 2,
-        runDeadlineMs: restart ? 180_000 : 60_000
+        runDeadlineMs: 180_000
       };
       const binding = buildExecutionBinding({
         principal,
@@ -257,7 +257,8 @@ it.each([
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = localRunLedger(db),
+      // Direct protocol dispatch runs without Harness's lease heartbeat; match the run deadline.
+      const ledger = localRunLedger(db, { leaseMs: budget.runDeadlineMs }),
         runtimeSessionId = newEntityId();
       expect(
         (

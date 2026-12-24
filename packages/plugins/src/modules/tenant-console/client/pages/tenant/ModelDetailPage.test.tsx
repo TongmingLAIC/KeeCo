@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { App as AntdApp, ConfigProvider, Form } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ModelDetailPage from './ModelDetailPage';
+import ModelDetailPage, { modalityText } from './ModelDetailPage';
 import type { ProtocolRouteGraphVerifyResult } from '@keeco/shared/api';
+import { installModelReferenceCatalog } from '@keeco/shared/modelReferences';
 import { ModelNativeCapabilitiesFields } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 
 it('saves the chosen native search interface under its protocol without modifying other capabilities', async () => {
@@ -326,6 +327,95 @@ describe('ModelDetailPage', () => {
     expect(screen.queryByText('Token 价格')).toBeNull();
   });
 
+  it('shows the release status of a matched model reference, not only a platform model spec', () => {
+    installModelReferenceCatalog({
+      version: 'test',
+      verifiedAt: '',
+      providers: [],
+      models: [
+        {
+          id: 'gpt-test',
+          providerId: 'openai',
+          displayName: 'GPT Test',
+          publisher: 'OpenAI',
+          status: 'preview',
+          modelSource: 'closed',
+          modelIds: ['gpt-test'],
+          defaultModelId: 'gpt-test',
+          aliases: [],
+          modelTypes: ['chat'],
+          capabilities: ['tools'],
+          modalities: ['text'],
+          contextLength: 128000,
+          description: '',
+          strengths: [],
+          pricingNote: '',
+          docsUrl: '',
+          sourceUrls: [],
+          verifiedAt: ''
+        }
+      ]
+    });
+    renderWithQueryClient(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
+          <Routes>
+            <Route path="/tenant/models" element={<ModelDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    // The asset panel shows 发布状态 from a platform model spec; when only a
+    // matched model reference exists (no platform spec), it must fall back to
+    // the reference's status instead of leaving 发布状态 blank.
+    expect(screen.getByText('发布状态')).toBeTruthy();
+    expect(screen.getByText('预览')).toBeTruthy();
+  });
+
+  it('shows the context window of a matched model reference in the asset detail', () => {
+    installModelReferenceCatalog({
+      version: 'test',
+      verifiedAt: '',
+      providers: [],
+      models: [
+        {
+          id: 'gpt-test',
+          providerId: 'openai',
+          displayName: 'GPT Test',
+          publisher: 'OpenAI',
+          status: 'stable',
+          modelSource: 'closed',
+          modelIds: ['gpt-test'],
+          defaultModelId: 'gpt-test',
+          aliases: [],
+          modelTypes: ['chat'],
+          capabilities: ['tools'],
+          modalities: ['text'],
+          contextLength: 200000,
+          description: '',
+          strengths: [],
+          pricingNote: '',
+          docsUrl: '',
+          sourceUrls: [],
+          verifiedAt: ''
+        }
+      ]
+    });
+    renderWithQueryClient(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
+          <Routes>
+            <Route path="/tenant/models" element={<ModelDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    // The asset detail renders 最大输出 from the matched model reference; it must
+    // not drop the reference's context window (200K, distinct from the channel's
+    // 128K) while leaving a purpose-built context-length label unused.
+    expect(screen.getByText('200K Token')).toBeTruthy();
+  });
+
   it('preserves a draft through a failed check and returns to the editable routing rules', async () => {
     verifyGraph.mockResolvedValueOnce({
       modelId: 'model-1',
@@ -531,5 +621,11 @@ describe('ModelDetailPage', () => {
       </AntdApp>
     );
     expect(screen.queryByText('候选路由')).toBeNull();
+  });
+});
+
+describe('modalityText', () => {
+  it('names the document modality instead of its raw code', () => {
+    expect(modalityText(['text', 'image', 'document'])).toBe('文本、图像、文档');
   });
 });

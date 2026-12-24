@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-package-installer
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 应用安装与更新
+  description: 从本机选择一个 APK 安装或更新应用。核对包名、版本与签名后，交由 Android 确认安装。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android package installer
+      description: Choose one APK, check its package name, version and signing certificate, then confirm installation in Android.
+  tags:
+    zh-CN:
+      - Android
+      - 安装包
+      - 应用更新
+    en:
+      - Android
+      - APK
+      - Updates
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-package-installer
+        name: '@keeco/plugins/android-package-installer'
+  platforms: [android]
+  operations:
+    installer.status:
+      kind: application
+      entry: keeco-system-android-package-installer
+      version: 1.0.0
+      title: 查看安装来源权限
+      description: 检查 Android 是否允许 KeeCo 发起安装。
+      operation: installer.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/installer.status
+      permissions:
+        device:
+          resourceType: device
+          action: installer.status
+    installer.settings:
+      kind: application
+      entry: keeco-system-android-package-installer
+      version: 1.0.0
+      title: 管理安装来源权限
+      description: 打开此应用的安装来源设置。返回后仍需本人选包并确认。
+      operation: installer.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/installer.settings
+      permissions:
+        device:
+          resourceType: device
+          action: installer.settings
+    installer.install:
+      kind: application
+      entry: keeco-system-android-package-installer
+      version: 1.0.0
+      title: 选择并安装 APK
+      description: 本人通过系统文件选择器选择单个 APK。必须经过原生核对及系统确认，由系统返回结果。
+      operation: installer.install
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/installer.install
+      permissions:
+        device:
+          resourceType: device
+          action: installer.install
+    installer.jobs:
+      kind: application
+      entry: keeco-system-android-package-installer
+      version: 1.0.0
+      title: 查看安装记录
+      description: 仅本人查询当前账号经 KeeCo 提交的安装任务。可以按编号核对一项或查看最近 20 项。
+      operation: installer.jobs
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/installer.jobs
+      permissions:
+        device:
+          resourceType: device
+          action: installer.jobs

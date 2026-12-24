@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { createPool } from '@keeco/storage';
 import { PgRunStore, type ExecutionPrincipal, type ModelClient } from '@keeco/agent-runtime';
+import type { Pool } from 'pg';
 import type { RemoteRepositoryView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import {
@@ -21,6 +23,7 @@ import {
 import { repositoryTrackingRef } from '@keeco/plugins/project-files';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
 const operations = ['compare', 'compare-file', 'integrate-review', 'integrate'];
@@ -125,6 +128,10 @@ testPg.each(
           name: 'Repository worker fixture'
         })
       ).data;
+      await post('/api/self/v1/models/default', {
+        modelScope: 'personal',
+        defaultModelId: model.id
+      });
       const repository = {
         provider: repositoryProvider,
         externalId: '42',
@@ -170,10 +177,8 @@ testPg.each(
         async generate(input) {
           generations++;
           const toolResults = input.transcript.filter((entry) => entry.role === 'tool');
-          const result = (name: string) => {
-            const message = toolResults.find(
-              (entry) => entry.toolName === `connector.${repositoryProvider}.${name}`
-            );
+          const result = (index: number, name: string) => {
+            const message = toolResults[index];
             expect(message, `Missing ${name} receipt in the model transcript`).toBeDefined();
             return JSON.parse(message!.content!);
           };
@@ -191,7 +196,7 @@ testPg.each(
             };
           };
           if (!toolResults.length) return invoke('compare', request);
-          const comparison = result('compare').comparison;
+          const comparison = result(0, 'compare').comparison;
           expect(comparison.files.map((file: { path: string }) => file.path)).toEqual(['main.txt']);
           if (toolResults.length === 1)
             return invoke('compare-file', {
@@ -199,12 +204,12 @@ testPg.each(
               path: 'main.txt',
               expectedRevision: comparison.revision
             });
-          const patch = result('compare-file').patch;
+          const patch = result(1, 'compare-file').patch;
           expect(patch).toContain('-initial');
           expect(patch).toContain('+remote content');
           const reviewInput = { ...request, expectedComparisonRevision: comparison.revision };
           if (toolResults.length === 2) return invoke('integrate-review', reviewInput);
-          const review = result('integrate-review').review;
+          const review = result(2, 'integrate-review').review;
           expect(review.mode).toBe('fast-forward');
           if (toolResults.length === 3)
             return invoke('integrate', {
@@ -212,7 +217,7 @@ testPg.each(
               expectedRevision: review.revision,
               confirm: true
             });
-          expect(result('integrate').result.state).toBe('complete');
+          expect(result(3, 'integrate').result.state).toBe('complete');
           return { content: 'Reviewed change integrated.', toolCalls: [] };
         }
       };
@@ -251,17 +256,23 @@ testPg.each(
           });
         });
       restore = () => observed.mockRestore();
-      // Stop the accepting API so only the independent worker can execute.
-      await world.app.close();
+      // Keep the API-owned pool alive; no API requests are issued after this
+      // point, while the restarted worker uses its own independent pool.
       const config = configSchema.parse({ ...world.config, artifacts: null });
-      const openWorker = () =>
-        composeExecutionWorker({
+      let workerPool: Pool | undefined;
+      const openWorker = () => {
+        const pool = createPool(world.config.database!, () => {});
+        workerPool = pool;
+        cleanup.push(() => pool.end());
+        return composeExecutionWorker({
           context: new Context(),
           config,
-          pool: world.pool,
+          pool,
+          permissionControl,
           modelClient,
           repositoryHosting: { [repositoryProvider]: { transport } }
         });
+      };
       worker = await openWorker();
       const submitted = await worker.service.submit(
         {
@@ -285,16 +296,23 @@ testPg.each(
       const runId = submitted.run.id;
       await worker.close();
       worker = await openWorker();
-      const store = new PgRunStore(world.pool);
+      const store = new PgRunStore(workerPool!);
+      let failure: unknown = null;
       await expect
         .poll(
           async () => {
             await worker!.runOnce();
-            return (await store.getRun(runId))?.status;
+            const run = await store.getRun(runId);
+            failure = run?.failure;
+            return run?.status;
           },
           { timeout: 60_000, interval: 25 }
         )
-        .toBe(outcome === 'complete' ? 'succeeded' : 'failed');
+        .toBe(outcome === 'complete' ? 'succeeded' : 'failed')
+        // A run that failed early names why; the status alone hides it.
+        .catch((error: unknown) => {
+          throw new Error(`${String(error)} :: ${JSON.stringify(failure)}`);
+        });
       expect(issued).toEqual(operations);
       expect(merges).toBe(1);
       expect(generations).toBe(outcome === 'complete' ? 5 : 4);
@@ -310,7 +328,7 @@ testPg.each(
         expect(calls.at(-1)?.error?.code).toBe('connector_effect_unknown');
       }
       expect(JSON.stringify(calls)).not.toContain(token);
-      const files = pgProjectFiles(world.pool);
+      const files = pgProjectFiles(workerPool!);
       const file = await files.read(actor, projectId, 'main.txt');
       expect('text' in file && file.text).toBe('remote content\n');
       await worker.close();
@@ -318,7 +336,9 @@ testPg.each(
       await worker.runOnce();
       expect(generations).toBe(outcome === 'complete' ? 5 : 4);
       expect(merges).toBe(1);
-      expect((await files.read(actor, projectId, 'main.txt')).file.version).toBe(file.file.version);
+      expect(
+        (await pgProjectFiles(workerPool!).read(actor, projectId, 'main.txt')).file.version
+      ).toBe(file.file.version);
     } finally {
       try {
         await worker?.close();

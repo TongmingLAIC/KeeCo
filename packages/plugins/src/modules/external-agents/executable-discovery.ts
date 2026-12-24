@@ -32,6 +32,7 @@ import { access, open, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { meetsMinimumVersion } from './compatibility.js';
+import { currentHostPlatform } from '@keeco/connections';
 
 /** Windows creates these extensions via PATHEXT; npm shims are .cmd files. */
 export const WIN32_PATHEXT_DEFAULT = ['.com', '.exe', '.cmd', '.bat'];
@@ -75,7 +76,7 @@ export interface DiscoveryIo {
 /** The live Node implementation; tests inject fakes instead. */
 export function nodeDiscoverySystem(): DiscoveryPlatform {
   return {
-    platform: process.platform,
+    platform: currentHostPlatform(),
     env: process.env,
     homedir: userInfo().homedir,
     cwd: process.cwd()
@@ -85,7 +86,7 @@ export function nodeDiscoverySystem(): DiscoveryPlatform {
 /** The live Node implementation; tests inject fakes instead.
  * `platform` matches the executable-bit semantics to the probed platform so
  * matrix tests can exercise POSIX rules on any host. */
-export function nodeDiscoveryIo(platform: NodeJS.Platform = process.platform): DiscoveryIo {
+export function nodeDiscoveryIo(platform: NodeJS.Platform = currentHostPlatform()): DiscoveryIo {
   return {
     async isExecutableFile(path) {
       try {
@@ -146,7 +147,7 @@ async function runLocatorOrToolchain(
   timeoutMs: number
 ): Promise<string | null> {
   try {
-    const windows = process.platform === 'win32';
+    const windows = currentHostPlatform() === 'win32';
     const child = windows
       ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
           windowsHide: true
@@ -565,7 +566,7 @@ async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | nu
   }
   return typeof prefix === 'string' &&
     prefix &&
-    pathFor(windows ? 'win32' : process.platform).isAbsolute(prefix)
+    pathFor(windows ? 'win32' : currentHostPlatform()).isAbsolute(prefix)
     ? prefix
     : null;
 }

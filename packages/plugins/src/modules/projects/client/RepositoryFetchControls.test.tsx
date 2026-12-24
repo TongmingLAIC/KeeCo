@@ -93,6 +93,20 @@ it('grants only fetch and presents the exact comparison without a push, checkout
   );
   expect(screen.queryByText('更新项目说明')).toBeNull();
 });
+it('shows the previously observed commit when it changed since the last fetch', async () => {
+  vi.mocked(apiCommand).mockImplementation(async (path) =>
+    path.endsWith('/fetch')
+      ? { fetched: { ...fetched, previousCommit: 'c'.repeat(40), commit: 'a'.repeat(40) } }
+      : {}
+  );
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
+  await screen.findByText('更新项目说明');
+  // The observation moved from a known commit; say what it pointed to before so
+  // the user can tell the branch advanced rather than re-observed the same tip.
+  expect(screen.getByText(/此前观察 cccccccccc/)).toBeTruthy();
+});
+
 it('does not show a stale result after cancellation and never automatically retries', async () => {
   vi.mocked(apiCommand).mockImplementation(async (path, _body, options) => {
     if (!path.endsWith('/fetch')) return {};

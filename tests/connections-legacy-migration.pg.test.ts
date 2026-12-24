@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, numberedParameters, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { credentialKey, SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -22,7 +22,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     if (!config.database) throw new Error('Isolated database required');
     const schema = `connection_migration_${randomBytes(6).toString('hex')}`;
     const pool = createPool(
-      { ...boundedTestDatabase(config.database, schema), maxConnections: 2 },
+      { ...boundedTestDatabase(config.database, schema), maxConnections: 3 },
       () => {}
     );
     try {
@@ -37,11 +37,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
         core,
         credentials,
         query: (sql, params = []) => {
-          let index = 0;
-          return pool.query(
-            sql.replace(/\?/g, () => `$${++index}`),
-            params
-          );
+          return pool.query(numberedParameters(sql), params);
         },
         rejectIndexInsert: async () => {
           await pool.query(

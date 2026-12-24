@@ -12,10 +12,20 @@ import {
 } from './pluginLibraryPresentation';
 
 export type CatalogInstall = {
+  codeApproved?: boolean;
   localFilesRemovable?: boolean;
   standaloneMcp?: boolean;
   memoryEndpoint?: string;
-  installation: { id: string; observedState: string; controlVersion?: number };
+  installation: {
+    id: string;
+    observedState: string;
+    controlVersion?: number;
+    desiredState?: string;
+    scopeKind?: string;
+    scopeId?: string;
+    tenantId?: string;
+    revokedAt?: string | null;
+  };
   control?: { phase: string };
   revision: PluginPackage;
   connectedComponentIds?: string[];

@@ -34,7 +34,7 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/system-plugin-registry.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
@@ -47,10 +47,13 @@ RUN for name in platform-console tenant-console console-ui; do \
       done; \
     done
 RUN npm prune --omit=dev --no-save
-RUN node scripts/check-container.mjs --prune-links
+RUN node scripts/check-container.mjs --prune-packages && node scripts/check-container.mjs --prune-links
 # The source receipt is generated here, inside the image, from the files this
 # build actually contains. It is never committed, so no PR can conflict on it.
-RUN node scripts/release-manifest.mjs --with-artifacts && node scripts/release-manifest.mjs --verify-artifacts
+RUN node scripts/release-manifest.mjs --with-artifacts
+# No server workspace depends on these. Their sources stay in the receipt
+# above, so remove them and refresh the artifact list before the runtime copy.
+RUN rm -rf apps/desktop apps/mobile apps/device-host && node scripts/check-container.mjs --prune-links && node scripts/release-manifest.mjs --refresh-artifacts && node scripts/release-manifest.mjs --verify-artifacts
 
 FROM node:24-bookworm-slim@sha256:2fe369e969550cde8e867afc3fe370b260140cab4a23d467074295b42163d553 AS runtime
 WORKDIR /app

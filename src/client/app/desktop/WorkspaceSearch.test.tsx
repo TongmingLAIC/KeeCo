@@ -9,6 +9,8 @@ import { tenantMenu } from '../workspace/menu/fixtures.test-support';
 import { applicationCatalog } from '../../shared/applications/catalog';
 const api = vi.hoisted(() => ({
   query: vi.fn(),
+  detail: vi.fn(),
+  remove: vi.fn(),
   get: vi.fn(),
   agents: vi.fn(),
   models: vi.fn(),
@@ -23,7 +25,8 @@ const api = vi.hoisted(() => ({
     productSurface: 'application' as 'application' | 'web'
   }
 }));
-vi.mock('@keeco/shared/api', () => ({
+vi.mock('@keeco/shared/api', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api')>()),
   apiCommand: api.query,
   selfMaasCatalogApi: { list: api.models },
   selfMaasProvidersApi: { list: api.providers }
@@ -31,11 +34,17 @@ vi.mock('@keeco/shared/api', () => ({
 vi.mock('@keeco/plugins/agents/client/api/endpoints', () => ({
   agentCenterApi: { listSelfAgents: api.agents }
 }));
+vi.mock('../session/sessionApi', () => ({
+  getSessionDetail: api.detail,
+  deleteSession: api.remove
+}));
 vi.mock('@keeco/shared/api/client', async (original) => ({
   ...(await original<typeof import('@keeco/shared/api/client')>()),
   apiGet: api.get
 }));
-vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: api.user }) }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: api.user, status: 'authenticated' })
+}));
 vi.mock('../../shared/auth/useManagementScopes', () => ({
   useManagementScopes: () => ({
     scopes: [
@@ -573,4 +582,103 @@ it('opens a mobile file result’s containing folder without opening the file', 
   fireEvent.click(await screen.findByRole('button', { name: /发布清单.xlsx 的更多操作/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '打开文件夹' }));
   expect(screen.getByLabelText('当前路径').textContent).toBe('/files?folderId=launch');
+});
+
+it('continues the phone search history past nine rows without switching tabs', async () => {
+  phone();
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    ...first,
+    id: 'row-' + index,
+    title: '发布计划 ' + index,
+    excerpt: '**简报** ' + index
+  }));
+  api.query.mockImplementation((_path, body) =>
+    Promise.resolve({
+      items: body.offset ? [second] : items,
+      unavailable: [],
+      hasMore: !body.offset
+    })
+  );
+  let intersect!: () => void;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains('mobile-history-more')) {
+          intersect = () =>
+            this.callback(
+              [{ isIntersecting: true } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver
+            );
+        }
+      }
+      disconnect() {}
+    }
+  );
+  show();
+  await results().findByText('简报 19');
+  expect(screen.queryByText('显示更多会话')).toBeNull();
+  await waitFor(() => expect(intersect).toBeDefined());
+  intersect();
+  await results().findByText('发布复盘');
+  expect(results().getByText('简报 19')).toBeTruthy();
+  expect(api.query.mock.calls.at(-1)?.[1]).toMatchObject({ category: 'sessions', offset: 20 });
+  expect(screen.getByRole('tab', { name: '全部' }).getAttribute('aria-selected')).toBe('true');
+});
+
+it('selects phone history without opening results and lets Escape restore global search', async () => {
+  phone();
+  const { close } = show();
+  const row = await results().findByRole('option', { name: /发布计划/ });
+  fireEvent(row, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 40 }));
+  const checks = await screen.findAllByRole('checkbox');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByText('新会话')).toBeNull();
+  expect(checks[0]?.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(checks[0]!);
+  expect(checks[0]?.getAttribute('aria-checked')).toBe('true');
+  fireEvent.keyDown(checks[1]!, { key: 'Enter' });
+  expect(checks[1]?.getAttribute('aria-checked')).toBe('true');
+  fireEvent.keyDown(checks[0]!, { ctrlKey: true, key: '1' });
+  fireEvent.keyDown(checks[0]!, { key: 'Escape' });
+  expect(input()).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('当前路径').textContent).toBe('/');
+});
+
+it('selects across phone search pages and refreshes the same query after deletion', async () => {
+  phone();
+  api.query.mockImplementation((_path, { offset, query }) =>
+    Promise.resolve({
+      items: !query || api.remove.mock.calls.length ? [] : [offset ? second : first],
+      unavailable: [],
+      hasMore: !!query && !offset && !api.remove.mock.calls.length
+    })
+  );
+  api.detail.mockImplementation(async (id) => ({ session: { id, revision: 3 }, role: 'owner' }));
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned' });
+  const { close } = show({ initialCategory: 'sessions' });
+  fireEvent.change(input(), { target: { value: '发布' } });
+  const row = await results().findByRole('option', { name: /发布计划/ });
+  fireEvent(row, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 40 }));
+  fireEvent.click(await screen.findByRole('button', { name: '全选' }));
+  await screen.findByRole('button', { name: '清空选择' });
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: '删除' }));
+  const confirm = await screen.findByRole('dialog', { name: /删除 2 个会话/ });
+  fireEvent.click(within(confirm).getByRole('button', { name: '删除' }));
+  await screen.findByText('没有匹配结果');
+  expect(api.remove.mock.calls).toEqual([
+    [first.id, 3],
+    [second.id, 3]
+  ]);
+  expect(api.query.mock.calls.at(-1)?.[1]).toMatchObject({
+    query: '发布',
+    category: 'sessions',
+    offset: 0
+  });
+  expect(close).not.toHaveBeenCalled();
 });

@@ -99,6 +99,15 @@
   margin: 0;
   padding: 0;
 }
+/* An edge-to-edge surface: the viewport itself is the visible area, so every box
+   between it and the content is transparent and unpadded. Any padding here would
+   leave a gap where the antd mask shows through the light page behind it.
+   Safe-area is the content layer's job — a media backdrop must reach the physical
+   screen edge while its content stays clear of notches and rounded corners.
+   This differs from `square` below: that variant is a centred, rounded card whose
+   own background is the visible surface, so it keeps the container's contentBg.
+   Like `square`, it zeroes container and body padding so the body's child fills
+   the box. */
 .keeco-overlay-screen.ant-modal .ant-modal-container {
   height: 100dvh;
   max-height: 100dvh;
@@ -109,6 +118,7 @@
 .keeco-overlay-screen.ant-modal .ant-modal-body {
   flex: 1;
   height: auto;
+  padding: 0;
 }
 
 /* Drawing and other square surfaces use the same viewport and safe-area owner. */
@@ -400,7 +410,10 @@
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .keeco-overlay-drawer .ant-drawer-mask,
   .ant-modal-root:has(.keeco-overlay-modal) .ant-modal-mask {
-    background: color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent);
+    background: var(
+      --keeco-overlay-mask,
+      color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent)
+    );
   }
 
   .keeco-overlay-drawer.keeco-sectioned-overlay:not(.keeco-overlay-bottom-sheet) {
@@ -480,6 +493,19 @@
   background: var(--keeco-color-success-soft);
 }
 
+.keeco-overlay-sheet .ant-modal-footer:has(> .keeco-decision-cancel:first-child:nth-last-child(2)) {
+  flex-wrap: nowrap;
+  & > .keeco-button {
+    min-width: 0;
+    min-height: 48px;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+    border-radius: var(--keeco-mobile-radius);
+    &:last-child {
+      flex-grow: 2;
+    }
+  }
+}
 .keeco-overlay-modal.keeco-overlay-sheet.keeco-mobile-confirm {
   .ant-modal-container {
     background: var(--keeco-mobile-paper);
@@ -513,22 +539,14 @@
     padding-block: var(--keeco-space-3);
   }
   .ant-modal-footer {
-    display: grid;
-    grid-template-columns: minmax(84px, 1fr) 3fr;
+    display: flex;
+    flex-wrap: nowrap;
     gap: var(--keeco-space-3);
     border: 0;
     padding-block: var(--keeco-space-3) 0;
     .keeco-button {
-      height: 46px;
-      border-radius: var(--keeco-mobile-radius);
       border: 0;
-      background: var(--keeco-mobile-selected);
-      color: var(--keeco-mobile-accent);
       font-weight: var(--keeco-weight-medium);
-      &:last-child {
-        background: var(--keeco-mobile-gradient);
-        color: var(--keeco-color-on-media);
-      }
     }
   }
   &:has(.keeco-confirm-symbol[data-tone='danger']) .ant-modal-footer .keeco-button:last-child {

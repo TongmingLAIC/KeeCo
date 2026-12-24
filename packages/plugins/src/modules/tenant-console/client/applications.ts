@@ -1,5 +1,6 @@
 import type { Permission } from '@keeco/shared/auth';
 import type { ApplicationPage, ConsoleMenuRecord } from '@keeco/shared/menu/types';
+import { consoleIconNames } from '../../console-ui/client/iconNames.ts';
 
 const applications = [
   {
@@ -12,7 +13,7 @@ const applications = [
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'Gauge',
+    icon: consoleIconNames.group.workbench,
     pages: [
       {
         id: 'overview',
@@ -27,11 +28,11 @@ const applications = [
     group: 'ai',
     order: 0,
     name: '模型与供应商',
-    description: '供应商、模型、模型服务与请求排障',
+    description: '管理供应商、模型、模型服务和网关安全',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'Boxes',
+    icon: consoleIconNames.group['ai-resources'],
     pages: [
       {
         id: 'endpoints',
@@ -52,13 +53,6 @@ const applications = [
         path: 'model-services',
         aliases: ['停用模型服务', '模型服务连接'],
         permissions: ['api.manage']
-      },
-      {
-        id: 'traces',
-        label: '模型请求',
-        path: 'traces',
-        aliases: ['链路追踪', '调用链', 'Tracing', '排障'],
-        details: ['traces/detail', 'traces/span']
       },
       {
         id: 'service-accounts',
@@ -88,11 +82,11 @@ const applications = [
     group: 'ai',
     order: 1,
     name: '智能体与应用',
-    description: '发布和授权智能体，编排工作流，管理插件与技能，查看运行记录和会话',
+    description: '发布智能体，编排工作流，管理插件与技能',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'Bot',
+    icon: consoleIconNames.group['agent-apps'],
     pages: [
       {
         id: 'agent-center',
@@ -109,19 +103,47 @@ const applications = [
         details: ['workflow']
       },
       {
-        id: 'observability',
-        label: '运行监控',
-        path: 'agent/observability',
-        aliases: ['运行记录', '执行观察', '执行轨迹', '运行失败']
-      },
-      { id: 'session-monitor', label: '会话监控', path: 'session-monitor', aliases: ['会话记录'] },
-      {
         id: 'plugins',
         label: '插件',
         path: 'plugins',
         aliases: ['插件治理', '已安装插件', '插件配置', '停用插件']
       },
       { id: 'skills', label: '技能', path: 'skills', aliases: ['技能管理', '技能版本'] }
+    ]
+  },
+  {
+    id: 'tenant.monitoring',
+    group: 'operations',
+    order: 0,
+    name: '监控与排障',
+    description: '通过运行监控、会话监控和模型请求排查问题',
+    scope: 'tenant',
+    requiresTenant: true,
+    entrancePermissions: ['workspace.access'],
+    icon: consoleIconNames.group.monitoring,
+    pages: [
+      {
+        id: 'observability',
+        label: '运行监控',
+        path: 'agent/observability',
+        permissions: ['agent.manage'],
+        aliases: ['运行记录', '执行观察', '执行轨迹', '运行失败']
+      },
+      {
+        id: 'session-monitor',
+        label: '会话监控',
+        path: 'session-monitor',
+        permissions: ['agent.manage'],
+        aliases: ['会话记录']
+      },
+      {
+        id: 'traces',
+        label: '模型请求',
+        path: 'traces',
+        permissions: ['usage.viewAll'],
+        aliases: ['链路追踪', '调用链', 'Tracing', '排障'],
+        details: ['traces/detail', 'traces/span']
+      }
     ]
   },
   {
@@ -134,7 +156,7 @@ const applications = [
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'UserRoundCog',
+    icon: consoleIconNames.group.organization,
     pages: [
       {
         id: 'users',
@@ -161,7 +183,7 @@ const applications = [
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'MonitorCog',
+    icon: consoleIconNames.group.devices,
     pages: [
       {
         id: 'interaction-ops',
@@ -206,7 +228,7 @@ const applications = [
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'WalletCards',
+    icon: consoleIconNames.group['cost-governance'],
     pages: [
       {
         id: 'usage',
@@ -236,17 +258,19 @@ const applications = [
     group: 'operations',
     order: 1,
     name: '安全与审计',
-    description: '能力策略与企业管理员的操作记录',
+    description: '资源授权与企业管理员的操作记录',
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'ShieldCheck',
+    icon: consoleIconNames.group['security-audit'],
     pages: [
       {
-        id: 'capability-policies',
-        label: '能力策略',
-        path: 'capability-policies',
-        permissions: ['capability.policy.manage']
+        id: 'resource-grants',
+        label: '资源授权',
+        requiresSharedSpace: true,
+        aliases: ['模型授权', '成员授权', '团队授权'],
+        path: 'resource-grants',
+        permissions: ['capability.policy.manage', 'model.grant']
       },
       {
         id: 'audit',
@@ -267,14 +291,14 @@ const applications = [
     scope: 'tenant',
     requiresTenant: true,
     entrancePermissions: ['workspace.access'],
-    icon: 'Settings',
+    icon: consoleIconNames.group['tenant-settings'],
     pages: [
       {
         id: 'enterprise-integration',
         requiresOrganization: true,
         label: '企业集成',
         path: 'enterprise-integration',
-        aliases: ['组织同步', '模型授权', '企业绑定', '邮箱域名', '集成']
+        aliases: ['组织同步', '企业绑定', '邮箱域名', '集成']
       },
       { id: 'tags', label: '标签', path: 'tags', aliases: ['全局标签'] }
     ]
@@ -315,6 +339,8 @@ export function legacyTenantSettingsTarget(section: string): string {
       return '/settings?section=access';
     case 'default-initial-password':
       return '/tenant/users';
+    case 'access':
+      return '/tenant/resource-grants';
     case 'speech-recognition':
       return '/tenant/speech-recognition';
     default:
@@ -322,10 +348,21 @@ export function legacyTenantSettingsTarget(section: string): string {
   }
 }
 
-export const organizationPages = new Set(
+const organizationPages = new Set(
   tenantApplications.flatMap((app) =>
     app.pages
       .filter((page) => app.requiresOrganization || page.requiresOrganization)
       .map((page) => page.path)
   )
 );
+
+const sharedSpacePages = new Set(
+  tenantApplications.flatMap((app) =>
+    app.pages.filter((page) => page.requiresSharedSpace).map((page) => page.path)
+  )
+);
+
+export function availableInSpace(key: string, kind?: 'personal' | 'team' | 'organization') {
+  if (kind === 'personal' && sharedSpacePages.has(key)) return false;
+  return !(kind === 'personal' || kind === 'team') || !organizationPages.has(key);
+}

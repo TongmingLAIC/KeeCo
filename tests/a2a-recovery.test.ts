@@ -17,11 +17,19 @@ import {
   ScriptedModelAdapter,
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   A2AInboundService,
   A2AOutboundService,
   A2A_PRINCIPAL_STATE_KEY,
+  InMemoryA2APeerApprovalStore,
   InMemoryA2AProtocolStore,
+  LiveApprovedPeerDirectory,
+  SqlA2AProtocolStore,
   sessionExecutionPrincipalOf,
   type A2AAuthorizationPort,
   type A2ACardSource,
@@ -456,6 +464,203 @@ describe('P25b inbound recovery: crash windows', () => {
     );
     expect(runsAfterReplay).toHaveLength(runsAfterFirst.length);
     await inbound.close();
+  });
+
+  it('concurrent duplicate sends racing across async submit arbitrate ONE canonical task id and ONE binding', async () => {
+    const stack = makeInboundStack();
+    // Hold both concurrent requests inside runService.submit until both have
+    // passed recordInboundIntent with externalTaskId === null (the real async
+    // storage / multi-replica overlap window).
+    const originalSubmit = stack.runService.submit.bind(stack.runService);
+    let arrived = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+    stack.runService.submit = (async (...args: Parameters<AgentRunService['submit']>) => {
+      arrived += 1;
+      if (arrived === 2) releaseBarrier();
+      await barrier;
+      return originalSubmit(...args);
+    }) as AgentRunService['submit'];
+
+    const inbound = await stack.start();
+    const [first, second] = await Promise.all([
+      rpc(inbound, 'SendMessage', sendParams('msg-concurrent-race', 'race payload')),
+      rpc(inbound, 'SendMessage', sendParams('msg-concurrent-race', 'race payload'))
+    ]);
+    expect(first.code).toBe(0);
+    expect(second.code).toBe(0);
+    expect(first.task?.id).toBeTruthy();
+    expect(second.task?.id).toBe(first.task?.id);
+
+    const runs = await stack.runStore.listRuns(
+      { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+      { limit: 100 }
+    );
+    expect(runs).toHaveLength(1);
+
+    const bindings = await stack.protocolStore.listTaskBindings({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      ownerSubjectId: 'user-local',
+      ownerSubjectKind: 'user',
+      limit: 100
+    });
+    expect(bindings).toHaveLength(1);
+    expect(bindings[0]?.externalTaskId).toBe(first.task?.id);
+    expect(bindings[0]?.runId).toBe(runs[0]?.id);
+
+    const intents = await stack.protocolStore.listInboundIntents({
+      peerKey: 'tenant-a/ws-1/user/user-local',
+      limit: 10
+    });
+    expect(intents).toHaveLength(1);
+    expect(intents[0]?.state).toBe('submitted');
+    expect(intents[0]?.externalTaskId).toBe(first.task?.id);
+    await inbound.close();
+  });
+
+  it('a crash between bindTask and final intent submission reuses the bound task id and promotes intent state on replay', async () => {
+    class CrashBeforeSubmittedStore extends InMemoryA2AProtocolStore {
+      failNextSubmitted = true;
+
+      override async updateInboundIntent(
+        input: Parameters<InMemoryA2AProtocolStore['updateInboundIntent']>[0]
+      ) {
+        if (this.failNextSubmitted && input.state === 'submitted') {
+          this.failNextSubmitted = false;
+          throw new Error('simulated crash after bindTask before submitted update');
+        }
+        return super.updateInboundIntent(input);
+      }
+    }
+
+    const protocolStore = new CrashBeforeSubmittedStore();
+    const stack = makeInboundStack({ protocolStore });
+    const firstLife = await stack.start();
+    const crashed = await rpc(
+      firstLife,
+      'SendMessage',
+      sendParams('msg-crash-after-bind', 'crash after bind')
+    );
+    expect(crashed.code).not.toBe(0);
+    await firstLife.close();
+
+    const bindingsAfterCrash = await protocolStore.listTaskBindings({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      ownerSubjectId: 'user-local',
+      ownerSubjectKind: 'user',
+      limit: 100
+    });
+    expect(bindingsAfterCrash).toHaveLength(1);
+    const canonicalTaskId = bindingsAfterCrash[0]!.externalTaskId;
+
+    const secondLife = await stack.start();
+    const replay = await rpc(
+      secondLife,
+      'SendMessage',
+      sendParams('msg-crash-after-bind', 'crash after bind')
+    );
+    expect(replay.code).toBe(0);
+    expect(replay.task?.id).toBe(canonicalTaskId);
+
+    const bindingsAfterReplay = await protocolStore.listTaskBindings({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      ownerSubjectId: 'user-local',
+      ownerSubjectKind: 'user',
+      limit: 100
+    });
+    expect(bindingsAfterReplay).toHaveLength(1);
+
+    const intents = await protocolStore.listInboundIntents({
+      peerKey: 'tenant-a/ws-1/user/user-local',
+      limit: 10
+    });
+    expect(intents).toHaveLength(1);
+    expect(intents[0]?.state).toBe('submitted');
+    expect(intents[0]?.externalTaskId).toBe(canonicalTaskId);
+    await secondLife.close();
+  });
+
+  it('SqlA2AProtocolStore.updateInboundIntent preserves first-writer externalTaskId/runId and never downgrades submitted state', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-a2a-sql-intent-'));
+    const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+    try {
+      await db.query(
+        `CREATE TABLE a2a_inbound_intents (
+           intent_id TEXT PRIMARY KEY,
+           tenant_id TEXT NOT NULL,
+           workspace_id TEXT NOT NULL,
+           peer_key TEXT NOT NULL,
+           message_id TEXT NOT NULL,
+           request_digest TEXT NOT NULL,
+           agent_key TEXT NOT NULL,
+           context_id TEXT NOT NULL,
+           local_submit_key TEXT NOT NULL,
+           external_task_id TEXT,
+           run_id TEXT,
+           state TEXT NOT NULL,
+           refusal_reason TEXT,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CONSTRAINT a2a_inbound_intents_identity UNIQUE (peer_key, message_id, agent_key)
+         )`
+      );
+      const store = new SqlA2AProtocolStore(sqliteEngine(db));
+      const t0 = new Date('2026-01-01T00:00:00.000Z');
+      const recorded = await store.recordInboundIntent({
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        peerKey: 'tenant-a/ws-1/user/user-local',
+        messageId: 'msg-sql-fww',
+        requestDigest: 'digest-1',
+        agentKey: 'echo',
+        contextId: 'ctx-1',
+        localSubmitKey: 'submit-1',
+        now: t0
+      });
+      expect(recorded.outcome).toBe('created');
+      const intentId = recorded.record.intentId;
+
+      const claimed = await store.updateInboundIntent({
+        intentId,
+        state: 'pending',
+        externalTaskId: 'task-winner',
+        runId: 'run-winner',
+        now: new Date(t0.getTime() + 1000)
+      });
+      expect(claimed?.externalTaskId).toBe('task-winner');
+      expect(claimed?.runId).toBe('run-winner');
+      expect(claimed?.state).toBe('pending');
+
+      const submitted = await store.updateInboundIntent({
+        intentId,
+        state: 'submitted',
+        externalTaskId: 'task-loser',
+        runId: 'run-loser',
+        now: new Date(t0.getTime() + 2000)
+      });
+      expect(submitted?.externalTaskId).toBe('task-winner');
+      expect(submitted?.runId).toBe('run-winner');
+      expect(submitted?.state).toBe('submitted');
+
+      const lateRacer = await store.updateInboundIntent({
+        intentId,
+        state: 'pending',
+        externalTaskId: 'task-late',
+        runId: 'run-late',
+        now: new Date(t0.getTime() + 3000)
+      });
+      expect(lateRacer?.externalTaskId).toBe('task-winner');
+      expect(lateRacer?.runId).toBe('run-winner');
+      expect(lateRacer?.state).toBe('submitted');
+    } finally {
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -1485,5 +1690,163 @@ describe('P25b outbound: close waits for the FAILURE ledger write (review-2 regr
     expect(record?.state).toBe('unknown');
     expect(record?.unknownReason).toBe('network');
     await service.close();
+  });
+});
+
+describe('P25b outbound: client cache isolation and approval rotation', () => {
+  it('isolates cached SDK clients per (tenant, workspace, peerId) and refreshes on origin/card rotation', async () => {
+    const hitsA: Array<{ auth: string | undefined; messageId: string | undefined }> = [];
+    const hitsB: Array<{ auth: string | undefined; messageId: string | undefined }> = [];
+
+    const startPeer = async (
+      label: string,
+      hits: Array<{ auth: string | undefined; messageId: string | undefined }>
+    ) => {
+      const server = createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            id?: string | number | null;
+            params?: { message?: { messageId?: string } };
+          };
+          hits.push({
+            auth: req.headers['authorization'],
+            messageId: parsed.params?.message?.messageId
+          });
+          const payload = JSON.stringify({
+            jsonrpc: '2.0',
+            id: parsed.id ?? null,
+            result: {
+              message: {
+                messageId: `reply-${label}-${hits.length}`,
+                role: 'ROLE_AGENT',
+                parts: [{ text: `ok-${label}` }]
+              }
+            }
+          });
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload)
+          });
+          res.end(payload);
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      openServers.push(server);
+      const { port } = server.address() as AddressInfo;
+      return `http://127.0.0.1:${port}`;
+    };
+
+    const makeCard = (name: string, baseUrl: string) => ({
+      name,
+      description: `${name} description`,
+      version: '1.0.0',
+      supportedInterfaces: [{ url: `${baseUrl}/a2a/echo/jsonrpc`, protocolBinding: 'JSONRPC' }],
+      capabilities: { streaming: false, pushNotifications: false },
+      defaultInputModes: ['text/plain'],
+      defaultOutputModes: ['text/plain'],
+      skills: []
+    });
+
+    const baseUrlA = await startPeer('peer-a', hitsA);
+    const baseUrlB = await startPeer('peer-b', hitsB);
+    const approvals = new InMemoryA2APeerApprovalStore();
+    const now = new Date('2026-12-10T18:00:00Z');
+
+    await approvals.approvePeer({
+      peerId: 'shared-peer',
+      tenantId: ALICE_LOCAL.tenantId,
+      workspaceId: ALICE_LOCAL.workspaceId,
+      cardJson: makeCard('Tenant A Peer', baseUrlA),
+      cardVersion: '1.0.0',
+      baseUrl: baseUrlA,
+      credentialRef: 'cred-a',
+      approvedBy: 'admin-a',
+      now
+    });
+    await approvals.approvePeer({
+      peerId: 'shared-peer',
+      tenantId: BOB_OTHER_TENANT.tenantId,
+      workspaceId: BOB_OTHER_TENANT.workspaceId,
+      cardJson: makeCard('Tenant B Peer', baseUrlB),
+      cardVersion: '1.0.0',
+      baseUrl: baseUrlB,
+      credentialRef: 'cred-b',
+      approvedBy: 'admin-b',
+      now
+    });
+
+    const outbound = new A2AOutboundService({
+      peers: new LiveApprovedPeerDirectory(approvals),
+      credentials: {
+        async resolveHeaders(request) {
+          if (request.credentialRef === 'cred-a') return { authorization: 'Bearer secret-a' };
+          if (request.credentialRef === 'cred-b') return { authorization: 'Bearer secret-b' };
+          if (request.credentialRef === 'cred-a-v2') return { authorization: 'Bearer secret-a-v2' };
+          throw new Error('unexpected credentialRef');
+        }
+      },
+      protocolStore: new InMemoryA2AProtocolStore(),
+      authorization: {
+        async authenticate() {
+          return null;
+        },
+        async authorize() {
+          return { allowed: true };
+        },
+        executionPrincipalOf: sessionExecutionPrincipalOf
+      },
+      config: { requestTimeoutMs: 5_000, verifyListPageSize: 20 }
+    });
+
+    try {
+      const r1 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: ALICE_LOCAL,
+        messageId: 'cache-iso-a-1',
+        text: 'hello from A'
+      });
+      expect(r1.outcome).toBe('message');
+      expect(hitsA).toEqual([{ auth: 'Bearer secret-a', messageId: 'cache-iso-a-1' }]);
+      expect(hitsB).toEqual([]);
+
+      // Tenant B uses the same peerId: must route to Peer B with Tenant B's credential, never Peer A.
+      const r2 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: BOB_OTHER_TENANT,
+        messageId: 'cache-iso-b-1',
+        text: 'hello from B'
+      });
+      expect(r2.outcome).toBe('message');
+      expect(hitsA).toHaveLength(1);
+      expect(hitsB).toEqual([{ auth: 'Bearer secret-b', messageId: 'cache-iso-b-1' }]);
+
+      // Rotating Tenant A's approval to a new origin/card must invalidate the stale client immediately.
+      await approvals.updatePeer({
+        peerId: 'shared-peer',
+        tenantId: ALICE_LOCAL.tenantId,
+        workspaceId: ALICE_LOCAL.workspaceId,
+        cardJson: makeCard('Tenant A Peer v2', baseUrlB),
+        cardVersion: '2.0.0',
+        baseUrl: baseUrlB,
+        credentialRef: 'cred-a-v2',
+        now: new Date('2026-12-10T18:05:00Z')
+      });
+      const r3 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: ALICE_LOCAL,
+        messageId: 'cache-iso-a-2',
+        text: 'hello from A rotated'
+      });
+      expect(r3.outcome).toBe('message');
+      expect(hitsA).toHaveLength(1);
+      expect(hitsB).toEqual([
+        { auth: 'Bearer secret-b', messageId: 'cache-iso-b-1' },
+        { auth: 'Bearer secret-a-v2', messageId: 'cache-iso-a-2' }
+      ]);
+    } finally {
+      await outbound.close();
+    }
   });
 });

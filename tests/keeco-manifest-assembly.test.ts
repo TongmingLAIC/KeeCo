@@ -3,7 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse, stringify } from 'yaml';
+import { parse, parseAllDocuments, stringify } from 'yaml';
 import { compileGraphPlan } from '@keeco/agent-runtime/graph';
 import { isGraphAgentSpec } from '@keeco/plugins/agents';
 import { Context } from '@keeco/cordis';
@@ -572,9 +572,9 @@ describe('versioned resource package assembly', () => {
     expect(standardPluginCatalogEntry(supply, [], supply).icon).toMatch(
       /^data:image\/svg\+xml;base64,/
     );
-    const source = parse(
+    const source = parseAllDocuments(
       read('packages/plugins/src/modules/feishu', 'keeco.yaml').content.toString()
-    );
+    )[0]!.toJSON();
     expect(declaration.connections).toEqual([{ id: 'feishu', ...source.spec.connections.feishu }]);
     expect(declaration.capabilities.map(({ id }) => id).sort()).toEqual(
       Object.keys(source.spec.operations).sort()

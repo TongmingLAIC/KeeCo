@@ -1,7 +1,8 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Info, Play, Plus, RefreshCw, Trash2, Workflow } from 'lucide-react';
 import { hasPermission } from '@keeco/shared/auth/rbac';
@@ -34,11 +35,19 @@ import { MobileCapabilityBanner } from './capabilities/MobileCapabilityBanner';
 import './capabilities/MobileCapabilityWorks.css';
 import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 
+const releaseChannelLabels: Record<string, string> = {
+  stable: '正式版',
+  beta: '测试版',
+  canary: '灰度版'
+};
+
 /** Native drafts/releases and personal installation receipts are independent resources. */
 export function WorkflowLibraryPage() {
   const mobile = useMobileForm();
   const { user } = useAuth();
   const go = useNavigate();
+  const location = useLocation();
+  const { previous, back } = useRouteReturn();
   const [params, setParams] = useSearchParams();
   const scope = [authSubjectId(user), user?.tenantId];
   const display = useAssetDisplay();
@@ -67,7 +76,8 @@ export function WorkflowLibraryPage() {
     if (key === 'q') next.delete('search');
     if (value) next.set(key, value);
     else next.delete(key);
-    setParams(next, { replace: true });
+    if (key === 'detail' && !value && previous?.pathname === location.pathname && back()) return;
+    setParams(next, { replace: key !== 'detail' || !value, state: location.state });
   };
   const search = params.get('q') ?? params.get('search') ?? '';
   const workflowScope = params.get('group') ?? '';
@@ -186,6 +196,12 @@ export function WorkflowLibraryPage() {
               <dd>{target.name}</dd>
             </div>
             <div>
+              <dt>{copy('发布渠道')}</dt>
+              <dd>
+                {releaseChannelLabels[target.latestRelease.channel] ?? target.latestRelease.channel}
+              </dd>
+            </div>
+            <div>
               <dt>{copy('发布日期')}</dt>
               <dd>{new Date(target.latestRelease.createdAt).toLocaleDateString()}</dd>
             </div>
@@ -296,6 +312,12 @@ export function WorkflowLibraryPage() {
               <dt>{copy('版本')}</dt>
               <dd>{detail.version}</dd>
             </div>
+            {release?.channel && (
+              <div>
+                <dt>{copy('发布渠道')}</dt>
+                <dd>{releaseChannelLabels[release.channel] ?? release.channel}</dd>
+              </div>
+            )}
             {release?.createdAt && (
               <div>
                 <dt>{copy('发布日期')}</dt>

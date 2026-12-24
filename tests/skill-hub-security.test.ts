@@ -26,8 +26,12 @@ describe('Skill Hub download trust boundaries', () => {
     '[2002:7f00:1::]',
     '100.100.100.200',
     '198.18.0.1',
+    '168.63.129.16',
     '192.0.2.1',
-    '240.0.0.1'
+    '240.0.0.1',
+    'localhost.',
+    'app.localhost.',
+    'metadata.google.internal.'
   ])('refuses reserved or embedded private target %s', async (host) => {
     await expect(
       new DefaultHubRedirectGuard().assertAllowedHop(new URL(`https://${host}/`))

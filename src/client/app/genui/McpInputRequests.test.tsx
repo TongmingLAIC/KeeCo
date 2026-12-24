@@ -60,6 +60,9 @@ it.each([
     render(<McpInputRequests runId="run-current" />);
     expect(screen.getByText('Current request')).toBeTruthy();
     expect(screen.queryByText('Other conversation')).toBeNull();
+    expect(screen.getByRole('button', { name: '拒绝提供' }).nextElementSibling).toBe(
+      screen.getByRole('button', { name: '提交补充信息' })
+    );
     fireEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() =>
       expect(mocks.command).toHaveBeenCalledWith('/api/v1/mcp/input-requests/decide', {

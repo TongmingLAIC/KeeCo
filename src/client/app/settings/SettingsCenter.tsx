@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { NavigationIcon, type NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { useState, type ReactNode } from 'react';
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useSettingsReturn } from './useSettingsReturn';
 import {
   DesktopWindowProvider,
   useDesktopWindow
@@ -79,8 +80,8 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const nativeMobile = !hostCapability('fullSettings');
   const compact = useMobileForm();
   const { user, status } = useAuth();
-  const navigate = useNavigate();
   const shell = useSharedSessionLayout();
+  const settingsReturn = useSettingsReturn(shell?.beforeNavigate);
   const localIdentity = hostCapability('localIdentity', user);
   const index = location.pathname === '/settings' && !location.search && !location.hash;
   const sidebar = useWorkspaceSidebar('settings');
@@ -111,13 +112,12 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       }))
     }))
     .filter((group) => group.items.length > 0);
-  return (
+  const layout = (
     <SettingsLayout
       mobile={{
         level: index ? 'index' : 'panel',
-        onBack: () => {
-          if (shell?.beforeNavigate?.() ?? true) navigate('/settings', { state: location.state });
-        },
+        onBack: settingsReturn.onBack,
+        backLabel: settingsReturn.label,
         indexTitle: (
           <span className="mobile-settings-title" data-android={androidPresentation() || undefined}>
             {interfaceCopy('设置')}
@@ -130,6 +130,10 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
             !localIdentity && <SettingsIdentity />
           )
       }}
+      {...(compact &&
+        !index && {
+          panelTitle: settingsPageTitle(location.pathname, location.search, location.hash)
+        })}
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}
@@ -155,6 +159,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       </DesktopWindowProvider>
     </SettingsLayout>
   );
+  return layout;
 }
 
 function SettingsIdentity() {

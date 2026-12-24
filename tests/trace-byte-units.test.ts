@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatByteCount } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/trace-byte-count.ts';
+import { formatByteCount } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/trace-byte-count.js';
 
 describe('formatByteCount', () => {
   it('keeps ordinary sizes in their unit', () => {

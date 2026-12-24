@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMetricValue } from '../packages/plugins/src/modules/platform-console/client/pages/ops/services/service-metric.ts';
+import { formatMetricValue } from '../packages/plugins/src/modules/platform-console/client/pages/ops/services/service-metric.js';
 
 describe('formatMetricValue', () => {
   it('keeps ordinary metric labels', () => {

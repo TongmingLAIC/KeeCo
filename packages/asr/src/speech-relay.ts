@@ -41,14 +41,15 @@ export async function dialSpeechRelay(
     resolveReady = resolve;
     rejectReady = reject;
   });
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
-    queue.end();
-    await socket.close();
-  };
+  let closing: Promise<void> | undefined;
+  const close = () =>
+    (closing ??= (async () => {
+      closed = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      queue.end();
+      await socket.close();
+    })());
   const fail = (cause: AsrError = unavailable()) => {
     if (closed) return;
     rejectReady(cause);

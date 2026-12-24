@@ -1,0 +1,39 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iOS 无线局域网",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./ios-wifi": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./ios-wifi/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./ios-wifi/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["mobile"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./ios-wifi"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

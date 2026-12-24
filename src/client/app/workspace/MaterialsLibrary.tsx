@@ -22,7 +22,7 @@ import {
   onServiceRecovered,
   useServiceUnavailable
 } from '@keeco/shared/api/serviceAvailability';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { useNativeFileActions } from '@keeco/plugins/system-shared/desktop-files/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -32,7 +32,7 @@ import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
 import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { highlightSourcePath } from '../session/HighlightsList';
-import { FileEntryArtwork, nativeFileMenu, type FileEntry, type FileList } from './FileEntries';
+import { FileEntryArtwork, type FileEntry, type FileList } from './FileEntries';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import type { FileSystemItem } from './FileSystemExplorer';
 import { useFileOpen, useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
@@ -170,7 +170,6 @@ export function MaterialsLibrary() {
   const recent = view === 'recent',
     mine = view === 'mine';
   const [selected, setSelected] = useState<ReadingTarget>();
-  const [nativeError, setNativeError] = useState('');
   const openFile = useFileOpen();
   const browser = useFileBrowserNavigation();
   const [revision, setRevision] = useState(0);
@@ -193,7 +192,7 @@ export function MaterialsLibrary() {
     retry: false
   });
   useFileCatalogSync(recent || mine ? files.data?.pages[0]?.syncVersion : undefined, refresh);
-  const nativeOpen = Boolean(readHostBridge()) && files.data?.pages.some((page) => page.nativeOpen);
+  const native = useNativeFileActions(files.data?.pages[0]);
   function baseQuery(scope: KnowledgeScope, enabled: boolean) {
     return {
       queryKey: ['material-bases', ...owner, scope],
@@ -392,6 +391,14 @@ export function MaterialsLibrary() {
                 />
                 {star.source.available ? (
                   <>
+                    {star.excerptDrifted && (
+                      // The stored excerpt can outlive the source text it was
+                      // taken from; the highlights list and page both say so, so
+                      // the library preview must not present it as current.
+                      <StatusNotice as="p" tone="warning" role="status">
+                        {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                      </StatusNotice>
+                    )}
                     <p>{star.excerpt || star.note || star.reason}</p>
                     {highlightSourcePath(star) && (
                       <Button
@@ -429,7 +436,7 @@ export function MaterialsLibrary() {
         }
         label={interfaceCopy('全部资料')}
         items={entries}
-        itemMenu={nativeOpen ? (row) => nativeFileMenu(row?.file, setNativeError) : undefined}
+        itemMenu={native.enabled ? (row) => native.menu(row?.file) : undefined}
         columns={['source', 'modified']}
         onOpen={(row) => {
           closePreview();
@@ -457,11 +464,7 @@ export function MaterialsLibrary() {
         )}
         footer={
           <>
-            {nativeError && (
-              <StatusNotice as="span" tone="error" role="alert">
-                {nativeError}
-              </StatusNotice>
-            )}
+            {native.feedback}
             {more.length > 0 && (
               <Button
                 loading={more.some((q) => q.isFetchingNextPage)}
@@ -474,6 +477,7 @@ export function MaterialsLibrary() {
           </>
         }
       />
+      {native.dialog}
     </div>
   );
 }

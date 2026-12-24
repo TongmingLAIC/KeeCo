@@ -209,29 +209,23 @@ export function isA2ATransportPrincipal(value: unknown): value is A2ATransportPr
     if (v['authenticatedBy'] !== 'http-session' && v['authenticatedBy'] !== 'http-api-key')
       return false;
     const machine = v['machine'];
-    if (machine !== undefined) {
-      if (typeof machine !== 'object' || machine === null) return false;
-      const m = machine as Record<string, unknown>;
-      if (typeof m['credentialId'] !== 'string' || m['credentialId'].length === 0) return false;
-      if (typeof m['scopes'] !== 'object' || m['scopes'] === null || Array.isArray(m['scopes']))
-        return false;
-      // Machine facts without the live account ceiling are incomplete
-      // provenance — the E01 mint re-checks exactly these, so they must ride
-      // along from authentication.
-      const account = m['account'];
-      if (typeof account !== 'object' || account === null) return false;
-      const a = account as Record<string, unknown>;
-      if (typeof a['id'] !== 'string' || a['id'].length === 0) return false;
-      if (typeof a['status'] !== 'string') return false;
-      for (const dim of [
-        'scopes',
-        'endpointScope',
-        'modelScope',
-        'workspaceScope',
-        'ipAllowlist'
-      ]) {
-        if (!Array.isArray(a[dim])) return false;
-      }
+    if (v['authenticatedBy'] === 'http-session') return machine === undefined;
+    if (typeof machine !== 'object' || machine === null) return false;
+    const m = machine as Record<string, unknown>;
+    if (typeof m['credentialId'] !== 'string' || m['credentialId'].length === 0) return false;
+    if (typeof m['scopes'] !== 'object' || m['scopes'] === null || Array.isArray(m['scopes']))
+      return false;
+    // Machine facts without the live account ceiling are incomplete
+    // provenance — the E01 mint re-checks exactly these, so they must ride
+    // along from authentication.
+    const account = m['account'];
+    if (typeof account !== 'object' || account === null) return false;
+    const a = account as Record<string, unknown>;
+    if (typeof a['id'] !== 'string' || a['id'].length === 0) return false;
+    if (typeof a['status'] !== 'string') return false;
+    for (const dim of ['scopes', 'endpointScope', 'modelScope', 'workspaceScope', 'ipAllowlist']) {
+      const values = a[dim];
+      if (!Array.isArray(values) || !values.every((item) => typeof item === 'string')) return false;
     }
     return true;
   }

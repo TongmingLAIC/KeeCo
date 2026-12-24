@@ -393,7 +393,7 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('restores only the latest authorized retry status when opening a live poll', async () => {
+  it('restores only the latest authorized model statuses when opening a live poll', async () => {
     const visible = sessionRunPreviewVisibility(
       async (_scope, _sessionId, runId) => runId === 'r1'
     );
@@ -436,16 +436,37 @@ describe('Session event route read boundaries', () => {
       hub.publish(retry('r1', 2, null));
       hub.publish(retry('r1', 0, 1));
       expect((await open()).json().previews).toEqual([]);
+
+      const thinking = {
+        ...retry('r1', 0, null),
+        itemId: 'model-thinking:r1:a1',
+        modelRetry: undefined,
+        modelThinking: true
+      };
+      hub.publish(thinking);
+      hub.publish({
+        ...thinking,
+        runId: 'r2',
+        itemId: 'model-thinking:r2:a1',
+        anchorItemId: 'call:c2'
+      });
+      hub.publish({ ...thinking, itemId: 'message:r1:other', delta: 'private' });
+      expect((await open()).json().previews).toEqual([
+        { seq: expect.any(Number), frame: thinking }
+      ]);
+      hub.publish({ ...thinking, chunkIndex: 1, modelThinking: false });
+      hub.publish(thinking);
+      expect((await open()).json().previews).toEqual([]);
     } finally {
       await app.close();
     }
   });
 
-  it('checks each queued preview and preserves the order of all visible deltas', async () => {
+  it('checks each queued preview and delivers visible deltas in order before the commit', async () => {
     const gate = deferred<boolean>();
     const readRun = vi.fn(() => gate.promise);
     const visible = vi.fn(sessionRunPreviewVisibility(readRun));
-    const { app, hub } = await fixture({ previewVisible: visible });
+    const { app, hub, reader, store, scope } = await fixture({ previewVisible: visible }, true);
     const abort = new AbortController();
     let text = '';
     try {
@@ -475,8 +496,29 @@ describe('Session event route read boundaries', () => {
           chunkIndex,
           delta: chunkIndex === 12 ? 'private' : 'chunk'
         });
+      const pageRead = deferred<void>();
+      const read = reader.pageWithReason.bind(reader);
+      vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+        const result = await read(...args);
+        if (result.page.events.length) setImmediate(() => pageRead.resolve());
+        return result;
+      });
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'message:r1:x:receipt',
+          type: 'agent.message.committed',
+          itemId: 'message:r1:x',
+          actor: { type: 'agent', id: 'r1' },
+          source: { kind: 'run', id: 'r1', eventId: 'message:r1:x:receipt' },
+          payload: { runId: 'r1', callId: 'x', status: 'succeeded' },
+          occurredAt: new Date()
+        }
+      ]);
+      await pageRead.promise;
       gate.resolve(true);
       await vi.waitFor(() => expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(64));
+      await vi.waitFor(() => expect(text).toContain('agent.message.committed'));
+      expect(text.lastIndexOf('"kind":"preview"')).toBeLessThan(text.indexOf('"kind":"events"'));
       abort.abort();
       await reading;
       const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));

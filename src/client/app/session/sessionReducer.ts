@@ -28,12 +28,15 @@ export type SessionConnectionState = 'connecting' | 'live' | 'reconnecting' | 'o
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
   modelRetry?: { progress: SessionModelRetry | null; chunkIndex: number };
+  modelThinking?: { active: boolean; chunkIndex: number };
   processRole?: 'progress' | 'control';
   runId?: string;
   anchorItemId?: string;
   supersededEpochs?: string[];
   streamEpoch: string;
   attemptId: string;
+  /** Keep the contiguous prefix by channel. Only gaps need per-index storage. */
+  assembled?: PreviewAssembly;
   chunks: Record<number, string>;
   chunkKinds?: Record<number, 'text' | 'reasoning' | 'reasoning_summary' | 'tool'>;
   /** A tool call whose arguments are still being written, with its name. */
@@ -91,6 +94,7 @@ export type SessionViewAction =
       type: 'detailLoaded';
       detail: SessionDetail;
       items: SessionItemView[];
+      through?: number;
       accessRestored?: boolean;
       conversationEvents?: readonly SessionConversationEvent[];
     }
@@ -285,7 +289,13 @@ export function sessionViewReducer(
         policyRevision: detail.session.policyRevision,
         connection,
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
-        itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
+        itemsBehind:
+          state.session?.id === detail.session.id &&
+          (state.eventHead > detail.eventHead ||
+            (state.itemsBehind &&
+              state.session.policyRevision === session.policyRevision &&
+              action.through !== undefined &&
+              state.eventHead > action.through)),
         resyncReason: undefined
       };
     }
@@ -359,7 +369,7 @@ export function sessionViewReducer(
                 action.value === 'offline' || action.value === 'reconnecting'
                   ? Object.fromEntries(
                       Object.entries(state.previews).filter(
-                        ([, preview]) => preview.modelRetry === undefined
+                        ([, preview]) => !preview.modelRetry && !preview.modelThinking
                       )
                     )
                   : state.previews
@@ -375,7 +385,7 @@ export function sessionViewReducer(
 
 type PreviewContentKind = 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
 
-interface PreviewCacheEntry {
+interface PreviewAssembly {
   nextIndex: number;
   chunkCount: number;
   hasContent: boolean;
@@ -383,16 +393,14 @@ interface PreviewCacheEntry {
   byKind: Record<PreviewContentKind, string>;
 }
 
-const previewCache = new WeakMap<SessionPreviewState, PreviewCacheEntry>();
-
 function isCanonicalNonNegativeIntKey(key: string): boolean {
   if (key === '0') return true;
   if (!/^[1-9]\d*$/.test(key)) return false;
   return Number.isSafeInteger(Number(key));
 }
 
-function advancePreviewCache(
-  cache: PreviewCacheEntry,
+function advancePreview(
+  cache: PreviewAssembly,
   chunks: Record<number, string>,
   chunkKinds: Record<number, PreviewContentKind> | undefined
 ): void {
@@ -403,19 +411,18 @@ function advancePreviewCache(
   }
 }
 
-function getOrBuildPreviewCache(preview: SessionPreviewState): PreviewCacheEntry {
-  const cached = previewCache.get(preview);
-  if (cached) return cached;
-  const keys = Object.keys(preview.chunks);
-  const entry: PreviewCacheEntry = {
+function previewAssembly(preview?: SessionPreviewState): PreviewAssembly {
+  if (preview?.assembled) return preview.assembled;
+  const chunks = preview?.chunks ?? {};
+  const keys = Object.keys(chunks);
+  const entry: PreviewAssembly = {
     nextIndex: 0,
     chunkCount: keys.length,
-    hasContent: Object.values(preview.chunks).some(Boolean),
+    hasContent: Object.values(chunks).some(Boolean),
     nonNegativeIntKeys: keys.every(isCanonicalNonNegativeIntKey),
     byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
   };
-  advancePreviewCache(entry, preview.chunks, preview.chunkKinds);
-  previewCache.set(preview, entry);
+  advancePreview(entry, chunks, preview?.chunkKinds);
   return entry;
 }
 
@@ -441,9 +448,11 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       if (state.items[frame.itemId]) return state;
       const current = state.previews[frame.itemId];
       if (current?.supersededEpochs?.includes(frame.streamEpoch)) return state;
-      if (frame.modelRetry !== undefined) {
-        // Retry frames replace the current status, including an explicit clear.
-        if ((current?.modelRetry?.chunkIndex ?? -1) >= frame.chunkIndex) return state;
+      if (frame.modelRetry !== undefined || frame.modelThinking !== undefined) {
+        // A late status cannot bring back an indicator already cleared for this attempt.
+        const previous = current?.modelRetry ?? current?.modelThinking;
+        if (previous && previous.chunkIndex >= frame.chunkIndex) return state;
+        const chunkIndex = frame.chunkIndex;
         return {
           ...state,
           connection: 'live',
@@ -451,7 +460,9 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
             ...state.previews,
             [frame.itemId]: {
               processRole: 'control',
-              modelRetry: { progress: frame.modelRetry, chunkIndex: frame.chunkIndex },
+              ...(frame.modelRetry !== undefined
+                ? { modelRetry: { progress: frame.modelRetry, chunkIndex } }
+                : { modelThinking: { active: frame.modelThinking === true, chunkIndex } }),
               runId: frame.runId,
               ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
               streamEpoch: frame.streamEpoch,
@@ -463,15 +474,42 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       }
       // A frame from an old epoch never appends after a final item; a new
       // epoch resets the buffer (dedup by chunkIndex within the epoch).
-      const chunks =
-        current && current.streamEpoch === frame.streamEpoch ? { ...current.chunks } : {};
-      if (chunks[frame.chunkIndex] !== undefined) return state;
-      chunks[frame.chunkIndex] = frame.delta;
-      const chunkKinds =
-        current?.streamEpoch === frame.streamEpoch ? { ...current.chunkKinds } : {};
-      chunkKinds[frame.chunkIndex] = frame.contentKind ?? 'text';
       const previous = current?.streamEpoch === frame.streamEpoch ? current : undefined;
-      const previousCache = previous ? getOrBuildPreviewCache(previous) : undefined;
+      const prior = previewAssembly(previous);
+      const { chunkIndex, delta } = frame;
+      const contentKind = frame.contentKind ?? 'text';
+      const validIndex = Number.isSafeInteger(chunkIndex) && chunkIndex >= 0;
+      if (
+        (validIndex && chunkIndex < prior.nextIndex) ||
+        previous?.chunks[chunkIndex] !== undefined
+      )
+        return state;
+      const assembled: PreviewAssembly = {
+        nextIndex: prior.nextIndex,
+        chunkCount: prior.chunkCount + 1,
+        hasContent: prior.hasContent || Boolean(delta),
+        nonNegativeIntKeys: prior.nonNegativeIntKeys && validIndex,
+        byKind: { ...prior.byKind }
+      };
+      let chunks = previous?.chunks ?? {};
+      let chunkKinds = previous?.chunkKinds ?? {};
+      if (chunkIndex === prior.nextIndex) {
+        assembled.byKind[contentKind] += delta;
+        assembled.nextIndex++;
+        if (chunks[assembled.nextIndex] !== undefined) {
+          const from = assembled.nextIndex;
+          advancePreview(assembled, chunks, chunkKinds);
+          chunks = { ...chunks };
+          chunkKinds = { ...chunkKinds };
+          for (let i = from; i < assembled.nextIndex; i++) {
+            delete chunks[i];
+            delete chunkKinds[i];
+          }
+        }
+      } else {
+        chunks = { ...chunks, [chunkIndex]: delta };
+        chunkKinds = { ...chunkKinds, [chunkIndex]: contentKind };
+      }
       const processRole = frame.processRole ?? previous?.processRole;
       const nextPreview: SessionPreviewState = {
         runId: frame.runId,
@@ -483,31 +521,13 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
         streamEpoch: frame.streamEpoch,
         ...(processRole ? { processRole } : {}),
         attemptId: frame.attemptId,
+        assembled,
         chunks,
         chunkKinds,
         ...(frame.contentKind === 'tool' || previous?.tool
           ? { tool: { name: frame.toolName ?? previous?.tool?.name } }
           : {})
       };
-      const nextCache: PreviewCacheEntry = previousCache
-        ? {
-            nextIndex: previousCache.nextIndex,
-            chunkCount: previousCache.chunkCount + 1,
-            hasContent: previousCache.hasContent || Boolean(frame.delta),
-            nonNegativeIntKeys:
-              previousCache.nonNegativeIntKeys &&
-              isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
-            byKind: { ...previousCache.byKind }
-          }
-        : {
-            nextIndex: 0,
-            chunkCount: 1,
-            hasContent: Boolean(frame.delta),
-            nonNegativeIntKeys: isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
-            byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
-          };
-      advancePreviewCache(nextCache, chunks, chunkKinds);
-      previewCache.set(nextPreview, nextCache);
       return {
         ...state,
         previews: {
@@ -537,7 +557,28 @@ export function previewText(
 ): string {
   const preview = state.previews[itemId];
   if (!preview) return '';
-  return getOrBuildPreviewCache(preview).byKind[kind];
+  return previewAssembly(preview).byKind[kind];
+}
+
+/** Disjoint fragments are plain display text only, never a message or Markdown input. */
+export function previewTail(state: SessionViewState, itemId: string): string {
+  const preview = state.previews[itemId];
+  if (!preview || preview.tool || preview.processRole === 'control') return '';
+  const { nextIndex, chunkCount, nonNegativeIntKeys } = previewAssembly(preview);
+  if (!nonNegativeIntKeys || nextIndex === chunkCount) return '';
+  const groups: string[][] = [];
+  let previous: number | undefined;
+  for (const key of Object.keys(preview.chunks)) {
+    const index = Number(key);
+    if (index <= nextIndex || (preview.chunkKinds?.[index] ?? 'text') !== 'text') continue;
+    if (previous === undefined || index !== previous + 1) groups.push([]);
+    groups.at(-1)!.push(preview.chunks[index]!);
+    previous = index;
+  }
+  return groups
+    .filter((group) => group.length >= 2)
+    .map((group) => group.join(''))
+    .join('\n…');
 }
 
 /** A call receipt can stop preview animation without implying a message exists. */
@@ -551,16 +592,11 @@ export function previewPhase(
   if (payload?.status === 'external-unknown' || payload?.status === 'unknown') return 'uncertain';
   if (['failed', 'cancelled', 'canceled', 'rejected', 'refused'].includes(payload?.status ?? ''))
     return 'interrupted';
-  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'settled';
-  const chunks = preview?.chunks;
-  if (preview && chunks) {
-    const cached = getOrBuildPreviewCache(preview);
-    if (cached.nonNegativeIntKeys) {
-      if (cached.nextIndex < cached.chunkCount) return 'recovering';
-    } else if (Object.keys(chunks).some((_, index) => chunks[index] === undefined)) {
-      return 'recovering';
-    }
+  if (preview) {
+    const { nextIndex, chunkCount } = previewAssembly(preview);
+    if (nextIndex < chunkCount) return 'recovering';
   }
+  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'settled';
   return state.connection === 'live' ? 'streaming' : 'offline';
 }
 
@@ -619,7 +655,7 @@ export function visibleConversationPreviews(state: SessionViewState) {
     )
       return false;
     if (preview.tool) return toolDraftActive(state, itemId);
-    return getOrBuildPreviewCache(preview).hasContent;
+    return previewAssembly(preview).hasContent;
   });
 }
 

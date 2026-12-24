@@ -65,15 +65,38 @@ function sameStringArray(left?: readonly string[], right?: readonly string[]): b
 
 const MemoMarkdownChunk = memo(function MemoMarkdownChunk({
   markdown,
+  streaming = false,
   urlTransform,
   remarkPlugins,
   components
 }: {
   markdown: string;
+  streaming?: boolean;
   urlTransform: NonNullable<Options['urlTransform']>;
   remarkPlugins: NonNullable<Options['remarkPlugins']>;
   components: Components;
 }) {
+  // Only bypass Markdown for unambiguous literal tails. Parse again as soon as
+  // formatting, an autolink, or a possible closing fence arrives.
+  if (streaming && !markdown.includes('\0')) {
+    if (/^\p{L}/u.test(markdown) && !/[\r\n\t\\`*_~<[&@]|www\.|:\/\//i.test(markdown)) {
+      let end = markdown.length;
+      while (markdown[end - 1] === ' ') end--;
+      return <p>{markdown.slice(0, end)}</p>;
+    }
+    const fence = /^```([\w+-]*)\n/.exec(markdown);
+    if (fence && !markdown.includes('\r') && !markdown.includes('```', fence[0].length)) {
+      const code = markdown.slice(fence[0].length);
+      if (code && code !== '\n')
+        return (
+          <SessionCodeBlock renderDiagrams={false}>
+            <code className={fence[1] ? 'language-' + fence[1] : undefined}>
+              {code.endsWith('\n') ? code : code + '\n'}
+            </code>
+          </SessionCodeBlock>
+        );
+    }
+  }
   return (
     <ReactMarkdown
       urlTransform={urlTransform}
@@ -284,6 +307,7 @@ function SessionMessageText({
           {chunks.length > 0 ? '\n' : null}
           <MemoMarkdownChunk
             markdown={tail}
+            streaming={streaming}
             urlTransform={urlTransform}
             remarkPlugins={remarkPlugins}
             components={components}

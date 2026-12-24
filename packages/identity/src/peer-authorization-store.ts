@@ -7,12 +7,50 @@ import {
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { PeerTrustError, type PeerCertificate, type PeerGrant } from './peer-trust.js';
-import { checkpointObservedExpiries, trustFloorBump } from './trust-clock.js';
+import { checkpointObservedExpiries, isExpiredTimestamp, trustFloorBump } from './trust-clock.js';
 import { isCompareAndSwapFailed, type PeerTrustStore } from './peer-trust-store.js';
 
 /** Device-resource authorization extension in the identity owner, not in the connection plugin. */
 export class PeerAuthorizationStore {
   constructor(private readonly trust: PeerTrustStore) {}
+
+  private mapGrantRow(r: Record<string, unknown>): PeerGrant {
+    const stored =
+      String(r.scope_json) === '{}'
+        ? {}
+        : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(
+              String(r.action)
+            )
+          ? (JSON.parse(String(r.scope_json)) as Pick<
+              PeerGrant,
+              'execution' | 'sync' | 'handoff' | 'session'
+            >)
+          : { scope: JSON.parse(String(r.scope_json)) as NonNullable<PeerGrant['scope']> };
+    if ('session' in stored && stored.session)
+      stored.session = readStoredPeerSessionScope(stored.session);
+    return {
+      id: String(r.id),
+      pairingId: String(r.pairing_id),
+      resourceId: String(r.resource_id),
+      action: r.action as PeerGrant['action'],
+      purpose: String(r.purpose),
+      expiresAt: String(r.expires_at),
+      revision: Number(r.revision),
+      revoked: r.revoked_at !== null,
+      ...stored
+    };
+  }
+
+  /** Reads one grant by id; unlike `grants()` this is not limited to the newest rows. */
+  async grantById(pairingId: string, grantId: string): Promise<PeerGrant | null> {
+    const row = (
+      await this.trust.engine.query(
+        'SELECT * FROM identity_peer_grants WHERE id=? AND pairing_id=?',
+        [grantId, pairingId]
+      )
+    ).rows[0];
+    return row ? this.mapGrantRow(row) : null;
+  }
 
   async grants(pairingId: string): Promise<PeerGrant[]> {
     return (
@@ -20,32 +58,7 @@ export class PeerAuthorizationStore {
         'SELECT * FROM identity_peer_grants WHERE pairing_id=? ORDER BY created_at DESC LIMIT 100',
         [pairingId]
       )
-    ).rows.map((r) => {
-      const stored =
-        String(r.scope_json) === '{}'
-          ? {}
-          : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(
-                String(r.action)
-              )
-            ? (JSON.parse(String(r.scope_json)) as Pick<
-                PeerGrant,
-                'execution' | 'sync' | 'handoff' | 'session'
-              >)
-            : { scope: JSON.parse(String(r.scope_json)) as NonNullable<PeerGrant['scope']> };
-      if ('session' in stored && stored.session)
-        stored.session = readStoredPeerSessionScope(stored.session);
-      return {
-        id: String(r.id),
-        pairingId: String(r.pairing_id),
-        resourceId: String(r.resource_id),
-        action: r.action as PeerGrant['action'],
-        purpose: String(r.purpose),
-        expiresAt: String(r.expires_at),
-        revision: Number(r.revision),
-        revoked: r.revoked_at !== null,
-        ...stored
-      };
-    });
+    ).rows.map((r) => this.mapGrantRow(r));
   }
 
   async approve(
@@ -175,7 +188,7 @@ export class PeerAuthorizationStore {
           input.ttlSeconds * 1000
       )
         throw new PeerTrustError('peer_grant_exists', 409);
-      return (await this.grants(pair.id)).find((g) => g.id === existing.id)!;
+      return this.mapGrantRow(existing);
     }
     const expiresAt = new Date(Date.parse(now) + input.ttlSeconds * 1000).toISOString();
     await this.trust.engine.transaction([
@@ -239,7 +252,7 @@ export class PeerAuthorizationStore {
           !pair.revocationPending &&
           pair.useOwnerSessions
         );
-      const grant = (await this.grants(pair.id)).find((g) => g.id === binding.grantId);
+      const grant = await this.grantById(pair.id, binding.grantId);
       if (
         !grant ||
         grant.revoked ||
@@ -250,7 +263,7 @@ export class PeerAuthorizationStore {
       )
         return false;
       const trustTime = await this.trust.trustTime();
-      if (grant.expiresAt <= trustTime.effective) {
+      if (isExpiredTimestamp(grant.expiresAt, trustTime.effective)) {
         await checkpointObservedExpiries(this.trust.engine, trustTime, [grant.expiresAt]);
         return false;
       }
@@ -278,21 +291,32 @@ export class PeerAuthorizationStore {
   async visible(localDeviceId: string, peer: PeerCertificate, pairingId: string) {
     await this.trust.proof(localDeviceId, peer, pairingId);
     const trustTime = await this.trust.trustTime();
-    const allGrants = await this.grants(pairingId);
-    const expiredDeadlines = allGrants
-      .filter((g) => !g.revoked && g.expiresAt <= trustTime.effective)
-      .map((g) => g.expiresAt);
-    await checkpointObservedExpiries(this.trust.engine, trustTime, expiredDeadlines);
-    return allGrants.filter((g) => !g.revoked && g.expiresAt > trustTime.effective);
+    const maxExpired = (
+      await this.trust.engine.query(
+        'SELECT MAX(expires_at) AS max_expires_at FROM identity_peer_grants WHERE pairing_id=? AND revoked_at IS NULL AND expires_at<=?',
+        [pairingId, trustTime.effective]
+      )
+    ).rows[0]?.max_expires_at;
+    if (typeof maxExpired === 'string') {
+      await checkpointObservedExpiries(this.trust.engine, trustTime, [maxExpired]);
+    }
+    return (
+      await this.trust.engine.query(
+        'SELECT * FROM identity_peer_grants WHERE pairing_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 100',
+        [pairingId, trustTime.effective]
+      )
+    ).rows.map((r) => this.mapGrantRow(r));
   }
 
   async issue(localDeviceId: string, peer: PeerCertificate, pairingId: string, grantId: string) {
     await this.trust.proof(localDeviceId, peer, pairingId);
-    const grant = (await this.visible(localDeviceId, peer, pairingId)).find(
-      (g) => g.id === grantId
-    );
-    if (!grant) throw new PeerTrustError('peer_grant_unavailable');
     const trustTime = await this.trust.trustTime();
+    const grant = await this.grantById(pairingId, grantId);
+    if (!grant || grant.revoked) throw new PeerTrustError('peer_grant_unavailable');
+    if (isExpiredTimestamp(grant.expiresAt, trustTime.effective)) {
+      await checkpointObservedExpiries(this.trust.engine, trustTime, [grant.expiresAt]);
+      throw new PeerTrustError('peer_grant_unavailable');
+    }
     const now = trustTime.effective;
     const expiresAt = new Date(
       Math.min(Date.parse(grant.expiresAt), Date.parse(now) + 5 * 60_000)
@@ -389,12 +413,10 @@ export class PeerAuthorizationStore {
       }
     ]);
     if (rows.length !== 1) throw new PeerTrustError('peer_resource_denied');
-    const grant = (await this.grants(String(rows[0]!.pairing_id))).find(
-      (g) => g.id === rows[0]!.id
-    );
+    const grant = await this.grantById(String(rows[0]!.pairing_id), String(rows[0]!.id));
     if (!grant || grant.revoked) throw new PeerTrustError('peer_resource_denied');
     const postAuditTime = await this.trust.trustTime();
-    if (grant.expiresAt <= postAuditTime.effective) {
+    if (isExpiredTimestamp(grant.expiresAt, postAuditTime.effective)) {
       await checkpointObservedExpiries(this.trust.engine, postAuditTime, [grant.expiresAt]);
       throw new PeerTrustError('peer_resource_denied');
     }

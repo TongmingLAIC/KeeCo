@@ -31,6 +31,7 @@ it('shows new deltas even when multiple updates arrive before the next frame', (
     ({ text }) => useStreamReveal({ m: { epoch: 'e', text } }),
     { initialProps: { text: '甲' } }
   );
+  expect(result.current.m?.text).toBe('甲');
   for (const text of ['甲乙', '甲乙丙', '甲乙丙丁']) rerender({ text });
   expect(window.cancelAnimationFrame).not.toHaveBeenCalled();
   expect(frames.size).toBe(1);
@@ -39,6 +40,29 @@ it('shows new deltas even when multiple updates arrive before the next frame', (
   tick(32);
   expect(result.current.m?.text).toBe('甲乙丙丁');
 });
+it('shows the first text after an empty preview without waiting for a frame', () => {
+  const { result, rerender } = renderHook(
+    ({ text }) => useStreamReveal({ m: { epoch: 'e', text } }),
+    { initialProps: { text: '' } }
+  );
+  tick(16);
+  rerender({ text: '开始' });
+  expect(result.current.m?.text).toBe('开始');
+});
+it('catches up within 100 ms after the last burst at 60 Hz', () => {
+  const { result, rerender } = renderHook(
+    ({ text }) => useStreamReveal({ m: { epoch: 'e', text } }),
+    { initialProps: { text: '开始' } }
+  );
+  tick(32);
+  const text = '开始' + '分析结果'.repeat(120);
+  rerender({ text: text.slice(0, 240) });
+  tick(48);
+  expect(result.current.m?.text.length).toBeGreaterThan(200);
+  rerender({ text });
+  for (let now = 64; now <= 160; now += 16) tick(now);
+  expect(result.current.m?.text).toBe(text);
+});
 it('clears superseded attempts immediately and cancels outstanding work on unmount', () => {
   const { result, rerender, unmount } = renderHook(
     ({ epoch, text }) => useStreamReveal({ m: { epoch, text } }),
@@ -46,7 +70,8 @@ it('clears superseded attempts immediately and cancels outstanding work on unmou
   );
   tick(16);
   rerender({ epoch: 'new', text: '新的长回复内容'.repeat(20) });
-  expect(result.current.m).toBeUndefined();
+  expect(result.current.m?.epoch).toBe('new');
+  expect(result.current.m?.text.startsWith('新的')).toBe(true);
   tick(32);
   expect(result.current.m?.text.startsWith('新的')).toBe(true);
   unmount();

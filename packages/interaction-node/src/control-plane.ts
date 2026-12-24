@@ -78,7 +78,13 @@ export interface NodeControlSessionOptions {
 export class NodeControlSession {
   private readonly options: Required<Pick<NodeControlSessionOptions, 'now' | 'newId'>> &
     NodeControlSessionOptions;
-  private readonly pending = new Map<string, NodeCommandEnvelope>();
+  private readonly pending = new Map<
+    string,
+    {
+      envelope: NodeCommandEnvelope;
+      capability: { kind: NodeCredentialClaims['kinds'][number]; provider: string };
+    }
+  >();
   private readonly settlements: ControlPlaneSettlements;
   private transport: ControlPlaneTransport | null = null;
   private claims: NodeCredentialClaims | null = null;
@@ -107,8 +113,11 @@ export class NodeControlSession {
     return this.introduced ? 'ready' : 'awaiting-hello';
   }
 
-  /** Paired claims once hello verified; null before. */
+  /** Paired claims once hello verified; null before. Reflects live scope narrowing. */
   nodeClaims(): NodeCredentialClaims | null {
+    if (this.claims === null) return null;
+    const overview = this.options.authority.nodeOverview(this.claims.nodeId);
+    if (overview !== null) this.claims = overview.claims;
     return this.claims;
   }
 
@@ -182,15 +191,17 @@ export class NodeControlSession {
     if (this.transport === null) return { status: 'refused', reason: 'node_disconnected' };
     if (!this.introduced || this.claims === null)
       return { status: 'refused', reason: 'not_introduced' };
-    const claims = this.claims;
+    const now = this.options.now();
+    const claims = this.liveActiveClaims(now);
+    if (claims === null) return { status: 'refused', reason: 'no_secret' };
     if (
+      claims.authorityDomain !== this.options.authorityDomain ||
       !claims.kinds.includes(input.capability.kind) ||
       !claims.providers.includes(input.capability.provider)
     )
       return { status: 'refused', reason: 'out_of_scope' };
-    const secret = this.options.authority.credentialSecret(claims.nodeId);
+    const secret = this.options.authority.credentialSecret(claims.nodeId, now);
     if (secret === null) return { status: 'refused', reason: 'no_secret' };
-    const now = this.options.now();
     const base: Omit<NodeCommandEnvelope, 'proof'> = {
       protocolVersion: NODE_PROTOCOL_VERSION,
       kind: input.kind,
@@ -209,7 +220,8 @@ export class NodeControlSession {
     };
     // Only commands pend on receipts; a cancel is confirmed through the
     // journal (tombstone + report), not a receipt of its own.
-    if (input.kind === 'command') this.pending.set(envelope.invocationId, envelope);
+    if (input.kind === 'command')
+      this.pending.set(envelope.invocationId, { envelope, capability: input.capability });
     this.transport.send({ type: 'envelope', envelope });
     return { status: 'sent', envelope };
   }
@@ -220,11 +232,19 @@ export class NodeControlSession {
    * they surface via expiredInvocations for the caller to fail honestly.
    */
   retryPending(): number {
-    if (this.transport === null) return 0;
+    if (this.transport === null || !this.introduced) return 0;
     const now = this.options.now();
+    const claims = this.liveActiveClaims(now);
+    if (claims === null || claims.authorityDomain !== this.options.authorityDomain) return 0;
+    if (this.options.authority.credentialSecret(claims.nodeId, now) === null) return 0;
     let sent = 0;
-    for (const envelope of this.pending.values()) {
+    for (const { envelope, capability } of this.pending.values()) {
       if (envelope.deadlineMs <= now) continue;
+      if (
+        !claims.kinds.includes(capability.kind) ||
+        !claims.providers.includes(capability.provider)
+      )
+        continue;
       this.transport.send({ type: 'envelope', envelope });
       sent += 1;
     }
@@ -235,14 +255,18 @@ export class NodeControlSession {
   expiredInvocations(): string[] {
     const now = this.options.now();
     return [...this.pending.entries()]
-      .filter(([, envelope]) => envelope.deadlineMs <= now)
+      .filter(([, { envelope }]) => envelope.deadlineMs <= now)
       .map(([invocationId]) => invocationId);
   }
 
   /** Short-term qualification push (lease freshness, §14 step 4). */
   pushQualification(expiresMs: number): void {
-    if (this.transport === null || this.claims === null) return;
-    this.transport.send({ type: 'qualification', nodeId: this.claims.nodeId, expiresMs });
+    if (this.transport === null || !this.introduced) return;
+    const now = this.options.now();
+    const claims = this.liveActiveClaims(now);
+    if (claims === null || claims.authorityDomain !== this.options.authorityDomain) return;
+    if (this.options.authority.credentialSecret(claims.nodeId, now) === null) return;
+    this.transport.send({ type: 'qualification', nodeId: claims.nodeId, expiresMs });
   }
 
   /** Latest reconcile view over the node's most recent journal report. */
@@ -276,7 +300,17 @@ export class NodeControlSession {
     this.transport = null;
   }
 
+  private liveActiveClaims(now: number): NodeCredentialClaims | null {
+    if (this.claims === null) return null;
+    const overview = this.options.authority.nodeOverview(this.claims.nodeId);
+    if (overview === null) return null;
+    if (overview.revokedAt !== null && overview.revokedAt <= now) return null;
+    this.claims = overview.claims;
+    return overview.claims;
+  }
+
   private async introduce(hello: Extract<NodeMessage, { type: 'hello' }>): Promise<void> {
+    const now = this.options.now();
     const verified = this.options.authority.verifyPossession({
       nodeId: hello.nodeId,
       nonce: nodeHelloMaterial({
@@ -285,13 +319,13 @@ export class NodeControlSession {
         nonce: hello.nonce
       }),
       proof: hello.proof,
-      now: this.options.now()
+      now
     });
     if (verified.status !== 'verified') {
       this.transport?.close(4003, 'credential ' + verified.reason);
       return;
     }
-    const secret = this.options.authority.credentialSecret(hello.nodeId);
+    const secret = this.options.authority.credentialSecret(hello.nodeId, now);
     if (secret === null) {
       this.transport?.close(4003, 'credential secret unavailable');
       return;

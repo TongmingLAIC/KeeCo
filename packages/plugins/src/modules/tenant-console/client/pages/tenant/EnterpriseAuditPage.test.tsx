@@ -56,6 +56,20 @@ function renderAudit(entry = '/tenant/audit?tid=tenant-a&auditAction=enterprise_
   return client;
 }
 
+it('names management sessions and shows unknown action codes only once', async () => {
+  vi.mocked(auditApi.tenant).mockResolvedValue({
+    data: [
+      { ...record, action: 'account.management_session.issue', resourceType: 'management_session' },
+      { ...record, id: '019a1234-5678-7000-8000-000000000006', action: 'future.event' }
+    ],
+    hasMore: false
+  });
+  renderAudit('/tenant/audit?tid=tenant-a');
+  expect(await screen.findByRole('button', { name: '进入管理控制台' })).toBeTruthy();
+  expect(screen.getByText('管理会话')).toBeTruthy();
+  expect(screen.getAllByText('future.event')).toHaveLength(1);
+});
+
 it('reads one enterprise action exactly and restores that filter after the record', async () => {
   const tenant = vi.mocked(auditApi.tenant);
   tenant.mockImplementation(async (params) =>
@@ -66,9 +80,7 @@ it('reads one enterprise action exactly and restores that filter after the recor
   );
   expect(await screen.findByRole('button', { name: '生成成员邀请' })).toBeTruthy();
   expect(screen.getByText('enterprise_code.issue')).toBeTruthy();
-  expect(
-    screen.getByText(/成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录/)
-  ).toBeTruthy();
+  expect(screen.getByText(/成员停用与删除、资源授权和登录设置的修改不在此记录/)).toBeTruthy();
   expect(auditApi.center).not.toHaveBeenCalled();
   expect(tenant).toHaveBeenLastCalledWith({
     limit: 50,

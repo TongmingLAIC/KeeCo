@@ -9,8 +9,11 @@ export interface SessionLayoutContext {
   openProjectFiles?: (id: string, name: string) => void;
   recentHistory?: {
     sessions: SessionSummary[];
+    activeSession?: SessionSummary | undefined;
     home?: {
       catalog: ReturnType<typeof useProjectsCatalog>;
+      href?: string;
+      scrollTop?: { current: number };
       hasMore: boolean;
       loadMore?: () => void;
       moreFailed?: boolean;
@@ -21,7 +24,7 @@ export interface SessionLayoutContext {
   };
   reportHomeDraft?: (hasDraft: boolean) => void;
   requestNewSession?: () => void;
-  mobileSidebarHistory?: { recent: ReactNode; all: ReactNode };
+  mobileDeviceHistory?: ReactNode;
   reportWorkspaceOpen?: (open: boolean) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;

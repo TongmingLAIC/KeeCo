@@ -40,6 +40,11 @@ class DeviceFacilitiesInstrumentedTest {
             try {
                 for (action in listOf("media.pick", "file.pick", "contact.pick", "calendar.list")) {
                     awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                    if (action == "contact.pick" && KeecoEditors.resolve(
+                            InstrumentationRegistry.getInstrumentation().targetContext, KeecoContacts.picker()) == null) {
+                        assertTrue(!native.call("describe", "{}").contains("contact.pick"))
+                        continue
+                    }
                     val input = JSONObject()
                     if (action == "calendar.list") input.put("startMs", 1793174400000L).put("endMs", 1793178000000L)
                     val started = JSONObject(native.call("start", JSONObject().put("action", action).put("input", input).toString()))
@@ -62,7 +67,7 @@ class DeviceFacilitiesInstrumentedTest {
                         }
                     }
                     awaitCondition { JSONObject(native.call("poll", payload)).getJSONObject("value").optString("status") == "cancelled" }
-                    native.call("release", payload)
+                    assertEquals("cancelled", JSONObject(native.call("release", payload)).getString("value"))
                     assertTrue(JSONObject(native.call("poll", payload)).has("error"))
                 }
             } finally {
@@ -73,7 +78,10 @@ class DeviceFacilitiesInstrumentedTest {
 
     private fun poll(native: KeecoDeviceFacilities, id: Int) = JSONObject(native.call("poll", JSONObject().put("id", id).toString())).getJSONObject("value")
     private fun start(native: KeecoDeviceFacilities, action: String, input: JSONObject, approved: Boolean = false) =
-        JSONObject(native.call("start", JSONObject().put("action", action).put("input", input).apply { if (approved) put("approved", true) }.toString())).getInt("value")
+        JSONObject(native.call("start", JSONObject().put("action", action).put("accountScope", "acceptance-owner").put("input", input).apply {
+            if (approved) put("approved", true)
+            if (action == "signals.pull") put("expiresAt", System.currentTimeMillis() + 120_000)
+        }.toString())).getInt("value")
 
     /** Presses the named button of KeeCo's own dialog, or one of the system's permission prompt. */
     private fun settle(native: KeecoDeviceFacilities, automation: UiAutomation, id: Int, vararg buttons: String): JSONObject {
@@ -84,7 +92,8 @@ class DeviceFacilitiesInstrumentedTest {
             assertTrue("Device job did not settle", SystemClock.elapsedRealtime() < deadline)
             val root = automation.rootInActiveWindow
             val button = buttons.firstNotNullOfOrNull { name ->
-                (if (name.startsWith("permission_")) root?.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$name") else root?.findAccessibilityNodeInfosByText(name))
+                (if (name == "继续" && root?.packageName == InstrumentationRegistry.getInstrumentation().targetContext.packageName) root.findAccessibilityNodeInfosByViewId("android:id/button1")
+                 else if (name.startsWith("permission_")) root?.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$name") else root?.findAccessibilityNodeInfosByText(name))
                     ?.firstNotNullOfOrNull { found -> generateSequence(found) { it.parent }.take(4).firstOrNull { it.isClickable } }
             }
             button?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -93,6 +102,113 @@ class DeviceFacilitiesInstrumentedTest {
     }
     private val allow = arrayOf("继续", "permission_allow_button", "permission_allow_foreground_only_button", "permission_allow_all_button")
     private fun records(result: JSONObject): JSONArray { assertEquals(result.toString(), "completed", result.getString("status")); return result.getJSONArray("records") }
+
+    private fun agentQuery(action: String, input: JSONObject) =
+        JSONObject().put("action", action).put("input", input).put("agentRead", true)
+
+    private fun delegated(native: KeecoDeviceFacilities, automation: UiAutomation, action: String, input: JSONObject): JSONObject {
+        val id = JSONObject(native.call("start", agentQuery(action, input).toString())).getInt("value")
+        // No KeeCo or system button is pressed here.
+        return try { settle(native, automation, id) }
+        finally { native.call("release", JSONObject().put("id", id).toString()) }
+    }
+
+    @Test
+    fun onlyFirstPageMetadataCanUseAnAgentRead() {
+        val queries = mapOf(
+            "calendar.read" to JSONObject().put("startMs", 1000).put("endMs", 2000).put("calendars", JSONArray().put("selected")),
+            "calendars.read" to JSONObject(), "contacts.read" to JSONObject().put("name", "KeeCo Test"),
+            "photos.read" to JSONObject().put("countOnly", true).put("includeAlbums", false), "albums.read" to JSONObject()
+        )
+        for ((action, input) in queries) {
+            input.put("limit", 1)
+            assertTrue(action, KeecoDeviceData.agentRead(action, input, agentQuery(action, input)))
+            for (marker in listOf(1, "true", false, JSONObject.NULL))
+                assertTrue(!KeecoDeviceData.agentRead(action, input, agentQuery(action, input).put("agentRead", marker)))
+            for (key in listOf("approved", "continuation", "cursor", "chooseOnDevice", "album", "accountScope", "personal")) {
+                assertTrue(!KeecoDeviceData.agentRead(action, input, agentQuery(action, input).put(key, false)))
+                val injected = JSONObject(input.toString()).put(key, "x")
+                assertTrue(!KeecoDeviceData.agentRead(action, injected, agentQuery(action, injected)))
+            }
+            assertTrue(!KeecoDeviceData.cardApproved(action, input, agentQuery(action, input).put("approved", true)))
+        }
+        for (action in listOf("location.read", "photo.fetch", "folder.list", "folder.fetch", "event.create", "contact.delete", "music.read", "sms.read"))
+            assertTrue(!KeecoDeviceData.agentRead(action, JSONObject(), agentQuery(action, JSONObject())))
+        for (input in listOf(JSONObject().put("countOnly", 1), JSONObject().put("startAt", "2026-01-01T00:00:00Z"),
+            JSONObject().put("kind", JSONObject.NULL), JSONObject().put("includeAlbums", true)))
+            assertTrue(!KeecoDeviceData.agentRead("photos.read", input, agentQuery("photos.read", input)))
+        val card = JSONObject().put("approved", true)
+        assertTrue(KeecoDeviceData.cardApproved("location.read", JSONObject(), card))
+        assertTrue(KeecoDeviceData.cardApproved("location.read", JSONObject().put("approximate", true), card))
+        for (input in listOf(JSONObject().put("approved", true), JSONObject().put("approximate", 1), JSONObject().put("days", 2)))
+            assertTrue(!KeecoDeviceData.cardApproved("location.read", input, card))
+        assertTrue(!KeecoDeviceData.cardApproved("location.read", JSONObject(), JSONObject().put("approved", 1)))
+    }
+
+    @Test
+    fun firstReadNeverRetriesOrExpandsPartialGrants() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = "keeco-test-agent-read-" + java.util.UUID.randomUUID()
+        val grants = mutableSetOf<String>()
+        val context = object : android.content.ContextWrapper(target) {
+            override fun checkSelfPermission(permission: String): Int =
+                if (permission in grants) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+            override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences(fixture, mode)
+        }
+        try {
+            for ((action, group) in listOf("contacts.read" to "contacts", "calendars.read" to "calendar")) {
+                val query = KeecoDeviceData(context, action, JSONObject().put("limit", 1))
+                val (read, write) = KeecoDeviceAccess.runtime(group)
+                assertEquals(listOf(read), query.firstReadPermissions().toList())
+                grants.add(write)
+                assertTrue(!query.granted && query.firstReadPermissions().isEmpty())
+                grants.clear()
+                KeecoDeviceAccess.asked(context, arrayOf(read))
+                assertTrue(!query.granted && query.firstReadPermissions().isEmpty())
+                grants.add(read)
+                assertTrue(query.granted && query.firstReadPermissions().isEmpty())
+                assertEquals(read, query.readPermission())
+                grants.clear()
+            }
+            val approximate = android.Manifest.permission.ACCESS_COARSE_LOCATION
+            val query = KeecoDeviceData(context, "location.read", JSONObject().put("approximate", true))
+            assertEquals(listOf(approximate), query.firstReadPermissions().toList())
+            grants.add(approximate)
+            val location = KeecoDeviceData(context, "location.read", JSONObject())
+            assertTrue(location.granted && location.firstReadPermissions().isEmpty())
+            assertEquals(approximate, location.readPermission())
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                val photo = KeecoDeviceData(context, "photos.read", JSONObject().put("limit", 1).put("kind", "photo"))
+                assertTrue(android.Manifest.permission.READ_MEDIA_IMAGES in photo.firstReadPermissions())
+                assertTrue(android.Manifest.permission.READ_MEDIA_VIDEO !in photo.firstReadPermissions())
+                assertTrue(android.Manifest.permission.ACCESS_MEDIA_LOCATION !in photo.firstReadPermissions())
+                assertTrue(android.Manifest.permission.ACCESS_MEDIA_LOCATION !in photo.permissions)
+                grants.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+                assertTrue(!photo.granted && photo.firstReadPermissions().isEmpty())
+            }
+        } finally { target.deleteSharedPreferences(fixture) }
+    }
+
+    @Test
+    fun agentReadEmptyCalendarScopeDoesNotPromptOrRead() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedDevice") == "1")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val native = KeecoDeviceFacilities()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            try {
+                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                val before = KeecoDeviceAccess.state(context, "calendar")
+                val input = JSONObject().put("limit", 1).put("startMs", 1000L).put("endMs", 2000L).put("calendars", JSONArray())
+                for (extra in listOf("approved", "continuation")) {
+                    val request = agentQuery("calendar.read", input).put(extra, true)
+                    assertTrue(JSONObject(native.call("start", request.toString())).has("error"))
+                }
+                assertEquals(0, records(delegated(native, automation, "calendar.read", input)).length())
+                assertEquals(before, KeecoDeviceAccess.state(context, "calendar"))
+            } finally { native.call("close", "{}") }
+        }
+    }
 
     /** Runs only on an emulator seeded as the mobile README describes. Model-free; every read goes
      *  through the real confirmation, the real permission prompt and the real system provider. */
@@ -114,7 +230,7 @@ class DeviceFacilitiesInstrumentedTest {
             }
             try {
                 val described = JSONObject(native.call("describe", "{}")).getJSONObject("value").getJSONArray("actions").toString()
-                for (action in listOf("contacts.read", "calendar.read", "photos.read", "photo.fetch", "status.read", "location.read", "alarm.set", "notification.schedule", "sms.read", "calls.read", "systemNotifications.read", "settings.read", "settings.set", "settings.open",
+                for (action in listOf("contacts.read", "calendar.read", "photos.read", "photo.fetch", "status.read", "location.read", "clock.alarm", "notification.schedule", "sms.read", "calls.read", "systemNotifications.read", "settings.read", "settings.set", "settings.open",
                     "albums.read", "calendars.read", "event.create", "event.delete", "contact.create", "contact.delete", "usage.read", "mms.read", "bluetooth.read", "music.read", "folder.grant", "folders.read", "folder.list", "folder.fetch", "folder.revoke",
                     "timer.start", "alarms.read", "alarm.cancel", "access.read", "access.request", "code.copy", "share.receive", "apps.read", "wifi.read", "signals.pull"))
                     assertTrue(action, described.contains("\"$action\""))
@@ -167,6 +283,12 @@ class DeviceFacilitiesInstrumentedTest {
 
                 val photo = records(run("photos.read", JSONObject().put("limit", 5).put("kind", "photo"))).getJSONObject(0)
                 assertTrue(photo.toString(), photo.getInt("width") > 0 && !photo.getString("ref").contains("/") && photo.getString("kind") == "photo")
+                assertEquals("KeeCo Test", records(delegated(native, automation, "contacts.read",
+                    JSONObject().put("limit", 1).put("name", "KeeCo Test"))).getJSONObject(0).getString("name"))
+                assertEquals(event.getString("title"), records(delegated(native, automation, "calendar.read",
+                    JSONObject().put("limit", 1).put("startMs", 1798761600000L).put("endMs", 1798848000000L))).getJSONObject(0).getString("title"))
+                assertEquals(photo.getString("ref"), records(delegated(native, automation, "photos.read",
+                    JSONObject().put("limit", 1).put("kind", "photo"))).getJSONObject(0).getString("ref"))
                 var head = ByteArray(0)
                 val fetched = run("photo.fetch", JSONObject().put("ref", photo.getString("ref"))) { id ->
                     head = android.util.Base64.decode(JSONObject(native.call("read", JSONObject().put("id", id).put("offset", 0).toString())).getString("value"), android.util.Base64.NO_WRAP)
@@ -192,6 +314,16 @@ class DeviceFacilitiesInstrumentedTest {
                 val shown = context.getSystemService(NotificationManager::class.java)
                 awaitCondition { shown.activeNotifications.any { it.tag == ref } }
                 assertTrue(ref !in KeecoDeviceNotifications.pendingKeys(context))
+                val before = KeecoDeviceNotifications.pendingKeys(context).toSet()
+                val interrupted = KeecoWriteAttempt()
+                val stopped = runCatching {
+                    KeecoDeviceNotifications.schedule(context, "fixture", System.currentTimeMillis() + 60000,
+                        "Interrupted", "", { interrupted.checkStep(true, true) }, {
+                            interrupted.checkStep(false, true, continuing = true)
+                        })
+                }
+                assertTrue(stopped.exceptionOrNull() is IllegalStateException && interrupted.started)
+                assertEquals(before, KeecoDeviceNotifications.pendingKeys(context).toSet())
 
                 // Notification access is a settings switch, never a prompt: without it the read is refused.
                 automation.executeShellCommand("cmd notification disallow_listener ${context.packageName}/${KeecoNotificationListener::class.java.name}").close()
@@ -274,14 +406,29 @@ class DeviceFacilitiesInstrumentedTest {
             fun shell(command: String) { android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes() } }
             try {
                 val status = run("status.read").getJSONObject("data")
-                assertTrue(status.toString(), status.getLong("storageTotalBytes") > status.getLong("storageFreeBytes") && status.getLong("storageFreeBytes") > 0)
+                assertTrue(listOf("storageTotalBytes", "storageFreeBytes", "audioOutput").none(status::has))
 
                 val albums = list(records(run("albums.read", JSONObject().put("limit", 50))))
                 val movies = albums.first { it.getString("title") == "Movies" }
                 assertTrue(albums.toString(), movies.getInt("count") >= 1 && albums.any { it.getString("title") == "Pictures" })
-                val videos = list(records(run("photos.read", JSONObject().put("limit", 10).put("album", movies.getString("ref")))))
+                val page = run("photos.read", JSONObject().put("album", movies.getString("ref")).put("limit", 10))
+                val videos = list(records(page))
                 assertTrue(videos.toString(), videos.isNotEmpty() && videos.all { it.getString("kind") == "video" && it.has("durationSeconds") })
-                assertTrue(list(records(run("photos.read", JSONObject().put("limit", 50).put("kind", "photo")))).all { it.getString("kind") == "photo" })
+                assertEquals(movies.getInt("count"), page.getInt("totalCount"))
+                val countInput = JSONObject().put("album", movies.getString("ref")).put("kind", "video").put("countOnly", true)
+                val count = KeecoDeviceData(context, "photos.read", countInput)
+                assertTrue(count.title.contains("视频数量") && count.scope.contains("只返回数量") && !count.scope.contains("地点"))
+                assertTrue(android.Manifest.permission.ACCESS_MEDIA_LOCATION !in count.permissions)
+                val counted = run("photos.read", countInput)
+                assertEquals(0, records(counted).length())
+                assertEquals(page.getInt("totalCount"), counted.getInt("totalCount"))
+                assertTrue(!counted.has("cursor"))
+                assertEquals(0, run("photos.read", JSONObject(countInput.toString()).put("kind", "photo")).getInt("totalCount"))
+                assertEquals("failed", run("photos.read", JSONObject(countInput.toString()).put("limit", 1).put("cursor", "1"), emptyArray()).getString("status"))
+                assertEquals("failed", run("photos.read", JSONObject().put("limit", 1).put("countOnly", "true"), emptyArray()).getString("status"))
+                val photos = list(records(run("photos.read", JSONObject().put("limit", 50).put("kind", "photo"))))
+                assertTrue(photos.isNotEmpty() && photos.all { it.getString("kind") == "photo" })
+                assertTrue((photos + videos).all { !it.has("latitude") && !it.has("longitude") && !it.has("location") })
                 var head = ByteArray(0)
                 val clip = run("photo.fetch", JSONObject().put("ref", videos[0].getString("ref"))) { head = bytes(it) }
                 assertEquals(clip.toString(), "video/mp4", clip.optString("mediaType"))
@@ -311,17 +458,31 @@ class DeviceFacilitiesInstrumentedTest {
                 assertEquals("completed", run("event.delete", JSONObject().put("ref", made.getString("ref"))).getString("status"))
                 assertTrue(list(records(run("calendar.read", window))).none { it.getString("title") == "KeeCo created" })
                 assertEquals("data_unavailable", run("event.delete", JSONObject().put("ref", made.getString("ref"))).optString("code"))
-                // One occurrence of a repeating event goes; the rest of the series stays.
-                val series = android.content.ContentUris.parseId(context.contentResolver.insert(android.provider.CalendarContract.Events.CONTENT_URI, android.content.ContentValues().apply {
-                    put("calendar_id", own.getString("ref").substring(9).toLong()); put("title", "KeeCo series"); put("dtstart", begin); put("duration", "PT1H"); put("rrule", "FREQ=DAILY;COUNT=3"); put("eventTimezone", "UTC")
-                })!!)
-                try {
-                    val each = list(records(run("calendar.read", window))).filter { it.getString("title") == "KeeCo series" }
-                    assertEquals(3, each.size)
-                    assertEquals("completed", run("event.delete", JSONObject().put("ref", each[1].getString("ref"))).getString("status"))
-                    val left = list(records(run("calendar.read", window))).filter { it.getString("title") == "KeeCo series" }
-                    assertEquals(listOf(each[0].getString("ref"), each[2].getString("ref")), left.map { it.getString("ref") })
-                } finally { context.contentResolver.delete(android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, series), null, null) }
+                val utc = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                fun date(day: Int) = utc.format(java.util.Date(begin + day * 86400000L))
+                val dates = (0..2).joinToString(",") { date(it) }
+                for ((rule, extra) in listOf("FREQ=DAILY;COUNT=3" to null, null to dates, "FREQ=DAILY;COUNT=2" to date(2))) {
+                    val series = context.contentResolver.insert(android.provider.CalendarContract.Events.CONTENT_URI,
+                        android.content.ContentValues().apply {
+                            put("calendar_id", own.getString("ref").substring(9).toLong())
+                            put("title", "KeeCo series")
+                            put("dtstart", begin)
+                            put("duration", "PT1H")
+                            rule?.let { put("rrule", it) }
+                            extra?.let { put("rdate", it) }
+                            put("eventTimezone", "UTC")
+                        })!!
+                    try {
+                        fun seriesRefs() = list(records(run("calendar.read", window)))
+                            .filter { it.getString("title") == "KeeCo series" }.map { it.getString("ref") }
+                        val each = seriesRefs()
+                        assertEquals(3, each.size)
+                        assertEquals("completed", run("event.delete", JSONObject().put("ref", each[1])).getString("status"))
+                        assertEquals(listOf(each[0], each[2]), seriesRefs())
+                    } finally { context.contentResolver.delete(series, null, null) }
+                }
 
                 val person = run("contact.create", JSONObject().put("name", "KeeCo Made").put("organization", "KeeCo Lab").put("phoneNumbers", JSONArray().put("13900139000")).put("emailAddresses", JSONArray().put("made@example.com")))
                 assertEquals(person.toString(), "completed", person.getString("status"))
@@ -357,10 +518,8 @@ class DeviceFacilitiesInstrumentedTest {
                 assertEquals(0, records(run("music.read", JSONObject().put("limit", 10).put("query", "no such song"))).length())
 
                 // Only what the person picked in the system picker is reachable, and only by name below it.
-                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
-                val picking = start(native, "folder.grant", JSONObject())
                 // The picker reopens where it was last left.
-                awaitCondition {
+                fun chooseFolder() = awaitCondition {
                     val window = automation.rootInActiveWindow
                     fun tap(text: String) = window?.findAccessibilityNodeInfosByText(text)?.filter { it.text?.toString().equals(text, true) }
                         ?.firstNotNullOfOrNull { found -> generateSequence(found) { it.parent }.take(4).firstOrNull { it.isClickable && it.isEnabled } }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
@@ -370,8 +529,13 @@ class DeviceFacilitiesInstrumentedTest {
                     if (!done) SystemClock.sleep(500)
                     done
                 }
+                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                native.call("folders.session", JSONObject().put("accountScope", "acceptance-owner")
+                    .put("expiresAt", System.currentTimeMillis() + 120000L).toString())
+                val picking = start(native, "folder.grant", JSONObject())
+                chooseFolder()
                 val folder = settle(native, automation, picking)
-                native.call("release", JSONObject().put("id", picking).toString())
+                assertEquals("completed", JSONObject(native.call("release", JSONObject().put("id", picking).toString())).getString("value"))
                 assertEquals(folder.toString(), "completed", folder.getString("status"))
                 val root = folder.getJSONObject("data").getString("ref")
                 assertEquals("KeeCoFolder", folder.getJSONObject("data").getString("name"))
@@ -391,30 +555,27 @@ class DeviceFacilitiesInstrumentedTest {
                 assertEquals("folder_unavailable", run("folder.list", JSONObject().put("ref", root).put("limit", 10), emptyArray()).optString("code"))
                 assertTrue(context.contentResolver.persistedUriPermissions.isEmpty())
 
-                assertEquals("opened", run("timer.start", JSONObject().put("seconds", 90).put("label", "KeeCo timer"), emptyArray(), approved = true).getString("status"))
+                // A cancelled task cannot acquire a grant when the system picker returns later.
                 awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                val abandoned = start(native, "folder.grant", JSONObject())
+                awaitCondition { automation.rootInActiveWindow?.packageName?.let { it.toString() != context.packageName } == true }
+                assertEquals("pending", JSONObject(native.call("release", JSONObject().put("id", abandoned).toString())).getString("value"))
+                chooseFolder()
+                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                assertEquals(0, records(run("folders.read", JSONObject().put("limit", 10), emptyArray())).length())
+                assertTrue(context.contentResolver.persistedUriPermissions.isEmpty())
 
-                val ring = System.currentTimeMillis() + 9000
-                val alarm = run("alarm.set", JSONObject().put("atMs", ring).put("label", "KeeCo alarm"), arrayOf("permission_allow_button"), approved = true)
-                assertEquals(alarm.toString(), "completed", alarm.getString("status"))
-                val later = run("alarm.set", JSONObject().put("atMs", ring + 86400000L * 40).put("label", "KeeCo later"))
-                assertEquals(listOf(alarm.getString("ref"), later.getString("ref")), list(records(run("alarms.read", JSONObject().put("limit", 10)))).map { it.getString("ref") })
-                assertEquals(ring, context.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock.triggerTime)
-                assertEquals("completed", run("alarm.cancel", JSONObject().put("ref", later.getString("ref")), emptyArray(), approved = true).getString("status"))
-                assertEquals("alarm_unavailable", run("alarm.cancel", JSONObject().put("ref", later.getString("ref"))).optString("code"))
-                val shown = context.getSystemService(NotificationManager::class.java)
-                awaitCondition { shown.activeNotifications.any { it.tag == alarm.getString("ref") } }
-                val ringing = shown.activeNotifications.first { it.tag == alarm.getString("ref") }.notification
-                assertTrue(ringing.flags and android.app.Notification.FLAG_INSISTENT != 0 && ringing.category == android.app.Notification.CATEGORY_ALARM)
-                assertEquals(android.media.AudioAttributes.USAGE_ALARM, shown.getNotificationChannel(ringing.channelId).audioAttributes.usage)
-                ringing.actions.single().actionIntent.send()
-                awaitCondition { shown.activeNotifications.none { it.tag == alarm.getString("ref") } }
+                assertTrue(JSONObject(native.call("start", JSONObject().put("action", "alarm.set")
+                    .put("accountScope", "acceptance-owner").put("input", JSONObject()).toString())).has("error"))
                 assertEquals(0, records(run("alarms.read", JSONObject().put("limit", 10))).length())
 
                 val access = list(run("access.read", JSONObject(), emptyArray()).getJSONObject("data").getJSONArray("access")).associate { it.getString("permission") to it.getString("state") }
-                assertEquals(setOf("calendar", "contacts", "photos", "location", "sms", "calls", "notifications", "notification-access", "alarms", "settings-write", "do-not-disturb", "usage", "music", "bluetooth"), access.keys)
+                assertEquals(setOf("calendar", "contacts", "photos", "location", "sms", "calls", "notifications", "notification-access", "alarms", "settings-write", "do-not-disturb", "usage", "music", "bluetooth", "bluetooth-scan", "camera", "microphone", "motion"), access.keys)
                 assertTrue(access.toString(), listOf("calendar", "contacts", "photos", "sms", "usage", "music", "alarms", "notifications").all { access[it] == "granted" })
-                assertEquals("granted", run("access.request", JSONObject().put("permission", "calendar"), emptyArray()).getJSONObject("data").getString("state"))
+                assertEquals("opened", run("access.request", JSONObject().put("permission", "calendar"), emptyArray()).getString("status"))
+                awaitCondition { automation.rootInActiveWindow?.packageName?.toString() == "com.android.settings" }
+                automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
                 // A special access has no prompt: asking for it leads to its page in system settings.
                 shell("appops set ${context.packageName} WRITE_SETTINGS default")
                 awaitCondition { KeecoDeviceAccess.state(context, "settings-write") == "denied" }
@@ -443,6 +604,8 @@ class DeviceFacilitiesInstrumentedTest {
                 assertEquals("135790", clipboard.primaryClip!!.getItemAt(0).text.toString())
 
                 // What another app shares waits until the person's page takes it, once.
+                native.call("share.session", JSONObject().put("accountScope", "acceptance-owner")
+                    .put("expiresAt", System.currentTimeMillis() + 60000L).toString())
                 fun shared() = JSONObject(native.call("describe", "{}")).getJSONObject("value").optBoolean("shared")
                 assertTrue(!shared())
                 assertEquals("share_unavailable", run("share.receive", JSONObject(), emptyArray()).optString("code"))
@@ -452,14 +615,15 @@ class DeviceFacilitiesInstrumentedTest {
                 assertEquals("shared-words", run("share.receive", JSONObject(), emptyArray()).getJSONObject("data").getString("text"))
                 assertTrue(!shared())
                 val image = context.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name = ?", arrayOf("keeco-device-test.png"), null)!!.use { it.moveToFirst(); it.getLong(0) }
-                shell("am start -n $target -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM content://media/external/images/media/$image")
+                shell("am start -n $target -a android.intent.action.SEND -t image/png --grant-read-uri-permission --eu android.intent.extra.STREAM content://media/external/images/media/$image")
                 awaitCondition { shared() }
                 val file = run("share.receive", JSONObject(), emptyArray()) { head = bytes(it) }
                 assertEquals(file.toString(), "image/png", file.optString("mediaType")); assertEquals("keeco-device-test.png", file.getString("name"))
                 assertEquals("PNG", String(head, 1, 3, Charsets.US_ASCII))
                 // A sender cannot point KeeCo at KeeCo's own files.
                 shell("am start -n $target -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM content://${context.packageName}.fileprovider/exports/x")
-                SystemClock.sleep(1500)
+                awaitCondition { shared() }
+                assertEquals("permission_denied", run("share.receive", JSONObject(), emptyArray()).optString("code"))
                 assertTrue(!shared())
 
                 val near = run("location.read", JSONObject().put("approximate", true))
@@ -467,11 +631,28 @@ class DeviceFacilitiesInstrumentedTest {
 
                 // Stands in for the Shizuku binding only: the same shell identity runs the switch, so this
                 // establishes what the facility does with a ready lane, not the binding itself.
-                KeecoDeviceSettings.privileged = object : KeecoPrivilegedSettings {
-                    override val ready = true
-                    override fun write(key: String, value: Boolean): Boolean { shell("cmd uimode night ${if (value) "yes" else "no"}"); return key == "display.dark-mode" }
+                var writes = 0
+                val client = object : KeecoPrivilegedSettings {
+                    override var session = "first"
+                    override fun write(session: String, key: String, value: Boolean, beforeWrite: () -> Unit): Boolean {
+                        if (session != this.session || key != "display.dark-mode") return false
+                        beforeWrite()
+                        writes++
+                        shell("cmd uimode night ${if (value) "yes" else "no"}")
+                        return true
+                    }
                 }
-                val dark = run("settings.set", JSONObject().put("key", "display.dark-mode").put("value", true), emptyArray(), approved = true)
+                KeecoDeviceSettings.privileged = client
+                val switch = JSONObject().put("key", "display.dark-mode").put("value", true)
+                assertEquals("cancelled", run("settings.set", switch, arrayOf("取消"), approved = true).getString("status"))
+                val stale = start(native, "settings.set", switch, true)
+                awaitCondition { automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Shizuku")?.isNotEmpty() == true }
+                client.session = "reconnected"
+                assertEquals("settings_panel_required", settle(native, automation, stale, "继续").getString("code"))
+                native.call("release", JSONObject().put("id", stale).toString())
+                assertEquals(0, writes)
+                val dark = run("settings.set", switch, approved = true)
+                assertEquals(1, writes)
                 assertEquals(dark.toString(), true, dark.getJSONObject("data").getBoolean("current"))
                 assertEquals(false, run("settings.set", JSONObject().put("key", "display.dark-mode").put("value", false)).getJSONObject("data").getBoolean("current"))
             } finally {

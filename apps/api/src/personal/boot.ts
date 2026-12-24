@@ -1,4 +1,4 @@
-import { searchStandardPlugins } from '../workspace-search-plugins.js';
+import type { readSessionStandardProducts } from '../session-product-catalog.js';
 import { selectApplicationStorage } from '@keeco/config';
 import {
   ConnectorConnectionInteractions,
@@ -57,7 +57,7 @@ import { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
   ensurePersonalDataLayout,
-  measurePersonalDataCapacity,
+  preflightPersonalDisk,
   resolvePersonalDataRoot
 } from '@keeco/storage/local';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -224,18 +224,7 @@ export async function composeBoot(d: Entry) {
   options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
-  // Disk headroom preflight (feat/disk-policy, replaces the §1 10%-ratio
-  // line): the minimum free requirement is derived from the dataRoot's own
-  // occupancy — clamp(2 × dataRootBytes, 1 GiB, 32 GiB) — never from a share
-  // of the volume, so a large disk is not harassed over KeeCo's ~130 MB
-  // footprint. Tier facts ride the existing diagnostics: this `[personal-local]`
-  // stderr channel is what the desktop supervisor pipes into its rotating
-  // backend log, and the same measurement is re-served verbatim through the
-  // existing `/api/v1/system/local-performance` endpoint (`disk` field). The
-  // IPC stage enum (LocalHostStartupStage) is a frozen contracts value set
-  // consumed by apps/desktop — extending it is outside this change's scope.
-  // Advisory, as before: no tier here ever blocks startup.
-  const capacity = await measurePersonalDataCapacity(layout.root, config.personal?.diskPolicy);
+  const capacity = await preflightPersonalDisk(layout.root, config.personal?.diskPolicy);
   if (capacity.tier === 'warn') {
     console.warn(
       `[personal-local] disk headroom below project requirement at ${layout.root}: ` +
@@ -554,7 +543,7 @@ export async function composeBoot(d: Entry) {
   let pluginContributions: LocalPluginContribution[] = [];
   const sessionPluginContexts = new SessionPluginContextCache();
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
-  let standardPluginService: Parameters<typeof searchStandardPlugins>[0];
+  let standardPluginService: Parameters<typeof readSessionStandardProducts>[0];
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
   let localGraphCompositions: GraphSessionCompositions | undefined;
   let localAuthoring: Awaited<ReturnType<typeof openLocalAuthoring>> | undefined;
@@ -875,6 +864,7 @@ export async function composeBoot(d: Entry) {
     meetingPlugin,
     agendaPlugin,
     calendarPlugin,
+    localHostPlugin,
     feishuPlugin,
     async prepareConnectionProvider(
       scope: { tenantId: string; userId: string },

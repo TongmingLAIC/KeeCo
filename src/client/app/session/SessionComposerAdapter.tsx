@@ -17,6 +17,8 @@ import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { liveRemoteActions } from './remoteSessionActions';
 import { remoteComposerKey, useRemoteComposerOptions } from './useRemoteComposerOptions';
 import { useMobileMediaPicker } from './useMobileMediaPicker';
+import { MobileDraftEntryContext } from '../useMobileDraftEntry';
+import { HomeSelectionContext } from '../homeSelection';
 import { useSessionApi, useRemoteSession, useSessionSubmission } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
@@ -153,7 +155,10 @@ import {
   MobileHomeComposerContext
 } from '@keeco/components/mobile/MobileHomeComposerContext';
 import { MobileAttachmentError } from '@keeco/components/mobile/MobileComposerAttachments';
-import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
+import {
+  composerModelParameters,
+  resolveModelParameterProfile
+} from '@keeco/shared/modelParameters';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
@@ -215,6 +220,7 @@ function goalControlTargets(
 }
 
 export interface SessionComposerSurface {
+  projectPicker?: JSX.Element | null;
   composer: JSX.Element;
   pluginMentions?: { options: SessionPluginMention[]; loading: boolean };
   ready: boolean;
@@ -354,7 +360,6 @@ export default function SessionComposerAdapter({
   const compactViewport = useMobileForm();
   const mobileStart = Boolean(compactViewport && showStart && !renderSurface);
   const mobileComposer = useContext(MobileHomeComposerContext) || mobileStart;
-  const [statisticsOpen, setStatisticsOpen] = useState(false);
   const [draftTarget, setDraftTarget] = useState<HTMLDivElement | null>(null);
   const remoteSession = useRemoteSession();
   const { pendingSessionSubmission } = useSessionSubmission();
@@ -458,12 +463,6 @@ export default function SessionComposerAdapter({
           }))
         : loadSessionAttachmentRefs(userId, scope)
   });
-  const mobileMedia = useMobileMediaPicker(
-    attachmentsApi.importAttachment,
-    Boolean(locked) || !signedIn || Boolean(remoteSession && !remoteAttachmentsAllowed),
-    operationScope,
-    (text) => setValue((current) => (current.trim() ? current + '\n' + text : text))
-  );
   const {
     attachments,
     restoreSettled: attachmentRestoreSettled,
@@ -474,6 +473,7 @@ export default function SessionComposerAdapter({
     uploadedRefs
   } = attachmentsApi;
   const [modelId, setModelId] = useState(initialCapabilities.modelId);
+  const [parameterScope, setParameterScope] = useState(initialCapabilities.parameterScope);
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>(
     initialCapabilities.knowledgeBaseIds
   );
@@ -870,6 +870,9 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: authSubjectId(user)
   });
+  const defaultModelIssue =
+    readLocalModels && modelId === 'auto' ? defaultModel.errorMessage : undefined;
+  const defaultModelReadFailed = Boolean(defaultModelIssue && defaultModel.isError);
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
   const automaticModel = useAutomaticModelChoice(
     readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined,
@@ -883,6 +886,40 @@ export default function SessionComposerAdapter({
       : !models.data?.some((model) => (model.modelCatalogId || model.modelId) === modelId));
   const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
+  const selectedParameterModel =
+    modelId === 'auto' && automaticModel.mode === 'auto'
+      ? undefined
+      : models.data?.find((model) => (model.modelCatalogId || model.modelId) === effectiveModelId);
+  const profile = resolveModelParameterProfile(selectedParameterModel);
+  const currentParameterScope =
+    profile &&
+    JSON.stringify([
+      effectiveModelId,
+      selectedParameterModel?.providerId,
+      selectedParameterModel?.upstreamModelId,
+      selectedParameterModel?.sessionProtocol ?? selectedParameterModel?.nativeProtocols?.[0],
+      profile.revision
+    ]);
+  const modelParameters =
+    !parameterScope || parameterScope === currentParameterScope
+      ? executionOptions.modelParameters
+      : undefined;
+  const chooseModel = useCallback(
+    (choice: string) => {
+      if (choice !== modelId) {
+        setParameterScope(undefined);
+        setExecutionOptions((current) => {
+          const next = { ...current };
+          delete next.thinkingEffort;
+          delete next.speedPreference;
+          delete next.modelParameters;
+          return next;
+        });
+      }
+      setModelId(choice);
+    },
+    [modelId]
+  );
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
@@ -957,6 +994,7 @@ export default function SessionComposerAdapter({
       restored.runtimeMode = session.state.session?.recovery?.draft.runtimeMode ?? null;
     setCapabilitiesScope(operationScope);
     setModelId(restored.modelId);
+    setParameterScope(restored.parameterScope);
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
@@ -1178,6 +1216,7 @@ export default function SessionComposerAdapter({
       onQueueEditSettled?.();
       return;
     }
+    const draftBeforeEdit = valueRef.current;
     setQueueEdit((current) => {
       const preserveStash =
         current &&
@@ -1187,7 +1226,7 @@ export default function SessionComposerAdapter({
       return {
         inputId: queued.id,
         key: queueEditRequest.key,
-        stash: preserveStash ? current.stash : valueRef.current
+        stash: preserveStash ? current.stash : draftBeforeEdit
       };
     });
     valueRef.current = queued.text;
@@ -1209,7 +1248,12 @@ export default function SessionComposerAdapter({
       onQueueEditSettled?.();
     }
   }, [queueEdit, editingQueued]);
-  const settleQueueEdit = () => {
+  const settleQueueEdit = (draft?: string) => {
+    if (draft !== undefined) {
+      valueRef.current = draft;
+      setValue(draft);
+      persist(draft);
+    }
     setQueueEdit(undefined);
     onQueueEditSettled?.();
   };
@@ -1495,6 +1539,7 @@ export default function SessionComposerAdapter({
       knowledgeBaseIds,
       plugins: selectedPlugins,
       executionOptions: executionOverrides,
+      parameterScope,
       runtimeMode: runtimeModeSelection
     });
   }, [
@@ -1505,6 +1550,7 @@ export default function SessionComposerAdapter({
     knowledgeBaseIds,
     selectedPlugins,
     executionOverrides,
+    parameterScope,
     goalMode,
     runtimeModeSelection
   ]);
@@ -1542,7 +1588,116 @@ export default function SessionComposerAdapter({
   const contributionNavigationReason = contributions.find(
     (entry) => entry.navigationDisabledReason
   )?.navigationDisabledReason;
+  const existingSession = session.state.session;
+  const awaitingSession =
+    !remoteSession &&
+    scope.startsWith('session:') &&
+    (session.state.status !== 'ready' ||
+      !existingSession ||
+      scope !== 'session:' + existingSession.id);
+  const incomingDisabled =
+    Boolean(locked || editingQueued || projectConflict || session.pendingFirstMessage) ||
+    !signedIn ||
+    !authSubjectId(user) ||
+    !attachmentRestoreSettled ||
+    awaitingSession ||
+    session.submitting ||
+    draftPreparing ||
+    preparingFresh ||
+    draftAdvice ||
+    Boolean(remoteSession && !remoteAttachmentsAllowed);
+  const appendIncoming = (text: string) => {
+    const visible = activeScope.current === operationScope;
+    const current = visible ? valueRef.current : loadSessionDraft(userId, scope);
+    const next = current.trim() ? current + '\n' + text : text;
+    saveSessionDraft(userId, scope, next);
+    if (visible) {
+      valueRef.current = next;
+      setValue(next);
+    }
+  };
+  const composerVisible = () =>
+    Boolean(
+      composerInput.current &&
+      !composerInput.current.closest('[hidden],[inert],[aria-hidden="true"]')
+    );
+  const mobileMedia = useMobileMediaPicker(
+    attachmentsApi.importAttachment,
+    incomingDisabled,
+    operationScope,
+    appendIncoming,
+    {
+      owner: authSubjectId(user),
+      remote: Boolean(remoteSession),
+      shareFiles:
+        !remoteSession && submitRefs.length === attachments.length ? submitRefs : undefined,
+      onShareError: setNotice,
+      active: composerVisible
+    }
+  );
+  const homeSelection = useContext(HomeSelectionContext);
+  const draftEntry = useContext(MobileDraftEntryContext);
+  const entryNotice = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      (!homeSelection && !draftEntry) ||
+      !isLocalOwner(user) ||
+      !userId ||
+      incomingDisabled ||
+      mobileMedia.busy ||
+      remoteSession ||
+      existingSession ||
+      scope !== 'new' ||
+      !modelSelectionActive ||
+      location.pathname !== '/' ||
+      location.search ||
+      location.state ||
+      capabilitiesScope !== operationScope ||
+      activeScope.current !== operationScope ||
+      !composerVisible()
+    )
+      return;
+    if (draftEntry && draftEntry.ownerId === user.ownerId) {
+      if (!mobileMedia.readyForEntry) return;
+      const destination = draftEntry.take();
+      if (!destination) return;
+      const warn = (message: string) => {
+        entryNotice.current = interfaceCopy(message);
+        setNotice(entryNotice.current);
+      };
+      if (mobileMedia.unfinished || mobileMedia.incomingShare) {
+        warn('请先完成待处理的附件，再从系统入口重试。');
+        return;
+      }
+      const pick =
+        destination === 'photo'
+          ? mobileMedia.nativeCapture?.photo
+          : destination === 'photos'
+            ? mobileMedia.selectPhotos
+            : mobileMedia.selectFile;
+      if (pick) {
+        if (entryNotice.current && notice === entryNotice.current) setNotice(undefined);
+        entryNotice.current = undefined;
+        pick();
+      } else
+        warn(
+          destination === 'photo'
+            ? '当前无法拍照，请检查相机和相机插件。'
+            : destination === 'photos'
+              ? '当前无法选择照片，请检查照片插件。'
+              : '当前无法选择文件，请检查文件插件。'
+        );
+      return;
+    }
+    if (!homeSelection || user.ownerId !== homeSelection.ownerId) return;
+    homeSelection.receive((text) => {
+      if (text) appendIncoming(text);
+      composerInput.current?.focus();
+    });
+  });
   const projectSwitchBlocked =
+    mobileMedia.busy ||
+    mobileMedia.unfinished ||
     contributionCreating ||
     pickingFolder ||
     draftPreparing ||
@@ -1567,6 +1722,7 @@ export default function SessionComposerAdapter({
         knowledgeBaseIds,
         plugins: selectedPlugins,
         executionOptions: executionOverrides,
+        parameterScope,
         runtimeMode: runtimeModeSelection
       },
       skills: selectedSkills,
@@ -1589,6 +1745,8 @@ export default function SessionComposerAdapter({
   currentSnapshotRef.current = currentSnapshot;
   const canCarryDraftRef = useRef<() => boolean>(() => true);
   canCarryDraftRef.current = () =>
+    !mobileMedia.busy &&
+    !mobileMedia.unfinished &&
     attachmentRestoreSettled &&
     !attachments.some((item) => item.state === 'uploading' || !item.attachment);
   navigationGuardRef.current = () => {
@@ -1657,14 +1815,8 @@ export default function SessionComposerAdapter({
       setNotice(projectMessage(cause));
     }
   }
-  const existingSession = session.state.session;
-  const awaitingSession =
-    !remoteSession &&
-    scope.startsWith('session:') &&
-    (session.state.status !== 'ready' ||
-      !existingSession ||
-      scope !== 'session:' + existingSession.id);
-  const submitBlocked = Boolean(locked) || awaitingSession;
+  const submitBlocked =
+    Boolean(locked) || awaitingSession || mobileMedia.busy || mobileMedia.unfinished;
   const currentProjectId = existingSession?.projectId ?? projectContext?.projectId ?? null;
   const projectAssignmentBlocked =
     projectSwitchBlocked ||
@@ -1677,18 +1829,25 @@ export default function SessionComposerAdapter({
   const presentingFirstMessage = Boolean(
     (showStart || renderSurface) && session.pendingFirstMessage
   );
+  const presentingMessage =
+    presentingFirstMessage ||
+    (compactViewport && session.submitting && session.outgoingMessage === value.trim());
   const inputDisabled =
-    draftPreparing || preparingFresh || presentingFirstMessage || Boolean(locked) || !signedIn;
-  const mobileProjectStart = mobileStart && Boolean(currentProjectId) && !externalProvider;
+    draftPreparing || preparingFresh || presentingMessage || Boolean(locked) || !signedIn;
+  const mobileProjectStart = mobileStart && !externalProvider;
+  const mobileHomePicker = compactViewport && Boolean(renderSurface) && !externalProvider;
   const projectChrome =
     signedIn && projectContext && !existingSession && !presentingFirstMessage ? (
       <div
         className="sess-project-context"
-        hidden={compactViewport && !mobileProjectStart}
+        hidden={compactViewport && !mobileProjectStart && !mobileHomePicker}
         aria-label={interfaceCopy('项目上下文')}
       >
         <ProjectPicker
           projectId={currentProjectId}
+          {...(compactViewport && !currentProjectId
+            ? { triggerLabel: interfaceCopy('未归入项目') }
+            : {})}
           disabled={projectAssignmentBlocked}
           onSelect={(project) => void selectProject(project)}
         />
@@ -1914,10 +2073,12 @@ export default function SessionComposerAdapter({
         queueEditSubmissionRef.current = operationScope;
         setQueueEditSubmitScope(operationScope);
         setSubmitFailure(undefined);
+        const editIsCurrent = () =>
+          activeScope.current === operationScope && lastQueueEditKey.current === editingQueued.key;
         try {
           await session.editQueued(editingQueued.inputId, text);
         } catch (error) {
-          if (activeScope.current !== operationScope) return;
+          if (!editIsCurrent()) return;
           setSubmitFailure(
             error instanceof Error && error.message
               ? error.message
@@ -1930,13 +2091,8 @@ export default function SessionComposerAdapter({
           }
           setQueueEditSubmitScope((current) => (current === operationScope ? undefined : current));
         }
-        if (activeScope.current !== operationScope) return;
-        if (valueRef.current === value) {
-          valueRef.current = '';
-          setValue('');
-          persist('');
-        }
-        settleQueueEdit();
+        if (!editIsCurrent()) return;
+        settleQueueEdit(valueRef.current === value ? editingQueued.stash : undefined);
         return;
       }
       if (pickingFolder) return false;
@@ -2291,21 +2447,10 @@ export default function SessionComposerAdapter({
           setCreatorDeciding(false);
         }
       }
-      const selectedModel = models.data?.find(
-        (model) =>
-          (model.modelCatalogId || model.modelId) ===
-          (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
-      );
-      const profile = resolveModelParameterProfile(
-        selectedModel?.protocolCapabilities,
-        selectedModel?.nativeProtocols
-      );
-      const controls = new Map(profile?.controls.map((control) => [control.id, control]));
-      const supportsOption = (id: string, value: string | undefined) =>
-        controls.get(id)?.options?.some((option) => option.value === value);
-      // Display defaults are not portable provider parameters. Submit only
-      // controls advertised by the currently selected model, including after
-      // restoring a draft or switching away from another provider.
+      const { request } = composerModelParameters(selectedParameterModel, {
+        ...executionOptions,
+        modelParameters
+      });
       const submittedExecutionOptions: SessionExecutionOptions = {
         ...(reviewedPlan || goalLaunch
           ? { taskMode: 'execute' as const }
@@ -2315,27 +2460,7 @@ export default function SessionComposerAdapter({
               ? {}
               : { taskMode: standingTaskMode }),
         approvalMode: executionOptions.approvalMode,
-        ...(supportsOption(
-          'reasoning.effort',
-          executionOptions.thinkingEffort === 'standard'
-            ? 'medium'
-            : executionOptions.thinkingEffort
-        )
-          ? { thinkingEffort: executionOptions.thinkingEffort }
-          : {}),
-        ...(supportsOption('execution.speed', executionOptions.speedPreference)
-          ? { speedPreference: executionOptions.speedPreference }
-          : {}),
-        modelParameters: Object.fromEntries(
-          Object.entries(executionOptions.modelParameters ?? {}).filter(([id, value]) => {
-            const control = controls.get(id);
-            return (
-              control &&
-              (control.widget !== 'select' ||
-                control.options?.some((option) => option.value === value))
-            );
-          })
-        )
+        ...request
       };
       if (!reviewedPlan && documentReferences.length) {
         snapshotOfficeReviewAnnotations(documentReferences);
@@ -2422,6 +2547,12 @@ export default function SessionComposerAdapter({
           : {}),
         ...(!reviewedPlan && mode !== 'steer' && resourceReferences.length
           ? { resourceReferences }
+          : {}),
+        ...(mode !== 'steer' &&
+        !externalProvider &&
+        !submittedAgentId &&
+        Object.keys(request.modelParameters ?? {}).length
+          ? { parameterScope: currentParameterScope }
           : {}),
         ...(mode !== 'steer' && !externalProvider && !submittedAgentId && modelId !== 'auto'
           ? { modelId }
@@ -2554,8 +2685,9 @@ export default function SessionComposerAdapter({
       submitRefs,
       onSubmitted,
       modelId,
-      models.data,
-      defaultModel.data?.effectiveModelId,
+      selectedParameterModel,
+      currentParameterScope,
+      modelParameters,
       persist,
       selectedPlugins,
       sessionPlugins.validate,
@@ -2636,7 +2768,7 @@ export default function SessionComposerAdapter({
       liveModelRetries(session.state).get(liveRunId);
     if (!retry || !existingSession || !liveRunId || selectedId === effectiveModelId) {
       setRetryModelStatus(undefined);
-      setModelId(choice);
+      chooseModel(choice);
       return;
     }
     if (!selectedId) {
@@ -2653,7 +2785,7 @@ export default function SessionComposerAdapter({
     try {
       await changeRunRetryModel(liveRunId, request);
       if (retryModelRequest.current !== request) return;
-      setModelId(choice);
+      chooseModel(choice);
       setRetryModelStatus(undefined);
     } catch {
       if (retryModelRequest.current === request) setRetryModelStatus('failed');
@@ -2735,6 +2867,7 @@ export default function SessionComposerAdapter({
   const startFresh = () => {
     if (projectSwitchBlocked) return false;
     setModelId('auto');
+    setParameterScope(undefined);
     setExecutionOptions({});
     setGoalMode(false);
     setModeSwitch(undefined);
@@ -3137,11 +3270,13 @@ export default function SessionComposerAdapter({
           {mobileMedia.error && compactViewport ? (
             <MobileAttachmentError
               message={mobileMedia.error}
+              resumeImport={mobileMedia.unfinished}
               onRetry={mobileMedia.retry}
               onRemove={mobileMedia.dismiss}
             />
           ) : null}
-          {notice ||
+          {mobileMedia.exportNotice ||
+          notice ||
           workspaceCommandError ||
           (mobileMedia.error && !compactViewport) ||
           skillLaunchBlocked ||
@@ -3150,6 +3285,18 @@ export default function SessionComposerAdapter({
           skillVersionUpdated ||
           runtimeModeDrift ? (
             <div className="sess-composer-notices">
+              {mobileMedia.exportNotice && (
+                <StatusNotice as="p" tone={mobileMedia.exportNotice.tone} className="sess-notice">
+                  {mobileMedia.exportNotice.message}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={mobileMedia.dismissExport}
+                  >
+                    {interfaceCopy('知道了')}
+                  </ControlButton>
+                </StatusNotice>
+              )}
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {notice}
@@ -3163,6 +3310,22 @@ export default function SessionComposerAdapter({
               {mobileMedia.error && !compactViewport ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {mobileMedia.error}
+                  {mobileMedia.retry && (
+                    <ControlButton
+                      htmlType="button"
+                      className="sess-text-button"
+                      onClick={mobileMedia.retry}
+                    >
+                      {interfaceCopy('重试')}
+                    </ControlButton>
+                  )}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={mobileMedia.dismiss}
+                  >
+                    {interfaceCopy('关闭错误提示')}
+                  </ControlButton>
                 </StatusNotice>
               ) : null}
               {skillLaunchBlocked ? (
@@ -3439,7 +3602,7 @@ export default function SessionComposerAdapter({
                   {mainPath.split(/[/\\]/).pop() || mainPath}
                 </ControlButton>
               ) : (
-                !mobileProjectStart && projectChrome
+                !mobileHomePicker && !mobileProjectStart && projectChrome
               )
             }
             attachedTop={
@@ -3506,11 +3669,7 @@ export default function SessionComposerAdapter({
                       aria-label={interfaceCopy('取消编辑排队消息')}
                       disabled={session.submitting || queueEditSubmitting}
                       onClick={() => {
-                        // Cancelling hands back the draft that was set aside.
-                        valueRef.current = editingQueued.stash;
-                        setValue(editingQueued.stash);
-                        persist(editingQueued.stash);
-                        settleQueueEdit();
+                        settleQueueEdit(editingQueued.stash);
                         composerInput.current?.focus();
                       }}
                     >
@@ -3640,7 +3799,6 @@ export default function SessionComposerAdapter({
                   }
             }
             inputRef={composerInput}
-            usageMeterOpen={statisticsOpen}
             usageMeter={
               signedIn &&
               (remoteSession ||
@@ -3652,7 +3810,6 @@ export default function SessionComposerAdapter({
                 scope === 'session:' + existingSession?.id ||
                 (remoteSession && remoteSession.sessionId === existingSession?.id)) ? (
                 <SessionContextStatistics
-                  onOpenChange={setStatisticsOpen}
                   key={existingSession?.id}
                   sessionId={existingSession?.id}
                 />
@@ -3668,9 +3825,9 @@ export default function SessionComposerAdapter({
                   }
                 : undefined
             }
-            value={presentingFirstMessage ? '' : value}
+            value={presentingMessage ? '' : value}
             onValueChange={(next) => {
-              if (preparingFresh || presentingFirstMessage) return;
+              if (preparingFresh || presentingMessage) return;
               valueRef.current = next;
               setValue(next);
               persist(next);
@@ -3678,10 +3835,16 @@ export default function SessionComposerAdapter({
             onSubmit={async () => {
               await handleSubmit();
             }}
+            nativeCapture={mobileMedia.nativeCapture}
+            incomingShare={mobileMedia.incomingShare}
+            onExportAttachments={mobileMedia.exportAttachments}
+            onShareAttachments={mobileMedia.shareAttachments}
             onSelectPhotos={mobileMedia.selectPhotos}
             attachmentPickerBusy={mobileMedia.busy}
             onSelectFiles={mobileMedia.selectFile}
-            onFilesSelected={preparingFresh || draftAdvice ? undefined : handleFiles}
+            onFilesSelected={
+              preparingFresh || draftAdvice || mobileMedia.unfinished ? undefined : handleFiles
+            }
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
@@ -3705,7 +3868,11 @@ export default function SessionComposerAdapter({
                         ? interfaceCopy('继续输入以追加到当前任务')
                         : busy || waitingToStart
                           ? interfaceCopy('继续输入以排队后续修改')
-                          : interfaceCopy('输入消息或任务…')
+                          : interfaceCopy(
+                              compactViewport && renderSurface
+                                ? '给 KeeCo 发消息'
+                                : '输入消息或任务…'
+                            )
             }
             submitLabel={
               reverseDelivery && modifierPressed
@@ -3777,18 +3944,22 @@ export default function SessionComposerAdapter({
                   submitBlocked
             }
             models={models.data ?? []}
-            modelsLoading={models.isFetching}
+            modelsLoading={defaultModelReadFailed ? defaultModel.isFetching : models.isFetching}
             modelsError={
-              readLocalModels && models.error
-                ? interfaceCopy('模型目录读取失败，请重试。')
-                : undefined
+              defaultModelReadFailed
+                ? defaultModelIssue
+                : readLocalModels && models.error
+                  ? interfaceCopy('模型目录读取失败，请重试。')
+                  : undefined
             }
             modelExpired={fixedModelExpired}
-            modelUnavailableReason={
-              readLocalModels && modelId === 'auto' ? defaultModel.errorMessage : undefined
-            }
+            modelUnavailableReason={defaultModelReadFailed ? undefined : defaultModelIssue}
             onModelsConfigure={() => navigate('/settings/models?tab=services')}
             onModelsReload={() => {
+              if (defaultModelReadFailed) {
+                void defaultModel.refetch({ cancelRefetch: false });
+                return;
+              }
               void models.refetch();
               models.reloadProviders();
               void defaultModel.refetch();
@@ -3807,7 +3978,7 @@ export default function SessionComposerAdapter({
             automaticModelMode={automaticModel.mode}
             modelReadOnly={retryModelStatus === 'pending'}
             onModelChange={changeModel}
-            onModelFallback={setModelId}
+            onModelFallback={chooseModel}
             permissionSessionId={session.state.session?.id}
             permissionRunId={permissionRunId}
             permissionStatus={
@@ -3864,19 +4035,20 @@ export default function SessionComposerAdapter({
             permissionPending={preparingFresh || permissionPending}
             onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
             thinking={executionOptions.thinkingEffort}
-            onThinkingChange={(thinkingEffort) =>
-              setExecutionOptions((current) => ({ ...current, thinkingEffort }))
-            }
             speed={executionOptions.speedPreference}
-            onSpeedChange={(speedPreference) =>
-              setExecutionOptions((current) => ({ ...current, speedPreference }))
-            }
-            modelParameters={executionOptions.modelParameters}
-            onModelParameterChange={(id, value) =>
-              setExecutionOptions((current) => ({
-                ...current,
-                modelParameters: { ...current.modelParameters, [id]: value }
-              }))
+            modelParameters={modelParameters}
+            onModelParameterChange={
+              agentId && !isCreatorCommand
+                ? undefined
+                : (id, value) => {
+                    setParameterScope(currentParameterScope);
+                    setExecutionOptions((current) => {
+                      const parameters = { ...modelParameters };
+                      if (value === undefined) delete parameters[id];
+                      else parameters[id] = value;
+                      return { ...current, modelParameters: parameters };
+                    });
+                  }
             }
             runtimeModes={{
               catalog: runtimeModeCatalog.data,
@@ -3921,6 +4093,7 @@ export default function SessionComposerAdapter({
   const surface = renderSurface
     ? renderSurface({
         composer,
+        projectPicker: mobileHomePicker ? projectChrome : null,
         ...(homeMentionsEnabled
           ? {
               pluginMentions: {

@@ -1,3 +1,4 @@
+import { canUseBoundResources, toolResource } from './enterprise-tool-access.js';
 import { assetLocalization } from '@keeco/contracts';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
 import type { Pool } from 'pg';
@@ -48,6 +49,25 @@ export function accountAuthorityOf(
 ): AccountAuthority {
   return {
     userById: (id) => identity.userById(id),
+    ...(pool
+      ? {
+          resourcesAvailable: (principal, resources) =>
+            canUseBoundResources(pool, principal, resources),
+          async toolAvailable(principal, pin) {
+            if (
+              !pin.plugin &&
+              !pin.workflow &&
+              !pin.component &&
+              !pin.connector?.storeBinding &&
+              !pin.cordis
+            )
+              return true;
+            const resource = toolResource(pin.capability, pin);
+            if (!resource) return false;
+            return canUseBoundResources(pool, principal, [resource]);
+          }
+        }
+      : {}),
     resourceProofActive: async (principal) =>
       Boolean(
         pool &&
@@ -301,6 +321,9 @@ export function agentPinAuthorityOf(
               storeInstallation: runtime.storeInstallation,
               installedSkills: runtime.installedSkills
             }
+          : {}),
+        ...(resolved.release.audience === 'personal'
+          ? { resource: { kind: 'personal' as const } }
           : {}),
         installation: resolved.installation,
         release: resolved.release,

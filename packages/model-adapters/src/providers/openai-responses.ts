@@ -14,7 +14,8 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import { parseJsonData, type JsonSseFrame } from './sse.js';
+import { openAiToolNameRestorer } from './transcript.js';
 import { responsesInput } from './request-input.js';
 import type {
   AdapterGenerateRequest,
@@ -38,12 +39,14 @@ function wireCallId(item: Record<string, unknown>): string {
   );
 }
 
-function parseResponsesBody(
+function extractResponsesBody(
   body: Record<string, unknown>,
-  callId: (wireId: unknown) => string
+  callId: (wireId: unknown) => string,
+  restoreName: (name: string) => string
 ): ProviderTurn {
   const output = asArray(body['output']) ?? [];
   let content = '';
+  let reasoningSummary = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   for (const raw of output) {
@@ -56,11 +59,24 @@ function parseResponsesBody(
         'openai.responses'
       )
     );
+    if (type === 'reasoning') {
+      for (const rawSummary of asArray(item['summary']) ?? []) {
+        const part = asRecord(rawSummary);
+        if (!part) continue;
+        const partType = typeof part['type'] === 'string' ? part['type'] : 'summary_text';
+        if (
+          (partType === 'summary_text' || partType === 'text') &&
+          typeof part['text'] === 'string'
+        )
+          reasoningSummary += reasoningSummary ? `\n\n${part['text']}` : part['text'];
+      }
+      continue;
+    }
     if (type === 'function_call') {
       if (typeof item['name'] === 'string')
         toolCalls.push({
           id: callId(wireCallId(item)),
-          name: item['name'] as string,
+          name: restoreName(item['name']),
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : '{}'
         });
       continue;
@@ -94,36 +110,73 @@ function parseResponsesBody(
       'model provider did not complete the response',
       usage
     );
-  return settleTurn({
+  return {
     content: content || null,
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
     finishReason,
     ...(usage ? { usage } : {})
-  });
+  };
+}
+
+function parseResponsesBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string,
+  restoreName: (name: string) => string
+): ProviderTurn {
+  return settleTurn(extractResponsesBody(body, callId, restoreName));
 }
 
 async function consumeResponsesSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
-  callId: (wireId: unknown) => string
+  callId: (wireId: unknown) => string,
+  restoreName: (name: string) => string
 ): Promise<ProviderTurn> {
   let content = '';
+  let reasoningSummary = '';
+  let discardStreamedText = false;
   const calls = new Map<number, { wire: string; id: string; name: string; arguments: string }>();
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
+  let canUseStreamedText = true;
   const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
+  const settledStreamedCalls = () =>
+    [...calls.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .filter(([, call]) => call.name)
+      .map(([, call]) => ({
+        id: call.id || callId(''),
+        name: restoreName(call.name),
+        arguments: call.arguments || '{}'
+      }));
   for await (const frame of frames) {
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) {
       // A dropped frame may contain arguments or an earlier tool item.
       ordered = false;
       continue;
     }
     const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
+    if (
+      type === 'response.reasoning_summary_text.delta' &&
+      typeof payload['delta'] === 'string' &&
+      payload['delta']
+    ) {
+      reasoningSummary += payload['delta'];
+      onDelta?.({ reasoningSummary: payload['delta'] });
+      continue;
+    }
+    if (type === 'response.refusal.delta') {
+      discardStreamedText = true;
+      continue;
+    }
+    if (type === 'response.reasoning_text.delta') continue;
     if (type === 'response.output_text.delta' && typeof payload['delta'] === 'string') {
       content += payload['delta'];
       onDelta?.({ text: payload['delta'] as string });
@@ -153,7 +206,12 @@ async function consumeResponsesSse(
           itemIds.set(index, item.id);
         if (call.id && call.name)
           onDelta?.({
-            toolCall: { index, id: call.id, name: call.name, arguments: call.arguments }
+            toolCall: {
+              index,
+              id: call.id,
+              name: restoreName(call.name),
+              arguments: call.arguments
+            }
           });
         else ordered = false;
       }
@@ -162,6 +220,26 @@ async function consumeResponsesSse(
     if (type === 'response.output_item.done') {
       const index = payload.output_index;
       const item = asRecord(payload.item);
+      if (item?.type === 'reasoning') {
+        const summary = (asArray(item.summary) ?? [])
+          .map(asRecord)
+          .filter(
+            (part): part is Record<string, unknown> =>
+              !!part &&
+              (part.type === undefined || part.type === 'summary_text' || part.type === 'text') &&
+              typeof part.text === 'string'
+          )
+          .map((part) => part.text as string)
+          .join('\n\n');
+        if (summary.startsWith(reasoningSummary)) {
+          const delta = summary.slice(reasoningSummary.length);
+          if (delta) onDelta?.({ reasoningSummary: delta });
+          reasoningSummary = summary;
+        }
+        continue;
+      }
+      if (item?.type === 'function_call' && (typeof index !== 'number' || !calls.has(index)))
+        discardStreamedText = true;
       if (typeof index !== 'number' || item?.type !== 'function_call') continue;
       const call = calls.get(index);
       if (
@@ -183,7 +261,7 @@ async function consumeResponsesSse(
           toolCallComplete: {
             index,
             id: call.id,
-            name: call.name,
+            name: restoreName(call.name),
             arguments: call.arguments
           }
         });
@@ -215,26 +293,31 @@ async function consumeResponsesSse(
         usage
       );
     if (type === 'response.completed' || type === 'response.incomplete') {
-      const nested = parseResponsesBody(
+      const nested = extractResponsesBody(
         type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response,
-        callId
+        callId,
+        restoreName
       );
       const settledUsage = nested.usage ?? usage;
+      const settledReasoningSummary = nested.reasoningSummary || reasoningSummary || undefined;
+      const toolCalls = nested.toolCalls.length ? nested.toolCalls : settledStreamedCalls();
+      const finishReason =
+        nested.finishReason === 'stop' && toolCalls.length > 0 ? 'tool_calls' : nested.finishReason;
       return settleTurn({
-        content: nested.content || content || null,
+        content: nested.content || (discardStreamedText ? null : content) || null,
         ...(nested.contentParts ? { contentParts: nested.contentParts } : {}),
-        toolCalls: nested.toolCalls,
-        finishReason: nested.finishReason,
+        ...(settledReasoningSummary ? { reasoningSummary: settledReasoningSummary } : {}),
+        toolCalls,
+        finishReason,
         ...(settledUsage ? { usage: settledUsage } : {})
       });
     }
   }
-  const toolCalls = [...calls.values()]
-    .filter((call) => call.id && call.name)
-    .map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
+  const toolCalls = settledStreamedCalls();
   return settleTurn(
     {
       content: content || null,
+      ...(reasoningSummary ? { reasoningSummary } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
       ...(usage ? { usage } : {})
@@ -256,6 +339,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const restoreName = openAiToolNameRestorer(rendered.tools, rendered.transcript);
     const callId = toolCallIds(rendered.transcript, newCallId);
     const body: Record<string, unknown> = {
       ...responsesInput(rendered, this.options.model),
@@ -268,8 +352,8 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response) => parseResponsesBody(response, callId),
-      consumeSse: (frames, onDelta) => consumeResponsesSse(frames, onDelta, callId)
+      parseJson: (response) => parseResponsesBody(response, callId, restoreName),
+      consumeSse: (frames, onDelta) => consumeResponsesSse(frames, onDelta, callId, restoreName)
     });
   }
 }

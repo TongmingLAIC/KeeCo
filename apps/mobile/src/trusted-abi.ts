@@ -312,6 +312,7 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  sessionChanged?(preview: boolean): void;
   /** OS identity set by the native owner, never by the WebView. */
   platform?: 'ios' | 'android';
   /** Bounded OS scheduling; only the trusted reminder producer supplies content. */
@@ -472,6 +473,11 @@ export function validateTrustedInitializePayload(
   )
     return { ok: false, reason: 'native platform must be ios or android' };
   const crypto = facilities['crypto'];
+  if (
+    facilities['sessionChanged'] !== undefined &&
+    typeof facilities['sessionChanged'] !== 'function'
+  )
+    return { ok: false, reason: 'sessionChanged must be a function' };
   if (
     !isPlainObject(crypto) ||
     typeof crypto['getRandomValues'] !== 'function' ||

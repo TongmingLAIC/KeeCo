@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,89 @@ const requestSchema = z.strictObject({
 });
 const MAX_AUDIO_BYTES = 8_000_000;
 const MAX_DURATION_SECONDS = 240;
+/** A transcoding run that does not finish in time is a stuck FFmpeg, not slow audio. */
+const TRANSCODE_TIMEOUT_MS = 60_000;
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+
+/**
+ * Whether an answer is already the MP3 this module hands on. Vendor aliases
+ * are accepted; a type with parameters is compared by its essence.
+ */
+export const isMp3 = (mediaType: string): boolean =>
+  /^(?:audio\/(?:mpeg|mp3))\s*(?:;|$)/i.test(mediaType.trim());
+
+/**
+ * The bytes to write for one synthesis: the answer itself when it is already
+ * MP3, otherwise its MP3 transcoding through the host's FFmpeg.
+ */
+async function ensureMp3(
+  speech: { audio: Uint8Array; mediaType: string },
+  ffmpeg: string,
+  signal: AbortSignal,
+  spawnProcess: typeof spawn = spawn
+): Promise<Uint8Array> {
+  return isMp3(speech.mediaType) ? speech.audio : toMp3(ffmpeg, speech.audio, signal, spawnProcess);
+}
+
+/**
+ * Transcodes audio to MP3 through FFmpeg. Stdin and stdout are pipes, so
+ * nothing is written to disk. A run that overruns the deadline is a stuck
+ * FFmpeg and is killed; the caller's own cancellation keeps its reason.
+ */
+export function toMp3(
+  ffmpeg: string,
+  audio: Uint8Array,
+  signal: AbortSignal,
+  spawnProcess: typeof spawn = spawn,
+  timeoutMs = TRANSCODE_TIMEOUT_MS
+): Promise<Uint8Array> {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const run = AbortSignal.any([signal, deadline]);
+  return new Promise((resolve, reject) => {
+    const child = spawnProcess(ffmpeg, ['-i', 'pipe:0', '-f', 'mp3', 'pipe:1'], {
+      stdio: ['pipe', 'pipe', 'ignore']
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const stop = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      run.removeEventListener('abort', abort);
+      child.kill();
+      reject(error);
+    };
+    const abort = () => {
+      if (deadline.aborted) stop(new Error('app_host_speech_unavailable'));
+      else stop(run.reason instanceof Error ? run.reason : new Error('aborted'));
+    };
+    run.addEventListener('abort', abort, { once: true });
+    if (run.aborted) abort();
+    child.stdout.on('data', (data: Buffer) => {
+      size += data.length;
+      if (size > MAX_AUDIO_BYTES) return stop(new Error('app_host_speech_upstream_invalid'));
+      chunks.push(data);
+    });
+    child.once('error', (error) => stop(error));
+    child.once('close', (code) => {
+      if (settled) return;
+      settled = true;
+      run.removeEventListener('abort', abort);
+      if (run.aborted)
+        return reject(
+          deadline.aborted
+            ? new Error('app_host_speech_unavailable')
+            : run.reason instanceof Error
+              ? run.reason
+              : new Error('aborted')
+        );
+      if (code !== 0 || !size) return reject(new Error('app_host_speech_upstream_invalid'));
+      resolve(new Uint8Array(Buffer.concat(chunks)));
+    });
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(audio);
+  });
+}
 
 /** libass does not reliably wrap unspaced CJK SRT text; bound each visual line. */
 export function formatApplicationSpeechCue(text: string): string {
@@ -29,19 +111,28 @@ export function formatApplicationSpeechCue(text: string): string {
     .replace(/[\\{}<>]/g, '')
     .trim();
   const lines: string[] = [];
-  let line = '',
-    width = 0;
-  for (const character of Array.from(clean)) {
-    const units = character.codePointAt(0)! < 128 ? 0.6 : 1;
-    if (width + units > 18) {
-      lines.push(line.trim());
-      line = '';
-      width = 0;
+  const characters = Array.from(clean);
+  const closing = /[、，。！？：；…）》】」』”’.,!?;:%)]/u;
+  for (let first = 0; first < characters.length;) {
+    let end = first;
+    let pause = first;
+    let width = 0;
+    while (end < characters.length) {
+      const character = characters[end]!;
+      width += character.codePointAt(0)! < 128 ? 0.6 : 1;
+      if (width > 18) break;
+      end++;
+      if (width >= 9 && /[、，。：；！？\s]/u.test(character)) pause = end;
     }
-    line += character;
-    width += units;
+    if (end < characters.length) {
+      // Prefer a spoken pause and keep closing punctuation with the preceding word.
+      if (pause > first && !closing.test(characters[pause]!)) end = pause;
+      while (end > first + 1 && closing.test(characters[end]!)) end--;
+    }
+    const line = characters.slice(first, end).join('').trim();
+    if (line) lines.push(line);
+    first = end;
   }
-  if (line.trim()) lines.push(line.trim());
   return lines.join('\n');
 }
 
@@ -54,7 +145,7 @@ export interface SegmentSpeechVoice {
     model: string;
     voice: string;
     signal: AbortSignal;
-  }): Promise<Uint8Array>;
+  }): Promise<{ audio: Uint8Array; mediaType: string }>;
 }
 
 /** Whole-narration synthesis: the protocol declares `word-timeline` captions. */
@@ -66,7 +157,7 @@ export interface TimelineSpeechVoice {
     model: string;
     voice: string;
     signal: AbortSignal;
-  }): Promise<{ audio: Uint8Array; words: TimedWord[] }>;
+  }): Promise<{ audio: Uint8Array; mediaType: string; words: TimedWord[] }>;
 }
 
 /**
@@ -90,6 +181,8 @@ export async function synthesizeApplicationSpeech(
     gatewayTts?: SegmentSpeechVoice;
     /** A synthesis protocol that reports word timings; it synthesizes the whole narration at once. */
     timelineVoice?: TimelineSpeechVoice;
+    /** Replaced by tests; production always spawns the real FFmpeg for a transcoding run. */
+    spawnProcess?: typeof spawn;
   }
 ) {
   const { segments } = requestSchema.parse(value);
@@ -159,8 +252,15 @@ export async function synthesizeApplicationSpeech(
         });
       if (!speech.audio?.length || speech.audio.length > MAX_AUDIO_BYTES)
         throw new Error('app_host_speech_upstream_invalid');
+      // This module hands on MP3 and names the file so: an answer in another
+      // format is transcoded first. Re-encoding does not change the duration,
+      // so the word timeline stays aligned.
       const audio = join(root, 'voice.mp3');
-      await writeFile(audio, speech.audio, { mode: 0o600 });
+      await writeFile(
+        audio,
+        await ensureMp3(speech, ffmpeg, options.signal, options.spawnProcess),
+        { mode: 0o600 }
+      );
       const duration = await probe(audio);
       if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION_SECONDS)
         throw new Error('app_host_speech_duration_invalid');
@@ -192,7 +292,9 @@ export async function synthesizeApplicationSpeech(
       files: string[] = [];
     for (const [index, text] of segments.entries()) {
       await options.assertCurrent();
-      // The gateway can return several audio formats. Let ffprobe detect each segment.
+      // The gateway can return several audio formats. Each segment is brought
+      // to MP3 before it is written, so the concat below re-encodes one known
+      // format; the neutral name keeps ffprobe the only judge of the result.
       const audio = join(root, `${index}.${gateway ? 'audio' : 'aiff'}`);
       if (gateway) {
         const speech = await gateway
@@ -216,9 +318,13 @@ export async function synthesizeApplicationSpeech(
               speechDiagnostic: { ...diagnostic, ...position }
             });
           });
-        if (!speech?.length || speech.length > MAX_AUDIO_BYTES)
+        if (!speech.audio?.length || speech.audio.length > MAX_AUDIO_BYTES)
           throw new Error('app_host_speech_upstream_invalid');
-        await writeFile(audio, speech, { mode: 0o600 });
+        await writeFile(
+          audio,
+          await ensureMp3(speech, ffmpeg, options.signal, options.spawnProcess),
+          { mode: 0o600 }
+        );
       } else {
         const input = join(root, `${index}.txt`);
         await writeFile(input, text, { mode: 0o600 });

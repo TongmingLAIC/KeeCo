@@ -22,7 +22,11 @@ import {
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
-import { localSessionAdmission, localSessionDelegations } from './helpers/local-stores.js';
+import {
+  localAdmissionRunPort,
+  localSessionAdmission,
+  localSessionDelegations
+} from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 import type { LocalSessionAdmission, SqlSessionDelegationStore } from '@keeco/session';
 
@@ -58,8 +62,8 @@ const port = (): SessionAdmissionRunPort => ({
 
 const textOf = (input: SessionInputRecord) => String((input.content as { text: string }).text);
 
-const backend: QueueRunAdmissionBackend = {
-  async queue(sessionId) {
+const backend = {
+  async queue(sessionId?: string) {
     const credential = await admission.createDraft('tenant-a', 'user-1', 60_000, T0);
     const accepted = await admission.accept({
       tenantId: 'tenant-a',
@@ -104,8 +108,8 @@ const backend: QueueRunAdmissionBackend = {
     );
     return claimed?.input ?? null;
   },
-  async submit(queued) {
-    const input = (await backend.input(queued))!;
+  async submit(queued, now = after(60_000)) {
+    const input = (await admission.getInput(scope, queued.sessionId, queued.inputId))!;
     const current = (await sessions.getSession(scope, input.sessionId))!;
     return runs.submitRun({
       runId: newEntityId(),
@@ -127,7 +131,7 @@ const backend: QueueRunAdmissionBackend = {
         delegatedBy: null
       },
       history: null,
-      now: after(60_000),
+      now,
       sessionAdmission: {
         sessionId: input.sessionId,
         inputId: input.id,
@@ -183,7 +187,7 @@ const backend: QueueRunAdmissionBackend = {
   },
   release: (sessionId, inputId, at) =>
     admission.releaseQueuedInput!(scope, sessionId, inputId, after(at))
-};
+} satisfies QueueRunAdmissionBackend;
 
 /** One delegation and its child Run, as SessionDelegation.submitChild records them. */
 async function submitChildRun(
@@ -309,6 +313,57 @@ afterEach(async () => {
 
 queueRunAdmissionCases(describe, () => backend);
 
+it('gives a queued advance the claim time and run identity of its own admission', async () => {
+  admission = localSessionAdmission(database, localAdmissionRunPort(database));
+  const { sessionId, inputId: firstInputId } = await backend.queue();
+  await backend.claimNext(sessionId, 3000);
+  const predecessor = await backend.submit({ sessionId, inputId: firstInputId });
+  if (predecessor.outcome !== 'created') throw new Error(predecessor.outcome);
+
+  const createdAt = after(61_000);
+  const credential = await admission.createDraft('tenant-a', 'user-1', 60_000, createdAt);
+  const received = await admission.accept({
+    tenantId: 'tenant-a',
+    workspaceId: 'ws-1',
+    actor: { type: 'human', id: 'user-1' },
+    submissionToken: credential.submissionToken,
+    payloadDigest: 'queued-advance',
+    kind: 'advance',
+    content: { text: 'Follow-up' },
+    now: createdAt,
+    sessionId
+  });
+  if (received.outcome !== 'accepted') throw new Error(received.outcome);
+  expect(received.disposition).toBe('queued');
+  await backend.settle(predecessor);
+
+  const reservationAt = after(360_000);
+  const reservation = await admission.claimNextQueued(
+    scope,
+    sessionId,
+    predecessor.run.id,
+    `resume:${reservationAt.toISOString()}`,
+    reservationAt
+  );
+  expect(reservation?.input).toMatchObject({ id: received.inputId, status: 'attached' });
+  expect(reservation?.claim.claimedByRun).toBe(predecessor.run.id);
+
+  const queued = { sessionId, inputId: received.inputId };
+  const claimedAt = after(361_000);
+  const run = await backend.submit(queued, claimedAt);
+  if (run.outcome !== 'created') throw new Error(run.outcome);
+  expect(await backend.input(queued)).toMatchObject({
+    kind: 'advance',
+    status: 'runtime_received',
+    createdAt,
+    claim: {
+      claimedByRun: run.run.id,
+      requestRef: `session-input:${received.inputId}`,
+      claimedAt: claimedAt.toISOString()
+    }
+  });
+});
+
 async function releasedParent() {
   const queued = await backend.queue();
   await backend.control(queued.sessionId, { action: 'stop' });
@@ -383,4 +438,29 @@ it('commits the retained child binding under a held queue and keeps the stop fen
   expect(child.outcome).toBe('created');
   await backend.control(parent.sessionId, { action: 'stop' });
   await expect(submitChildRun(parent, current, true)).rejects.toThrow();
+});
+
+it('projects delivery identity and routing without the admitted tool closure', async () => {
+  const { sessionId, inputId } = await backend.queue();
+  const delivery = {
+    questionResponseMode: 'respond',
+    continuationRunId: newEntityId(),
+    trigger: 'companion-greeting',
+    modelRoute: { source: 'automatic' }
+  };
+  const full = { ...delivery, executionBinding: { instructions: 'x'.repeat(128000) } };
+  await database.query('UPDATE session_inputs SET authority_ceiling=? WHERE id=?', [
+    JSON.stringify(full),
+    inputId
+  ]);
+  let bytes = 0;
+  const stop = database.observeOperations((event) => {
+    bytes += event.readBytes;
+  });
+  const row = await admission.getDeliveryInput(scope, sessionId, inputId);
+  stop();
+  expect(row?.authorityCeiling).toEqual(delivery);
+  expect(bytes).toBeLessThan(10000);
+  expect((await admission.getInput(scope, sessionId, inputId))?.authorityCeiling).toEqual(full);
+  expect(await admission.getDeliveryInput({ tenantId: 'other' }, sessionId, inputId)).toBeNull();
 });

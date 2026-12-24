@@ -1,8 +1,11 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import type { ComponentType, ReactNode } from 'react';
 import type { PluginCatalogSection } from '@keeco/contracts';
+import { mobileDevicePluginOrigins } from '@keeco/contracts/mobile-device';
 
 type Display = {
+  detailParams?: Record<string, string>;
+  searchAliases?: string[];
   examples?: (string | { title: string; prompt: string })[];
   preview?: {
     title: string;
@@ -17,10 +20,10 @@ type Display = {
   fallbackName?: string;
   section?: PluginCatalogSection;
 };
-const contributions = import.meta.glob<Record<string, Display>>('../../*/catalog-display.json', {
-  eager: true,
-  import: 'default'
-});
+const contributions = import.meta.glob<Record<string, Display>>(
+  ['../../*/catalog-display.json', '../../system/*/*/catalog-display.json'],
+  { eager: true, import: 'default' }
+);
 const displays = new Map(Object.values(contributions).flatMap((item) => Object.entries(item)));
 export const bundledCatalogDisplay = (key: string | undefined) =>
   key ? displays.get(key) : undefined;
@@ -139,6 +142,11 @@ const domains: Record<LegacyPurpose, string[]> = {
 const byDomain = new Map<string, LegacyPurpose>();
 for (const [purpose, names] of Object.entries(domains))
   for (const name of names) byDomain.set(name, purpose as LegacyPurpose);
+for (const [name, origin] of Object.entries(mobileDevicePluginOrigins)) {
+  const purpose = origin === 'alarms' ? 'tasks' : (byDomain.get(origin) ?? 'integrations');
+  byDomain.set(name, purpose);
+  byDomain.set('system-' + name, purpose);
+}
 
 export const legacyCatalogPurpose = (key: string) => byDomain.get(key);
 export const generatedPackageSection = (generator: string | undefined) =>
@@ -163,3 +171,7 @@ export const bundledCatalogWorkspaces = Object.values(
     import: 'default'
   })
 );
+
+export { default as guideSections } from './guide-sections.json';
+export type { GuideItem, PluginGuide } from './guide';
+export const loadPluginGuides = () => import('./guide').then(({ guides }) => guides);

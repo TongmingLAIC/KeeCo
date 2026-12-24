@@ -185,8 +185,25 @@
 .sess-dock-page[data-kind='approval'][data-inline] .sess-dock-actions {
   position: static;
 }
-.sess-dock-page[data-kind='approval'] .sess-dock-actions > :first-child {
+.sess-dock-page[data-kind='approval'] .sess-dock-actions > .sess-dock-permission-detail {
   margin-inline-end: auto;
+}
+.sess-dock-page[data-kind='approval'] .sess-dock-actions > .keeco-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-dock-page[data-kind='approval'] .sess-dock-actions {
+    align-items: stretch;
+    & > .keeco-button {
+      flex: 1 1 min-content;
+      min-height: 48px;
+      &:last-child {
+        flex-grow: 2;
+      }
+    }
+  }
 }
 
 .sess-approval-history {

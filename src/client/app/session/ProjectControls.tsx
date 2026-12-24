@@ -59,6 +59,9 @@ export function workspaceReason(workspace: ProjectWorkspaceResolution): string {
       ? ''
       : interfaceCopy('空闲 {{v0}}', { v0: formatByteSize(workspace.freeBytes) });
   const drive = /^([A-Za-z]:)/u.exec(workspace.root)?.[1] ?? '';
+  // The ladder only prefers a volume with enough free space; name the bar it
+  // applied so "满足条件" and "空闲最大" are not left unstated.
+  const threshold = formatByteSize(workspace.thresholdBytes);
   switch (workspace.source) {
     case 'configured-root':
       return `${interfaceCopy('已配置的工作区根目录')} · ${workspace.root}`;
@@ -66,10 +69,18 @@ export function workspaceReason(workspace: ProjectWorkspaceResolution): string {
       return free ? interfaceCopy('优先 D 盘（{{v0}}）', { v0: free }) : interfaceCopy('优先 D 盘');
     case 'largest-drive':
       return free
-        ? interfaceCopy('空闲最大的盘 {{v0}}（{{v1}}）', { v0: drive, v1: free })
-        : interfaceCopy('空闲最大的盘 {{v0}}', { v0: drive });
+        ? interfaceCopy('空闲最大的盘 {{v0}}（{{v1}}，至少 {{v2}}）', {
+            v0: drive,
+            v1: free,
+            v2: threshold
+          })
+        : interfaceCopy('空闲最大的盘 {{v0}}（至少 {{v1}}）', { v0: drive, v1: threshold });
     default:
-      return interfaceCopy('未找到满足条件的外部盘，使用 KeeCo 数据目录') + ` · ${workspace.root}`;
+      return (
+        interfaceCopy('未找到满足 {{v0}} 空闲空间的外部盘，使用 KeeCo 数据目录', {
+          v0: threshold
+        }) + ` · ${workspace.root}`
+      );
   }
 }
 
@@ -428,7 +439,11 @@ export function CreateProjectDialog({
             <span className="sess-project-field-label" id={workspaceLabelId}>
               {interfaceCopy('默认工作区')}
             </span>
-            <div className="sess-project-folder-panel" role="group" aria-labelledby={workspaceLabelId}>
+            <div
+              className="sess-project-folder-panel"
+              role="group"
+              aria-labelledby={workspaceLabelId}
+            >
               <div className="sess-project-folder-panel-row">
                 <div className="sess-project-folder-panel-copy">
                   {workspace ? (

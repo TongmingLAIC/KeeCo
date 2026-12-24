@@ -1,0 +1,153 @@
+.sess-grant.keeco-system-card {
+  --keeco-font-caption: max(12px, var(--keeco-font-control) - 2px);
+  container: sess-grant / inline-size;
+  box-sizing: border-box;
+  width: min(100%, 520px);
+  overflow-wrap: anywhere;
+}
+.sess-grant .keeco-system-card-heading,
+.sess-grant .keeco-system-card-body {
+  padding: 0;
+}
+.sess-grant .keeco-system-card-heading h2 {
+  width: 100%;
+}
+.sess-grant .sess-grant-toggle {
+  display: grid;
+  grid-template-columns: var(--keeco-space-12) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  padding: var(--keeco-space-4);
+  border-radius: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-grant .sess-grant-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.sess-grant-icon {
+  display: grid;
+  place-items: center;
+  width: var(--keeco-space-12);
+  height: var(--keeco-space-12);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-tag-soft);
+  color: var(--keeco-color-tag);
+}
+.sess-grant[data-state='authorize'] .sess-grant-icon,
+.sess-grant[data-state='request'] .sess-grant-icon {
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-warning);
+}
+.sess-grant[data-state='approved'] .sess-grant-icon {
+  background: var(--keeco-color-success-soft);
+  color: var(--keeco-color-success);
+}
+.sess-grant[data-state='rejected'] .sess-grant-icon {
+  background: var(--keeco-color-error-soft);
+  color: var(--keeco-color-error);
+}
+.sess-grant-heading {
+  display: grid;
+  gap: var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.sess-grant-heading > :first-child {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-control);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-grant-body:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-grant-resources {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.sess-grant-resources li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--keeco-space-3);
+  min-height: var(--keeco-space-12);
+}
+.sess-grant-resources li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-grant-resources label,
+.sess-grant-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--keeco-touch-target);
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-grant-meta,
+.sess-grant-type,
+.sess-grant-state,
+.sess-grant-note > :first-child {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-grant-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--keeco-space-1);
+  min-width: 4.75em;
+}
+.sess-grant-state[data-state='pending'] {
+  color: var(--keeco-color-tag-on-soft);
+}
+.sess-grant-state[data-state='approved'] {
+  color: var(--keeco-color-success-on-soft);
+}
+.sess-grant-state[data-state='rejected'] {
+  color: var(--keeco-color-error-on-soft);
+}
+.sess-grant-note {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  padding-bottom: var(--keeco-space-2);
+  white-space: pre-wrap;
+}
+.sess-grant-purpose {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.sess-grant-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.sess-grant-actions > button:first-child {
+  margin-inline-end: auto;
+}
+.sess-grant-actions .keeco-button {
+  min-height: var(--keeco-touch-target);
+  max-width: 100%;
+}
+@media (pointer: coarse) {
+}
+@container sess-grant (max-width: 360px) {
+  .sess-grant-resources li {
+    column-gap: var(--keeco-space-2);
+  }
+  .sess-grant-actions > :nth-child(3) {
+    width: 100%;
+  }
+}

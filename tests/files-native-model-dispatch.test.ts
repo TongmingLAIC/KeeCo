@@ -153,13 +153,48 @@ it('reads each live native proof once per state fence and reuses only its immuta
     expect(nativeReads.mock.calls[0]![2]).toBeUndefined();
     expect(nativeReads.mock.calls.slice(1).every((call) => call[2] === first)).toBe(true);
     const recorded = proofs[0]!.correlation.modelInput!;
+    const dispatch = (request?: typeof first) =>
+      f.ledger.readModelDispatch(f.ownership, f.invocation.callId, request);
+    const bytes: number[] = [];
+    const stop = f.db.observeOperations((event) => {
+      if (event.label === 'ledger.readCorrelation') bytes.push(event.readBytes);
+    });
+    try {
+      const fresh = (await dispatch())!.correlation.modelInput!;
+      Object.assign(fresh.entry!, { attempts: 0 });
+      const copies = await Promise.all([dispatch(fresh.request), dispatch(fresh.request)]);
+      for (const proof of copies) {
+        expect(proof?.correlation.modelInput?.request).toBe(fresh.request);
+        expect(proof?.correlation.modelInput?.entry).toEqual(recorded.entry);
+      }
+      expect(bytes).toHaveLength(3);
+      expect(Math.max(...bytes.slice(1))).toBeLessThan(bytes[0]!);
+    } finally {
+      stop();
+    }
     const replace = (intent: unknown) =>
       f.db.query('UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?', [
         JSON.stringify(intent),
         f.invocation.runId,
         f.invocation.callId
       ]);
+    const otherAttempt = newEntityId();
+    await f.db.query(
+      'UPDATE agent_call_correlations SET attempt_id = ? WHERE run_id = ? AND call_id = ?',
+      [otherAttempt, f.invocation.runId, f.invocation.callId]
+    );
+    expect((await dispatch(first))?.correlation.attemptId).toBe(otherAttempt);
+    await f.db.query(
+      'UPDATE agent_call_correlations SET attempt_id = ? WHERE run_id = ? AND call_id = ?',
+      [f.invocation.attemptId, f.invocation.runId, f.invocation.callId]
+    );
+    const changedIds = {
+      ...first,
+      messages: (first.messages as object[]).map((message) => ({ ...message, id: newEntityId() }))
+    };
+    expect(sealModelDispatchInput(changedIds).requestDigest).toEqual(recorded.requestDigest);
     for (const changed of [
+      { ...recorded, request: changedIds },
       { ...recorded, request: { ...first, system: 'tampered' } },
       { ...recorded, entry: { ...recorded.entry, attempts: 0 } }
     ]) {

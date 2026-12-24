@@ -1,0 +1,105 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-call-screening
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 来电识别与筛选
+  description: 由 Android 将来电交给 KeeCo，在本机按完整号码匹配标签、静音或拒接。未匹配的来电交由系统正常处理。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android call screening
+      description: Choose KeeCo in Android to label, silence or reject incoming calls using exact numbers on this device. Unmatched calls pass through.
+  tags:
+    zh-CN:
+      - Android
+      - 来电筛选
+      - 号码规则
+    en:
+      - Android
+      - Call screening
+      - Phone numbers
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-call-screening
+        name: '@keeco/plugins/android-call-screening'
+  platforms: [android]
+  operations:
+    screening.status:
+      kind: application
+      entry: keeco-system-android-call-screening
+      version: 1.0.0
+      title: 查看来电筛选状态
+      description: 仅本人查看系统角色、本机规则和最近命中记录，不查询系统通话历史。
+      operation: screening.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/screening.status
+      permissions:
+        device:
+          resourceType: device
+          action: screening.status
+    screening.request:
+      kind: application
+      entry: keeco-system-android-call-screening
+      version: 1.0.0
+      title: 启用来电筛选
+      description: 本人在 Android 中选择 KeeCo，返回后核对角色。
+      operation: screening.request
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screening.request
+      permissions:
+        device:
+          resourceType: device
+          action: screening.request
+    screening.settings:
+      kind: application
+      entry: keeco-system-android-call-screening
+      version: 1.0.0
+      title: 管理来电筛选应用
+      description: 打开 Android 默认应用设置，由本人更换或移除筛选应用。
+      operation: screening.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screening.settings
+      permissions:
+        device:
+          resourceType: device
+          action: screening.settings
+    screening.save:
+      kind: application
+      entry: keeco-system-android-call-screening
+      version: 1.0.0
+      title: 保存来电规则
+      description: 核对完整号码、标签和处理方式，在本机新增或更改一条规则。
+      operation: screening.save
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screening.save
+      permissions:
+        device:
+          resourceType: device
+          action: screening.save
+    screening.remove:
+      kind: application
+      entry: keeco-system-android-call-screening
+      version: 1.0.0
+      title: 移除来电规则
+      description: 核对并移除指定规则，清除这条规则的命中记录。
+      operation: screening.remove
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screening.remove
+      permissions:
+        device:
+          resourceType: device
+          action: screening.remove

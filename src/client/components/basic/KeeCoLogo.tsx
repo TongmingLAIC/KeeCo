@@ -1,6 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
-import wordmarkUrl from '../../shared/assets/logo.svg';
-import markUrl from '../../shared/assets/logo-mark.svg';
+import { markUrl, wordmarkUrl } from '@keeco/shared/productBrand';
 import './KeeCoLogo.css';
 
 type KeeCoLogoProps = Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'srcSet'> & {

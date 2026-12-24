@@ -22,6 +22,7 @@ export type { ClaimPreferenceFact, ClaimPreferencePort } from './catalog/account
 // protocol registry and the resolver-core split; the credential box is the
 // structural SealedCredentialBox port a native keystore adapter satisfies).
 // Mobile loads the SAME service and policy the desktop gateway runs.
+export { modelParameterCapabilities } from './catalog/model-parameters.js';
 export { ModelCatalogService } from './catalog/service.js';
 export type {
   ProviderInput,
@@ -67,6 +68,7 @@ export {
   type DatabaseModelClientDeps
 } from './resolver.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
+export { sessionGenerationLimit } from './context-budget.js';
 export { ProviderCredentialResolver } from './credentials.js';
 export type { SealedCredentialBox } from './credentials.js';
 export { modelCheckRequest, modelCheckResult } from './model-readiness.js';

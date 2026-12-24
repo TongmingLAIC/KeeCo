@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, MessageSquare, Plus } from 'lucide-react';
-import type { ProjectAppearance } from '@keeco/contracts';
+import type { NativeAgentSource, ProjectAppearance } from '@keeco/contracts';
 import {
   SidebarDirectory,
   SidebarItemButton,
@@ -10,6 +10,8 @@ import {
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectMark } from './ProjectAppearance';
 import { ScheduledHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
+import { MobileSessionRow } from './MobileSessionList';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { sessionTitle } from './sessionTitle';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
@@ -43,6 +45,8 @@ export interface DirectoryRow {
   liveRun?: unknown;
   readOnly?: boolean;
   active?: boolean;
+  externalAgent?: NativeAgentSource | undefined;
+  lifecycle?: 'active' | 'archived';
 }
 
 export function SessionDirectory({
@@ -83,34 +87,43 @@ export function SessionDirectory({
       !session.scheduledAt &&
       session.updatedAt &&
       mobileSessionTime(session.updatedAt, { groupedByDate: !nested });
+    const link = (
+      <SidebarLink
+        kind={home ? 'mobile' : 'entry'}
+        className="sess-history-entry"
+        nested={nested}
+        title={title}
+        aria-current={session.active ? 'page' : undefined}
+        to={session.href}
+        state={home ? { sessionReturnTo: location.pathname + location.search } : undefined}
+        onClick={(event) => {
+          if (beforeNavigate?.() === false) event.preventDefault();
+        }}
+      >
+        {!nested && <MessageSquare size={15} aria-hidden />}
+        <SessionHistoryLabel session={session} timeOnly={title === taskName} />
+        {time && (
+          <small>
+            <time dateTime={session.updatedAt}>{time}</time>
+          </small>
+        )}
+        {session.readOnly && <small>{interfaceCopy('只读')}</small>}
+        {/* The desktop session rows render the external agent badge and the
+            archive marker; the directory rows must not drop them. */}
+        {session.externalAgent && (
+          <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+        )}
+        {session.lifecycle === 'archived' && <small>{interfaceCopy('归档')}</small>}
+        {local ? (
+          <SessionActivityIndicator sessionId={session.id} />
+        ) : (
+          activity && <ActivityIndicator activity={activity} />
+        )}
+      </SidebarLink>
+    );
     return (
       <li key={session.href}>
-        <SidebarLink
-          kind={home ? 'mobile' : 'entry'}
-          className="sess-history-entry"
-          nested={nested}
-          title={title}
-          aria-current={session.active ? 'page' : undefined}
-          to={session.href}
-          state={home ? { sessionReturnTo: location.pathname + location.search } : undefined}
-          onClick={(event) => {
-            if (beforeNavigate?.() === false) event.preventDefault();
-          }}
-        >
-          {!nested && <MessageSquare size={15} aria-hidden />}
-          <SessionHistoryLabel session={session} timeOnly={title === taskName} />
-          {time && (
-            <small>
-              <time dateTime={session.updatedAt}>{time}</time>
-            </small>
-          )}
-          {session.readOnly && <small>{interfaceCopy('只读')}</small>}
-          {local ? (
-            <SessionActivityIndicator sessionId={session.id} />
-          ) : (
-            activity && <ActivityIndicator activity={activity} />
-          )}
-        </SidebarLink>
+        {local && home ? <MobileSessionRow id={session.id}>{link}</MobileSessionRow> : link}
       </li>
     );
   };

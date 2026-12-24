@@ -184,6 +184,15 @@ describe('volcengine frame parsing', () => {
       expect(() => parseVolcengineFrame(line)).toThrow('app_host_speech_upstream_invalid');
     expect(parseVolcengineFrame('data: ')).toBeUndefined();
   });
+
+  it('skips the SSE framing fields an event may carry before its data line', () => {
+    // Alibaba Cloud numbers every event (`id:N`); `retry:` is the other SSE field.
+    // Field names are case-sensitive in SSE, so the match is too.
+    for (const line of ['id:1', 'id: 42', 'retry: 3000'])
+      expect(parseVolcengineFrame(line)).toBeUndefined();
+    // A data line is still read after them.
+    expect(parseVolcengineFrame('data: {"code":20000000}')).toEqual({ code: 20000000 });
+  });
 });
 
 describe('volcengine synthesis', () => {
@@ -195,6 +204,8 @@ describe('volcengine synthesis', () => {
     );
     const result = await synthesizeVolcengineTts(input(), options);
     expect(result.billedChars).toBe(7);
+    // The upstream was asked for MP3 and is labelled as such.
+    expect(result.mediaType).toBe('audio/mpeg');
   });
 
   it('reports no billed count when the closing frame carries none', async () => {

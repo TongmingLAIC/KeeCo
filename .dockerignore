@@ -16,6 +16,7 @@
 !migrations-sqlite
 !scripts
 scripts/*
+!scripts/build-model-services.mjs
 !scripts/build-plugin-bundles.mjs
 !scripts/build-model-services.mjs
 !scripts/check-container.mjs
@@ -26,6 +27,7 @@ scripts/*
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
+!scripts/system-plugin-registry.mjs
 !deploy
 deploy/*
 !deploy/container.yaml

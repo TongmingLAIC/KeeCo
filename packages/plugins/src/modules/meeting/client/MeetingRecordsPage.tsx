@@ -216,6 +216,14 @@ export default function MeetingRecordsPage() {
               <time dateTime={item.createdAt}>
                 {new Date(item.createdAt).toLocaleString(interfaceLocale())}
               </time>
+              {item.updatedAt !== item.createdAt && (
+                // updatedAt moves on every re-analysis; a later time means the
+                // meeting was re-processed, not just when it was recorded.
+                <time dateTime={item.updatedAt}>
+                  {interfaceCopy('更新于 ')}
+                  {new Date(item.updatedAt).toLocaleString(interfaceLocale())}
+                </time>
+              )}
               <ProductStatus domain="meeting" value={item.status} />
               <ChevronRight size={16} aria-hidden />
             </Link>

@@ -4,6 +4,7 @@ import {
   ContentState,
   DatePicker,
   Drawer,
+  Disclosure,
   Pagination,
   Select,
   Skeleton,
@@ -14,12 +15,13 @@ import {
   ListItemButton
 } from '@keeco/components/basic';
 import { TenantListToolbar } from './TenantListToolbar';
+import { useActivityTime } from './useActivityTime';
 import { useDebouncedParam } from './agents/monitorControls';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { useRemoteTableState } from '@keeco/components';
-import { ChevronRight, LogIn, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, History, LogIn, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -62,6 +64,7 @@ function validTime(value: string | null) {
 
 export default function LoginEventsPage() {
   const narrow = useMobileForm();
+  const activityTime = useActivityTime();
   const [routeParams, setRouteParams] = useSearchParams();
   const memberId = routeParams.get('logins_member') || undefined;
   const memberLabel = routeParams.get('logins_member_label') || memberId;
@@ -218,12 +221,12 @@ export default function LoginEventsPage() {
             />
           ) : (
             <>
-              <div className="org-list login-events-list">
+              <div className="org-list org-directory login-events-list">
                 <div className="org-list-row org-list-head" aria-hidden>
                   <span>账号</span>
                   <span>登录时间</span>
-                  <span>登录方式</span>
-                  <span>登录入口</span>
+                  <span>方式</span>
+                  <span>入口</span>
                   <span>结果</span>
                 </div>
                 {events.map((event) => (
@@ -235,7 +238,7 @@ export default function LoginEventsPage() {
                     aria-current={selectedEvent?.id === event.id || undefined}
                     onClick={() => setSelectedEvent(event)}
                   >
-                    <span className="login-account">
+                    <span className="org-identity">
                       <NameAvatar
                         fullText={Array.from(event.account.trim())[0]}
                         title={event.account}
@@ -243,43 +246,46 @@ export default function LoginEventsPage() {
                       />
                       <span className="org-list-name">
                         <strong title={event.account}>{event.account}</strong>
-                        <small>{deviceLabel[event.deviceType]}</small>
                       </span>
                     </span>
-                    <span className="org-list-stack" data-wide>
-                      <span>
-                        <span className="org-list-label">登录时间：</span>
-                        {formatFullDateTime(event.occurredAt)}
-                      </span>
-                      <small>
-                        <span className="org-list-label">登录 IP：</span>
-                        {fallbackText(event.ipAddress)}
-                      </small>
+                    <span data-wide>
+                      <span className="org-list-label">登录时间：</span>
+                      <time
+                        dateTime={event.occurredAt}
+                        title={formatFullDateTime(event.occurredAt)}
+                      >
+                        {activityTime(event.occurredAt)}
+                      </time>
                     </span>
                     <span data-wide>
                       <span className="org-list-label">登录方式：</span>
                       {loginMethodLabel[event.method]}
                     </span>
-                    <span className="org-list-stack" data-wide>
-                      <span>
-                        <span className="org-list-label">登录入口：</span>
-                        {surfaceLabel[event.surface]}
-                      </span>
-                      <small>
-                        {[event.browser, event.operatingSystem]
-                          .map((value) => value?.trim())
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </small>
+                    <span data-wide>
+                      <span className="org-list-label">登录入口：</span>
+                      {surfaceLabel[event.surface]}
                     </span>
                     <span className="login-result">
                       <LoginResultTag result={event.result} />
+                      {/* The failure drawer names why a login failed; the list is
+                          where a reviewer scans for anomalies and must not drop it. */}
+                      {event.result !== 'success' && event.reason && (
+                        <small className="login-result-reason">
+                          {loginReasonLabel(event.reason)}
+                        </small>
+                      )}
                     </span>
                   </ListItemButton>
                 ))}
               </div>
               <div className="org-list-footer">
-                <span>共 {total} 条</span>
+                <span>
+                  {events.length === total ? (
+                    <>当前显示 {events.length} 条记录</>
+                  ) : (
+                    <>共 {total} 条</>
+                  )}
+                </span>
                 <Pagination
                   hideOnSinglePage={tableState.pageSize === 20 && tableState.page === 1}
                   size="small"
@@ -316,11 +322,16 @@ function LoginEventDrawer({ event, onClose }: { event?: LoginEventDTO; onClose: 
   return (
     <Drawer
       title={
-        <RecordOverlayTitle icon={LogIn}>{failed ? '登录失败详情' : '登录详情'}</RecordOverlayTitle>
+        <RecordOverlayTitle icon={History}>
+          {failed ? '登录失败详情' : '登录详情'}
+        </RecordOverlayTitle>
       }
       rootClassName="org-drawer"
       footer={
         <div className="org-drawer-footer">
+          <Button color="primary" variant="filled" onClick={onClose}>
+            取消
+          </Button>
           <Button type="primary" onClick={onClose}>
             完成
           </Button>
@@ -332,67 +343,62 @@ function LoginEventDrawer({ event, onClose }: { event?: LoginEventDTO; onClose: 
     >
       {event ? (
         <div className="org-detail login-event-details">
-          <DetailSummary
-            icon={<LogIn size={18} aria-hidden />}
-            title={event.account}
-            meta={<LoginResultTag result={event.result} />}
-            subtitle={surfaceLabel[event.surface]}
-            actions={
-              event.userId && (
-                <Link
-                  className="org-text-link"
-                  to={rebaseAdminHref(
-                    tenantRoute(tid, 'users', {
-                      users_member: event.userId,
-                      users_q: event.account
-                    }),
-                    pathname
-                  )}
-                >
-                  查看成员
-                  <ChevronRight size={14} aria-hidden />
-                </Link>
-              )
-            }
+          <div className="org-drawer-caption">
+            <span>{event.account}</span>
+            {event.userId && (
+              <Link
+                className="org-text-link"
+                to={rebaseAdminHref(
+                  tenantRoute(tid, 'users', {
+                    users_member: event.userId,
+                    users_q: event.account
+                  }),
+                  pathname
+                )}
+              >
+                查看成员
+                <ChevronRight size={14} aria-hidden />
+              </Link>
+            )}
+          </div>
+          <FieldGrid
+            columns={1}
+            items={[
+              { key: 'result', label: '登录结果', value: <LoginResultTag result={event.result} /> },
+              { key: 'time', label: '登录时间', value: formatFullDateTime(event.occurredAt) },
+              { key: 'method', label: '登录方式', value: loginMethodLabel[event.method] },
+              { key: 'surface', label: '登录入口', value: surfaceLabel[event.surface] },
+              ...(failed
+                ? [{ key: 'reason', label: '失败原因', value: loginReasonLabel(event.reason) }]
+                : []),
+              { key: 'ip', label: '来源 IP', value: event.ipAddress?.trim(), copy: true },
+              {
+                key: 'client',
+                label: '客户端',
+                value:
+                  [event.operatingSystem?.trim(), event.browser?.trim()]
+                    .filter(Boolean)
+                    .join(' · ') || deviceLabel[event.deviceType]
+              }
+            ]}
           />
-          {failed && (
-            <DetailSection title="失败信息">
-              <FieldGrid
-                columns={1}
-                items={[
-                  {
-                    key: 'reason',
-                    label: '失败原因',
-                    value: loginReasonLabel(event.reason),
-                    wide: true
-                  },
-                  { key: 'failures', label: '累计失败次数', value: event.failureCount },
-                  { key: 'remaining', label: '剩余尝试次数', value: event.remainingAttempts }
-                ]}
-              />
-            </DetailSection>
-          )}
-          <DetailSection title="登录信息">
+          <Disclosure>
+            <Disclosure.Summary>更多登录信息</Disclosure.Summary>
             <FieldGrid
               columns={1}
               items={[
-                { key: 'time', label: '登录时间', value: formatFullDateTime(event.occurredAt) },
-                { key: 'method', label: '登录方式', value: loginMethodLabel[event.method] },
-                { key: 'ip', label: '登录 IP', value: event.ipAddress?.trim(), copy: true },
-                { key: 'browser', label: '浏览器', value: event.browser?.trim() },
-                { key: 'os', label: '操作系统', value: event.operatingSystem?.trim() },
+                ...(failed
+                  ? [
+                      { key: 'failures', label: '累计失败次数', value: event.failureCount },
+                      { key: 'remaining', label: '剩余尝试次数', value: event.remainingAttempts }
+                    ]
+                  : []),
                 { key: 'device', label: '设备', value: deviceLabel[event.deviceType] },
-                {
-                  key: 'ua',
-                  label: 'User-Agent',
-                  value: event.userAgent?.trim(),
-                  copy: true,
-                  wide: true
-                },
+                { key: 'ua', label: 'User-Agent', value: event.userAgent?.trim(), copy: true },
                 { key: 'request', label: '请求 ID', value: event.requestId?.trim(), copy: true }
               ]}
             />
-          </DetailSection>
+          </Disclosure>
         </div>
       ) : null}
     </Drawer>
@@ -473,14 +479,25 @@ const reasonLabels: Record<string, string> = {
   tenant_inactive: '工作区已停用',
   login_access_unavailable: '账号没有可用的登录权限',
   email_domain_not_allowed: '邮箱域名不允许登录',
-  login_locked: '错误次数过多，账号已临时锁定'
+  login_locked: '错误次数过多，账号已临时锁定',
+  account_unavailable: '账号暂不可用',
+  bound_user_inactive: '绑定的成员已停用',
+  feishu_disabled: '飞书登录未启用',
+  oauth_state_invalid: '登录状态已失效，请重试',
+  oauth_origin_invalid: '登录来源校验失败',
+  feishu_registration_failed: '飞书账号注册失败',
+  feishu_exchange_failed: '飞书授权码校验失败',
+  feishu_identity_failed: '飞书身份信息读取失败',
+  external_identity_unbound: '飞书身份未关联账号',
+  verified_email_required: '飞书未返回有效邮箱',
+  email_already_registered: '邮箱已被注册',
+  external_identity_already_bound: '飞书身份已关联其他账号',
+  external_identity_org_mismatch: '飞书企业身份不一致',
+  local_account_binding_forbidden: '本地默认账号禁止绑定飞书',
+  account_backend_unavailable: '账号服务暂不可用'
 };
 
 function loginReasonLabel(reason: string) {
   if (!reason) return '—';
   return reasonLabels[reason] ?? '登录未完成';
-}
-
-function fallbackText(value?: string) {
-  return value?.trim() || '—';
 }

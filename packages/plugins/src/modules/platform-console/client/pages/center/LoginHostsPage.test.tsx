@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { brandingApi, defaultBrandingProfile } from '@keeco/shared/branding';
 import { App, ComponentsProvider } from '@keeco/components/basic';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -48,16 +50,22 @@ vi.mock('@keeco/shared/hooks', () => ({
 vi.mock('./LoginHostOAuthDrawer', () => ({ LoginHostOAuthDrawer: () => null }));
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(brandingApi, 'manageProfile').mockResolvedValue(defaultBrandingProfile);
   listState.error = null;
   listState.cached = false;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function show(child: React.ReactNode) {
   render(
     <ComponentsProvider theme={{ token: { motion: false } }}>
       <App>
-        <MemoryRouter>{child}</MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>{child}</MemoryRouter>
+        </QueryClientProvider>
       </App>
     </ComponentsProvider>
   );
@@ -72,6 +80,7 @@ it('rejects malformed or duplicate hosts and retains the draft after a concurren
     isDefault: false
   });
   show(<LoginHostsPage />);
+  expect(brandingApi.manageProfile).toHaveBeenCalledWith(host.id);
   fireEvent.click(screen.getByRole('button', { name: '新建域名' }));
   const dialog = within(await screen.findByRole('dialog', { name: '新建域名' }));
   const hostname = dialog.getByRole('textbox', { name: '域名' });
@@ -191,6 +200,7 @@ it('asks before transferring the default mark to another domain', async () => {
   expect(update).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: '保存变更' }));
   await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(update.mock.lastCall?.[0].body).toMatchObject({
     isDefault: true,
     hostname: secondary.hostname
@@ -238,5 +248,15 @@ it('opens the registered domain from a duplicate and stages method changes befor
   const changes = within(await screen.findByRole('dialog', { name: /域名基本信息/ }));
   expect(changes.getByRole('switch', { name: '飞书' }).getAttribute('aria-checked')).toBe('true');
   expect(create).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('keeps password sign-in available until the selected Feishu app is ready', async () => {
+  show(<LoginHostBasicDrawer host={host} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('switch', { name: '飞书' }));
+  fireEvent.click(screen.getByRole('switch', { name: '密码' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  const guard = await screen.findByRole('dialog', { name: '至少保留一种登录方式' });
+  expect(within(guard).getByText('如需飞书登录，请先补全应用凭据和回调地址。')).toBeTruthy();
   expect(update).not.toHaveBeenCalled();
 });

@@ -55,7 +55,11 @@ import { registerPublicAgentCards } from '../a2a-cards.js';
 import { registerA2APeersRoutes } from '../a2a-peers.js';
 import { SessionA2AProjection } from '../a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from '../a2a.js';
-import { mayUseAgentCardRelease, readAgentGrants } from '../agent-release-grants.js';
+import {
+  grantedAgentReleaseIds,
+  mayUseAgentCardRelease,
+  readAgentGrants
+} from '../agent-release-grants.js';
 import { automationCreationSessions, automationProjectGuard } from '../automations.js';
 import { registerConversionRoutes } from '../conversion.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
@@ -585,7 +589,12 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   // Legacy agent-center reads expose only executable installed pins.
   if (agentPlatform && agentLifecycle) {
     d.product.agentCenter({
-      ...(pool ? { selfGrants: (actor) => readAgentGrants(pool, actor, true) } : {}),
+      ...(pool
+        ? {
+            selfGrants: (actor) => readAgentGrants(pool, actor, true),
+            grantedReleases: grantedAgentReleaseIds.bind(null, pool)
+          }
+        : {}),
       enterpriseSource,
       service: agentPlatform,
       lifecycle: agentLifecycle,

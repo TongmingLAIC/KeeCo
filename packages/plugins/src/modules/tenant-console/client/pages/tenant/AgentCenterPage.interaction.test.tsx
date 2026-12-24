@@ -9,7 +9,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 const { navigate, tableProps, agentState } = vi.hoisted(() => ({
   navigate: vi.fn(),
   tableProps: { current: undefined as AgentTableProps | undefined },
-  agentState: { sourceKind: 'git', canManage: true }
+  agentState: {
+    sourceKind: 'git',
+    canManage: true,
+    denied: false,
+    release: {} as Record<string, unknown>
+  }
 }));
 
 interface AgentTableColumn {
@@ -64,6 +69,7 @@ vi.mock('@keeco/shared/hooks', () => ({
         name: 'OpenClaw',
         description: '',
         sourceKind: agentState.sourceKind,
+        ...agentState.release,
         version: 1
       }
     ],
@@ -82,6 +88,7 @@ vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
         name: 'OpenClaw',
         description: '',
         sourceKind: agentState.sourceKind,
+        ...agentState.release,
         version: 1
       }
     ],
@@ -100,10 +107,11 @@ vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
         name: 'OpenClaw',
         description: '',
         sourceKind: agentState.sourceKind,
+        ...agentState.release,
         version: 1
       }
     ],
-    error: null,
+    error: agentState.denied ? { status: 403, message: 'Forbidden' } : null,
     isLoading: false,
     refetch: vi.fn()
   }),
@@ -181,6 +189,8 @@ afterEach(() => {
   tableProps.current = undefined;
   agentState.sourceKind = 'git';
   agentState.canManage = true;
+  agentState.denied = false;
+  agentState.release = {};
 });
 
 describe('AgentCenterPage interactions', () => {
@@ -193,6 +203,23 @@ describe('AgentCenterPage interactions', () => {
     expect(tableProps.current?.columns?.some((column) => column.key === 'authorization')).toBe(
       false
     );
+  });
+
+  it('列表权限收回后隐藏缓存的智能体和深链接授权表单', async () => {
+    agentState.denied = true;
+    renderAgentCenter('/console/agent?tid=tenant-1&grant=agent-1');
+    expect(await screen.findByText('智能体列表加载失败')).toBeTruthy();
+    expect(screen.queryByText('OpenClaw')).toBeNull();
+    expect(screen.queryByText('首次授权表单')).toBeNull();
+  });
+
+  it('shows when an agent was published in the grant summary, as the list row does', async () => {
+    agentState.release = { releaseStatus: 'stable', publishedAt: '2026-11-10T01:02:00.000Z' };
+    renderAgentCenter('/console/agent?tid=tenant-1&grant=agent-1');
+    // The agent list's release cell dates the publication (publishedAt); the
+    // grant summary of the same agent shows its release status but must not
+    // drop when it was published.
+    expect(await screen.findByText(/11月10日|11-10|2026-11-10/)).toBeTruthy();
   });
 
   it('无授权记录的原生智能体也能打开首次授权入口', async () => {

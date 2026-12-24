@@ -1162,8 +1162,22 @@ it('imports every shipped public capability with the same owning insert as the s
       const bundled = standardPluginCatalogEntry(bundle.supply, [bundle]);
       expect(catalog.publicActions).toEqual(bundled.publicActions);
       expect(catalog.capabilityGroups).toEqual(bundled.capabilityGroups);
-      expect(catalog.declaredCapabilities).toHaveLength(56);
-      expect(catalog.publicActions).toHaveLength(34);
+      expect(catalog.declaredCapabilities).toHaveLength(100);
+      expect(catalog.publicActions).toHaveLength(74);
+      expect(
+        catalog.declaredCapabilities?.find((cap) => cap.id === 'feishu-bot.send-attachment')
+      ).toMatchObject({
+        effect: 'external-unknown',
+        permissions: [
+          {
+            connection: 'feishu',
+            identities: ['app'],
+            scopeAlternatives: expect.arrayContaining([
+              ['im:resource:upload', 'im:message:send_as_bot']
+            ])
+          }
+        ]
+      });
       expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort()).toEqual(
         catalog.publicActions!.map((action) => action.id).sort()
       );

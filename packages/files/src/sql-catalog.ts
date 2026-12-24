@@ -753,7 +753,7 @@ export class SqlFileCatalog {
       parentId: input.parentId ?? null,
       name: input.name
     });
-    return { id: result.id, name: input.name };
+    return { id: result.id, name: 'name' in result ? result.name : input.name };
   }
   async place(
     actor: Actor,
@@ -765,17 +765,15 @@ export class SqlFileCatalog {
     }
   ) {
     return this.mutate(actor, async (store) => {
-      await runFileOperationWithStore(store, {
-        action: 'move',
-        source: input,
-        parentId: input.parentId
-      });
-      if (input.name !== undefined)
-        await runFileOperationWithStore(store, {
-          action: 'rename',
+      await runFileOperationWithStore(
+        store,
+        fileOperation.parse({
+          action: 'move',
           source: input,
-          name: input.name
-        });
+          parentId: input.parentId,
+          ...(input.name !== undefined ? { name: input.name } : {})
+        })
+      );
       return { id: input.id };
     });
   }

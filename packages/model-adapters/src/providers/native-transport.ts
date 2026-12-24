@@ -86,18 +86,51 @@ class UsageObserver {
         this.measurements = [{ unit: 'search-unit', quantity: String(quantity) }];
     }
     const record = asRecord(body['response']) ?? asRecord(body['message']) ?? body;
+    const rawError = body['error'];
+    const hasErrorEnvelope =
+      asRecord(rawError) !== undefined || (typeof rawError === 'string' && rawError.trim() !== '');
     if (this.protocol === 'openai.responses') {
-      if (type === 'response.completed' && record['status'] === 'completed') {
+      const responseStatus = record['status'];
+      if (
+        type === 'error' ||
+        type === 'response.failed' ||
+        hasErrorEnvelope ||
+        responseStatus === 'failed'
+      ) {
+        this.terminalStatus = 'failed';
+        this.terminalError = 'provider_response_failed';
+      } else if (type === 'response.incomplete' || responseStatus === 'incomplete') {
+        if (this.terminalStatus !== 'failed') {
+          this.terminalStatus = 'truncated';
+          this.terminalError = 'provider_truncated';
+        }
+      } else if (
+        (type === 'response.completed' || !this.sse) &&
+        responseStatus === 'completed' &&
+        this.terminalStatus === undefined
+      ) {
         this.terminalStatus = 'succeeded';
         this.terminalError = undefined;
-      } else if (type === 'response.failed' || type === 'response.incomplete') {
-        this.terminalStatus = type === 'response.incomplete' ? 'truncated' : 'failed';
-        this.terminalError =
-          type === 'response.incomplete' ? 'provider_truncated' : 'provider_response_failed';
       }
     }
-    if (this.protocol === 'anthropic.messages' && type === 'message_stop')
-      this.terminalStatus = 'succeeded';
+    if (this.protocol === 'anthropic.messages') {
+      if (type === 'error' || hasErrorEnvelope) {
+        this.terminalStatus = 'failed';
+        this.terminalError = 'provider_response_failed';
+      } else if (type === 'message_stop' && this.terminalStatus === undefined) {
+        this.terminalStatus = 'succeeded';
+        this.terminalError = undefined;
+      }
+    }
+    if (
+      (this.protocol === 'openai.chat' ||
+        this.protocol === 'ark.chat' ||
+        this.protocol.startsWith('gemini.')) &&
+      hasErrorEnvelope
+    ) {
+      this.terminalStatus = 'failed';
+      this.terminalError = 'provider_response_failed';
+    }
     const kind =
       this.protocol === 'anthropic.messages'
         ? 'anthropic'
@@ -108,8 +141,15 @@ class UsageObserver {
     if (!rawUsage) return;
     if (kind === 'anthropic') {
       // Standard deltas carry only output tokens; compatibility providers may
-      // also replace estimated input/cache buckets with final authoritative counts.
-      rawUsage = type === 'message_delta' ? { ...this.anthropicUsage, ...rawUsage } : rawUsage;
+      // also replace estimated input/cache buckets with final authoritative counts,
+      // while explicit null fields denote omitted counts rather than zero resets.
+      if (type === 'message_delta' && this.anthropicUsage) {
+        const merged: Record<string, unknown> = { ...this.anthropicUsage };
+        for (const [key, entry] of Object.entries(rawUsage)) {
+          if (entry !== null && entry !== undefined) merged[key] = entry;
+        }
+        rawUsage = merged;
+      }
       this.anthropicUsage = rawUsage;
     }
     const usage = usageFromUnknown(rawUsage, kind);
@@ -120,7 +160,8 @@ class UsageObserver {
         (kind === 'anthropic'
           ? type === 'message_delta' && typeof asRecord(body['delta'])?.['stop_reason'] === 'string'
           : this.protocol === 'openai.responses'
-            ? type === 'response.completed' || type === 'response.incomplete'
+            ? (type === 'response.completed' && record['status'] !== 'failed') ||
+              type === 'response.incomplete'
             : true);
     }
   }
@@ -136,7 +177,11 @@ class UsageObserver {
         if (line === '') {
           if (!this.overflow) {
             const data = this.frame.join('\n').trim();
-            if (data === '[DONE]' && ['openai.chat', 'ark.chat'].includes(this.protocol)) {
+            if (
+              data === '[DONE]' &&
+              ['openai.chat', 'ark.chat'].includes(this.protocol) &&
+              this.terminalStatus === undefined
+            ) {
               this.terminalStatus = 'succeeded';
               if (this.usage) this.finalUsage = true;
             }
@@ -172,8 +217,10 @@ class UsageObserver {
   }
 
   finish(): void {
-    if (this.sse) this.feed(new TextEncoder().encode('\n\n'));
-    else if (this.json && !this.overflow) {
+    if (this.sse) {
+      this.text += this.decoder.decode();
+      this.feed(new TextEncoder().encode('\n\n'));
+    } else if (this.json && !this.overflow) {
       try {
         this.inspect(JSON.parse(this.text + this.decoder.decode()));
       } catch {
@@ -449,11 +496,12 @@ export async function executeNativeModel(input: {
     throw error;
   }
   const media = response.headers.get('content-type') ?? 'application/octet-stream';
+  const mediaType = media.toLowerCase();
   const observer = new UsageObserver(
     binding.protocol,
-    media.includes('text/event-stream'),
+    mediaType.includes('text/event-stream'),
     // An extension's domain output may have its own "usage" field. Meter only its explicit envelope.
-    binding.protocol !== 'model.extension' && media.includes('json')
+    binding.protocol !== 'model.extension' && mediaType.includes('json')
   );
   const reader = response.body?.getReader();
   let settlement: Promise<void> | undefined;

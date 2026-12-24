@@ -209,7 +209,6 @@ export function describeToolDraft(
       )
     })
   });
-  const discovery = tool === 'tools.load' || tool === 'capabilities.search';
   const fileWrite =
     !!tool &&
     (['office.use', 'plugin.keeco-office'].includes(tool) ||
@@ -220,11 +219,14 @@ export function describeToolDraft(
         'workspace.files.write',
         'workspace.files.edit'
       ].includes(currentCapabilityId(tool)));
-  const target = discovery
-    ? undefined
-    : facts.documentId && office
-      ? nameOf?.(facts.documentId)
-      : (facts.name ?? (facts.documentId ? nameOf?.(facts.documentId) : undefined) ?? facts.query);
+  const target =
+    category === 'discovery'
+      ? undefined
+      : facts.documentId && office
+        ? nameOf?.(facts.documentId)
+        : (facts.name ??
+          (facts.documentId ? nameOf?.(facts.documentId) : undefined) ??
+          facts.query);
   // Text arguments also occur in meeting notes, memory, messages and approvals.
   // A streamed argument is not evidence of a file write or a completed action.
   const writing = fileWrite && facts.body !== undefined && facts.body.length > 0;

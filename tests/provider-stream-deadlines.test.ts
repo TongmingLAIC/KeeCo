@@ -4,8 +4,26 @@ import { completeProviderTurn } from '@keeco/model-adapters/providers/complete';
 import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('uses the last content deadline without scheduling a native timer per delta', () => {
+  vi.useFakeTimers();
+  const deadline = combineSignals(100, undefined, 250);
+  const schedule = vi.spyOn(globalThis, 'setTimeout');
+  vi.advanceTimersByTime(50);
+  deadline.touch();
+  vi.advanceTimersByTime(40);
+  deadline.touch();
+  expect(schedule).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(99);
+  expect(deadline.signal.aborted).toBe(false);
+  vi.advanceTimersByTime(1);
+  expect(deadline.signal.reason.name).toBe('TimeoutError');
+  deadline.touch();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('content cannot rearm the absolute stream deadline', async () => {
@@ -19,6 +37,16 @@ it('content cannot rearm the absolute stream deadline', async () => {
   expect(deadline.signal.aborted).toBe(true);
   expect(deadline.signal.reason.name).toBe('TimeoutError');
   deadline.clear();
+});
+
+it('touch() after clear() does not rearm a leaked timeout timer', async () => {
+  vi.useFakeTimers();
+  const deadline = combineSignals(100, undefined, 250);
+  deadline.clear();
+  deadline.touch();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(deadline.signal.aborted).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('ping, comments and malformed frames do not extend the content deadline', async () => {

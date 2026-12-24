@@ -576,6 +576,8 @@
     },
     "tenant": {
       "sandboxes": "Sandbox 거버넌스",
+      "enterpriseUsage": "기업 사용량 분석",
+      "enterpriseAudit": "기업 감사 로그",
       "enterpriseIntegration": "엔터프라이즈 연동",
       "defaultPassword": "기본 초기 비밀번호",
       "speechRecognition": "음성 인식"

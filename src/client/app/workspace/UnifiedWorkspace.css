@@ -133,14 +133,13 @@
   padding-block-start: 0;
 
   .sess-history-tools {
-    flex: 1;
     margin-block: 0;
   }
   .sess-history-scroll {
     display: none;
   }
   .session-device-picker {
-    margin-block-start: 0;
+    margin-block-start: auto;
   }
 }
 .unified-workspace > .sess-main {
@@ -505,6 +504,9 @@
     min-height: 42px;
     margin: 0;
   }
+  .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
+    min-height: 28px;
+  }
   .sess-history-scroll {
     margin-inline: calc(-1 * var(--keeco-space-3));
     padding: 0 var(--keeco-space-3) var(--keeco-space-4);
@@ -679,5 +681,12 @@
   }
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
+  }
+}
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .unified-workspace:has(.unified-surface:not([hidden]) .starmap-workspace[data-standalone])
+    > .sess-history-column {
+    display: none;
   }
 }

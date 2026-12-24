@@ -961,6 +961,8 @@
   padding: 0;
   list-style: none;
 }
+/* Only the row's two-column layout belongs here. The shared Button keeps its
+   own padding, type scale and current-entry highlight. */
 .office-pdf-outline .keeco-button {
   display: flex;
   justify-content: space-between;

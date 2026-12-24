@@ -10,7 +10,7 @@ import {
   capabilityContexts
 } from '../packages/execution-plane/src/harness/capability-context.js';
 import { buildExecutionBinding, type BoundTool } from '@keeco/agent-runtime';
-import type { SessionCatalogItem } from '@keeco/contracts';
+import { catalogSearchTools, type SessionCatalogItem } from '@keeco/contracts';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 
 const schema = (name: string) => ({ name, description: name, parameters: {} });
@@ -18,6 +18,18 @@ const definition = (name: string): ToolDefinition => ({
   ...schema(name),
   output: { schema: { type: 'object' }, render: () => [] },
   execute: async () => ({})
+});
+
+it('exposes the aggregate first and adds only the requested resource search', () => {
+  const visibility = new NativeToolVisibility();
+  const all = ['catalog.search', 'tools.load', ...catalogSearchTools].map(schema);
+  const names = () => visibility.project(all).map((entry) => entry.name);
+  expect(names()).toEqual(['catalog.search', 'tools.load']);
+  visibility.observe('tools.load', undefined, {
+    toolDiscovery: 'catalog-v2',
+    loadedTools: ['model.search']
+  });
+  expect(names()).toEqual(['catalog.search', 'tools.load', 'model.search']);
 });
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {
@@ -205,6 +217,15 @@ it('restores model request order through delayed visibility and retraction', () 
   // Replaying a request saved by the previous ordering rule still uses its recorded order.
   v.restore([model('legacy-order', [load, delayed, ready])], 'session');
   expect(v.project(schemas)).toEqual([load, delayed, ready]);
+});
+
+it('guides setup even when no products are bound, only if catalog search is available', () => {
+  expect(capabilityContexts([])).toEqual([]);
+  const contexts = capabilityContexts([], undefined, undefined, true);
+  expect(contexts.map((item) => item.name)).toEqual(['session_capabilities']);
+  expect(contexts[0]?.text).toMatch(
+    /catalog.search.*setup.*enterprise administrator.*verify access/
+  );
 });
 
 it('gives each capability kind room for name and description within a shared UTF-8 limit', () => {

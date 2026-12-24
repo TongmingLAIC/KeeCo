@@ -267,6 +267,13 @@ a.meeting-agenda-recover {
   font-weight: 550;
   overflow-wrap: break-word;
 }
+.meeting-agenda-row-meta {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .meeting-agenda-row .meeting-agenda-time {
   font-size: 12px;
 }
@@ -594,6 +601,12 @@ a.meeting-agenda-recover {
 }
 .keeco-agenda-properties dd {
   margin: 0;
+}
+/* A street address under the place name reads as a secondary line. */
+.keeco-agenda-detail-address {
+  display: block;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }
 .keeco-agenda-detail section h3 {
   margin: 0 0 var(--keeco-space-2);

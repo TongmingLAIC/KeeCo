@@ -19,7 +19,13 @@ import {
   nativeToolEvidence,
   runDeadlineAt
 } from '@keeco/agent-runtime';
-import { sessionSurfaceSchema, intentSuggestionSchema } from '@keeco/contracts';
+import {
+  catalogAssetKind,
+  catalogDetailKinds,
+  catalogDiscoveryTools,
+  sessionSurfaceSchema,
+  intentSuggestionSchema
+} from '@keeco/contracts';
 import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
@@ -243,7 +249,7 @@ export function sessionRuntimeTools(options: {
       display: sessionAttachmentReader.display,
       sideEffect: 'none',
       description:
-        'Read an authorized attachment at its exact content digest. Use supplied complete text directly; read again only for missing content or an explicit reread. structure returns Document/Office blocks, cells, page scope and coverage. For text or JSON attachments it returns bounded text; target {offset,maxCharacters} uses UTF-16 offsets (default 0 and 24000, maximum 65536), and nextOffset identifies remaining text. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
+        'Read an authorized attachment with its original attachmentId and digest=contentDigest. Use complete supplied text directly unless goal evidence is required. For text, JSON, DOCX, PPTX, XLSX and PDF use mode=structure with target {offset,maxCharacters} in UTF-16 units. For a specific location jump directly to its offset, skipping unrelated ranges. For full text start at the supplied nextOffset and fill all gaps, even after reaching the end. For wholeAttachment evidence cite all ranges, starting at 0 unless a receipt includes verifiedPreviewEnd. Each result reports sourceCoverage separately. Locations pair absolute offsets with block IDs (table[row,column] starts at zero), slides, sheets or PDF pages. PDF page and spreadsheet range targets are supported. Use mode=pages for scans, layout or charts, following nextPage for up to four PDF pages per call. Report gaps.',
       schema: sessionAttachmentReader.schema,
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
@@ -877,6 +883,12 @@ export function agentRuntimeTools(options: {
   };
   return [
     productCatalogTool(options.catalog, options.moduleForCapability),
+    ...catalogAssetKind.options.map((kind) =>
+      productCatalogTool(options.catalog, options.moduleForCapability, kind)
+    ),
+    ...catalogDetailKinds.map((read) =>
+      productCatalogTool(options.catalog, options.moduleForCapability, { read })
+    ),
     capabilityDiscoveryTool(
       options.catalog,
       (runId) => store.listNativeDiscoveredTools?.(runId),
@@ -930,7 +942,7 @@ export function agentRuntimeTools(options: {
             'agent.plan',
             'agent.finish',
             'tools.load',
-            'catalog.search',
+            ...catalogDiscoveryTools,
             'agent.result',
             'session.evidence.read'
           ]);

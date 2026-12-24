@@ -8,7 +8,6 @@ import {
   Disclosure,
   FilePicker,
   Button,
-  InlineTabs,
   Form,
   Grid,
   Input,
@@ -35,12 +34,14 @@ import {
   Activity,
   Check,
   ChevronRight,
-  ChartColumn,
   CircleX,
+  History,
   Info,
   Link2,
+  Play,
   RotateCw,
-  Route
+  Route,
+  TriangleAlert
 } from 'lucide-react';
 import {
   ApiError,
@@ -74,6 +75,7 @@ import { useUsers } from '@keeco/shared/hooks';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import {
   workflowExecutionStatusPresentation,
+  workflowEffectStatusLabel,
   workflowFailurePresentation
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading';
@@ -145,7 +147,8 @@ const triggerLabels: Record<string, string> = {
   http: 'HTTP',
   webhook: 'HTTP',
   queue: '排队触发',
-  agent_call: '会话调用'
+  agentCall: '会话调用',
+  conversation: '对话触发'
 };
 const pairKinds: Record<SessionTracePair['kind'], string> = {
   model: '模型请求',
@@ -352,11 +355,20 @@ function cardTone(status: string) {
   return 'muted';
 }
 
+/** Only non-`none` side effects are journaled; tell a retry-safe write from an unverifiable one. */
+function effectClassLabel(effectClass: string): string {
+  if (effectClass === 'idempotent') return '可重复写入';
+  if (effectClass === 'external-unknown') return '外部影响';
+  return '外部操作';
+}
+
 function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.attestation)
     return effect.attestation.outcome === 'confirmed_applied' ? '已核验发生' : '已核验未发生';
   if (effect.status === 'unknown' || pendingEffect(effect)) return '结果不确定';
-  return effect.status;
+  // status can be a resolution outcome (confirmed_applied / confirmed_not_applied)
+  // without an attestation; the shared helper names every ledger code.
+  return workflowEffectStatusLabel(effect.status);
 }
 
 function UnknownEffectResolutionModal({
@@ -1318,11 +1330,22 @@ function WorkflowFailureDetail({
               const notStarted = ['pending', 'not_run', 'skipped', 'unrecorded'].includes(
                 node.status
               );
+              // A sub-workflow node reports its child execution's failure through
+              // childFailureCode; the session step list falls back to it, so the
+              // evidence panel must not read a failed child as healthy.
+              const failureCode = node.failureCode ?? node.childFailureCode;
               const fields = [
                 ...(effect?.attestation
                   ? [
                       { label: '核验结论', value: effectLabel(effect) },
-                      { label: '依据', value: effect.attestation.reason }
+                      { label: '依据', value: effect.attestation.reason },
+                      // The standalone (node-less) effect branch also shows who
+                      // recorded the attestation and when; a node-matched effect
+                      // must not drop that same evidence.
+                      {
+                        label: '记录',
+                        value: `${names.user(effect.attestation.decidedBy)} · ${formatFullDateTime(effect.attestation.decidedAt)}`
+                      }
                     ]
                   : []),
                 ...(unknown
@@ -1351,11 +1374,11 @@ function WorkflowFailureDetail({
                         : [])
                     ]
                   : []),
-                ...(node.failureCode && !unknown
+                ...(failureCode && !unknown
                   ? [
                       {
                         label: '失败',
-                        value: workflowFailurePresentation(node.failureCode).title
+                        value: workflowFailurePresentation(failureCode).title
                       }
                     ]
                   : [])
@@ -1368,6 +1391,7 @@ function WorkflowFailureDetail({
                   title={node.title}
                   status={unknown ? '等待核验' : node.statusLabel}
                   meta={[
+                    node.iterationLabel ?? '',
                     node.attemptNumber ? `第 ${node.attemptNumber} 次尝试` : '',
                     node.latencyLabel ?? ''
                   ]
@@ -1383,7 +1407,7 @@ function WorkflowFailureDetail({
                 <WorkflowEvidenceStep
                   key={effect.id}
                   tone={cardTone(pendingEffect(effect) ? 'unknown' : effect.status)}
-                  kind="外部操作"
+                  kind={effectClassLabel(effect.class)}
                   title={operationName(observation.data, effect)}
                   status={pendingEffect(effect) ? '等待核验' : effectLabel(effect)}
                   meta={`第 ${effect.attemptNumber} 次尝试`}
@@ -1416,11 +1440,8 @@ function WorkflowFailureDetail({
               ))}
             {pending.map((effect) => (
               <div className="workflow-execution-fact" key={effect.id}>
-                <span>外部操作</span>
-                <strong>
-                  {effect.class === 'external_write' && '外部写入 · '}
-                  {operationName(observation.data, effect)}
-                </strong>
+                <span>{effectClassLabel(effect.class)}</span>
+                <strong>{operationName(observation.data, effect)}</strong>
               </div>
             ))}
             {pending.length > 0 && (
@@ -1513,6 +1534,14 @@ function WorkflowFailureDetail({
             columns={1}
             items={[
               { label: '最近更新', value: formatFullDateTime(execution.updatedAt) },
+              {
+                label: '截止时间',
+                value: execution.deadline ? (
+                  <time dateTime={execution.deadline}>
+                    {formatFullDateTime(execution.deadline)}
+                  </time>
+                ) : null
+              },
               { label: '执行状态', value: executionStateLabel(execution.status) },
               {
                 label: '取消状态',
@@ -1562,7 +1591,12 @@ function WorkflowTrace({
       title="执行轨迹"
       className="execution-monitor-trace"
       extra={
-        <Tag className="execution-monitor-status" variant="filled" color={statusTagColor(label)}>
+        <Tag
+          className="execution-monitor-status tenant-list-badge"
+          data-tone={statusTagColor(label)}
+          variant="filled"
+          color={statusTagColor(label)}
+        >
           {label}
         </Tag>
       }
@@ -1589,6 +1623,10 @@ function WorkflowTrace({
           {nodes.map((node) => {
             const tone = cardTone(node.status);
             const Icon = tone === 'success' ? Check : tone === 'error' ? CircleX : Activity;
+            // A sub-workflow node surfaces its child execution's failure through
+            // childFailureCode; the session step list falls back to it, so the
+            // trace must not show a failed child as healthy.
+            const failureCode = node.failureCode ?? node.childFailureCode;
             return (
               <li key={node.id} data-tone={tone}>
                 <span className="execution-monitor-marker">
@@ -1598,8 +1636,9 @@ function WorkflowTrace({
                   <strong>{node.title}</strong>
                   <p className="execution-monitor-sub">
                     {node.kindTitle} · {node.statusLabel}
-                    {node.failureCode &&
-                      ' · ' + workflowFailurePresentation(node.failureCode).title}
+                    {node.iterationLabel && ' · ' + node.iterationLabel}
+                    {node.attemptNumber > 1 && ` · 第 ${node.attemptNumber} 次尝试`}
+                    {failureCode && ' · ' + workflowFailurePresentation(failureCode).title}
                   </p>
                 </div>
                 <span className="execution-monitor-sub">{node.latencyLabel}</span>
@@ -1630,7 +1669,7 @@ export default function AgentObservabilityPage() {
   const statusFilter = params.get('status') ?? '';
   const sourceFilter = params.get('source') ?? '';
   const period = params.get('period') || '';
-  const page = Math.max(1, Number(params.get('page')) || 1);
+  const requestedPage = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
   const cutoff =
     period === '24h' ? Date.now() - 86400000 : period === '7d' ? Date.now() - 7 * 86400000 : 0;
   const [paused, setPaused] = useState(false);
@@ -1692,6 +1731,9 @@ export default function AgentObservabilityPage() {
       ownerName: item.ownerName,
       ownerEmail: item.ownerEmail,
       round: item.sessionRound,
+      // The workflow rows name a failure from failureCode; a failed session row
+      // carries the same field and must not fall through to 未记录.
+      reason: item.failureCode ? workflowFailurePresentation(item.failureCode).title : undefined,
       attention: item.awaitsAnswer || item.awaitsApproval || status === 'failed',
       awaitsApproval: item.awaitsApproval,
       awaitsAnswer: item.awaitsAnswer
@@ -1712,6 +1754,7 @@ export default function AgentObservabilityPage() {
         )
     )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(rows.length / MONITOR_PAGE_SIZE)));
   const listLoading = workflow.isLoading || native.isLoading;
   const moreAvailable = Boolean(native.hasNextPage || workflow.hasNextPage);
   const counts = {
@@ -1724,7 +1767,7 @@ export default function AgentObservabilityPage() {
       (current) => {
         const next = new URLSearchParams(current);
         for (const [key, value] of Object.entries(values)) {
-          if (value && value !== 'all') next.set(key, value);
+          if (value && (key === 'q' || value !== 'all')) next.set(key, value);
           else next.delete(key);
         }
         next.delete('page');
@@ -1890,7 +1933,12 @@ export default function AgentObservabilityPage() {
   const statusTag = (row: RunRow) => {
     const label = listStatus(row);
     return (
-      <Tag className="execution-monitor-status" variant="filled" color={statusTagColor(label)}>
+      <Tag
+        className="execution-monitor-status tenant-list-badge"
+        data-tone={statusTagColor(label)}
+        variant="filled"
+        color={statusTagColor(label)}
+      >
         {label}
       </Tag>
     );
@@ -1949,7 +1997,7 @@ export default function AgentObservabilityPage() {
         <MetricGrid label="运行概况">
           <MetricCard
             label={partial ? '已加载运行' : '全部运行'}
-            icon={Activity}
+            icon={History}
             loading={listLoading}
             value={loaded.length.toLocaleString()}
             unit="次"
@@ -1958,7 +2006,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="运行中"
-            icon={Activity}
+            icon={Play}
             tone="primary"
             loading={listLoading}
             value={counts.running.toLocaleString()}
@@ -1968,7 +2016,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="需要处理"
-            icon={ChartColumn}
+            icon={TriangleAlert}
             tone="primary"
             loading={listLoading}
             value={counts.attention.toLocaleString()}
@@ -1984,44 +2032,32 @@ export default function AgentObservabilityPage() {
           aria-label="运行记录"
         >
           <div className="execution-monitor-tab-header">
-            {traceRow ? (
-              <ViewTabs
-                id="execution-monitor-view"
-                panelId="execution-monitor-content"
-                label="运行视图"
-                appearance="segmented"
-                value={view}
-                onChange={(value) => update({ view: value })}
-                items={[
-                  { key: 'all', label: '全部运行' },
-                  { key: 'attention', label: '需要处理' }
-                ]}
-              />
-            ) : (
-              <InlineTabs
-                className="execution-monitor-tabs"
-                activeKey={view}
-                onChange={(value) => update({ view: value })}
-                items={[
-                  { key: 'all', label: '全部运行' },
-                  {
-                    key: 'attention',
-                    label: (
-                      <span className="execution-monitor-tab">
-                        需要处理
-                        {counts.attention > 0 && (
-                          <span className="execution-monitor-tab-count">{counts.attention}</span>
-                        )}
-                      </span>
-                    )
-                  }
-                ]}
-              />
-            )}
+            <ViewTabs
+              id="execution-monitor-view"
+              panelId="execution-monitor-content"
+              label="运行视图"
+              appearance="segmented"
+              value={view}
+              onChange={(value) => update({ view: value })}
+              items={[
+                { key: 'all', label: '全部运行' },
+                {
+                  key: 'attention',
+                  label: (
+                    <span className="execution-monitor-tab">
+                      需要处理
+                      {counts.attention > 0 && (
+                        <span className="execution-monitor-tab-count">{counts.attention}</span>
+                      )}
+                    </span>
+                  )
+                }
+              ]}
+            />
             <Link className="execution-monitor-failures" to={listHref({ status: 'failed' })}>
               查看失败运行
             </Link>
-            {traceRow && (
+            {!compact && (
               <>
                 <Button
                   type="text"
@@ -2038,10 +2074,10 @@ export default function AgentObservabilityPage() {
           </div>
           <div
             id="execution-monitor-content"
-            role={traceRow ? 'tabpanel' : undefined}
-            aria-labelledby={traceRow ? 'execution-monitor-view-' + view + '-tab' : undefined}
+            role="tabpanel"
+            aria-labelledby={'execution-monitor-view-' + view + '-tab'}
           >
-            <div id="execution-monitor-filters" hidden={!!traceRow && !filtersOpen}>
+            <div id="execution-monitor-filters" hidden={!compact && !filtersOpen}>
               <ListToolbar
                 className="execution-monitor-filters"
                 actions={
@@ -2222,7 +2258,7 @@ export default function AgentObservabilityPage() {
                       ? [
                           {
                             title: '运行名称',
-                            width: '25%',
+                            width: '29%',
                             render: (_, row) => (
                               <div
                                 className="execution-monitor-cell"
@@ -2240,12 +2276,12 @@ export default function AgentObservabilityPage() {
                           },
                           {
                             title: '发起来源',
-                            width: '15%',
+                            width: '12%',
                             render: (_, row) => sourceLines(row)[0]
                           },
                           {
                             title: '当前节点或原因',
-                            width: '25%',
+                            width: '24.5%',
                             render: (_, row) => {
                               const { node, reason } = activityLines(row);
                               if (row === traceRow && runningNodes.length)
@@ -2259,7 +2295,7 @@ export default function AgentObservabilityPage() {
                           },
                           {
                             title: '历时',
-                            width: '14%',
+                            width: '13.5%',
                             render: (_, row) => (
                               <span title={phaseNote(row)}>{formatElapsed(elapsedMs(row))}</span>
                             )

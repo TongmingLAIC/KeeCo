@@ -104,6 +104,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows when the read-only file was last updated', async () => {
+  const updatedAt = '2026-12-03T09:30:00Z';
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file: { ...file, updatedAt },
+    formatClass: 'text',
+    text: 'old',
+    offset: 0,
+    totalCharacters: 3,
+    nextOffset: null
+  });
+  const { container } = render(<ProjectFileReader projectId="p" path="a.ts" />);
+  await screen.findByText('old');
+  // The read-only preview otherwise drops the file's modified time; the reader
+  // must surface it the way the file list does.
+  expect(container.querySelector(`time[datetime="${updatedAt}"]`)).not.toBeNull();
+});
+
 it('requests the saved revision again when the read-only preview is retried', async () => {
   const revision = { version: file.version, digest: 'a'.repeat(64) };
   vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('文件已变化，请重新读取。'));
@@ -116,6 +133,21 @@ it('requests the saved revision again when the read-only preview is retried', as
     ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }],
     ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }]
   ]);
+});
+
+it('formats a project JSON preview when the stored text has a UTF-8 BOM', async () => {
+  const text = '\uFEFF{"id":9223372036854775807}';
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file: { ...file, path: 'ids.json', sizeBytes: new TextEncoder().encode(text).length },
+    formatClass: 'text',
+    text,
+    offset: 0,
+    totalCharacters: text.length,
+    nextOffset: null
+  });
+  render(<ProjectFileReader projectId="p" path="ids.json" />);
+  const preview = await screen.findByRole('region', { name: 'ids.json 源码' });
+  expect(preview.querySelector('code')?.textContent).toBe('{\n  "id": 9223372036854775807\n}');
 });
 
 it.each([true, false])(
@@ -204,6 +236,47 @@ it.each([true, false])(
     expect(writeProjectFile).not.toHaveBeenCalled();
   }
 );
+
+it('reloads an open binary preview at the new project file revision', async () => {
+  vi.stubGlobal('URL', {
+    createObjectURL: vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new'),
+    revokeObjectURL: vi.fn()
+  });
+  const binary = {
+    file: { ...file, path: 'image.png' },
+    formatClass: 'binary' as const,
+    contentLength: 5,
+    note: 'binary'
+  };
+  vi.mocked(readProjectFileContent)
+    .mockResolvedValueOnce(binary)
+    .mockResolvedValueOnce({ ...binary, file: { ...binary.file, version: 5, digest: 'new' } });
+  vi.mocked(readProjectFileBlob).mockResolvedValue(new Blob(['image']));
+  const { container: actionsContainer } = render(<div />);
+  render(
+    <ProjectFileEditor
+      projectId="p"
+      path="image.png"
+      tabKey="p:image.png"
+      actionsContainer={actionsContainer}
+      registerGuard={vi.fn()}
+    />
+  );
+  expect((await screen.findByRole('img', { name: 'image.png' })).getAttribute('src')).toBe(
+    'blob:old'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'image.png' }).getAttribute('src')).toBe('blob:new')
+  );
+  expect(readProjectFileBlob).toHaveBeenLastCalledWith(
+    'p',
+    'image.png',
+    5,
+    expect.any(AbortSignal)
+  );
+  expect(writeProjectFile).not.toHaveBeenCalled();
+});
 
 it('reads on a phone without mounting an editor, restoring drafts or saving via keyboard', async () => {
   presentation.readOnly = true;

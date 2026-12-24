@@ -1,3 +1,4 @@
+import { modelParameterCapabilities } from './catalog/model-parameters.js';
 import {
   createProviderModelClient,
   ProviderHttpError,
@@ -269,7 +270,14 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       let contentPolicy = await readPolicy();
       const deltas: ModelStreamDelta[] = [];
       let deltaBytes = 0;
-      const profile = parameterProfileOf(ingressProtocol, binding.model.protocolCapabilities);
+      const profile = parameterProfileOf(
+        ingressProtocol,
+        modelParameterCapabilities(
+          binding,
+          ingressProtocol,
+          !!request.invocation?.modelParameterProfileDigest
+        )
+      );
       const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
       if (request.responseFormat && request.invocation)
         throw new Error('model_ad_hoc_format_requires_unclaimed_call');

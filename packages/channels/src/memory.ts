@@ -127,6 +127,7 @@ export class InMemoryRunCompletionRouteStore implements RunCompletionRouteStore 
         existing.collaborationId === route.collaborationId &&
         existing.provider === route.provider &&
         existing.accountId === route.accountId &&
+        (existing.authorizationKey ?? '') === (route.authorizationKey ?? '') &&
         existing.providerConversation === route.providerConversation;
       if (!sameIdentity)
         return Promise.reject(

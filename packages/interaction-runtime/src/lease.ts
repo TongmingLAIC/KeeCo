@@ -120,7 +120,7 @@ export class LeaseManager {
   /** Pause: keep the lease, stop input. Mode-only change, no fence bump. */
   async pause(input: { leaseId: string }): Promise<LeaseRecord | null> {
     const lease = await this.store.getLease(input.leaseId);
-    if (!lease) return null;
+    if (!lease || lease.status !== 'active') return null;
     await this.store.writeTombstone({
       tombstoneId: this.newId(),
       leaseId: lease.id,
@@ -129,6 +129,7 @@ export class LeaseManager {
       now: new Date()
     });
     const paused = await this.store.pauseLease({ leaseId: input.leaseId, now: new Date() });
+    if (!paused) return null;
     await this.store.appendResourceEvent(
       lease.resourceId,
       { type: 'lease.paused', payload: { leaseId: lease.id } },

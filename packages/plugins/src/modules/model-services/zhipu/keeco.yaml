@@ -50,6 +50,39 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles:
+            - models: [glm-5.3, glm-5.3-flash]
+              profile:
+                revision: glm-5.3-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: low, label: 低 }
+                      - &high { value: high, label: 高 }
+                      - &max { value: max, label: 最高 }
+                    bindings: &chat [{ target: body, path: reasoning_effort }]
+            - models: [glm-5.2]
+              profile:
+                revision: glm-5.2-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: [{ value: none, label: 关闭 }, *high, *max]
+                    bindings: *chat
+            - models: [glm-5.1, glm-5]
+              profile:
+                revision: glm-thinking-1
+                controls:
+                  - id: thinking.enabled
+                    label: 深度思考
+                    widget: toggle
+                    bindings:
+                      - target: body
+                        path: thinking.type
+                        values: { 'true': enabled, 'false': disabled }
           setup:
             order: 2
             suggestedModel: glm-5.3-flash

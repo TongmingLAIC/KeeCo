@@ -920,8 +920,52 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
   ): Promise<'deleted' | 'missing'> {
     const table = kind === 'grant' ? 'model_grants' : SOURCE_TABLES[kind];
     const owner = owned(ownerUserId);
+    if (kind === 'provider') {
+      const models = await tx.query(
+        `SELECT DISTINCT m.id FROM models m
+         LEFT JOIN model_routes r ON r.tenant_id=m.tenant_id AND r.model_catalog_id=m.id AND NOT r.deleted
+         WHERE m.tenant_id=? AND NOT m.deleted AND (m.provider_id=? OR r.provider_id=?)${owner.sql}`,
+        [tenantId, id, id, ...owner.params]
+      );
+      const deleted = await tx.query(
+        `UPDATE ${table} SET deleted=?, credential_ref='', updated_at=?
+         WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
+        [1, await tx.now(), tenantId, id, ...owner.params]
+      );
+      if (!deleted.changes) return 'missing';
+      const now = await tx.now();
+      await tx.query(
+        'UPDATE model_routes SET deleted=?, updated_at=? WHERE tenant_id=? AND provider_id=? AND NOT deleted',
+        [1, now, tenantId, id]
+      );
+      for (const row of models.rows) {
+        const modelId = String(row['id']);
+        const remaining = await tx.query(
+          'SELECT 1 FROM model_routes WHERE tenant_id=? AND model_catalog_id=? AND NOT deleted LIMIT 1',
+          [tenantId, modelId]
+        );
+        if (!remaining.rows.length)
+          await tx.query(
+            `UPDATE models SET deleted=?, updated_at=? WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
+            [1, now, tenantId, modelId, ...owner.params]
+          );
+      }
+      return 'deleted';
+    }
+    if (kind === 'model') {
+      const deleted = await tx.query(
+        `UPDATE ${table} SET deleted=?, updated_at=? WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
+        [1, await tx.now(), tenantId, id, ...owner.params]
+      );
+      if (!deleted.changes) return 'missing';
+      await tx.query(
+        'UPDATE model_routes SET deleted=?, updated_at=? WHERE tenant_id=? AND model_catalog_id=? AND NOT deleted',
+        [1, await tx.now(), tenantId, id]
+      );
+      return 'deleted';
+    }
     const result = await tx.query(
-      `UPDATE ${table} SET deleted=?, ${kind === 'provider' ? "credential_ref='', " : ''}updated_at=?
+      `UPDATE ${table} SET deleted=?, updated_at=?
         WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
       [1, await tx.now(), tenantId, id, ...owner.params]
     );

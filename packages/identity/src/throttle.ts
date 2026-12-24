@@ -67,10 +67,11 @@ export class LoginThrottle {
 
   /** Record one failed attempt; returns the resulting budget (possibly locked). */
   recordFailure(key: string): { locked: boolean; attempt: LoginAttemptInfo } {
-    this.evictIfNeeded();
     const current = this.status(key);
     if (current.locked) return current;
-    const state = this.failures.get(key) ?? { count: 0, lockedUntil: 0 };
+    const existing = this.failures.get(key);
+    if (!existing) this.evictIfNeeded();
+    const state = existing ?? { count: 0, lockedUntil: 0 };
     state.count += 1;
     if (state.count >= this.maximum) state.lockedUntil = this.now() + this.lockoutMs;
     this.failures.set(key, state);
@@ -84,12 +85,24 @@ export class LoginThrottle {
   private evictIfNeeded(): void {
     if (this.failures.size < 10_000) return;
     const now = this.now();
+    let oldestUnlocked: string | undefined;
+    let soonestLocked: string | undefined;
+    let soonestLockedUntil = Number.POSITIVE_INFINITY;
     for (const [key, state] of this.failures) {
-      if (state.lockedUntil > 0 && state.lockedUntil <= now) this.failures.delete(key);
+      if (state.lockedUntil > 0 && state.lockedUntil <= now) {
+        this.failures.delete(key);
+        continue;
+      }
+      if (state.lockedUntil === 0) {
+        if (oldestUnlocked === undefined) oldestUnlocked = key;
+      } else if (state.lockedUntil < soonestLockedUntil) {
+        soonestLockedUntil = state.lockedUntil;
+        soonestLocked = key;
+      }
     }
     if (this.failures.size >= 10_000) {
-      const oldest = this.failures.keys().next();
-      if (!oldest.done) this.failures.delete(oldest.value);
+      const victim = oldestUnlocked ?? soonestLocked;
+      if (victim !== undefined) this.failures.delete(victim);
     }
   }
 }

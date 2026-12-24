@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   ChevronRight,
   ExternalLink,
+  EyeOff,
   KeyRound,
   LayoutGrid,
   SlidersHorizontal
@@ -19,6 +20,14 @@ import { llmProviderLogoRecords, resolveModelProviderLogo } from '@keeco/shared/
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { modelServiceLogo, modelServiceText } from '@keeco/shared/modelServicePresentation';
 import { providerDirectoryChoices } from '@keeco/shared/modelConfiguration';
+import add from '@keeco/shared/assets/modelSetup/add.svg';
+import change from '@keeco/shared/assets/modelSetup/change.svg';
+import eye from '@keeco/shared/assets/modelSetup/eye.svg';
+import key from '@keeco/shared/assets/modelSetup/key.svg';
+import more from '@keeco/shared/assets/modelSetup/more.svg';
+import next from '@keeco/shared/assets/modelSetup/next.svg';
+import openCustom from '@keeco/shared/assets/modelSetup/openCustom.svg';
+import openDirectory from '@keeco/shared/assets/modelSetup/openDirectory.svg';
 import type { ProviderView } from '@keeco/shared/api';
 import './ProviderConnectionFields.css';
 
@@ -67,6 +76,7 @@ export function ProviderMark({ name, address }: { name: string; address?: string
 export function ProviderDirectory({
   value,
   onOpenSettings,
+  welcome = false,
   sharedSearch,
   includeOperations = false,
   disabled,
@@ -74,6 +84,7 @@ export function ProviderDirectory({
 }: {
   value?: string;
   onOpenSettings?: (destination: 'directory' | 'custom') => void;
+  welcome?: boolean;
   sharedSearch?: string;
   includeOperations?: boolean;
   disabled?: boolean;
@@ -89,7 +100,7 @@ export function ProviderDirectory({
   const preset = providers.find((item) => item.id === value);
   const query = (sharedSearch ?? search).trim().toLowerCase();
   const choices = onOpenSettings
-    ? providers.filter((item) => item.presentation?.featured)
+    ? providers.filter((item) => item.presentation?.featured).slice(0, welcome ? 7 : undefined)
     : providers.filter((item) =>
         [
           item.id,
@@ -151,7 +162,7 @@ export function ProviderDirectory({
                 }
               ]
             : []),
-          customAction
+          ...(!welcome ? [customAction] : [])
         ]
       : [];
   const renderAction = ({
@@ -175,13 +186,17 @@ export function ProviderDirectory({
       onClick={() => (onOpenSettings && !quick ? onOpenSettings(id) : select(id))}
     >
       <span className="provider-custom-icon">
-        <Icon size={19} aria-hidden />
+        {welcome ? <img src={more} alt="" /> : <Icon size={19} aria-hidden />}
       </span>
       <span className="provider-directory-copy">
         <strong>{interfaceCopy(label)}</strong>
         <small>{interfaceCopy(detail)}</small>
       </span>
-      <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+      {welcome ? (
+        <img src={openDirectory} className="provider-directory-arrow" alt="" />
+      ) : (
+        <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+      )}
     </Button>
   );
   return (
@@ -230,18 +245,23 @@ export function ProviderDirectory({
           <Button
             disabled={disabled}
             data-choice="change"
-            variant="outlined"
+            type={welcome ? 'link' : 'default'}
             size="small"
             onClick={() => {
-              nextFocus.current = value;
+              nextFocus.current =
+                welcome && value !== 'custom' && !choices.some((choice) => choice.id === value)
+                  ? 'directory'
+                  : value;
               onChange(undefined);
             }}
           >
             {interfaceCopy('更换供应商')}
+            {welcome && <img src={change} alt="" />}
           </Button>
         </div>
       ) : (
         <>
+          {welcome && <h2>{interfaceCopy('模型供应商')}</h2>}
           {!onOpenSettings && sharedSearch === undefined && (
             <div className="provider-directory-tools">
               <UnifiedSearchInput
@@ -281,11 +301,28 @@ export function ProviderDirectory({
                     {'route' in item && ` · ${item.protocol}`}
                   </small>
                 </span>
-                <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+                {welcome ? (
+                  <img src={next} className="provider-directory-arrow" alt="" />
+                ) : (
+                  <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
+                )}
               </Button>
             ))}
             {trailingActions.map(renderAction)}
           </div>
+          {welcome && onOpenSettings && (
+            <Button
+              type="link"
+              className="provider-directory-custom"
+              data-choice="custom"
+              disabled={disabled}
+              onClick={() => onOpenSettings('custom')}
+            >
+              <img src={add} alt="" />
+              {interfaceCopy(customAction.label)}
+              <img src={openCustom} alt="" />
+            </Button>
+          )}
         </>
       )}
     </section>
@@ -330,12 +367,14 @@ export function ProviderFieldHelp({ text, link }: { text?: string | undefined; l
 
 export function ProviderKeyField({
   saved,
+  welcome = false,
   label = 'API Key',
   required = true,
   placeholder = '粘贴 API Key',
   help
 }: {
   saved?: Pick<ProviderView, 'baseUrl' | 'credentialStatus' | 'apiKeyPreview'>;
+  welcome?: boolean;
   label?: string;
   required?: boolean;
   placeholder?: string;
@@ -397,7 +436,16 @@ export function ProviderKeyField({
         }
       ]}
     >
-      <Input.Password autoComplete="new-password" placeholder={interfaceCopy(placeholder)} />
+      <Input.Password
+        autoComplete="new-password"
+        placeholder={interfaceCopy(placeholder)}
+        prefix={welcome && <img src={key} alt="" />}
+        iconRender={
+          welcome
+            ? (visible) => (visible ? <EyeOff size={18} aria-hidden /> : <img src={eye} alt="" />)
+            : undefined
+        }
+      />
     </Form.Item>
   );
 }

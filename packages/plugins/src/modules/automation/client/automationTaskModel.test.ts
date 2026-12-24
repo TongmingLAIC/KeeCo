@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatFrequency,
   formatScheduleCondition,
+  fromAutomationRunWire,
   fromAutomationTaskWire,
   normalizeClockTime,
   toAutomationTaskRequest,
@@ -76,6 +77,63 @@ describe('automation task wire mapping', () => {
     expect(task.version).toBe(2);
     expect(task.definitionDigest).toBe('sha256:beef');
     expect(task.enabled).toBe(false);
+  });
+});
+
+describe('automation run reason projection', () => {
+  it.each([
+    'execution_canceled',
+    'budget_exhausted',
+    'internal_error',
+    'unknown_side_effect',
+    'model_unavailable',
+    'history_unavailable',
+    'recovery_unavailable',
+    'provider_truncated',
+    'task_blocked'
+  ])('localizes the %s run reason instead of leaking the raw code', (reason) => {
+    // run.reason is the persisted RunFailureCode (or execution_canceled) that the
+    // dispatcher settles a failed/skipped run with. The desktop table, mobile
+    // list, compact panel and run detail all render run.reason; a raw English
+    // code there reads as an unexplained crash in the Chinese UI.
+    const record = fromAutomationRunWire(
+      {
+        id: 'run-1',
+        tenantId: 'tenant-1',
+        ownerUserId: 'user-1',
+        taskId: 'task-1',
+        status: 'failed',
+        scheduledAt: '2026-12-23T00:00:00Z',
+        startedAt: '2026-12-23T00:00:01Z',
+        finishedAt: '2026-12-23T00:00:05Z',
+        agentExecutionId: 'exec-1',
+        reason,
+        createdAt: '2026-12-23T00:00:00Z'
+      },
+      '每日简报'
+    );
+    expect(record.reason).not.toBe(reason);
+    expect(record.reason).not.toContain(reason);
+  });
+
+  it('keeps a human-readable reason the server already localized', () => {
+    const record = fromAutomationRunWire(
+      {
+        id: 'run-2',
+        tenantId: 'tenant-1',
+        ownerUserId: 'user-1',
+        taskId: 'task-1',
+        status: 'failed',
+        scheduledAt: '2026-12-23T00:00:00Z',
+        startedAt: null,
+        finishedAt: null,
+        agentExecutionId: null,
+        reason: '所属项目不可用，请检查项目状态与访问权限。',
+        createdAt: '2026-12-23T00:00:00Z'
+      },
+      '每日简报'
+    );
+    expect(record.reason).toBe('所属项目不可用，请检查项目状态与访问权限。');
   });
 });
 

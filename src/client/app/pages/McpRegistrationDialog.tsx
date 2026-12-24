@@ -159,8 +159,8 @@ export function McpRegistrationDialog({
       overlaySize="standard"
       footer={
         managed ? null : (
-          <div className="mcp-registration-actions">
-            <Button disabled={busy} onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" disabled={busy} onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -258,7 +258,7 @@ export function McpRegistrationDialog({
               overlaySize="picker"
               onCancel={() => setChoosing(false)}
               footer={
-                <Button type="primary" onClick={() => setChoosing(false)}>
+                <Button className="keeco-decision-cancel" onClick={() => setChoosing(false)}>
                   {interfaceCopy('取消')}
                 </Button>
               }

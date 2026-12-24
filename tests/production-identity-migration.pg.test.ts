@@ -106,7 +106,9 @@ run('production identity migration in isolated schemas', () => {
         endpoint_scope text[],model_scope text[],workspace_scope text[],ip_allowlist text[]);
         ALTER TABLE ${source}.gateway_api_keys ALTER COLUMN scopes DROP NOT NULL;`);
       const pepper = randomBytes(32);
-      const tokens = [randomBytes(32).toString('base64url'), randomBytes(32).toString('base64url')];
+      const tokens = [randomBytes(24), randomBytes(24)].map(
+        (secret) => `keeco-sk-${secret.toString('hex')}`
+      );
       for (const [i, token] of tokens.entries()) {
         const digest =
           i === 0

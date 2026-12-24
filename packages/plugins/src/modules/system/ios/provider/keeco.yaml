@@ -1,0 +1,77 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-provider
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 文件提供器
+  description: 启用 KeeCo 文件提供器后，经你确认，可将附件的只读副本提供给 iOS「文件」应用，最长 10 分钟。系统可多次读取。撤回后，已缓存或另存的内容仍会保留。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS file provider
+      description: With the KeeCo file provider enabled, confirm sharing a read-only copy of an attachment in Files for up to 10 minutes. iOS can read it more than once. Withdrawing it cannot remove cached or saved copies.
+  tags:
+    zh-CN:
+      - iOS
+      - 文件提供器
+      - 文件应用
+      - 临时共享
+    en:
+      - iOS
+      - File provider
+      - Files
+      - Temporary sharing
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-provider
+        name: '@keeco/plugins/ios-provider'
+  platforms: [ios]
+  operations:
+    provider.publish:
+      kind: application
+      entry: keeco-system-ios-provider
+      version: 1.0.0
+      title: 临时提供附件副本
+      description: 确认后，系统可通过「文件」多次读取附件的只读副本，最长 10 分钟。
+      operation: provider.publish
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/provider.publish
+      permissions:
+        device:
+          resourceType: device
+          action: provider.publish
+    provider.list:
+      kind: application
+      entry: keeco-system-ios-provider
+      version: 1.0.0
+      title: 查看临时副本
+      description: 经你确认后，最多列出 100 个临时副本，包含文件名、大小和引用。
+      operation: provider.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/provider.list
+      permissions:
+        device:
+          resourceType: device
+          action: provider.list
+    provider.remove:
+      kind: application
+      entry: keeco-system-ios-provider
+      version: 1.0.0
+      title: 撤回临时副本
+      description: 确认后撤回指定副本并保留原附件。已缓存或另存的内容无法收回。
+      operation: provider.remove
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/provider.remove
+      permissions:
+        device:
+          resourceType: device
+          action: provider.remove

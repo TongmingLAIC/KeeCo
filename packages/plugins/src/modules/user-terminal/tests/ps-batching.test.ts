@@ -73,6 +73,7 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import type { TerminalTarget } from '@keeco/contracts';
 import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { UserTerminalService } from '@keeco/plugins/user-terminal';
+import { terminalTestPlugin } from './plugin.js';
 
 describe('UserTerminalService process snapshot batching', () => {
   const cleanups: (() => Promise<void>)[] = [];
@@ -108,8 +109,10 @@ describe('UserTerminalService process snapshot batching', () => {
       })
     ).ensure();
 
+    const plugin = terminalTestPlugin(owner);
     const service = new UserTerminalService({
       db,
+      plugin,
       homeDirectory: dir,
       available: async () => true,
       authorize: async (_actor, target) => ({ directory: dir, validate: () => validate(target) })
@@ -132,8 +135,49 @@ describe('UserTerminalService process snapshot batching', () => {
     };
     const shells = (await service.environment(actor, {})).shells;
     const shell = shells[0]!.path;
-    return { service, actor, shell, killSpy };
+    return { service, actor, shell, killSpy, plugin };
   }
+
+  it('does not spawn when the plugin stops during directory validation', async () => {
+    const checking = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const { service, actor, shell, plugin } = await setup(async (target) => {
+      if (!target.projectId) return;
+      checking.resolve();
+      await resume.promise;
+    });
+    const creating = service.create(actor, {
+      requestKey: 'stop-before-spawn',
+      projectId: 'pending-folder',
+      shell
+    });
+    await checking.promise;
+    await plugin.disable();
+    resume.resolve();
+    await expect(creating).rejects.toMatchObject({ code: 'terminal_plugin_unavailable' });
+    expect(ptyCounter).toBe(1000);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'releases a revoked PTY even while the first process snapshot is pending',
+    async () => {
+      const { service, actor, shell, killSpy, plugin } = await setup();
+      const captured = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      beforeSnapshotReturns = () => {
+        captured.resolve();
+        return resume.promise;
+      };
+      const creating = service.create(actor, { requestKey: 'stop-at-spawn', shell });
+      await captured.promise;
+      const disabling = plugin.disable();
+      resume.resolve();
+      await expect(creating).rejects.toMatchObject({ code: 'terminal_plugin_unavailable' });
+      await disabling;
+      expect(killSpy).toHaveBeenCalledWith(1001, 'SIGTERM');
+      expect(activePids).not.toContain(1001);
+    }
+  );
 
   it.skipIf(process.platform === 'win32').each([false, true])(
     'batches /bin/ps without stopping running terminals (ps fails: %s)',

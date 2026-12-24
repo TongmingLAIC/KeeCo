@@ -1,72 +1,13 @@
 import { sha256Hex as portableSha256Hex } from '@keeco/contracts/sha256';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
-import { z } from 'zod';
-
-const scalar = z.union([z.string().max(1024), z.number().finite(), z.boolean()]);
-// UI selections remain scalar; a selected modality preset may compile to a wire array.
-const wireValue = z.union([scalar, z.array(scalar).min(1).max(16)]);
-const parameterId = z
-  .string()
-  .max(96)
-  .regex(/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/);
-const destination = {
-  target: z.enum(['body', 'header', 'query']),
-  path: z.string().min(1).max(128),
-  operation: z.enum(['set', 'remove']).optional()
-};
-const profileSchema = z.strictObject({
-  revision: z.string().trim().min(1).max(128),
-  /** Transport capability, not a user-selectable generation parameter. */
-  assistantReasoning: z.enum(['replay', 'omit']).optional(),
-  controls: z
-    .array(
-      z.strictObject({
-        id: parameterId,
-        label: z.string().trim().min(1).max(64),
-        description: z.string().max(256).optional(),
-        widget: z.enum(['select', 'integer', 'toggle']),
-        default: scalar.optional(),
-        options: z
-          .array(
-            z.strictObject({
-              value: z.string().trim().min(1).max(64),
-              label: z.string().trim().min(1).max(64),
-              description: z.string().max(256).optional()
-            })
-          )
-          .max(32)
-          .optional(),
-        minimum: z.number().int().safe().optional(),
-        maximum: z.number().int().safe().optional(),
-        bindings: z
-          .array(
-            z.strictObject({
-              ...destination,
-              values: z.record(z.string().max(64), wireValue).optional()
-            })
-          )
-          .min(1)
-          .max(8)
-      })
-    )
-    .max(32),
-  compatibilityRules: z
-    .array(
-      z.strictObject({
-        when: z.literal('forced_tool_choice'),
-        actions: z
-          .array(z.strictObject({ ...destination, value: wireValue.optional() }))
-          .min(1)
-          .max(8)
-      })
-    )
-    .max(16)
-    .optional()
-});
-
-export type ModelParameterProfile = z.infer<typeof profileSchema>;
+import {
+  modelParameterProfileSchema,
+  modelParameterSelectionsSchema,
+  type ModelParameterProfile
+} from '@keeco/contracts/omniroute/model-parameters';
 import type { ModelParameterSelections } from '@keeco/agent-protocol';
-export type { ModelParameterSelections } from '@keeco/agent-protocol';
+
+export type { ModelParameterProfile, ModelParameterSelections };
 export interface ModelExecutionPreferences {
   modelParameters?: ModelParameterSelections | undefined;
   thinkingEffort?: 'low' | 'standard' | 'high' | undefined;
@@ -103,7 +44,7 @@ export function requestedModelParameters(
     ...input.modelParameters
   };
 }
-type Destination = z.infer<typeof profileSchema>['controls'][number]['bindings'][number];
+type Destination = ModelParameterProfile['controls'][number]['bindings'][number];
 
 export class ModelParameterError extends Error {
   constructor(readonly code: 'model_parameters_invalid' | 'model_parameter_profile_drift') {
@@ -226,7 +167,7 @@ export function parameterProfileOf(
   const raw = selected['parameterProfile'];
   if (raw === undefined || raw === null) return null;
   if (utf8ByteLength(JSON.stringify(raw)) > 64 * 1024) invalid();
-  const parsed = profileSchema.safeParse(raw);
+  const parsed = modelParameterProfileSchema.safeParse(raw);
   if (!parsed.success) invalid();
   const profile = parsed.data;
   if (profile.assistantReasoning !== undefined && !['openai.chat', 'ark.chat'].includes(protocol))
@@ -302,13 +243,8 @@ export function resolveModelParameters(
 ): ModelParameterSelections {
   if (expectedRevision !== undefined && profile?.revision !== expectedRevision)
     throw new ModelParameterError('model_parameter_profile_drift');
-  const parsed = z.record(parameterId, scalar).safeParse(selections);
-  if (
-    !parsed.success ||
-    Object.keys(parsed.data).length > 32 ||
-    utf8ByteLength(JSON.stringify(parsed.data)) > 32 * 1024
-  )
-    invalid();
+  const parsed = modelParameterSelectionsSchema.safeParse(selections);
+  if (!parsed.success || utf8ByteLength(JSON.stringify(parsed.data)) > 32 * 1024) invalid();
   const values: Record<string, string | number | boolean> = {};
   for (const key of Object.keys(parsed.data)) {
     if (utf8ByteLength(JSON.stringify(parsed.data[key])) > 1024) invalid();

@@ -52,7 +52,7 @@ describe('admin documentation navigation', () => {
       audit: '/docs/admin/security/audit',
       'interaction-ops': '/docs/admin/operations/interaction-ops',
       quotas: '/docs/admin/governance/quotas',
-      'capability-policies': '/docs/admin/security/capability-policies',
+      'resource-grants': '/docs/admin/security/resource-grants',
       'computer-use-guide': '/docs/admin/operations/computer-use-guide',
       'interaction-devices': '/docs/admin/organization/interaction-devices',
       'interaction-endpoints': '/docs/admin/organization/interaction-endpoints',

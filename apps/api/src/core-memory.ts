@@ -17,7 +17,8 @@ import {
   memoryScopeRefSchema,
   saveScopedMemorySchema,
   personalMemoryEntryCommandSchema,
-  saveProjectMemorySchema
+  saveProjectMemorySchema,
+  MEMORY_DOCUMENT_BODY_LIMIT
 } from '@keeco/contracts';
 
 const memoryBodyLimit = 4_100_000;
@@ -168,7 +169,8 @@ export function registerCoreMemoryRoutes(
       })
     );
   mountHostRoutes(app, memoryRoutes, {
-    bodyLimit: (route) => (route === saveMemoryDocumentRoute ? memoryBodyLimit : undefined),
+    bodyLimit: (route) =>
+      route === saveMemoryDocumentRoute ? MEMORY_DOCUMENT_BODY_LIMIT : undefined,
     context(request): MemoryRouteContext {
       const source = actor(request);
       if (!source) throw new RouteError(401, 'authentication_required', '请先登录。');

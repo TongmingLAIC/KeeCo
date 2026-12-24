@@ -137,6 +137,7 @@ export interface A2AProtocolStore {
     readonly workspaceId: string;
     readonly ownerSubjectId: string;
     readonly ownerSubjectKind: 'user' | 'service';
+    readonly agentKey?: string;
     readonly contextId?: string;
     readonly limit: number;
   }): Promise<A2ATaskBindingRecord[]>;
@@ -302,9 +303,9 @@ export class InMemoryA2AProtocolStore implements A2AProtocolStore {
         if (record.intentId !== input.intentId) continue;
         const updated: A2AInboundIntentRecord = {
           ...record,
-          state: input.state,
-          externalTaskId: input.externalTaskId ?? record.externalTaskId,
-          runId: input.runId ?? record.runId,
+          state: record.state === 'submitted' ? 'submitted' : input.state,
+          externalTaskId: record.externalTaskId ?? input.externalTaskId ?? null,
+          runId: record.runId ?? input.runId ?? null,
           refusalReason: input.refusalReason ?? record.refusalReason,
           updatedAt: input.now
         };
@@ -376,6 +377,7 @@ export class InMemoryA2AProtocolStore implements A2AProtocolStore {
     workspaceId: string;
     ownerSubjectId: string;
     ownerSubjectKind: 'user' | 'service';
+    agentKey?: string;
     contextId?: string;
     limit: number;
   }): Promise<A2ATaskBindingRecord[]> {
@@ -386,6 +388,7 @@ export class InMemoryA2AProtocolStore implements A2AProtocolStore {
           record.workspaceId === input.workspaceId &&
           record.ownerSubjectId === input.ownerSubjectId &&
           record.ownerSubjectKind === input.ownerSubjectKind &&
+          (input.agentKey === undefined || record.agentKey === input.agentKey) &&
           (input.contextId === undefined || record.externalContextId === input.contextId)
       )
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())

@@ -21,6 +21,7 @@ export * from './management-routes.js';
 export * from './project-application-policy.js';
 export * from './detail-route.js';
 export * from './goal-routes.js';
+export * from './reply-feedback.js';
 export * from './steer-annotations.js';
 export * from './run-projection.js';
 export * from './events.js';

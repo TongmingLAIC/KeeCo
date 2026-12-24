@@ -124,7 +124,11 @@ function Surface({
   useEffect(() => {
     const occurrence = new AbortController();
     lifetime.current = occurrence;
-    setSignal(AbortSignal.any([binding.signal, occurrence.signal]));
+    const revoke = () => occurrence.abort(binding.signal.reason);
+    if (binding.signal.aborted) revoke();
+    else
+      binding.signal.addEventListener('abort', revoke, { once: true, signal: occurrence.signal });
+    setSignal(occurrence.signal);
     return () => occurrence.abort();
   }, [binding]);
   const scopedProps = useMemo(() => {

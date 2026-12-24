@@ -8,10 +8,13 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { Puzzle } from 'lucide-react';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { PluginGovernanceDetail, PluginStatusTag } from './PluginGovernanceDetail';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { EnterpriseResult } from './EnterpriseResult';
 import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 import { TenantCatalogRefresh, TenantCatalogRows, TenantListToolbar } from './TenantListToolbar';
 import './PluginGovernance.css';
@@ -109,7 +112,8 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
   );
   const activeFilters = Boolean(term.trim() || source || status);
   const denied = lost || restricted(query.error) || (!!key && restricted(detail.error));
-  const missing = key && query.data && !query.data.entries.some((row) => row.key === key);
+  const selected = key ? query.data?.entries.find((row) => row.key === key) : undefined;
+  const missing = key && query.data && !selected;
   const observedAt =
     query.data && new Date(query.data.observedAt).toLocaleTimeString('zh-CN', { hour12: false });
 
@@ -130,6 +134,30 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
               void refresh();
             }}
           />
+        ) : detail.error && !denied && !missing ? (
+          <EnterpriseResult
+            failure
+            title="插件详情读取失败"
+            description="暂时无法读取插件状态，请刷新后重试。"
+            actions={
+              <>
+                <Button onClick={back}>返回插件列表</Button>
+                <Button type="primary" loading={detail.isFetching} onClick={() => void refresh()}>
+                  刷新列表
+                </Button>
+              </>
+            }
+          >
+            {selected && !query.error && (
+              <FieldGrid
+                columns={1}
+                items={[
+                  { label: '插件', value: selected.name },
+                  { label: '当前状态', value: selected.status }
+                ]}
+              />
+            )}
+          </EnterpriseResult>
         ) : (
           <div className="governance-page">
             <PageHeader title="插件详情" back={{ label: '返回插件列表', onBack: back }} />
@@ -145,17 +173,6 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
                   title="此插件已不可见"
                   description="它可能已被移除，或当前企业不再安装它。"
                   actions={<Button onClick={back}>返回插件列表</Button>}
-                />
-              ) : detail.error ? (
-                <ContentState
-                  tone="error"
-                  title="插件详情读取失败"
-                  description={detail.error.message || undefined}
-                  actions={
-                    <Button loading={detail.isFetching} onClick={() => void refresh()}>
-                      重试
-                    </Button>
-                  }
                 />
               ) : (
                 <ContentState busy title="正在读取插件详情" />
@@ -183,6 +200,7 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
         <PagePanel flush aria-label="插件列表" aria-busy={query.isPending}>
           <TenantListToolbar
             label="来源"
+            moreFilterCount={status ? 1 : 0}
             value={source}
             options={options(sourceOptions, '全部来源')}
             onChange={(value) => setFilter({ source: value })}
@@ -271,7 +289,7 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
                     }}
                   >
                     <span className="tenant-catalog-title">
-                      <Puzzle size={18} aria-hidden />
+                      <CapabilityCatalogMark category="plugins" src={row.icon} size={18} />
                       <span>
                         <strong>{row.name}</strong>
                         <small>{row.identifier}</small>

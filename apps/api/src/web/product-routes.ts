@@ -11,6 +11,7 @@ import { ChannelHostTokenSigner } from '@keeco/channels';
 import { defineNativeToolDefinitions } from '@keeco/execution-plane';
 import { registerChannelHostRoutes } from '../channel-host.js';
 import { registerChannelRoutes } from '../channels.js';
+import { feishuKnowledgeInteractions } from '../feishu-knowledge.js';
 import { registerDocumentHostRoutes } from '../document-host.js';
 import { PluginToolFailure } from '../plugin-tools.js';
 import { WorkflowAuthorizationModeController } from '@keeco/plugins/agents';
@@ -269,6 +270,17 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     resolveRegistry: currentChannelRegistry,
     inbound: channelInbound,
     resolveInbound: currentChannelInbound,
+    ...(pool && d.channelCipher
+      ? {
+          interaction: feishuKnowledgeInteractions({
+            pool,
+            cipher: d.channelCipher,
+            knowledge: config.knowledge,
+            installation: async (db, actor) =>
+              (await d.captureAccountPlugin('feishu', actor, db))?.key
+          })
+        }
+      : {}),
     botLink: options.channelBotLink ?? null,
     requireAdmin: isCatalogAdmin,
     binder: options.channelBinder ?? channelBinder,

@@ -1,6 +1,11 @@
 import type { GatewayApiKeyPatch, GatewayApiKeyStore } from './port.js';
 import { CURRENT_HASH_SCHEME, type GatewayApiKeyRecord, type GatewayHashScheme } from './types.js';
 
+type StoredKey = GatewayApiKeyRecord & {
+  deleted: boolean;
+  transfer?: { hash: string; expiresAt: string } | null;
+};
+
 function applyPatch(record: GatewayApiKeyRecord, patch: GatewayApiKeyPatch): GatewayApiKeyRecord {
   return {
     ...record,
@@ -29,7 +34,7 @@ function applyPatch(record: GatewayApiKeyRecord, patch: GatewayApiKeyPatch): Gat
  * contract tests run the identical suite against the PostgreSQL store.
  */
 export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
-  private readonly records = new Map<string, GatewayApiKeyRecord & { deleted: boolean }>();
+  private readonly records = new Map<string, StoredKey>();
 
   async insert(record: GatewayApiKeyRecord): Promise<void> {
     this.records.set(record.id, { ...record, deleted: false });
@@ -62,10 +67,69 @@ export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
     return this.toRecord(record);
   }
 
+  async issueTransfer(key: GatewayApiKeyRecord, hash: string, expiresAt: string): Promise<boolean> {
+    const record = this.records.get(key.id);
+    if (
+      !record ||
+      record.deleted ||
+      record.tenantId !== key.tenantId ||
+      !record.ownerAccountId ||
+      record.ownerAccountId !== key.ownerAccountId ||
+      record.tokenHash !== key.tokenHash ||
+      record.serviceAccountId ||
+      record.status !== 'active'
+    )
+      return false;
+    this.records.set(key.id, { ...record, transfer: { hash, expiresAt } });
+    return true;
+  }
+
+  async cancelTransfer(
+    tenantId: string,
+    id: string,
+    accountId: string,
+    hash: string
+  ): Promise<boolean> {
+    const record = this.records.get(id);
+    if (
+      !record ||
+      record.deleted ||
+      record.tenantId !== tenantId ||
+      record.ownerAccountId !== accountId ||
+      record.transfer?.hash !== hash ||
+      record.serviceAccountId
+    )
+      return false;
+    this.records.set(id, { ...record, transfer: null });
+    return true;
+  }
+
+  async takeTransfer(hash: string, now: string): Promise<GatewayApiKeyRecord | undefined> {
+    for (const record of this.records.values()) {
+      if (
+        record.deleted ||
+        record.serviceAccountId ||
+        record.transfer?.hash !== hash ||
+        record.transfer.expiresAt <= now
+      )
+        continue;
+      this.records.set(record.id, { ...record, transfer: null });
+      return this.toRecord(record);
+    }
+    return undefined;
+  }
+
   async update(tenantId: string, id: string, patch: GatewayApiKeyPatch): Promise<void> {
     const record = this.records.get(id);
     if (!record || record.deleted || record.tenantId !== tenantId) return;
-    this.records.set(id, { ...applyPatch(record, patch), deleted: record.deleted });
+    this.records.set(id, {
+      ...applyPatch(record, patch),
+      deleted: record.deleted,
+      transfer:
+        patch.tokenHash !== undefined || patch.status === 'revoked'
+          ? null
+          : (record.transfer ?? null)
+    });
   }
 
   async list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyRecord[]> {
@@ -101,6 +165,7 @@ export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
     }
     this.records.set(id, {
       ...record,
+      transfer: null,
       tokenHash: nextTokenHash,
       hashScheme: nextScheme,
       updatedAt
@@ -114,16 +179,16 @@ export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
    * in-memory store IS the database in tests — there is no engine-level
    * rollback to rely on.
    */
-  snapshot(): Map<string, GatewayApiKeyRecord & { deleted: boolean }> {
+  snapshot(): Map<string, StoredKey> {
     return new Map(this.records);
   }
 
-  restore(snapshot: Map<string, GatewayApiKeyRecord & { deleted: boolean }>): void {
+  restore(snapshot: Map<string, StoredKey>): void {
     this.records.clear();
     for (const [id, record] of snapshot) this.records.set(id, record);
   }
 
-  private toRecord(record: GatewayApiKeyRecord & { deleted: boolean }): GatewayApiKeyRecord {
+  private toRecord(record: StoredKey): GatewayApiKeyRecord {
     return {
       id: record.id,
       tenantId: record.tenantId,

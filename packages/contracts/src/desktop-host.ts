@@ -5,7 +5,12 @@ export {
   readDesktopConnectionLink
 } from './connection-code.js';
 export {
+  desktopWorkspaceFileSchema,
   isPrivateArtifactPathSegment,
+  type DeliverDesktopManagedFile,
+  type DesktopFileDelivery,
+  type DesktopFileReceipt,
+  type DesktopWorkspaceFile,
   type DesktopLocalEntry,
   type DesktopLocalFilePage,
   type DesktopLocalFolder,

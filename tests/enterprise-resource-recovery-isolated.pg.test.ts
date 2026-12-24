@@ -45,12 +45,10 @@ it('withdraws the enterprise membership from a bound Run across restart while th
       'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
       [member.userId, accountId, member.tenantId]
     );
-    // Enterprise tool use requires the tenant's explicit policy as well as the call approval.
     await w.pool.query(
-      `INSERT INTO capability_enterprise_policies
-         (tenant_id,capability,allow_use,allow_delegation,allow_persistent,require_confirmation,updated_by)
-       VALUES($1,'workspace.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
-      [member.tenantId, member.userId]
+      `INSERT INTO enterprise_resource_grants(id,tenant_id,kind,resource_id,scope,subject_id,granted_by_account_id)
+       VALUES ($1,$2,'Plugin','workspace-files','tenant',$2,$3),($4,$2,'Plugin','memory','tenant',$2,$3)`,
+      [newEntityId(), member.tenantId, accountId, newEntityId()]
     );
     const projects = pgProjects(w.pool);
     const orgProject = await projects.create(member, {

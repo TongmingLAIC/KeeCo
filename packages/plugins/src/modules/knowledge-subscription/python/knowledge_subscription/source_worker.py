@@ -4,6 +4,7 @@ import socket
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from .worker import Host, emit
 @dataclass(frozen=True)
 class Column(upstream.Source):
     articles: dict = field(default_factory=dict, compare=False)
+    published: dict = field(default_factory=dict, compare=False)
 
     def matches(self, url):
         key = article_key(url)
@@ -36,6 +38,22 @@ def article_key(url):
     return parts.hostname, parts.path.removesuffix('/'), parts.query
 
 
+def entry_date(entry):
+    # Channel build times and Atom updates can refer to edits of old stories.
+    rss = entry.findtext('{*}pubDate')
+    atom = entry.findtext('{*}published')
+    try:
+        if rss:
+            date = parsedate_to_datetime(rss.strip())
+        elif atom:
+            date = datetime.fromisoformat(atom.strip().replace('Z', '+00:00'))
+        else:
+            return None
+        return date.isoformat() if date.tzinfo else None
+    except (OverflowError, ValueError, TypeError):
+        return None
+
+
 def feed_links(raw):
     class FeedTree(ElementTree.TreeBuilder):
         def doctype(self, name, pubid, system):
@@ -49,7 +67,7 @@ def feed_links(raw):
         title = entry.findtext('{*}title') or ''
         for link in entry.findall('{*}link'):
             if link.get('rel', 'alternate') == 'alternate':
-                yield link.get('href') or link.text or '', title
+                yield link.get('href') or link.text or '', title, entry_date(entry)
                 break
 
 
@@ -65,11 +83,11 @@ def column_links(web, source):
         for node in page.select('nav, footer, aside, form, script, style'):
             node.decompose()
         priority = page.select('article a[href], h1 a[href], h2 a[href], h3 a[href]')
-        links = ((a['href'], a.get_text(' ', strip=True) or a.get('aria-label', ''))
+        links = ((a['href'], a.get_text(' ', strip=True) or a.get('aria-label', ''), None)
                  for a in [*priority, *page.select('a[href]')])
     else:
         raise ValueError("需要公开的网页栏目、RSS 或 Atom 订阅地址")
-    for href, title in links:
+    for href, title, published in links:
         try:
             url = upstream.public_url(href, final)
         except ValueError:
@@ -78,6 +96,8 @@ def column_links(web, source):
         if (title and urlsplit(url).hostname == source.host and url not in (source.listing, final)
                 and urlsplit(url).path not in ('', '/')):
             source.articles.setdefault(url, title[:180])
+            if published:
+                source.published.setdefault(article_key(url), published)
         if len(source.articles) >= 60:
             break
     return list(source.articles.items())
@@ -106,6 +126,17 @@ def main():
     initial = json.loads(sys.stdin.readline(100000))
     host = Host()
     upstream.PublicConnection = host.connection
+    extract = upstream.extract
+
+    def extract_column(url, source, data, charset=None):
+        article = extract(url, source, data, charset)
+        if isinstance(source, Column) and not article['published_at']:
+            article['published_at'] = source.published.get(article_key(url))
+        return article
+
+    # Preview and collection run in separate disposable workers. Use the same
+    # entry-specific fallback before the upstream collector enforces its date window.
+    upstream.extract = extract_column
 
     def denied(*args, **kwargs):
         raise OSError("worker_direct_network_denied")

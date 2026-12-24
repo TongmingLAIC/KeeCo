@@ -2,18 +2,28 @@ import { MobileTaskSettings } from './MobileAutomation';
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
+import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
 import { Layers, Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   changeSourceLabel,
   formatScheduleCondition,
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { TaskStatus, RunStatus, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
+import {
+  TaskStatus,
+  RunStatus,
+  executionTime,
+  nextOccurrenceText,
+  occurrenceTime
+} from './AutomationDirectory';
 
 const { Text, Title } = Typography;
 
@@ -63,6 +73,19 @@ export function AutomationTaskDetail({
   onEnablementNotice
 }: AutomationTaskDetailProps) {
   useInterfaceLanguage();
+  const location = useLocation();
+  const { user } = useAuth();
+  const projects = useQuery({
+    queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
+    enabled: !!task.projectId && !!user,
+    queryFn: listProjects,
+    retry: false,
+    staleTime: 30_000
+  });
+  const project =
+    task.projectId &&
+    projects.isSuccess &&
+    projects.data.projects.find((p) => p.id === task.projectId)?.name;
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const recentRuns = runs.slice(0, 5);
   const condition = formatScheduleCondition(task.frequency);
@@ -199,9 +222,70 @@ export function AutomationTaskDetail({
                     interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
                 </dd>
               </div>
+              {task.projectId && (
+                // The mobile banner names the owning project; the desktop
+                // detail must not drop which project the task belongs to.
+                <div>
+                  <dt>{interfaceCopy('所属项目')}</dt>
+                  <dd>{project || interfaceCopy('项目名称暂不可用')}</dd>
+                </div>
+              )}
+              {task.creationSession && (
+                // The directory list surfaces the conversation that created the
+                // task; the detail must not drop it once the task is opened.
+                <div>
+                  <dt>{interfaceCopy('来源会话')}</dt>
+                  <dd>
+                    <Link
+                      to={'/session/' + encodeURIComponent(task.creationSession.id)}
+                      state={{ sessionReturnTo: location.pathname + location.search }}
+                    >
+                      {task.creationSession.title.trim() || interfaceCopy('未命名会话')}
+                    </Link>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>{interfaceCopy('下次执行')}</dt>
-                <dd>{nextOccurrenceText(task)}</dd>
+                <dd>
+                  {nextOccurrenceText(task)}
+                  {changeTriggered && task.observation?.checkedAt && (
+                    // A change task only says it is waiting on the source; surface
+                    // when it last checked so the wait is not undated.
+                    <>
+                      {' · '}
+                      <time dateTime={task.observation.checkedAt}>
+                        {interfaceCopy('上次检查 {{v0}}', {
+                          v0: occurrenceTime(task.observation.checkedAt)
+                        })}
+                      </time>
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                {/* The directory list surfaces the task source; the detail must
+                    not drop how the task was created. */}
+                <dt>{interfaceCopy('来源')}</dt>
+                <dd>
+                  {interfaceCopy(
+                    {
+                      manual: '手动创建',
+                      conversation: '对话内创建',
+                      agent_authored: '智能体创建'
+                    }[task.source]
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('上次执行')}</dt>
+                <dd>
+                  {task.lastRunAt ? (
+                    <time dateTime={task.lastRunAt}>{occurrenceTime(task.lastRunAt)}</time>
+                  ) : (
+                    interfaceCopy('尚未执行')
+                  )}
+                </dd>
               </div>
               {!changeTriggered && (
                 <div>
@@ -223,6 +307,22 @@ export function AutomationTaskDetail({
                 <dt>{interfaceCopy('完成后通知')}</dt>
                 <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
               </div>
+              <div>
+                <dt>{interfaceCopy('创建于')}</dt>
+                <dd>
+                  <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+                </dd>
+              </div>
+              {task.updatedAt !== task.createdAt && (
+                // The store bumps updatedAt on every write; show it so a person
+                // reading a schedule knows whether it reflects a recent edit.
+                <div>
+                  <dt>{interfaceCopy('更新于')}</dt>
+                  <dd>
+                    <time dateTime={task.updatedAt}>{occurrenceTime(task.updatedAt)}</time>
+                  </dd>
+                </div>
+              )}
             </dl>
           </SystemCard>
           <SystemCard
@@ -246,7 +346,19 @@ export function AutomationTaskDetail({
                 data.map((run) => (
                   <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
                     <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
+                    {(run.startedAt || run.finishedAt) && (
+                      // The desktop run table, mobile list and compact runs list
+                      // all show when the run actually executed; the detail's
+                      // recent-run row must not drop it.
+                      <time dateTime={run.startedAt ?? run.finishedAt}>{executionTime(run)}</time>
+                    )}
                     <RunStatus run={run} />
+                    {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
+                      // The desktop run table, mobile list and compact runs list
+                      // all show run.reason for a failed/skipped run; the detail's
+                      // recent-run row must not leave it unexplained.
+                      <small className="automation-recent-run-reason">{run.reason}</small>
+                    )}
                     <ChevronRight size={16} aria-hidden />
                   </Link>
                 ))

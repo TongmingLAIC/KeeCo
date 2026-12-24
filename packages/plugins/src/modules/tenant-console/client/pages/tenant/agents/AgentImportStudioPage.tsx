@@ -225,7 +225,7 @@ export function GitImportOverlay({
   );
   const actions = (
     <div className="agent-git-import-actions">
-      <Button type="text" disabled={pending} onClick={onCancel}>
+      <Button color="primary" variant="filled" disabled={pending} onClick={onCancel}>
         取消
       </Button>
       <Button type="primary" htmlType="submit" form={formId} loading={pending}>
@@ -567,7 +567,7 @@ export function SourceImportOptions({
       description="已有代码可从 Git 仓库导入，也可以直接配置智能体。"
       actions={
         <>
-          <Button color="primary" variant="outlined" onClick={onGit}>
+          <Button color="primary" variant="filled" onClick={onGit}>
             Git 仓库导入
           </Button>
           <Button type="primary" onClick={onBlank}>

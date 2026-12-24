@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-dialer
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 蜂窝拨号
+  description: 在支持默认拨号的 iPhone 上选择线路、确认拨号，或查看成为默认拨号应用后系统允许访问的通话记录。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS cellular dialer
+      description: On a supported iPhone, choose a cellular line and confirm a call, or review the history available since becoming the default dialer.
+  tags:
+    zh-CN:
+      - iOS
+      - 默认拨号
+      - 通话记录
+    en:
+      - iOS
+      - Default dialer
+      - Call history
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-dialer
+        name: '@keeco/plugins/ios-dialer'
+  platforms: [ios]
+  operations:
+    dialer.status:
+      kind: application
+      entry: keeco-system-ios-dialer
+      version: 1.0.0
+      title: 查看蜂窝线路
+      description: 检查此次可用的蜂窝线路。线路可见性不能证明默认应用身份。
+      operation: dialer.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/dialer.status
+      permissions:
+        device:
+          resourceType: device
+          action: dialer.status
+    dialer.settings:
+      kind: application
+      entry: keeco-system-ios-dialer
+      version: 1.0.0
+      title: 管理默认拨号应用
+      description: 由本人在 iOS 默认应用设置中选择。仅确认设置已打开。
+      operation: dialer.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/dialer.settings
+      permissions:
+        device:
+          resourceType: device
+          action: dialer.settings
+    dialer.call:
+      kind: application
+      entry: keeco-system-ios-dialer
+      version: 1.0.0
+      title: 使用蜂窝线路拨号
+      description: 本人在 iPhone 上确认号码和线路后交给系统。无法据此确认接通。
+      operation: dialer.call
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/dialer.call
+      permissions:
+        device:
+          resourceType: device
+          action: dialer.call
+    dialer.history:
+      kind: application
+      entry: keeco-system-ios-dialer
+      version: 1.0.0
+      title: 查看近期蜂窝通话
+      description: 仅本人确认后查看系统提供的最近 30 天、最多 50 条记录，不标记已读。
+      operation: dialer.history
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/dialer.history
+      permissions:
+        device:
+          resourceType: device
+          action: dialer.history

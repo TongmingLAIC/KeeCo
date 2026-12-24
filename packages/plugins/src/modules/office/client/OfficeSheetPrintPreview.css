@@ -25,6 +25,13 @@
 .office-sheet-print-pages.is-horizontal-centered {
   align-items: center;
 }
+/* Excel aligns the print area to the top margin by default and only centers it
+   vertically when the sheet sets printOptions@verticalCentered. The container
+   grows to fill the preview so its content can center between the margins. */
+.office-sheet-print-pages.is-vertical-centered {
+  flex: 1;
+  justify-content: center;
+}
 .office-sheet-print-table {
   border-collapse: collapse;
   background: var(--keeco-color-bg-container);
@@ -105,10 +112,27 @@
     background: none;
     color: var(--keeco-color-text-body);
   }
-  .office-sheet-print-nav {
+  .office-sheet-print-nav,
+  /* A partial-load notice is a preview aid, not printed content. */
+  .office-sheet-print-truncated {
     display: none;
   }
   .office-sheet-print-table {
     box-shadow: none;
   }
+}
+/* headerFooter@oddHeader/oddFooter print above and below the value grid, at
+   the page edges Excel reserves for them. */
+.office-sheet-print-header,
+.office-sheet-print-footer {
+  align-self: stretch;
+  padding: 0 6px;
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+}
+.office-sheet-print-header {
+  margin-bottom: -8px;
+}
+.office-sheet-print-footer {
+  margin-top: -8px;
 }

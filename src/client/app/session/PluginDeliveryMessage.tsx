@@ -15,18 +15,26 @@ import {
 } from './SessionMedia';
 import { SessionImageGallery } from './SessionImageGallery';
 import SessionMessageText from './SessionMessageText';
-import { DeliveryDocument, deliveryPublication } from './DeliveryDocument';
+import { DeliveryDocument, deliveryPublication, type LocalDelivery } from './DeliveryDocument';
 
 /** Only host delivery events and authorized attachment references produce players. */
 export function PluginDeliveryMessage({
   title,
   text,
   media,
+  localDelivery,
   document
 }: {
   title: string;
   text: string;
-  media?: DeliveryMedia;
+  media?: DeliveryMedia & {
+    operation?: string;
+    packageKey?: string;
+    installationId?: string;
+    subscriptionPlanId?: string;
+    partial?: boolean;
+  };
+  localDelivery?: LocalDelivery;
   /** The structured copy of the delivered document, when the plugin supplied one. */
   document?: unknown;
 }) {
@@ -91,7 +99,28 @@ export function PluginDeliveryMessage({
     const rest = (media?.attachments ?? []).filter((file) => !placed.has(file.artifactId));
     return (
       <>
-        <DeliveryDocument document={publication} title={title} {...(media ? { media } : {})} />
+        <DeliveryDocument
+          document={publication}
+          title={title}
+          {...(media ? { media } : {})}
+          {...(localDelivery &&
+          publication.kind === 'brief' &&
+          media?.packageKey === 'knowledge-subscription' &&
+          media.operation === 'knowledge.brief' &&
+          media.partial === false &&
+          media.mediaType === 'text/markdown' &&
+          media.installationId &&
+          media.evidenceId
+            ? {
+                brief: {
+                  ...localDelivery,
+                  installationId: media.installationId,
+                  planId: media.subscriptionPlanId,
+                  artifactId: media.artifactId
+                }
+              }
+            : {})}
+        />
         {rest.length > 0 && (
           <div className="sess-pub-extras">{rest.map((file) => renderFile(file))}</div>
         )}

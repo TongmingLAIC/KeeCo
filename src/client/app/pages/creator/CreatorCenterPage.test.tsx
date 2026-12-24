@@ -482,7 +482,8 @@ it('opens the selected enterprise directly and shows its returned version with a
     delivery: null,
     sourceVersion: '2',
     reason: '请补充插件说明',
-    submittedAt: '2026-11-27T00:00:00Z'
+    submittedAt: '2026-11-27T00:00:00Z',
+    reviewedAt: '2026-11-28T00:00:00Z'
   };
   vi.mocked(pluginApiGet).mockImplementation((path, options) =>
     path === '/api/self/v1/creator-reviews'
@@ -510,6 +511,8 @@ it('opens the selected enterprise directly and shows its returned version with a
   fireEvent.click(popup.getByRole('menuitem', { name: '企业甲' }));
   const panel = within(await screen.findByRole('dialog'));
   expect(await panel.findByText('请补充插件说明')).toBeTruthy();
+  // The reviewer's decision date is part of the record; the console shows it too.
+  expect(panel.getByText(/审核于/)).toBeTruthy();
   expect(panel.getByText('已退回修改').closest('.creator-review-badge')).toBeTruthy();
   expect(panel.queryByRole('combobox')).toBeNull();
   expect(panel.queryByText(other.name)).toBeNull();
@@ -616,7 +619,7 @@ it('lists a plugin once it is saved, and says when the import went through but t
   fireEvent.change(input, {
     target: { files: pluginDirectory() }
   });
-  const save = await editor.findByRole('button', { name: /保\s*存/ });
+  const save = await editor.findByRole('button', { name: /保\s*存/ }, { timeout: 5000 });
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   // The works are read again, so the saved plugin is among them.

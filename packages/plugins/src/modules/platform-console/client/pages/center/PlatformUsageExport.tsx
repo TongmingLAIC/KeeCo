@@ -15,16 +15,14 @@ import { useUsageInsightExport } from '@keeco/components/advanced/UsageInsightEx
 import { USAGE_INSIGHT_METRICS } from '@keeco/components/advanced/UsageInsightBoard';
 import { formatTokens, originalCurrencyAmount } from '@keeco/shared/format';
 
-export const usageDialogClasses = {
-  header: 'platform-usage-modal-header',
-  footer: 'platform-usage-modal-footer'
-};
-
-export function UsageDialogTitle({ title }: { title: string }) {
+export function UsageDialogTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <span className="platform-detail-heading">
       <ChartColumn size={20} aria-hidden />
-      <strong>{title}</strong>
+      <span>
+        <strong>{title}</strong>
+        {subtitle && <small>{subtitle}</small>}
+      </span>
     </span>
   );
 }
@@ -139,11 +137,13 @@ export function PlatformUsageExport({
           open
           overlaySize="prompt"
           rootClassName="keeco-platform-drawer"
-          title={<UsageDialogTitle title="用量长图预览" />}
+          title={
+            <UsageDialogTitle title="用量长图预览" subtitle={props.subject.name + '用量洞察'} />
+          }
           onClose={backToConfig}
           footer={
             <div className="platform-usage-dialog-actions">
-              <Button variant="outlined" onClick={backToConfig}>
+              <Button color="primary" variant="filled" onClick={backToConfig}>
                 重新选择
               </Button>
               <Button type="primary" onClick={confirmDownloadPreview}>
@@ -210,14 +210,13 @@ export function PlatformUsageExport({
           centered
           overlaySize="prompt"
           className="platform-usage-modal"
-          classNames={usageDialogClasses}
           title={<UsageDialogTitle title={title} />}
           open={open && phase !== 'done'}
           destroyOnHidden
           onCancel={cancel}
           footer={
             <>
-              <Button variant="outlined" onClick={cancel}>
+              <Button color="primary" variant="filled" onClick={cancel}>
                 {isBusy ? '离开' : failure ? '重新选择' : '取消'}
               </Button>
               <Button
@@ -337,7 +336,6 @@ export function PlatformUsageExport({
       <Modal
         centered
         className="platform-usage-modal platform-usage-leave"
-        classNames={usageDialogClasses}
         title={
           <span className="platform-detail-heading">
             <TriangleAlert size={20} aria-hidden />
@@ -347,7 +345,7 @@ export function PlatformUsageExport({
         open={Boolean(confirmLeave)}
         okText="放弃导出"
         cancelText="继续导出"
-        cancelButtonProps={{ variant: 'outlined' }}
+        cancelButtonProps={{ color: 'primary', variant: 'filled' }}
         onOk={() => confirmLeave?.(true)}
         onCancel={() => confirmLeave?.(false)}
       >

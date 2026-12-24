@@ -1,6 +1,7 @@
 import { channelCredentialKey, channelGrantFromPayload } from '@keeco/channels';
 import {
   CONNECTION_RESOURCE_TYPE,
+  bindPublicCatalogFetch,
   parseLegacyConnectionRecord,
   readDisabledConnectionModules,
   runWithAuthorizedFetch,
@@ -21,7 +22,14 @@ import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import type { AuthorizationPortService } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { shippedDeclaration } from '@keeco/plugins/composition';
-import { feishuCredential, readFeishuGrantedScopes } from '@keeco/plugins/feishu';
+import {
+  availableFeishuMcpCatalog,
+  feishuCatalogSyncOf,
+  feishuMcpAutoModule,
+  feishuCredential,
+  feishuMcpModules,
+  readFeishuGrantedScopes
+} from '@keeco/plugins/feishu';
 import { feishuTenantToken } from '@keeco/plugins/feishu/channels';
 import { registerFeishuPersonalAppRoute } from '@keeco/plugins/feishu/host/personal-app-registration';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -29,6 +37,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
 import { PluginUnavailableError } from './plugin-errors.js';
+import { registerFeishuTodoSync, type BackgroundTodos } from './feishu-todo-sync.js';
 
 type Owner = Extract<Principal, { kind: 'account' | 'local-owner' }>;
 type Source = FeishuPermissionIdentity & {
@@ -36,6 +45,8 @@ type Source = FeishuPermissionIdentity & {
   scopes: readonly string[];
   configured?: 'channel' | 'directory';
   binding?: FeishuConsentBinding;
+  enabledOperations?: readonly string[];
+  externalAccountId?: string;
   revision?: number;
 };
 type Options = {
@@ -45,6 +56,7 @@ type Options = {
   core: ConnectionCoreStore;
   credentials: CredentialStore;
   egress: EgressService;
+  backgroundTodos?: BackgroundTodos;
   authorization: AuthorizationPortService;
   channel?: (principal: Owner) => Promise<boolean>;
   directory?: ReturnType<
@@ -59,9 +71,83 @@ const scopeQuery = z.strictObject({
   identity: z.union([z.uuidv7(), z.literal('directory')]).optional(),
   tenantId: z.string().optional()
 });
+function disabledModules(o: Options, tenantId: string, connectionId: string) {
+  const hooks = o.connections.registry.providerOf('feishu')?.hooks;
+  return readDisabledConnectionModules(
+    o.credentials,
+    tenantId,
+    connectionId,
+    undefined,
+    hooks?.defaultDisabledModules,
+    hooks?.defaultModuleParent
+  );
+}
+
+async function accountCatalog(
+  o: Options,
+  principal: Owner,
+  account: Source,
+  disabled: string[],
+  verify: () => Promise<void>
+) {
+  const { registry } = o.connections;
+  const connector = registry.connectorOf('feishu-mcp');
+  const provider = registry.providerOf('feishu');
+  const signal = registry.connectorSignal('feishu-mcp');
+  if (!connector?.includeGrant || !account.binding || !account.active || !provider || !signal)
+    return {};
+  const sync = feishuCatalogSyncOf(connector);
+  const enabledOperations = account.enabledOperations ?? [];
+  const available = { mcpCatalog: availableFeishuMcpCatalog(enabledOperations) };
+  if (
+    !sync ||
+    !connector.publicCatalog ||
+    !provider.hooks.defaultDisabledModules?.includes(feishuMcpAutoModule)
+  )
+    return available;
+  if (disabled.includes(feishuMcpAutoModule)) return { ...available, mcpAuto: false };
+  const tenantId = principal.scope.tenantId;
+  const fetch = bindPublicCatalogFetch(o.egress, connector.publicCatalog, {
+    tenantId,
+    connectionId: account.id,
+    provider,
+    signal,
+    call: { runId: null, callId: newEntityId() },
+    validate: async () => {
+      await verify();
+      const connection = await o.core.connectionOf(account.id);
+      if (
+        !connection ||
+        connection.status !== 'active' ||
+        connection.tenantId !== tenantId ||
+        connection.externalAccountId !== account.externalAccountId ||
+        connection.providerAppId !== account.binding?.appId ||
+        connection.credentialRevision !== account.revision ||
+        (await disabledModules(o, tenantId, account.id)).includes(feishuMcpAutoModule)
+      )
+        throw unavailable();
+      await verify();
+    }
+  });
+  const { catalog, status } = await runWithAuthorizedFetch(fetch, () => sync(fetch, signal));
+  return {
+    mcpCatalog: availableFeishuMcpCatalog(enabledOperations, catalog),
+    mcpAuto: true,
+    mcpCatalogStatus: status
+  };
+}
+
 const moduleChange = z.strictObject({
   connectionId: z.uuidv7(),
-  module: z.string().refine((id) => Object.hasOwn(feishuModuleOperations, id)),
+  module: z
+    .string()
+    .refine(
+      (id) =>
+        Object.hasOwn(feishuModuleOperations, id) ||
+        feishuMcpModules.includes(id) ||
+        id === feishuMcpAutoModule ||
+        /^mcp-catalog-[a-f0-9]{32}$/.test(id)
+    ),
   enabled: z.boolean()
 });
 
@@ -112,6 +198,18 @@ function features(
       requiredScopeAlternatives: alternatives
     });
   if (options.channel) {
+    application('channel/receive-p2p', '接收用户发给机器人的单聊消息', [
+      ['im:message.p2p_msg:readonly'],
+      ['im:message.p2p_msg']
+    ]);
+    application('channel/receive-group-mention', '接收群聊中用户 @ 机器人的消息', [
+      ['im:message.group_at_msg:readonly'],
+      ['im:message.group_at_msg'],
+      ['im:message.group_at_msg.include_bot:readonly'],
+      ['im:message.group_msg:readonly'],
+      ['im:message.group_msg'],
+      ['im:message.group_msg.include_bot:read']
+    ]);
     application('channel/send-message', '以机器人身份发送消息', [
       ['im:message:send_as_bot'],
       ['im:message'],
@@ -203,7 +301,9 @@ async function readSources(
         authMethod,
         grantedScopes: row.grantedScopes
       },
+      enabledOperations: row.enabledOperations,
       revision: row.credentialRevision,
+      externalAccountId: row.externalAccountId,
       id: row.connectionId,
       clientId: app.clientId,
       tenantKey: external.tenantKey,
@@ -298,6 +398,29 @@ function matching<T>(rows: T[]) {
 export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options) {
   registerFeishuPersonalAppRoute(app, o);
   const actions = publishedConnectorActions();
+  registerFeishuTodoSync(app, {
+    ...o,
+    async authorize(principal, installationId, hostname, connectionId) {
+      const account = (await readSources(o, principal, installationId, hostname, false)).find(
+        (row) => row.id === connectionId && row.kind === 'user'
+      );
+      if (
+        !account?.binding ||
+        !account.externalAccountId ||
+        !o.connections.management ||
+        !actions.has('feishu-task/read-task') ||
+        !actions.has('feishu-mcp/task-v2-task-patch')
+      )
+        throw unavailable();
+      await o.connections.management.authorizeConnection(
+        principal,
+        connectionId,
+        'connection.update'
+      );
+      return account.externalAccountId;
+    },
+    disabled: (tenantId, connectionId) => disabledModules(o, tenantId, connectionId)
+  });
   const path = '/api/v1/standard-plugins/installations/:id/feishu-permissions';
   app.patch(path, async (request, reply) => {
     const principal = o.principalOf(request);
@@ -308,10 +431,39 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
     const change = moduleChange.safeParse(request.body);
     if (!id.success || !change.success) return reply.code(400).send();
     const verify = await o.capture(principal, id.data);
-    const sources = await readSources(o, principal, id.data, request.hostname.toLowerCase(), false);
     const { connectionId, module, enabled } = change.data;
-    const source = sources.find((row) => row.id === connectionId && row.kind === 'user');
+    const currentUser = async () =>
+      (await readSources(o, principal, id.data, request.hostname.toLowerCase(), false)).find(
+        (row) => row.id === connectionId && row.kind === 'user'
+      );
+    const source = await currentUser();
     if (!source) return reply.code(404).send();
+    const enableMcp = enabled && module.startsWith('mcp-');
+    if (enableMcp && (!source.binding || !source.active)) return reply.code(409).send();
+    const connector = o.connections.registry.connectorOf('feishu-mcp');
+    const sync = feishuCatalogSyncOf(connector);
+    if (
+      module === feishuMcpAutoModule &&
+      enabled &&
+      (!sync ||
+        !o.connections.registry
+          .providerOf('feishu')
+          ?.hooks.defaultDisabledModules?.includes(module))
+    )
+      return reply.code(409).send();
+    if (module.startsWith('mcp-catalog-')) {
+      const disabled = await disabledModules(o, principal.scope.tenantId, connectionId);
+      const current = sync && !disabled.includes(feishuMcpAutoModule) ? await sync() : undefined;
+      const tool = availableFeishuMcpCatalog(source.enabledOperations ?? [], current?.catalog).find(
+        (t) => t.id === module
+      );
+      if (!tool) return reply.code(400).send();
+      if (
+        enabled &&
+        !tool.scopes.some((group) => group.every((scope) => source.scopes.includes(scope)))
+      )
+        return reply.code(403).send();
+    }
     if (source.binding) {
       if (!o.connections.management) throw unavailable();
       await o.connections.management.authorizeConnection(
@@ -321,6 +473,10 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
       );
     }
     await verify();
+    if (enableMcp) {
+      if (!isDeepStrictEqual(source, await currentUser())) return reply.code(409).send();
+      await verify();
+    }
     await setConnectionModuleAccess(
       o.credentials,
       principal.scope.tenantId,
@@ -388,6 +544,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
             )
           ) ??
             apps.find((row) => row.configured === 'channel' && row.clientId === selected.clientId));
+    const disabled = account ? await disabledModules(o, principal.scope.tenantId, account.id) : [];
     const report: FeishuPermissionReport = {
       identities: sources.map(({ id, label, kind, clientId, tenantKey, active }) => ({
         ...(accountView && kind === 'user'
@@ -408,6 +565,9 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
       ...(selected?.binding ? { providerAppId: selected.binding.appId } : {}),
       selectedId: selected?.id ?? null,
       features: accountView ? [] : features(o, actions),
+      ...(accountView && account && account.id === selected?.id
+        ? await accountCatalog(o, principal, account, disabled, verify)
+        : {}),
       scopeTitles: Object.fromEntries(
         Object.entries(o.connections.registry.providerOf('feishu')?.scopes ?? {}).map(
           ([scope, value]) => [scope, value.title]
@@ -418,13 +578,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
             label: account.label,
             status: account.active ? 'active' : 'expired',
             scopes: account.active ? account.scopes : [],
-            disabledModules: await readDisabledConnectionModules(
-              o.credentials,
-              principal.scope.tenantId,
-              account.id,
-              undefined,
-              o.connections.registry.providerOf('feishu')?.hooks.defaultDisabledModules
-            )
+            disabledModules: disabled
           }
         : null,
       platform: { status: !selected && sources.length ? 'select' : 'unconnected' }
@@ -446,7 +600,15 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
     } else if (platform) report.platform = { status: 'unavailable' };
     await verify();
     // A concurrent disconnect, rotation or login change invalidates the projection.
-    if (!isDeepStrictEqual(sources, await load())) return reply.code(409).send();
+    if (
+      !isDeepStrictEqual(sources, await load()) ||
+      (account &&
+        !isDeepStrictEqual(
+          disabled,
+          await disabledModules(o, principal.scope.tenantId, account.id)
+        ))
+    )
+      return reply.code(409).send();
     await verify();
     return report;
   });

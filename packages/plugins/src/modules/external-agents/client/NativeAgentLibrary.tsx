@@ -13,6 +13,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -162,6 +163,16 @@ function NativeAgentProjects({ provider }: { provider: ExternalAgentProvider }) 
                             >
                               <MessageSquare size={16} aria-hidden />
                               <span className="native-agent-session-title">{entry.title}</span>
+                              {entry.updatedAt && (
+                                // Sessions are sorted by updatedAt; showing it
+                                // keeps the source app's recency visible.
+                                <time
+                                  className="native-agent-session-time"
+                                  dateTime={entry.updatedAt}
+                                >
+                                  {formatDateTime(entry.updatedAt)}
+                                </time>
+                              )}
                             </ListRow>
                           </li>
                         ))}

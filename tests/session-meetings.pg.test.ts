@@ -297,6 +297,12 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.goto(`${origin}/session/${sessionId}?meeting=1`);
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留原草稿');
+  // Names the controls the page did show when the meeting strip is missing.
+  await expect
+    .poll(async () => (await page.getByRole('button').allTextContents()).join(' | '), {
+      timeout: 15000
+    })
+    .toContain('开始录音并整理');
   await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
   const path = `/api/v1/sessions/${sessionId}/meeting`;
   const read = async () => {

@@ -86,11 +86,24 @@ async function world(options: { enforceOfflineDeadline?: boolean; clock?: Date }
       ])
       .then(() => id);
   };
-  const seedCacheRow = (expiresAt: string, scopeKey = 'ceil:scope') =>
+  const seedCacheRow = (
+    expiresAt: string,
+    scopeKey = 'ceil:scope',
+    allowed: 0 | 1 = 1,
+    reason = allowed === 1 ? 'granted' : 'denied'
+  ) =>
     db.transaction([
       {
-        sql: "INSERT INTO identity_device_authorization_cache(id,device_id,scope_key,allowed,reason,issued_at,expires_at) VALUES (?,?,?,1,'granted',?,?)",
-        params: [newEntityId(), deviceId, scopeKey, '2026-10-17T10:00:00.000Z', expiresAt]
+        sql: 'INSERT INTO identity_device_authorization_cache(id,device_id,scope_key,allowed,reason,issued_at,expires_at) VALUES (?,?,?,?,?,?,?)',
+        params: [
+          newEntityId(),
+          deviceId,
+          scopeKey,
+          allowed,
+          reason,
+          '2026-10-17T10:00:00.000Z',
+          expiresAt
+        ]
       }
     ]);
   const cleanup = async () => {
@@ -402,6 +415,51 @@ describe('data: personal local authority ceiling trusted source', () => {
       expect(represented?.userId).toBe(ctx.ids.userId);
       expect(outcome.facts.tenantId).toBe(ctx.ids.tenantId);
       expect(outcome.facts.workspaceId).toBe('ws-session');
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('ignores denied cache rows and fails closed on unparseable offline deadlines', async () => {
+    const strict = await world({ enforceOfflineDeadline: true });
+    try {
+      await strict.seedCacheRow('2026-10-17T11:00:00.000Z', 'ceil:expired-grant', 1);
+      await strict.seedCacheRow('2026-10-17T23:59:00.000Z', 'ceil:later-denial', 0);
+      const deniedIgnored = await strict.source.ceiling({
+        subject: { kind: 'device', deviceId: strict.ids.deviceId }
+      });
+      expect(deniedIgnored).toMatchObject({ ok: false, code: 'authority_cache_expired' });
+      expect(await strict.auditCount('authority.ceiling.refused')).toBe(1);
+    } finally {
+      await strict.cleanup();
+    }
+
+    const malformed = await world({ enforceOfflineDeadline: true });
+    try {
+      await malformed.seedCacheRow('not-a-timestamp', 'ceil:corrupt-expiry', 1);
+      const refused = await malformed.source.ceiling({
+        subject: { kind: 'device', deviceId: malformed.ids.deviceId }
+      });
+      expect(refused).toMatchObject({ ok: false, code: 'authority_cache_expired' });
+      expect(await malformed.auditCount('authority.ceiling.refused')).toBe(1);
+    } finally {
+      await malformed.cleanup();
+    }
+  });
+
+  it('refuses service account workspace access fail-closed when workspace_scope is malformed', async () => {
+    const ctx = await world();
+    try {
+      for (const badScope of ['{invalid-json', '{"allow":"ws-1"}', '"ws-1"', '[123]']) {
+        const id = await ctx.seedServiceAccount({ workspaceScope: badScope });
+        const outcome = await ctx.source.ceiling({
+          subject: { kind: 'service_account', serviceAccountId: id },
+          workspaceId: 'ws-1'
+        });
+        expect(outcome).toMatchObject({ ok: false, code: 'authority_workspace_out_of_scope' });
+      }
+      expect(await ctx.auditCount('authority.ceiling.refused')).toBe(4);
+      expect(await ctx.auditCount('authority.ceiling.resolved')).toBe(0);
     } finally {
       await ctx.cleanup();
     }

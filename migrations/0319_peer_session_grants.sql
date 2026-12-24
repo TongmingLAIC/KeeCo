@@ -18,7 +18,7 @@ CREATE INDEX identity_peer_grants_account ON identity_peer_grants(account_id,dev
 CREATE UNIQUE INDEX identity_peer_active_grant ON identity_peer_grants
   (pairing_id,resource_id,account_id,action,scope_json) WHERE revoked_at IS NULL;
 
-ALTER TABLE session_drafts ADD COLUMN peer_binding JSONB;
+ALTER TABLE session_drafts ADD COLUMN IF NOT EXISTS peer_binding JSONB;
 
 -- Shared by original input admission and Run dispatch. No alternate input ledger.
 CREATE FUNCTION keeco_peer_session_allowed(binding JSONB) RETURNS BOOLEAN

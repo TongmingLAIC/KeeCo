@@ -25,8 +25,13 @@ export interface CalendarWebAuthorization {
   >;
 }
 
+export class FeishuConsentRejected extends Error {}
+
 /** Official application registration and RFC 8628 device grant. Secrets never enter the UI. */
-export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthorization {
+export function createFeishuWebAuthorization(
+  api: FeishuApi,
+  requiredScopes = FEISHU_CALENDAR_SCOPES
+): CalendarWebAuthorization {
   const challenge = (raw: Record<string, unknown>, stage: WebChallenge['stage']) => {
     const data = z
       .object({
@@ -68,9 +73,10 @@ export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthori
     if (raw['error'] === 'authorization_pending' || raw['error'] === 'slow_down')
       return { kind: 'pending' as const, slowDown: raw['error'] === 'slow_down' };
     if (raw['error']) {
-      if (raw['error'] === 'access_denied') throw new Error('飞书授权已拒绝，请重新连接');
+      if (raw['error'] === 'access_denied')
+        throw new FeishuConsentRejected('飞书授权已拒绝，请重新连接');
       if (['expired_token', 'invalid_grant'].includes(String(raw['error'])))
-        throw new Error('飞书授权已超时，请重新连接');
+        throw new FeishuConsentRejected('飞书授权已超时，请重新连接');
       throw new Error('飞书授权未完成，请检查应用权限后重试');
     }
     return undefined;
@@ -88,7 +94,7 @@ export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthori
         return challenge(raw, 'application');
       }
       const app = feishuAppInput.parse(input);
-      const scopes = [...new Set([...FEISHU_CALENDAR_SCOPES, ...(requestedScopes ?? [])])];
+      const scopes = [...new Set([...requiredScopes, ...(requestedScopes ?? [])])];
       const raw = await api.accountsRequest(
         '/oauth/v1/device_authorization',
         {
@@ -124,6 +130,7 @@ export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthori
         };
       }
       const app: FeishuApp = feishuAppInput.parse(input);
+      const startedAt = api.now();
       const raw = await api.accountsRequest('/oauth/v3/token', {
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
         device_code: attempt.deviceCode,
@@ -132,7 +139,7 @@ export function createFeishuWebAuthorization(api: FeishuApi): CalendarWebAuthori
       });
       const waiting = pending(raw);
       if (waiting) return waiting;
-      const credential = await api.credentialFromToken(app, raw, 'v3');
+      const credential = await api.credentialFromToken(app, raw, 'v3', startedAt);
       if (attempt.requestedScopes?.some((scope) => !credential.scopes.includes(scope)))
         throw Error('飞书未授予所需权限，请重新授权');
       return { kind: 'authorized', credential };

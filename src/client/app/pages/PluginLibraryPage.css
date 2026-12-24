@@ -251,12 +251,12 @@
   content: none;
 }
 .plugin-library-page
-  .capability-list[data-layout='grid']:has(.plugin-catalog-status[data-state='update-available']) {
+  .capability-list[data-layout='grid']:has(.capability-item-meta [data-state='update-available']) {
   --card-tags: max(var(--keeco-leading-body), var(--keeco-space-6));
 }
 .plugin-library-page
   .capability-list[data-layout='grid']
-  > .capability-list-item:has(> .capability-item-main [data-state='update-available']) {
+  > .capability-list-item:has(.capability-item-meta [data-state='update-available']) {
   border-color: var(--keeco-color-warning);
   background: color-mix(
     in srgb,
@@ -266,10 +266,14 @@
 }
 .plugin-library-page
   .capability-list[data-layout='grid']
-  > .capability-list-item:has(> .capability-item-main [data-state='update-available']):hover {
+  > .capability-list-item:has(.capability-item-meta [data-state='update-available']):hover {
   background: var(--keeco-color-warning-soft);
 }
-.plugin-catalog-status:is([data-state='failed'], [data-state='partially_active']) {
+.plugin-catalog-status:is(
+  [data-state='failed'],
+  [data-state='partially_active'],
+  [data-state='enterprise-grant-required']
+) {
   background: var(--keeco-color-warning-soft);
   color: var(--keeco-color-warning-on-soft);
 }

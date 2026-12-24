@@ -1,5 +1,6 @@
 import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeViewState';
 import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
+import SessionResourceRequests from './SessionResourceRequests';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
 import { createdAutomationTaskId } from '../genui/approvalPresentation';
@@ -14,9 +15,10 @@ import {
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
 import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
-import { Select } from '@keeco/components/basic';
+import { IconButton, Select } from '@keeco/components/basic';
 import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   SessionAccessProvider,
   useSessionApi,
@@ -131,9 +133,9 @@ import { useDocumentSplit } from '../pages/useDocumentSplit';
 import { DocumentCollaborationSync } from './DocumentCollaborationSync';
 import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionConversationPane } from './SessionConversationPane';
-import { MobileSessionActions, MobileSessionMore } from './MobileSessionActions';
+import { MobileSessionActions } from './MobileSessionActions';
 import sessionBack from '@keeco/shared/assets/mobile/session/back.svg';
-import sessionPanel from '@keeco/shared/assets/mobile/session/panelRight.svg';
+import newSessionIcon from '@keeco/shared/assets/mobile/squarePen.svg';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
 import {
@@ -166,7 +168,7 @@ import {
   type ReactNode
 } from 'react';
 import { Modal } from '@keeco/components/basic';
-import { ChevronLeft, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
+import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
@@ -175,6 +177,7 @@ import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../age
 import {
   getProject,
   getProjectWorkspace,
+  projectHref,
   projectManagementHref
 } from '@keeco/plugins/projects/client/projectApi';
 import { ProjectFilesHome } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
@@ -301,7 +304,10 @@ function SessionPageContent({
   const { requestLogin } = useAuthChallenge();
   const mobile = useMobileForm();
   const [actionsOpen, setActionsOpen] = useState(false);
-  const openActions = useCallback(() => setActionsOpen(true), []);
+  const openActions = useCallback((trigger: HTMLElement) => {
+    if (trigger instanceof HTMLButtonElement) workspaceOpener.current = trigger;
+    setActionsOpen(true);
+  }, []);
   const ownerSession = remoteSession && remoteSession.grantId === remoteSession.pairingId;
   const createDirectory = useRemoteSessionGroups(
     0,
@@ -355,7 +361,15 @@ function SessionPageContent({
   const layout = outletLayout ?? sharedLayout;
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
+  const switchedProject =
+    location.state?.mobileSwitchSession === true &&
+    !remoteSession &&
+    currentSession &&
+    session.state.connection !== 'revoked' &&
+    session.state.session?.projectId;
+  const returnTo = switchedProject
+    ? projectManagementHref(switchedProject)
+    : sessionReturnPath(location.state?.sessionReturnTo);
   const returnToTask = returnTo?.startsWith('/automations') === true;
   const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   const office = useOfficePreview();
@@ -498,8 +512,10 @@ function SessionPageContent({
     onOpen: (board) => setDrawing({ scope: workspaceScope, id: board?.id }),
     onError: setDocumentOpenError
   });
-  const [drawingPrefill, setDrawingPrefill] = useState<{
+  const [workspacePrefill, setWorkspacePrefill] = useState<{
     scope: string;
+    subject?: string;
+    oncePerNavigation?: boolean;
     text: string;
     files?: File[];
     attachmentIds?: string[];
@@ -507,7 +523,7 @@ function SessionPageContent({
   }>();
   useEffect(() => {
     setDrawing(undefined);
-    setDrawingPrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
+    setWorkspacePrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
   }, [workspaceScope]);
   const contributionUI = useSessionExtensions({
     scopeKey: workspaceScope,
@@ -1324,7 +1340,7 @@ function SessionPageContent({
   // A queued message the composer is editing in place.
   const [queueEdit, setQueueEdit] = useState<{ inputId: string; key: number }>();
   useEffect(() => {
-    if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined);
+    if (creatorPrefill || artifactPrefill) setWorkspacePrefill(undefined);
   }, [creatorPrefill, artifactPrefill]);
   const openArtifactSnapshot = useCallback(
     async (resourceId: string, versionRef: string) => {
@@ -1597,6 +1613,22 @@ function SessionPageContent({
     !remoteSession &&
     state.session?.lifecycle === 'open' &&
     ['owner', 'editor'].includes(state.role ?? '');
+  const referenceLink = useCallback(
+    (text: string) => {
+      if (!fileOwner) return;
+      setRetryPrefill(undefined);
+      setArtifactPrefill(undefined);
+      setCreatorPrefill(undefined);
+      setWorkspacePrefill({
+        scope: workspaceScope,
+        subject: fileOwner,
+        text,
+        key: createClientCorrelationToken(),
+        oncePerNavigation: true
+      });
+    },
+    [workspaceScope, fileOwner]
+  );
   const queueVisible =
     queuePresentation.queued.length > 0 ||
     appendedInputs.length > 0 ||
@@ -1630,12 +1662,24 @@ function SessionPageContent({
             ? 'running'
             : null));
   const reportActiveSession = layout?.reportActiveSession;
+  const activeSummary =
+    mobile &&
+    currentSession &&
+    !remoteSession &&
+    state.connection !== 'revoked' &&
+    state.status !== 'error' &&
+    !state.session?.externalHistoryOnly &&
+    state.session?.lifecycle !== 'tombstoned'
+      ? (state.session ?? undefined)
+      : undefined;
   useEffect(() => {
     reportActiveSession?.(
-      observedSessionId ? { id: observedSessionId, projectId: observedProjectId, activity } : null
+      observedSessionId
+        ? { id: observedSessionId, projectId: observedProjectId, activity, summary: activeSummary }
+        : null
     );
     return () => reportActiveSession?.(null);
-  }, [observedSessionId, observedProjectId, activity, reportActiveSession]);
+  }, [observedSessionId, observedProjectId, activity, activeSummary, reportActiveSession]);
   const authoring = {
     identity: user && !remoteSession ? JSON.stringify([user.tenantId, authSubjectId(user)]) : null,
     sessionId: currentSession ? sessionId : undefined,
@@ -1978,7 +2022,7 @@ function SessionPageContent({
           onAsk={(text) => {
             setArtifactPrefill(undefined);
             setCreatorPrefill(undefined);
-            setDrawingPrefill({
+            setWorkspacePrefill({
               scope: workspaceScope,
               text,
               key: `business-use-${++creatorUseSequence.current}`
@@ -2012,7 +2056,7 @@ function SessionPageContent({
           onAsk={(text, files, attachmentIds) => {
             setArtifactPrefill(undefined);
             setCreatorPrefill(undefined);
-            setDrawingPrefill({
+            setWorkspacePrefill({
               scope: workspaceScope,
               text,
               files,
@@ -2391,6 +2435,7 @@ function SessionPageContent({
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
   const mobileSessionHeading = mobile && !embeddedConversation && !automationAuthoring;
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
+  const mobileStart = mobileSessionHeading && !sessionId && !returnToTask;
   const remoteDetail = mobileDetail && remoteSession && remoteAccess && !connectionRevoked;
   const readOnlyDetail = remoteDetail && peerSessionReadOnly(remoteAccess.actions);
   const showTaskBack = Boolean(returnToTask && sessionId);
@@ -2424,6 +2469,17 @@ function SessionPageContent({
   const returnToDevice = () => {
     if (layout?.beforeNavigate?.() !== false) returnHome();
   };
+  const startNewSession = () => {
+    if (actionProject?.lifecycle === 'active') {
+      if (layout?.beforeNavigate?.() !== false)
+        navigate(projectHref(actionProject.id) + '&compose=1');
+      return;
+    }
+    const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
+    if (start) start();
+    else if (layout?.beforeNavigate?.() !== false)
+      navigate('/', { state: { newConversation: true } });
+  };
   const conversationActions = (
     <div
       className="sess-conversation-actions"
@@ -2432,17 +2488,21 @@ function SessionPageContent({
       aria-label={headerTitle ?? interfaceCopy('会话操作')}
       onKeyDown={onWorkspaceKeyDown}
     >
-      {mobileDetail || showTaskBack || automationAuthoring ? (
+      {mobileDetail || mobileStart || showTaskBack || automationAuthoring ? (
         <ControlButton
           type="text"
           htmlType="button"
           inline={mobileSessionHeading}
-          shape={mobileDetail ? 'circle' : 'default'}
-          className={mobileDetail ? 'sess-icon-button sess-mobile-detail-back' : 'sess-icon-button'}
+          shape={mobileDetail || mobileStart ? 'circle' : 'default'}
+          className={
+            mobileDetail || mobileStart
+              ? 'sess-icon-button sess-mobile-detail-back'
+              : 'sess-icon-button'
+          }
           aria-label={interfaceCopy(
             mobileDetail && remoteSession
               ? '返回设备会话'
-              : mobileDetail && returnToProject
+              : (mobileDetail && returnToProject) || (mobileStart && projectId)
                 ? '返回项目'
                 : !mobileDetail && returnToTask
                   ? '返回任务'
@@ -2450,6 +2510,10 @@ function SessionPageContent({
           )}
           onClick={() => {
             if (layout?.beforeNavigate?.() === false) return;
+            if (mobileStart) {
+              navigate(projectId ? projectManagementHref(projectId) : '/', { replace: true });
+              return;
+            }
             if (mobileDetail) {
               returnHome();
               return;
@@ -2471,13 +2535,17 @@ function SessionPageContent({
             );
           }}
         >
-          {mobileDetail ? <img alt="" src={sessionBack} /> : <ChevronLeft size={24} aria-hidden />}
+          {mobileDetail || mobileStart ? (
+            <img alt="" src={sessionBack} />
+          ) : (
+            <ChevronLeft size={24} aria-hidden />
+          )}
         </ControlButton>
       ) : null}
       {automationAuthoring && (
         <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
       )}
-      {layout && !automationAuthoring && (mobile ? !mobileDetail && !showTaskBack : true) ? (
+      {layout && mobile && !automationAuthoring && (mobileDetail || !showTaskBack) ? (
         <ControlButton
           type="text"
           htmlType="button"
@@ -2518,27 +2586,30 @@ function SessionPageContent({
                 ]
                   .filter(Boolean)
                   .join(' · ')
-              : undefined
+              : actionProject?.name
           }
         />
       )}
       {mobileDetail ? (
-        <div className="sess-mobile-detail-actions">
-          <MobileSessionMore onOpen={openActions} />
-          {canOpenWorkspace && (
-            <ControlButton
-              type="text"
-              htmlType="button"
-              inline
-              shape="circle"
-              className="sess-icon-button"
-              ref={workspaceOpener}
-              aria-label={workspaceLabel}
-              onClick={openWorkspace}
-            >
-              <img alt="" src={sessionPanel} />
-            </ControlButton>
-          )}
+        <>
+          <IconButton
+            htmlType="button"
+            shape="circle"
+            className="sess-icon-button"
+            label={interfaceCopy('新建会话')}
+            icon={<img alt="" src={newSessionIcon} />}
+            onClick={startNewSession}
+          />
+          <IconButton
+            htmlType="button"
+            shape="circle"
+            className="sess-icon-button"
+            label={interfaceCopy('会话操作')}
+            aria-haspopup="dialog"
+            aria-expanded={actionsOpen}
+            icon={<Ellipsis size={22} strokeWidth={1.8} aria-hidden />}
+            onClick={(event) => openActions(event.currentTarget)}
+          />
           <MobileSessionActions
             open={actionsOpen}
             onClose={() => setActionsOpen(false)}
@@ -2574,12 +2645,7 @@ function SessionPageContent({
                 icon: 'chat',
                 label: interfaceCopy(remoteSession ? '在本机新建会话' : '新会话'),
                 description: interfaceCopy('开始处理另一项任务'),
-                onClick: () => {
-                  const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
-                  if (start) start();
-                  else if (layout?.beforeNavigate?.() !== false)
-                    navigate('/', { state: { newConversation: true } });
-                }
+                onClick: startNewSession
               },
               actionProject && {
                 icon: 'project',
@@ -2612,7 +2678,7 @@ function SessionPageContent({
                 : null
             ]}
           />
-        </div>
+        </>
       ) : canOpenWorkspace ? (
         <ControlButton
           type="text"
@@ -2872,6 +2938,7 @@ function SessionPageContent({
                         renderApprovalInteraction={renderApprovalInteraction}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
+                        outgoingMessage={mobile ? session.outgoingMessage : undefined}
                         state={mainConversation}
                         hoistLivePlan
                         collaboration={timelineCollaboration}
@@ -2889,6 +2956,17 @@ function SessionPageContent({
                         olderHistoryFailed={session.olderHistoryFailed}
                         onLoadOlder={session.loadOlder}
                         onSurfaceApplied={() => void session.refresh()}
+                        onReferenceLink={
+                          currentSession &&
+                          fileOwner &&
+                          queueWritable &&
+                          !connectionRevoked &&
+                          !queueEdit &&
+                          !recovering &&
+                          !session.submitting
+                            ? referenceLink
+                            : undefined
+                        }
                         onOpenArtifact={
                           session.state.connection === 'revoked' ? undefined : openArtifact
                         }
@@ -2954,6 +3032,25 @@ function SessionPageContent({
                           />
                         )}
                       >
+                        {currentSession &&
+                        !remoteSession &&
+                        !embeddedConversation &&
+                        !connectionRevoked &&
+                        authStatus === 'authenticated' &&
+                        user?.accountId &&
+                        state.session?.viewer &&
+                        state.session.lifecycle === 'open' &&
+                        (state.role === 'owner' || state.role === 'editor') ? (
+                          <SessionResourceRequests
+                            items={mainItems}
+                            sessionId={sessionId}
+                            tenantId={state.session.viewer.tenantId}
+                            accountId={user.accountId}
+                            viewerId={state.session.viewer.userId}
+                            name={user.name}
+                            backgroundRunIds={contributionUI.backgroundRunIds}
+                          />
+                        ) : null}
                         {!remoteSession &&
                         user &&
                         sessionId &&
@@ -3095,8 +3192,10 @@ function SessionPageContent({
                       prefill={
                         retryPrefill && retryPrefill.sessionId === sessionId
                           ? retryPrefill
-                          : drawingPrefill && drawingPrefill.scope === workspaceScope
-                            ? drawingPrefill
+                          : workspacePrefill &&
+                              workspacePrefill.scope === workspaceScope &&
+                              (!workspacePrefill.subject || workspacePrefill.subject === fileOwner)
+                            ? workspacePrefill
                             : creatorPrefill && creatorPrefill.sessionId === sessionId
                               ? creatorPrefill
                               : artifactPrefill && artifactPrefill.sessionId === sessionId
@@ -3313,7 +3412,7 @@ function SessionPageContent({
               onAsk={(text, files) => {
                 setArtifactPrefill(undefined);
                 setCreatorPrefill(undefined);
-                setDrawingPrefill({
+                setWorkspacePrefill({
                   scope: workspaceScope,
                   text,
                   files,

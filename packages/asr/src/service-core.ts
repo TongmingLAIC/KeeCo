@@ -64,6 +64,13 @@ function invalid(message: string): AsrError {
   return new AsrError('asr_invalid', message);
 }
 
+function assertOpenAiCompatibleBaseUrl(baseUrl: string): void {
+  const target = URL.parse(baseUrl);
+  if (!target || !['ws:', 'wss:'].includes(target.protocol) || target.username || target.password) {
+    throw invalid('服务地址须使用 ws:// 或 wss:// 且不能包含用户名或密码。');
+  }
+}
+
 export class AsrService {
   private dial: AsrClientFactory;
 
@@ -138,15 +145,7 @@ export class AsrService {
       throw invalid('供应商配置缺少必填字段或包含未知字段。');
     }
     if (provider === 'openai_compatible') {
-      const target = URL.parse(merged.baseUrl!);
-      if (
-        !target ||
-        !['ws:', 'wss:'].includes(target.protocol) ||
-        target.username ||
-        target.password
-      ) {
-        throw invalid('服务地址须使用 ws:// 或 wss:// 且不能包含用户名或密码。');
-      }
+      assertOpenAiCompatibleBaseUrl(merged.baseUrl!);
     }
     const settings: AsrSettings = {
       tenantId,
@@ -221,6 +220,11 @@ export class AsrService {
       const merged: Record<string, string> = {};
       const allowed = nextProvider === '' ? [] : asrAllowedFields(nextProvider as AsrProvider);
       const inputConfig = input.providerConfig ?? {};
+      for (const [field, value] of Object.entries(inputConfig)) {
+        if (!allowed.includes(field) || typeof value !== 'string') {
+          throw invalid('供应商配置包含未知字段。');
+        }
+      }
       for (const field of allowed) {
         let value = inputConfig[field] ?? '';
         // An empty credential keeps the previously stored value; other empty
@@ -232,10 +236,8 @@ export class AsrService {
           merged[field] = value;
         }
       }
-      for (const field of Object.keys(inputConfig)) {
-        if (!allowed.includes(field)) {
-          throw invalid('供应商配置包含未知字段。');
-        }
+      if (nextProvider === 'openai_compatible' && merged.baseUrl !== undefined) {
+        assertOpenAiCompatibleBaseUrl(merged.baseUrl);
       }
       provider = nextProvider as AsrProvider | '';
       config = merged;

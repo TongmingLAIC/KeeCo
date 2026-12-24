@@ -158,6 +158,27 @@ it('keeps the first page of favorites and retries the failed cursor', async () =
   ]);
 });
 
+it('warns that a favorite excerpt drifted in the library preview', async () => {
+  vi.spyOn(highlights, 'listPersonalHighlights').mockResolvedValue({
+    highlights: [
+      {
+        id: 'drifted',
+        title: '已漂移的收藏',
+        excerpt: '收藏时的原文',
+        source: { kind: 'message', available: true },
+        excerptDrifted: true
+      }
+    ],
+    nextCursor: null,
+    total: 1
+  } as never);
+  library('favorites');
+  fireEvent.click(await screen.findByText('已漂移的收藏'));
+  // The highlights list and page both warn that the stored excerpt no longer
+  // matches its source; the library preview must not present it as current.
+  expect(await screen.findByText(/原文已变化/)).toBeTruthy();
+});
+
 function interruptService() {
   vi.useFakeTimers();
   try {

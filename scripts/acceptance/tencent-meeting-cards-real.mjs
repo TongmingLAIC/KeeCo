@@ -62,7 +62,7 @@ try {
         ...driver,
         async login(accountId, profileId, signal, onUrl) {
           // Only task-owned, already-authorized encrypted CLI files; never discover client caches.
-          const target = join(cliRoot, 'accounts', accountId, profileId);
+          const target = join(cliRoot, 'owners', accountId, profileId);
           await mkdir(target, { recursive: true, mode: 0o700 });
           await cp(join(values.profile, 'auth'), join(target, 'auth'), { recursive: true });
           await cp(join(values.profile, 'data'), join(target, 'data'), { recursive: true });
@@ -75,7 +75,7 @@ try {
       }
     }
   );
-  const bootstrap = await host.accounts.localDefault({
+  const bootstrap = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-tencent-cards'
   });
@@ -85,7 +85,7 @@ try {
     timezoneId: 'Asia/Shanghai'
   });
   await context.addCookies([
-    { name: 'isolated_tencent_cards', value: bootstrap.login.token, url: origin }
+    { name: 'isolated_tencent_cards', value: bootstrap.token, url: origin }
   ]);
   page = await context.newPage();
   page.setDefaultTimeout(60000);

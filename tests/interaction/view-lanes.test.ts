@@ -615,3 +615,142 @@ it('native desktop watches fences without starting capture; web viewers still re
   expect(web.sink.closed?.code).toBe(1008);
   expect(world.hub.viewerCount(resourceId)).toBe(0);
 });
+
+it('refuses control messages whose controllerToken belongs to another account or resource', async () => {
+  const { resource, leases, control, session } = await setup();
+  const taken = await leases.takeover({
+    resourceId: resource.id,
+    subjectId: ACCOUNT_A,
+    ttlMs: 60_000
+  });
+  if (taken.status === 'refused') throw new Error(taken.reason);
+  const token = control.grantToken({
+    leaseId: taken.lease.id,
+    subjectId: ACCOUNT_A,
+    resourceId: resource.id,
+    fence: Number(taken.lease.fence)
+  });
+
+  const otherAccount = session(ACCOUNT_B);
+  await otherAccount.session.handleInbound({
+    wireVersion: 1,
+    lane: 'control',
+    resourceId: resource.id,
+    controllerToken: token.token,
+    action: activateAction(),
+    requestKey: 'req-other-account'
+  });
+  expect(otherAccount.sink.lane('control_result')).toEqual([
+    {
+      wireVersion: 1,
+      lane: 'control_result',
+      resourceId: resource.id,
+      requestKey: 'req-other-account',
+      settled: true,
+      errorCode: 'not_controller'
+    }
+  ]);
+
+  const wrongResource = session(ACCOUNT_A);
+  await wrongResource.session.handleInbound({
+    wireVersion: 1,
+    lane: 'control',
+    resourceId: 'res-different',
+    controllerToken: token.token,
+    action: activateAction(),
+    requestKey: 'req-wrong-resource'
+  });
+  expect(wrongResource.sink.lane('control_result')).toEqual([
+    {
+      wireVersion: 1,
+      lane: 'control_result',
+      resourceId: 'res-different',
+      requestKey: 'req-wrong-resource',
+      settled: true,
+      errorCode: 'resource_mismatch'
+    }
+  ]);
+  expect(control.inputLog()).toHaveLength(0);
+});
+
+it('fails closed in ControlChannel.authorize when lease deadlineAt is unparseable or expired in non-UTC offset', async () => {
+  const { store, resource, leases, executor } = await setup();
+  const taken = await leases.takeover({
+    resourceId: resource.id,
+    subjectId: ACCOUNT_A,
+    ttlMs: 60_000
+  });
+  if (taken.status === 'refused') throw new Error(taken.reason);
+
+  let overrideDeadline = 'not-a-date';
+  const wrappedStore = Object.assign(Object.create(Object.getPrototypeOf(store)), store, {
+    async getLease(id: string) {
+      const lease = await store.getLease(id);
+      return lease ? { ...lease, deadlineAt: overrideDeadline } : null;
+    }
+  });
+  const fixedNow = new Date('2026-12-11T05:00:00.000Z');
+  const control = new ControlChannel(wrappedStore, executor, transforms, () => fixedNow);
+  const token = control.grantToken({
+    leaseId: taken.lease.id,
+    subjectId: ACCOUNT_A,
+    resourceId: resource.id,
+    fence: Number(taken.lease.fence)
+  });
+
+  const malformed = await control.authorize(token.token);
+  expect('refused' in malformed && malformed.refused.code).toBe('lease_expired');
+
+  // 2026-12-11T08:00:00+08:00 is 2026-12-11T00:00:00Z, 5 hours before fixedNow.
+  overrideDeadline = '2026-12-11T08:00:00+08:00';
+  const offsetExpired = await control.authorize(token.token);
+  expect('refused' in offsetExpired && offsetExpired.refused.code).toBe('lease_expired');
+});
+
+it('releases ViewGateway subscribers on re-watch, fence drop, revocation, and session dispose', async () => {
+  const { resource, gateway, hub, control, fenceOf, ticket, watchMessage } = await setup();
+  let allowed = true;
+  const sink = new RecordingSink();
+  const lane = new ViewLaneSession({
+    gateway,
+    control,
+    hub,
+    fenceOf,
+    verifyResourceUse: async () => allowed,
+    useRecheckIntervalMs: 0,
+    subjectId: ACCOUNT_A,
+    sink
+  });
+
+  const t1 = await ticket(resource.id, ACCOUNT_A);
+  await lane.handleInbound(watchMessage(resource.id, t1));
+  expect(gateway.subscriberCount()).toBe(1);
+
+  // Re-watching the same resource replaces the previous subscriber instead of leaking it.
+  const t2 = await ticket(resource.id, ACCOUNT_A);
+  await lane.handleInbound(watchMessage(resource.id, t2));
+  expect(gateway.subscriberCount()).toBe(1);
+
+  // Revocation via verifyResourceUse drops the watch and releases the subscriber.
+  allowed = false;
+  hub.ingest(resource.id, frame(1));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(lane.watching()).toEqual([]);
+  expect(gateway.subscriberCount()).toBe(0);
+
+  // A new session that disposes cleanly leaves zero subscribers in the gateway.
+  const sink2 = new RecordingSink();
+  const lane2 = new ViewLaneSession({
+    gateway,
+    control,
+    hub,
+    fenceOf,
+    subjectId: ACCOUNT_A,
+    sink: sink2
+  });
+  const t3 = await ticket(resource.id, ACCOUNT_A);
+  await lane2.handleInbound(watchMessage(resource.id, t3));
+  expect(gateway.subscriberCount()).toBe(1);
+  lane2.dispose();
+  expect(gateway.subscriberCount()).toBe(0);
+});

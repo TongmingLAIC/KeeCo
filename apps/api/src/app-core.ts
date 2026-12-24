@@ -34,6 +34,10 @@ import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
  */
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    clientUi?: true;
+  }
+
   interface FastifyRequest {
     /** Local-default actor resolved from the live session cookie by app-core. */
     localActor: LocalActor | null;
@@ -56,6 +60,7 @@ export interface LocalHttpAppOptions {
   /** The single configured UI origin (loopback). */
   readonly origin: string;
   readonly callbackOrigins?: readonly { origin: string; path: string }[];
+  readonly initializeOwner?: (actor: LocalActor) => Promise<void>;
   readonly bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
@@ -155,12 +160,20 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
     ...(options.bootstrapProofs ? { bootstrapProofs: options.bootstrapProofs } : {}),
     owners: options.owners,
+    ...(options.initializeOwner ? { initializeOwner: options.initializeOwner } : {}),
     cookie: options.cookie
   });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     const pathname = request.url.split('?')[0]!;
+    // UI assets carry the root cookie but need no actor. Resolving it opens the vault per module.
+    if (
+      request.routeOptions.config.clientUi &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      !isServicePath(pathname)
+    )
+      return;
     const token = readSessionToken(request.headers.cookie, options.cookie.name);
     const session = token
       ? await options.owners.resolve(token).catch((error: unknown) => {
@@ -456,7 +469,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     else socket.destroy();
   });
   if (staticRoot !== null) {
-    app.get('/*', (request, reply) => {
+    app.get('/*', { config: { clientUi: true } }, (request, reply) => {
       const pathname = safeDecodePath(request.url);
       // Unknown service paths keep their 404.
       if (pathname === null || isServicePath(pathname)) {

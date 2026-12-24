@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import { performance } from 'node:perf_hooks';
 import { scoreHarnessTask, scorePptDelivery } from './harness-efficiency-score.mjs';
 import {
@@ -6,7 +7,12 @@ import {
   observeLocalInference,
   summarizeInference
 } from './harness-efficiency-meter.mjs';
-import { classifyRunTools, summarizeHarnessReport } from './harness-efficiency-summary.mjs';
+import {
+  catalogScope,
+  classifyRunTools,
+  isDiscoveryTool,
+  summarizeHarnessReport
+} from './harness-efficiency-summary.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -70,6 +76,8 @@ function publicResult(result) {
       ({
         name,
         callId,
+        searchRound,
+        catalogScope,
         ok,
         dispatched,
         read,
@@ -81,6 +89,8 @@ function publicResult(result) {
       }) => ({
         name,
         callId,
+        searchRound,
+        catalogScope,
         ok,
         dispatched,
         read,
@@ -99,12 +109,15 @@ export async function runEfficiency({
   output,
   selectedTasks,
   repeats,
+  isolatedInference = false,
   plansEnabled = true,
   reuseModelTransport = process.argv.includes('--reuse-model-transport'),
   sessionGuidanceVersion = process.argv.includes('--compact-session-guidance') ? 2 : 1,
   sessionContinuityVersion = process.argv.includes('--session-continuity') ? 1 : undefined,
+  prepareFixture,
   verify
 }) {
+  assert(!prepareFixture || (verify && !isolatedInference));
   assert(sessionGuidanceVersion === 1 || sessionGuidanceVersion === 2);
   assert(sessionContinuityVersion === undefined || sessionContinuityVersion === 1);
   const root = await mkdtemp(join(tmpdir(), 'keeco-harness-efficiency-'));
@@ -112,10 +125,15 @@ export async function runEfficiency({
   const origin = 'http://127.0.0.1:' + port;
   const key = randomBytes(32);
   const report = {
+    inference: isolatedInference && !verify ? 'isolated' : 'fixture',
+    repeats,
     model: upstream.modelId,
     nodeVersion: process.version,
     requestLimit: upstream.requestLimit,
     spendLimitMicros: upstream.spendLimitMicros,
+    pricingDigest: upstream.pricing
+      ? createHash('sha256').update(JSON.stringify(upstream.pricing)).digest('hex')
+      : undefined,
     plansEnabled,
     reuseModelTransport,
     sessionGuidanceVersion,
@@ -126,8 +144,12 @@ export async function runEfficiency({
     taskDigest: createHash('sha256')
       .update(
         JSON.stringify(
-          selectedTasks.map(({ id, prompts, attachmentText }) =>
-            attachmentText === undefined ? [id, prompts] : [id, prompts, attachmentText]
+          selectedTasks.map(({ id, prompts, attachmentText, project }) =>
+            project
+              ? [id, prompts, attachmentText, project]
+              : attachmentText === undefined
+                ? [id, prompts]
+                : [id, prompts, attachmentText]
           )
         )
       )
@@ -145,6 +167,11 @@ export async function runEfficiency({
   const trace = observeProcess();
   const readbacks = budgetedReadbacks(sessionContinuityVersion);
   const meter = await observeLocalInference(upstream, { ...trace, readbacks });
+  // The isolated host runs one task at a time, including any parallel searches within it.
+  const catalog = channel('keeco.session.catalog.stage');
+  const stages = [];
+  const recordStage = (stage) => stages.push(stage);
+  catalog.subscribe(recordStage);
   let host, cookie;
   async function api(path, data, headers = {}) {
     const res = await host.app.inject({
@@ -229,8 +256,15 @@ export async function runEfficiency({
       ...(upstream.pricing ? { pricing: upstream.pricing } : {})
     });
     await api('/api/self/v1/models/default', { defaultModelId: model.id });
+    if (prepareFixture) await prepareFixture(api);
     const db = host.runtime.context.sqliteDatabase;
     const query = async (sql, params = []) => (await db.query(sql, params)).rows;
+    const projects = new Map();
+    for (const { id, project } of selectedTasks) {
+      if (!project) continue;
+      const created = await api('/api/v1/projects', { ...project, commandKey: 'efficiency-' + id });
+      projects.set(id, created.project.id);
+    }
     for (const [sample, task] of Array.from({ length: repeats }, (_, i) =>
       i % 2 ? selectedTasks.toReversed() : selectedTasks
     )
@@ -243,6 +277,7 @@ export async function runEfficiency({
         pollMs: task.pollMs ?? 0,
         passed: false
       };
+      stages.length = 0;
       report.results.push(result);
       const { sessionId } = await api('/api/v1/sessions', {
         commandKey: 'efficiency-' + task.id + '-' + result.sample,
@@ -472,12 +507,26 @@ export async function runEfficiency({
       }
       result.tools = [];
       const budget = readbacks?.sample(result.providerCalls);
+      let round = 0;
       for (const { id: runId } of recordedRuns.filter((row) => row.run_role !== 'child')) {
         const classify = classifyRunTools();
         const calls = await query(
           "SELECT call_id,provider_or_tool AS name,intent,receipt,receipt_recorded_at FROM agent_call_correlations WHERE run_id=? AND kind='tool' ORDER BY intent_recorded_at",
           [runId]
         );
+        // A single model response may issue several searches in parallel.
+        const searchRounds = new Map();
+        if (calls.some((c) => isDiscoveryTool(c.name))) {
+          const models = await query(
+            "SELECT json_extract(receipt,'$.result.toolCalls') AS calls FROM agent_call_correlations WHERE run_id=? AND kind='model' ORDER BY intent_recorded_at",
+            [runId]
+          );
+          for (const model of models) {
+            round++;
+            for (const call of JSON.parse(model.calls) ?? [])
+              searchRounds.set('tool:' + call.id, round);
+          }
+        }
         for (const c of calls) {
           const rec = JSON.parse(c.receipt ?? 'null');
           const intent = JSON.parse(c.intent ?? '{}');
@@ -493,7 +542,30 @@ export async function runEfficiency({
             );
           result.tools.push({
             name: c.name,
+            sideEffect: intent.sideEffect,
             ...classify(intent),
+            ...(c.name === 'catalog.search'
+              ? { catalogScope: catalogScope(intent.arguments, value) }
+              : {}),
+            ...(isDiscoveryTool(c.name) ? { searchRound: searchRounds.get(c.call_id) } : {}),
+            ...(isDiscoveryTool(c.name) &&
+            c.name !== 'tools.load' &&
+            intent.arguments?.source !== 'market' &&
+            Array.isArray(value?.items)
+              ? { catalogItems: value.items }
+              : {}),
+            ...(task.project && ['project.search', 'project.read'].includes(c.name)
+              ? {
+                  observedProject: (value?.projects ?? [value?.project]).some(
+                    (project) =>
+                      project?.id === projects.get(task.id) &&
+                      project.description === task.project.description
+                  )
+                }
+              : {}),
+            ...(c.name === 'automation.list' && Array.isArray(value?.tasks)
+              ? { taskCount: value.tasks.length }
+              : {}),
             ...(c.name === 'tools.load' ? { searchArguments: intent.arguments } : {}),
             resultElapsedMs: c.receipt_recorded_at
               ? Date.parse(c.receipt_recorded_at) - startedAt
@@ -600,6 +672,7 @@ export async function runEfficiency({
           });
         }
       }
+      if (stages.length) result.efficiency.catalogStages = stages.splice(0);
       if (budget) result.efficiency.budgetedReadbacks = budget.summarize();
       for (const call of result.providerCalls) {
         if (call.parentRunId && !call.parentCallId)
@@ -620,11 +693,11 @@ export async function runEfficiency({
         await persist();
         result.fixture = verify(result);
         assert(result.reconciliation.ok, JSON.stringify(result.reconciliation));
-        result.passed = true;
+        result.passed = result.fixture?.passed !== false;
       } else result.passed = !taskError && scoreHarnessTask(result);
       if (task.id === 'office-ppt') result.deliveryVerified = scorePptDelivery(result.tools);
       result.efficiency.discoveryCalls = result.tools.filter((tool) =>
-        ['catalog.search', 'tools.load'].includes(tool.name)
+        isDiscoveryTool(tool.name)
       ).length;
       await persist();
       console.log(
@@ -655,6 +728,7 @@ export async function runEfficiency({
     };
     if (report.unassigned.attempts || report.unassigned.receipts) process.exitCode = 1;
   } finally {
+    catalog.unsubscribe(recordStage);
     trace.close();
     try {
       await host?.close();

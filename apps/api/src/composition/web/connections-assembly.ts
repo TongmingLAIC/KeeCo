@@ -92,6 +92,7 @@ export interface ConnectionsPlaneAssembly {
 }
 
 export interface ConnectorProvidersDeps {
+  readonly attachmentsFor?: import('@keeco/execution-plane').ConnectorToolTargetOptions['attachmentsFor'];
   readonly pool: Pool | null;
   readonly runtime: PlatformRuntime;
   readonly config: AppConfig;
@@ -467,6 +468,7 @@ export async function assembleConnectorProviders(
     : undefined;
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
+    ...(deps.attachmentsFor ? { attachmentsFor: deps.attachmentsFor } : {}),
     connections: () => connectionService,
     connectionInvocation: connectorRunAuthority.invocationOf,
     connectionPrincipalOf: (facts) => connectorRunAuthority.principalOf(facts.runId)

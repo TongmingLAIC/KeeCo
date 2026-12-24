@@ -1,0 +1,15 @@
+.plugin-directory[data-catalog] .application-catalog-groups:empty:has(+ .plugin-filter-empty) {
+  padding-block-start: 0;
+}
+
+.plugin-directory[data-catalog] .plugin-filter-empty {
+  .content-state-symbol {
+    color: var(--capability-accent);
+  }
+  .content-state-heading h2 {
+    line-height: var(--keeco-leading-title);
+  }
+  .content-state-description {
+    line-height: var(--keeco-leading-body);
+  }
+}

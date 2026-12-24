@@ -40,6 +40,36 @@
 .model-setup-model-select {
   min-width: 0;
 }
+.model-setup-form[data-welcome] {
+  &:has(.provider-directory-grid) {
+    max-width: 592px;
+  }
+  & > .provider-directory-picker:has(.provider-directory-selected) {
+    margin-bottom: var(--keeco-space-6);
+  }
+  .model-setup-model-row {
+    gap: var(--keeco-space-3);
+    & > button {
+      min-width: 114px;
+      min-height: 46px;
+    }
+  }
+  .model-setup-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--keeco-space-6);
+    margin-top: 45px;
+    padding: 0 0 2px;
+    border: none;
+  }
+  .model-setup-note {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-2);
+    font-size: var(--keeco-font-body);
+    line-height: var(--keeco-leading-body);
+  }
+}
 .model-setup-discovery-notice {
   margin: var(--keeco-space-2) 0 0;
 }

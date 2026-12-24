@@ -19,8 +19,16 @@ export async function readStartupPromotion(
     const first = platform === 'darwin' ? 'klein' : 'compute';
     const next =
       last < 0 ? products.find((p) => p?.id === first) : products[(last + 1) % products.length];
-    if (!next) return null;
-    return typeof next.id === 'string' && /^[a-z][a-z0-9-]*$/u.test(next.id) ? next.id : null;
+    if (
+      typeof next?.id !== 'string' ||
+      !/^[a-z][a-z0-9-]*$/u.test(next.id) ||
+      typeof next.name !== 'string' ||
+      typeof next.url !== 'string'
+    )
+      return null;
+    const url = new URL(next.url);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    return { id: next.id as string, name: next.name as string, url: url.href };
   } catch {
     return null;
   }

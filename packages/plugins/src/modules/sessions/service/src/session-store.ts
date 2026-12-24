@@ -2047,6 +2047,17 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return result.rows.map(mapGoalRow);
   }
 
+  async nextGoalWake(): Promise<Date | null> {
+    const owned = ownsExecution(this.engine, 'execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT next_wake FROM session_goals
+       WHERE ${owned.sql} AND status='active' AND next_wake IS NOT NULL
+       ORDER BY next_wake ASC LIMIT 1`,
+      owned.params
+    );
+    return rows[0] ? time(rows[0]['next_wake']) : null;
+  }
+
   async listDueGoals(
     now: Date,
     limit: number

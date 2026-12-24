@@ -1,3 +1,8 @@
+import {
+  describeMobileDevice,
+  performMobileDeviceAction,
+  mobileDeviceCapabilities
+} from './mobileDevice';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { builtinModelServiceRegistrations } from '@keeco/contracts/omniroute/model-service-setup.generated';
 import {
@@ -60,6 +65,7 @@ const READY_CAPABILITIES: Record<string, boolean> = {
 
 function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
   calls: CarrierCall[];
+  carrier: object;
 } {
   const calls: CarrierCall[] = [];
   const carrier = {
@@ -76,7 +82,7 @@ function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
       })
   };
   vi.stubGlobal('__keecoNativeBridge', carrier);
-  return { calls };
+  return { calls, carrier };
 }
 
 const describeResult = (
@@ -204,6 +210,44 @@ it('keeps the first plugin catalog read open while the native host provisions it
 beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
+
+it.each([31, 32])(
+  'gates reply feedback by bridge support and preserves the item identity (minor %i)',
+  async (minor) => {
+    const sessionId = ownerView.ownerId;
+    const itemId = 'run:reply/one';
+    const path =
+      '/api/v1/sessions/' + sessionId + '/items/' + encodeURIComponent(itemId) + '/feedback';
+    const input = { rating: 'down', reasons: ['速度慢或效率低'], details: '' };
+    const feedback = { ...input, id: ownerView.deviceId, updatedAt: new Date().toISOString() };
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, minor);
+      if (call.operation === 'owner.current') return resultEnvelope(key, ownerView);
+      return resultEnvelope(key, {
+        feedback: call.operation === 'session.feedback.get' ? null : feedback
+      });
+    });
+    const request = handleMobileNativeApiRequest;
+    const me = await (await request('GET', '/api/center/v1/me'))?.json();
+    expect(me.unavailableFeatures.includes('sessionReplyFeedback')).toBe(minor < 32);
+    const read = await request('GET', path);
+    const save = await request('POST', path, undefined, input);
+    if (minor < 32) {
+      expect([read?.status, save?.status]).toEqual([503, 503]);
+      expect(calls.some((call) => call.operation.startsWith('session.feedback.'))).toBe(false);
+      return;
+    }
+    expect(await read?.json()).toEqual({ feedback: null });
+    expect(await save?.json()).toEqual({ feedback });
+    expect((await request('POST', path, undefined, { ...input, itemId: 'forged' }))?.status).toBe(
+      400
+    );
+    expect(calls.slice(-2)).toEqual([
+      { operation: 'session.feedback.get', payload: { sessionId, itemId } },
+      { operation: 'session.feedback.save', payload: { sessionId, itemId, input } }
+    ]);
+  }
+);
 
 it('routes goals by session and goal id and preserves the goal receipt, execution options and conflict', async () => {
   const sessionId = ownerView.ownerId;
@@ -397,6 +441,30 @@ it('routes plugin lifecycle controls to the trusted owner and rejects forged own
     payload: { id, action: 'disable', expectedControlVersion: 3 }
   });
   const digest = 'sha256:' + 'a'.repeat(64);
+  const enablePath = `/api/v1/standard-plugins/installations/${id}/enable`;
+  const approval = { expectedControlVersion: 4, approvedDigest: digest };
+  expect(
+    (await handleMobileNativeApiRequest('POST', enablePath, undefined, approval))?.status
+  ).toBe(200);
+  expect(calls.at(-1)).toEqual({
+    operation: 'plugin.installations.control',
+    payload: { id, action: 'enable', ...approval }
+  });
+  const before = calls.length;
+  for (const change of ['disable', 'revoke', 'enable']) {
+    const bad = change === 'enable' ? { ...approval, approvedDigest: 'invalid' } : approval;
+    expect(
+      (
+        await handleMobileNativeApiRequest(
+          'POST',
+          enablePath.replace(/enable$/, change),
+          undefined,
+          bad
+        )
+      )?.status
+    ).not.toBe(200);
+  }
+  expect(calls).toHaveLength(before);
   const path = '/api/v1/standard-plugins/builtins/meeting/install';
   expect((await handleMobileNativeApiRequest('POST', path, undefined, { digest }))?.status).toBe(
     200
@@ -523,6 +591,103 @@ describe('mobile native transport activation', () => {
     );
     expect(reply?.status).toBe(200);
     expect(calls.filter((call) => call.operation === 'peer.command')).toHaveLength(1);
+  });
+
+  it('rechecks readiness after a share without repeating the native receive or refusing a local attachment', async () => {
+    const id = '0192abba-0000-7000-8000-000000000033';
+    let probes = 0;
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(
+            key,
+            ++probes > 1 ? READY_CAPABILITIES : { verified_mobile_runtime: false }
+          )
+        : resultEnvelope(key, {
+            artifactId: id,
+            digest: 'digest',
+            status: 'ready',
+            mediaType: 'text/plain'
+          })
+    );
+    const reply = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/agent-attachments/detail?attachmentId=' + id
+    );
+    expect(reply?.status).toBe(200);
+    expect(await reply?.json()).toMatchObject({ id, status: 'ready' });
+    expect(calls.filter((call) => call.operation !== 'host.describe')).toEqual([
+      { operation: 'attachment.metadata', payload: { id } }
+    ]);
+  });
+
+  it('waits for foreground readiness before reading the draft default once', async () => {
+    let probes = 0;
+    const view = { defaultModelId: 'auto', effectiveModelId: null, available: false };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(
+            key,
+            ++probes > 1 ? READY_CAPABILITIES : { verified_mobile_runtime: false }
+          )
+        : resultEnvelope(key, view)
+    );
+    const reply = await handleMobileNativeApiRequest('GET', '/api/self/v1/models/default');
+    expect(await reply?.json()).toEqual(view);
+    expect(calls.filter((call) => call.operation !== 'host.describe')).toEqual([
+      { operation: 'model.default.get', payload: null }
+    ]);
+  });
+
+  it.each(['hidden', 'logout'])('stops waiting for the draft default on %s', async (reason) => {
+    vi.useFakeTimers();
+    const { calls } = installCarrier((_, key) =>
+      describeResult(key, { verified_mobile_runtime: false })
+    );
+    const pending = handleMobileNativeApiRequest('GET', '/api/self/v1/models/default');
+    await vi.advanceTimersByTimeAsync(100);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      if (reason === 'hidden') visibility.mockReturnValue('hidden');
+      else markSessionAbsent();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect((await errorBody(await pending)).error.code).toBe('mobile_native_runtime_not_ready');
+      expect(calls.map((call) => call.operation)).toEqual(['host.describe']);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('never repeats a refused model read or save when a picker closes', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES)
+        : resultEnvelope(key, { ok: false, status: 503, code: 'model_unavailable' })
+    );
+    const path = '/api/self/v1/models/default';
+    const read = await handleMobileNativeApiRequest('GET', path);
+    const save = await handleMobileNativeApiRequest('POST', path, undefined, {
+      defaultModelId: 'auto'
+    });
+    expect(read?.status).toBe(503);
+    expect(save?.status).toBe(503);
+    expect(
+      calls.filter((call) => call.operation !== 'host.describe').map((c) => c.operation)
+    ).toEqual(['model.default.get', 'model.default.save']);
+  });
+
+  it('does not repeat an attachment read after the owner has refused it', async () => {
+    const id = '0192abba-0000-7000-8000-000000000033';
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES)
+        : resultEnvelope(key, { ok: false, status: 503, code: 'attachment_unavailable' })
+    );
+    const reply = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/agent-attachments/detail?attachmentId=' + id
+    );
+    expect(reply?.status).toBe(503);
+    expect(calls.filter((call) => call.operation === 'attachment.metadata')).toHaveLength(1);
   });
 
   it('passes non-/api paths through untouched', async () => {
@@ -1365,6 +1530,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
               {
                 sessionId: '0192abba-0000-7000-8000-000000000010',
                 title: 'durable conversation',
+                preview: '已核对季度数据。',
                 lifecycle: 'open',
                 liveRun: { runId: 'run-a', status: 'running' },
                 revision: 1,
@@ -1384,6 +1550,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
       {
         id: '0192abba-0000-7000-8000-000000000010',
         title: 'durable conversation',
+        preview: '已核对季度数据。',
         projectId: null,
         lifecycle: 'open',
         revision: 1,
@@ -1575,6 +1742,37 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
     expect(listing?.status).toBe(503);
     expect(toggle?.status).toBe(503);
     expect(calls.every((call) => call.operation === 'host.describe')).toBe(true);
+  });
+
+  it('only sends a gateway ticket to a supporting phone host and never falls back to HTTP', async () => {
+    const path = '/api/self/v1/maas/providers/import-gateway-key';
+    const input = {
+      origin: 'https://gateway.example',
+      ticket: 'a'.repeat(43),
+      name: 'KeeCo',
+      providerKey: 'setup-test'
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(apiCommand(path, input)).rejects.toMatchObject({ status: 503 });
+    expect(fetch).not.toHaveBeenCalled();
+    const older = installCarrier((_call, key) => describeResult(key, READY_CAPABILITIES, 32));
+    await expect(apiCommand(path, input)).rejects.toMatchObject({ status: 503 });
+    expect(older.calls.map(({ operation }) => operation)).toEqual(['host.describe']);
+    const provider = { id: 'p-1', apiKeyPreview: null };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES, 33)
+        : resultEnvelope(key, { ok: true, status: 201, body: { data: provider } })
+    );
+    await expect(apiCommand(path, { ...input, providerId: 'existing' })).rejects.toMatchObject({
+      status: 400
+    });
+    expect(await apiCommand(path, input)).toEqual({ data: provider });
+    expect(calls.filter((call) => call.operation !== 'host.describe')).toEqual([
+      { operation: 'model.provider.importGateway', payload: input }
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('answers the personal provider and model routes with the shared route answers', async () => {
@@ -2140,6 +2338,12 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       previewPending: body.previewPending ?? false,
       previewsTruncated: body.previewsTruncated ?? false
     });
+    const last = previewFrame('。', 2);
+    const next = {
+      ...previewFrame('继续', 0),
+      itemId: `message:${RUN}:call-2`,
+      anchorItemId: 'call:call-2'
+    };
     const script = [
       outcome({
         events: [event(1)],
@@ -2157,7 +2361,24 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
         nextPreviewSeq: 5,
         previewsTruncated: true
       }),
-      outcome({ cursor: 'cur-2', nextPreviewSeq: 5 })
+      outcome({
+        cursor: 'cur-3',
+        events: [
+          {
+            ...event(2),
+            source: { kind: 'run', id: RUN, eventId: 'evt-2' },
+            type: 'agent.message.committed',
+            itemId: last.itemId,
+            payload: { runId: RUN, callId: 'call-1', status: 'succeeded' }
+          }
+        ],
+        previews: [
+          { seq: 6, frame: last },
+          { seq: 7, frame: next }
+        ],
+        nextPreviewSeq: 7
+      }),
+      outcome({ cursor: 'cur-3', nextPreviewSeq: 7 })
     ];
     installCarrier((call, key) => {
       if (call.operation !== 'session.events') return describeResult(key);
@@ -2165,11 +2386,13 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       return resultEnvelope(key, script.shift() ?? outcome({}));
     });
     const envelopes: { kind: string; [field: string]: unknown }[] = [];
+    const onOpeningCursor = vi.fn();
     const controller = new AbortController();
     const streamed = streamSessionEvents(
       SID,
       undefined,
       {
+        onOpeningCursor,
         onEnvelope: (envelope) => envelopes.push(envelope as { kind: string }),
         onServerError: (code) => {
           throw new Error(`unexpected stream error: ${code}`);
@@ -2193,11 +2416,23 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     // route; every later request carries the durable cursor AND the advanced
     // preview cursor — past the evicted gap, not stuck before it.
     expect(polls[0]).toMatchObject({ sessionId: SID, from: 'head' });
+    expect(onOpeningCursor).toHaveBeenCalledExactlyOnceWith('cur-1');
     expect(polls[1]).toEqual({ sessionId: SID, cursor: 'cur-1', previewSeq: 1 });
     expect(polls[2]).toEqual({ sessionId: SID, cursor: 'cur-2', previewSeq: 5 });
+    expect(polls[3]).toEqual({ sessionId: SID, cursor: 'cur-3', previewSeq: 7 });
 
-    const kinds = envelopes.map((envelope) => envelope.kind);
-    expect(kinds).toEqual(['events', 'preview', 'resync_required', 'preview', 'heartbeat']);
+    expect(envelopes.slice(0, 4).map((envelope) => envelope.kind)).toEqual([
+      'events',
+      'preview',
+      'resync_required',
+      'preview'
+    ]);
+    expect(envelopes.slice(4)).toMatchObject([
+      { kind: 'preview', frame: last },
+      { kind: 'events', page: { cursor: 'cur-3' } },
+      { kind: 'preview', frame: next },
+      { kind: 'heartbeat' }
+    ]);
     // The events page crossed as ONE SessionStreamEnvelope with its cursor and
     // the FULL typed event row (decimal-string seq, source, actor).
     expect(envelopes[0]).toMatchObject({
@@ -2217,6 +2452,99 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       policyRevision: 7
     });
     expect(envelopes[3]).toEqual({ kind: 'preview', frame: previewFrame('好', 1) });
+  });
+
+  it('drains the opening backlog and briefly polls faster at delivery and during preview', async () => {
+    vi.useFakeTimers();
+    const polls: (Record<string, unknown> | null)[] = [];
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      polls.push(call.payload);
+      const n = polls.length;
+      return resultEnvelope(key, {
+        events: n === 3 ? [{ type: 'input.delivered' }] : [],
+        cursor: `cursor-${n}`,
+        policyRevision: 1,
+        previews: n === 4 ? [{ seq: 1, frame: { chunkIndex: 0, delta: '文' } }] : [],
+        nextPreviewSeq: n >= 4 ? 1 : 0,
+        previewPending: n === 1,
+        eventsPending: n === 2
+      });
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1&cursor=resume`
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      expect(polls).toEqual([
+        { sessionId: SID, cursor: 'resume', previewSeq: 0 },
+        { sessionId: SID, cursor: 'cursor-1', previewSeq: 0 },
+        { sessionId: SID, cursor: 'cursor-2', previewSeq: 0 }
+      ]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(polls).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(polls).toHaveLength(5);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(polls).toHaveLength(5);
+    } finally {
+      await response?.body?.cancel();
+    }
+  });
+
+  it('coalesces native hints across opening and in-flight reads, then closes on revocation', async () => {
+    vi.useFakeTimers();
+    let notify!: (event: { kind: string }) => void;
+    const off = vi.fn();
+    const cursors: unknown[] = [];
+    let release!: () => void;
+    const { carrier } = installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      cursors.push(call.payload?.cursor);
+      const page = resultEnvelope(key, {
+        events: [],
+        previews: [],
+        cursor: String(cursors.length),
+        policyRevision: 1
+      });
+      if (cursors.length === 1) notify({ kind: 'session.changed' });
+      if (cursors.length === 2)
+        return new Promise((resolve) => {
+          release = () => resolve(page);
+        });
+      return cursors.length === 5 ? resultEnvelope(key, null) : page;
+    });
+    Object.assign(carrier, {
+      changeHints: true,
+      onEvent(listener: typeof notify) {
+        notify = listener;
+        return off;
+      }
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    notify({ kind: 'session.preview' });
+    notify({ kind: 'session.changed' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(cursors).toEqual([undefined, '1']);
+    release();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cursors).toEqual([undefined, '1', '2']);
+    notify({ kind: 'todo.opened' });
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(cursors).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(cursors).toEqual([undefined, '1', '2', '3']);
+    notify({ kind: 'session.changed' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cursors).toEqual([undefined, '1', '2', '3', '4']);
+    expect(off).toHaveBeenCalledOnce();
+    await response?.body?.cancel();
+    expect(off).toHaveBeenCalledOnce();
   });
 
   it('backs off quiet native reads and wakes immediately after accepted input', async () => {
@@ -2245,9 +2573,10 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     });
     const response = await handleMobileNativeApiRequest(
       'GET',
-      `/api/v1/sessions/${SID}/events?stream=1`
+      `/api/v1/sessions/${SID}/events?stream=1&from=head`
     );
     try {
+      expect(response?.headers.get('x-keeco-session-cursor')).toBe('quiet');
       await vi.advanceTimersByTimeAsync(10_000);
       expect(polls).toBeLessThanOrEqual(5);
       const quiet = polls;
@@ -2701,4 +3030,307 @@ it('routes shared Office reads with the same idempotency key and refuses phone e
   ).toBe(403);
   expect(calls.filter((call) => call.operation === 'office.read')).toHaveLength(1);
   expect(calls.length).toBeGreaterThanOrEqual(count);
+});
+
+it('retains the original permission request while the account wakes up after Settings', async () => {
+  const id = '0192abba-0000-7000-8000-000000000033';
+  let first = true;
+  const { calls } = installCarrier(({ operation }, key) => {
+    if (operation === 'device.start') return resultEnvelope(key, { id });
+    if (operation === 'device.poll' && first) {
+      first = false;
+      return resultEnvelope(key, { status: 503 });
+    }
+    return resultEnvelope(key, { status: 'completed' });
+  });
+  expect(
+    await performMobileDeviceAction('access.request', { permission: 'location' })
+  ).toMatchObject({ status: 'completed' });
+  expect(calls.filter((c) => c.operation === 'device.start')).toHaveLength(1);
+  expect(calls.filter((c) => c.operation === 'device.poll').map((c) => c.payload)).toEqual([
+    { id },
+    { id }
+  ]);
+});
+it('waits for account verification after returning from Camera and polls the same job once ready', async () => {
+  const id = '0192abba-0000-7000-8000-000000000033';
+  let ready = false;
+  let polls = 0;
+  const { calls } = installCarrier(({ operation }, key) => {
+    if (operation === 'host.describe') {
+      const verdict = ready;
+      ready = true;
+      return describeResult(key, { ...READY_CAPABILITIES, verified_mobile_runtime: verdict });
+    }
+    if (operation === 'device.describe')
+      return resultEnvelope(key, { actions: ['camera.capture'] });
+    if (operation === 'device.start') return resultEnvelope(key, { id });
+    if (operation === 'device.poll' && !polls++)
+      return {
+        kind: 'failure',
+        protocol: { major: 1, minor: 4 },
+        key,
+        failure: { code: 'mobile_bridge_operation_unavailable' }
+      };
+    return resultEnvelope(key, { status: 'completed', attachmentId: id });
+  });
+  expect(await mobileDeviceCapabilities()).toEqual(['camera.capture']);
+  expect(await performMobileDeviceAction('camera.capture', { kind: 'photo' })).toMatchObject({
+    attachmentId: id
+  });
+  expect(calls.filter((c) => c.operation === 'device.start')).toHaveLength(1);
+  expect(calls.filter((c) => c.operation === 'device.poll').map((c) => c.payload)).toEqual([
+    { id },
+    { id }
+  ]);
+  expect(calls.at(-1)).toEqual({ operation: 'device.cancel', payload: { id } });
+});
+it.each(['device.start', 'device.poll'] as const)(
+  'never replays %s on an ambiguous transport error',
+  async (failed) => {
+    const { calls } = installCarrier(({ operation }, key) => {
+      if (operation === failed)
+        return {
+          kind: 'failure',
+          protocol: { major: 1, minor: 4 },
+          key,
+          failure: {
+            code:
+              failed === 'device.start'
+                ? 'mobile_bridge_operation_unavailable'
+                : 'mobile_bridge_response_invalid'
+          }
+        };
+      return resultEnvelope(key, { id: '0192abba-0000-7000-8000-000000000033' });
+    });
+    await expect(performMobileDeviceAction('camera.capture', { kind: 'photo' })).rejects.toThrow();
+    expect(calls.filter((c) => c.operation === failed)).toHaveLength(1);
+  }
+);
+
+it.each(['timeout', 'abort'] as const)(
+  'bounds a suspended camera poll on %s without restarting capture',
+  async (mode) => {
+    vi.useFakeTimers();
+    const signal = new AbortController();
+    const id = '0192abba-0000-7000-8000-000000000033';
+    const { calls } = installCarrier(({ operation }, key) => {
+      if (operation === 'device.poll')
+        return {
+          kind: 'failure',
+          protocol: { major: 1, minor: 4 },
+          key,
+          failure: { code: 'mobile_bridge_operation_unavailable' }
+        };
+      return resultEnvelope(key, { id });
+    });
+    const pending = performMobileDeviceAction('camera.capture', { kind: 'photo' }, signal.signal);
+    const check = expect(pending).rejects.toThrow(
+      mode === 'abort' ? 'cancelled' : '手机账户尚未就绪'
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    if (mode === 'abort') signal.abort(new Error('cancelled'));
+    else await vi.advanceTimersByTimeAsync(10000);
+    await check;
+    expect(calls.filter((c) => c.operation === 'device.start')).toHaveLength(1);
+    expect(calls.filter((c) => c.operation === 'device.cancel')).toEqual([
+      { operation: 'device.cancel', payload: { id } }
+    ]);
+  }
+);
+
+it('refreshes history after camera resume without losing the cursor or reporting a spurious failure', async () => {
+  let ready = false;
+  const { calls } = installCarrier(({ operation }, key) => {
+    if (operation === 'host.describe') {
+      const state = ready;
+      ready = true;
+      return describeResult(key, state ? READY_CAPABILITIES : { local_sqlite: true });
+    }
+    return resultEnvelope(key, { sessions: [] });
+  });
+  const response = await handleMobileNativeApiRequest(
+    'GET',
+    '/api/v1/sessions?historyOnly=true&limit=50&cursor=next'
+  );
+  expect(response?.status).toBe(200);
+  expect(calls.filter((c) => c.operation === 'session.list')).toEqual([
+    { operation: 'session.list', payload: { historyOnly: true, limit: 50, cursor: 'next' } }
+  ]);
+});
+
+it('forwards the owner and installation pin on an explicit personal action and reads only assistant flags from describe', async () => {
+  const id = '0192abba-0000-7000-8000-000000000033';
+  const target = { ownerId: 'phone-user', installationId: '0192abba-0000-7000-8000-000000000034' };
+  const { calls } = installCarrier(({ operation }, key) => {
+    if (operation === 'host.describe') return describeResult(key);
+    if (operation === 'device.describe')
+      return resultEnvelope(key, {
+        actions: ['assistant.take', 'assistant.request'],
+        assistantPending: true,
+        communicationSignalsPaused: true,
+        text: 'private'
+      });
+    if (operation === 'device.start') return resultEnvelope(key, { id });
+    return resultEnvelope(key, { status: 'completed', data: { held: true } });
+  });
+  const description = await describeMobileDevice();
+  expect(description).toMatchObject({ assistantPending: true, communicationSignalsPaused: true });
+  expect(description).not.toHaveProperty('text');
+  expect(await performMobileDeviceAction('assistant.request', {}, undefined, target)).toMatchObject(
+    { status: 'completed', data: { held: true } }
+  );
+  expect(calls.filter((item) => item.operation === 'device.start')).toEqual([
+    { operation: 'device.start', payload: { action: 'assistant.request', input: {}, target } }
+  ]);
+});
+
+it('keeps all share attachment IDs and the caption across the native bridge', async () => {
+  const id = '0192abba-0000-7000-8000-000000000033';
+  const attachmentIds = [
+    '0192abba-0000-7000-8000-000000000034',
+    '0192abba-0000-7000-8000-000000000035'
+  ];
+  const result = { status: 'completed', attachmentIds, data: { text: '附言' } };
+  let ready = false;
+  const { calls } = installCarrier(({ operation }, key) => {
+    if (operation === 'host.describe') return describeResult(key);
+    if (operation === 'device.describe') {
+      if (ready) return resultEnvelope(key, { actions: ['share.receive'], shared: true });
+      ready = true;
+      return resultEnvelope(key, { status: 503 });
+    }
+    if (operation === 'device.start') return resultEnvelope(key, { id });
+    return resultEnvelope(key, result);
+  });
+  expect(await mobileDeviceCapabilities()).toEqual(['share.receive']);
+  expect(await performMobileDeviceAction('share.receive', {})).toEqual(result);
+  expect(calls.filter((c) => c.operation === 'device.start')).toHaveLength(1);
+  expect(calls.at(-1)).toEqual({ operation: 'device.cancel', payload: { id } });
+});
+
+describe('returning from Android system screens', () => {
+  const id = '0192abba-0000-7000-8000-000000000033';
+  const target = { ownerId: 'owner', installationId: '0192abba-0000-7000-8000-000000000034' };
+  const waking = (key: string) => ({
+    kind: 'failure',
+    protocol: { major: 1, minor: 4 },
+    key,
+    failure: { code: 'mobile_bridge_operation_unavailable' }
+  });
+  it.each([
+    [{ total: 2, exported: 1 }, '已确认导出 1 个'],
+    [{ total: 3, exported: 1 }, '无法确认'],
+    [{ total: 2, exported: 2 }, '无法确认'],
+    [{ total: 2, exported: 1, name: 'secret' }, '无法确认']
+  ] as const)(
+    'shows counts from a verifiable partial export without repeating it (%j)',
+    async (data, text) => {
+      const { calls } = installCarrier(({ operation }, key) =>
+        operation === 'device.start'
+          ? resultEnvelope(key, { id })
+          : resultEnvelope(key, { status: 'failed', code: 'file_export_incomplete', data })
+      );
+      await expect(
+        performMobileDeviceAction('files.export', {
+          attachmentId: id,
+          additionalAttachmentIds: [target.installationId]
+        })
+      ).rejects.toThrow(text);
+      expect(calls.map((x) => x.operation)).toEqual([
+        'device.start',
+        'device.poll',
+        'device.cancel'
+      ]);
+    }
+  );
+  it.each([
+    ['accesses.read', { actions: ['installer.install'] }],
+    ['access.read', {}],
+    ['scope.read', { domain: 'location' }]
+  ] as const)('waits for trusted startup before refreshing %s', async (action, input) => {
+    vi.useFakeTimers();
+    let start = 0;
+    const { calls } = installCarrier(({ operation }, key) => {
+      if (operation === 'device.start') {
+        start++;
+        if (start === 1) return waking(key);
+        if (start === 2) return resultEnvelope(key, { status: 503 });
+        if (start === 3) return resultEnvelope(key, { status: 409, code: 'device_unavailable' });
+        return resultEnvelope(key, { id });
+      }
+      return resultEnvelope(key, { status: 'completed', records: [] });
+    });
+    const records = performMobileDeviceAction(action, input);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await records).toEqual({ status: 'completed', records: [] });
+    expect(calls.filter((x) => x.operation === 'device.start')).toHaveLength(4);
+    expect(calls.filter((x) => x.operation === 'device.poll')).toHaveLength(1);
+  });
+  it.each([
+    ['device_busy', 'installer.status', { allowed: true }],
+    ['foreground_required', 'installer.status', { allowed: true }],
+    ['foreground_required', 'launcher.status', { pinned: ['photo'], widgets: 1 }],
+    ['foreground_required', 'systemSearch.status', { enabled: true }]
+  ] as const)(
+    'releases the refused handle for %s and reuses owner and installation for %s',
+    async (code, action, data) => {
+      vi.useFakeTimers();
+      let polls = 0;
+      const { calls } = installCarrier(({ operation }, key) => {
+        if (operation === 'device.start') return resultEnvelope(key, { id });
+        if (operation === 'device.poll' && !polls++)
+          return resultEnvelope(key, { status: 'failed', code });
+        return resultEnvelope(key, { status: 'completed', data });
+      });
+      const pending = performMobileDeviceAction(action, {}, undefined, target);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await pending).toMatchObject({ data });
+      expect(calls.map((x) => x.operation)).toEqual([
+        'device.start',
+        'device.poll',
+        'device.cancel',
+        'device.start',
+        'device.poll',
+        'device.cancel'
+      ]);
+      expect(calls.filter((x) => x.operation === 'device.start').map((x) => x.payload)).toEqual(
+        Array(2).fill({ action, input: {}, target })
+      );
+    }
+  );
+  it.each(['logout', 'timeout', 'unmount'])('stops status recovery on %s', async (reason) => {
+    vi.useFakeTimers();
+    const { calls } = installCarrier((_, key) => waking(key));
+    const controller = new AbortController();
+    const pending = performMobileDeviceAction('screening.status', {}, controller.signal, target);
+    const failed = expect(pending).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(50);
+    if (reason === 'logout') markSessionAbsent();
+    if (reason === 'unmount') controller.abort();
+    await vi.advanceTimersByTimeAsync(4000);
+    await failed;
+    expect(calls.length).toBe(reason === 'timeout' ? 13 : 1);
+  });
+  it.each([
+    ['installer.install', {}],
+    ['systemSearch.set', { enabled: false }],
+    ['shortcut.pin', { destination: 'file' }],
+    ['tile.add', { destination: 'photos' }],
+    ['widget.pin', {}],
+    ['dialer.call', { number: '+12025550123' }],
+    ['screening.request', {}],
+    ['phoneApp.request', {}],
+    ['messageApp.request', {}],
+    ['phoneApp.open', {}],
+    ['messageApp.open', {}],
+    ['carrier.open', {}],
+    ['dialer.history', {}],
+    ['installer.jobs', {}],
+    ['assistant.take', {}]
+  ] as const)('never retries %s', async (action, input) => {
+    const { calls } = installCarrier((_, key) => waking(key));
+    await expect(performMobileDeviceAction(action, input, undefined, target)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+  });
 });

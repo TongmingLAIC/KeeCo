@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-messaging
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 默认短信
+  description: 使用 Android 系统短信库查看会话、接收和回复信息。在手机上核对收件人和发送结果。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android default messaging
+      description: Use Android’s messaging provider to receive, view and reply to messages. Review recipients and sending results on this device.
+  tags:
+    zh-CN:
+      - Android
+      - 系统短信
+      - 默认应用
+    en:
+      - Android
+      - Text messages
+      - Default apps
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-messaging
+        name: '@keeco/plugins/android-messaging'
+  platforms: [android]
+  operations:
+    messageApp.status:
+      kind: application
+      entry: keeco-system-android-messaging
+      version: 1.0.0
+      title: 核对默认短信状态
+      description: 核对 Android 默认短信应用、读取、发送及通知状态，不读取短信。
+      operation: messageApp.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/messageApp.status
+      permissions:
+        device:
+          resourceType: device
+          action: messageApp.status
+    messageApp.request:
+      kind: application
+      entry: keeco-system-android-messaging
+      version: 1.0.0
+      title: 设为默认短信
+      description: Android 10 或更高版本。由本人选择默认短信应用，返回后核对角色和当前实际权限。Android 可能同时授予通讯录、通话记录、相机和麦克风等权限。
+      operation: messageApp.request
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/messageApp.request
+      permissions:
+        device:
+          resourceType: device
+          action: messageApp.request
+    messageApp.settings:
+      kind: application
+      entry: keeco-system-android-messaging
+      version: 1.0.0
+      title: 管理默认短信应用
+      description: 打开 Android 默认应用设置，更换后再次核对。
+      operation: messageApp.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/messageApp.settings
+      permissions:
+        device:
+          resourceType: device
+          action: messageApp.settings
+    messageApp.open:
+      kind: application
+      entry: keeco-system-android-messaging
+      version: 1.0.0
+      title: 打开系统短信收件箱
+      description: 仅打开本机原生短信界面。号码和消息内容不会通过此操作传递。
+      operation: messageApp.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/messageApp.open
+      permissions:
+        device:
+          resourceType: device
+          action: messageApp.open

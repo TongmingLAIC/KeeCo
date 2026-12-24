@@ -23,7 +23,9 @@ export default function ModelSetupGuide() {
   const matches = useMatches();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const modelSettings = ['/profile/model-access', '/market/models'].includes(location.pathname);
+  const modelSettings = ['/settings/models', '/profile/model-access', '/market/models'].includes(
+    location.pathname
+  );
   if (
     location.pathname === '/welcome' ||
     location.pathname === '/settings' ||
@@ -58,7 +60,7 @@ export default function ModelSetupGuide() {
       onCloseExplicit={() => {
         const next = new URLSearchParams(params);
         next.delete('setup');
-        setParams(next, { replace: true });
+        setParams(next, { replace: true, state: location.state });
       }}
     />
   );

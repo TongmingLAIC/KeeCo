@@ -121,18 +121,28 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         expect(await store.readNativeToolFailure('harness', id)).toBeNull();
       expect(await store.readNativeToolFailure('legacy', 'failed')).toBeNull();
       // Only the trusted discovery operation may carry schema visibility across a question.
-      const recordDiscovery = async (callId: string, intent: object, isError = false) => {
+      const recordDiscovery = async (
+        callId: string,
+        intent: object,
+        isError = false,
+        source = 'tools.load',
+        extra = {}
+      ) => {
         await pool.query(
           `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent,receipt,receipt_recorded_at)
-           VALUES ('harness',$1,$1,'tools.load','tool','completed',$2,$3,now())`,
+           VALUES ('harness',$1,$1,$4,'tool','completed',$2,$3,now())`,
           [
             callId,
             intent,
             {
               outcome: 'succeeded',
               toolResultVersion: 'native-tool-result-v1',
-              result: { isError, value: { toolDiscovery: 'catalog-v2', loadedTools: [callId] } }
-            }
+              result: {
+                isError,
+                value: { toolDiscovery: 'catalog-v2', loadedTools: [callId], ...extra }
+              }
+            },
+            source
           ]
         );
       };
@@ -141,7 +151,35 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await recordDiscovery('refusal', { ...pin, notDispatched: true });
       await recordDiscovery('forged', { executionPin: { capability: 'another.plugin' } });
       await recordDiscovery('error', pin, true);
-      expect(await store.listNativeDiscoveredTools('harness')).toEqual(['read']);
+      const search = {
+        executionPin: { capability: 'mcp.search' },
+        arguments: { query: 'test' },
+        sideEffect: 'none'
+      };
+      const listing = {
+        items: [
+          {
+            kind: 'mcp',
+            id: 'test',
+            status: 'ready',
+            use: { tool: 'tools.load', names: ['test.read'] }
+          }
+        ],
+        unavailableSources: [],
+        hasMore: false
+      };
+      await recordDiscovery('test.read', search, false, 'mcp.search', listing);
+      await recordDiscovery('mismatch', search, false, 'plugins.search', listing);
+      await recordDiscovery('unlisted', search, false, 'mcp.search', listing);
+      await recordDiscovery('no-listing', search, false, 'mcp.search');
+      await recordDiscovery(
+        'bad-pin',
+        { ...search, executionPin: { ...search.executionPin, operation: 'write' } },
+        false,
+        'mcp.search',
+        listing
+      );
+      expect(await store.listNativeDiscoveredTools('harness')).toEqual(['test.read', 'read']);
       expect(await store.listNativeDiscoveredTools('future')).toEqual([]);
       // A legacy successful row cannot impersonate a native receipt in a bridged Run.
       await pool.query("UPDATE agent_calls SET run_id='harness' WHERE id='exact'");

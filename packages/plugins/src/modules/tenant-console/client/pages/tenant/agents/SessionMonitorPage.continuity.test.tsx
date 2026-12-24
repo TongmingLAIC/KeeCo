@@ -154,4 +154,47 @@ describe('session monitor continuity', () => {
     expect(screen.getByText('对端操作可能仍在执行，不能显示为已取消。')).toBeTruthy();
     expect(screen.queryByText('已取消')).toBeNull();
   });
+
+  it('names a service-owned session instead of its raw owner type', async () => {
+    apiGet.mockResolvedValue({
+      ...events(true),
+      session: { ...session, ownerType: 'service', ownerName: null, ownerEmail: null }
+    });
+    renderPage('/tenant/session-monitor?tid=tenant-a&session=session-1');
+    fireEvent.click(await screen.findByText('会话时间与标识'));
+    expect(await screen.findByText('服务账号')).toBeTruthy();
+    expect(screen.queryByText('service')).toBeNull();
+  });
+
+  it('names the on_risk approval mode instead of its raw code', async () => {
+    apiGet.mockImplementation((url: string) =>
+      String(url).includes('/authorizations')
+        ? Promise.resolve({
+            authorizations: [
+              {
+                runId: 'run-1',
+                callId: 'call-1',
+                tool: 'files.write',
+                status: 'pending',
+                reason: 'operation-confirmation',
+                requestedAt: '2026-11-05T01:42:18.000Z',
+                expiresAt: null,
+                decidedAt: null,
+                decidedBy: null,
+                decidedByName: null,
+                sideEffect: 'idempotent',
+                mode: 'on_risk',
+                source: 'runtime'
+              }
+            ],
+            total: 1
+          })
+        : Promise.resolve(events(true))
+    );
+    renderPage(
+      '/tenant/session-monitor?tid=tenant-a&session=session-1&view=authorizations&approvalRun=run-1&approvalCall=call-1'
+    );
+    expect(await screen.findByText('自动审查')).toBeTruthy();
+    expect(screen.queryByText('on_risk')).toBeNull();
+  });
 });

@@ -6,7 +6,15 @@ export const ListItemButton = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?:
-      'card' | 'mobile' | 'mobile-card' | 'detail' | 'navigation' | 'cell' | 'row' | 'option';
+      | 'card'
+      | 'mobile'
+      | 'mobile-card'
+      | 'detail'
+      | 'navigation'
+      | 'cell'
+      | 'row'
+      | 'option'
+      | 'media-row';
   }
 >(function ListItemButton({ className, variant, type = 'button', ...props }, ref) {
   return (

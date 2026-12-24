@@ -34,7 +34,7 @@ export {
   type InstalledModelServiceSource
 } from './model-service-policy.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
-export { contextModelCapacityOf } from './context-budget.js';
+export { contextModelCapacityOf, sessionGenerationLimit } from './context-budget.js';
 export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,
@@ -222,6 +222,7 @@ export * from './native-binding.js';
 export { createEmbeddingClient } from '@keeco/model-adapters';
 export type { ModelMediaReader, ModelOutputWriter } from './dispatch.js';
 export { readPublicProviderOutput } from './provider-transport.js';
+export { readProviderMedia } from './media-read.js';
 export type {
   NativeModelCall,
   NativeModelRequest,

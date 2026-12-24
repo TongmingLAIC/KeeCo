@@ -40,6 +40,18 @@ type Draft = {
   formulaClears?: string[];
 };
 
+function cascadeNoticeText(
+  entries: NonNullable<NonNullable<OfficeDocument['result']>['sheetDeletionCascade']>
+): string {
+  const labels = entries.map((entry) => {
+    const kind = entry.kind === 'timeline' ? '时间线' : '切片器';
+    return entry.name
+      ? `「${entry.sheet}」上的${kind}「${entry.name}」`
+      : `「${entry.sheet}」上的 1 个${kind}`;
+  });
+  return labels.length > 0 ? `已同时删除${labels.join('、')}（其数据源透视表随工作表删除）` : '';
+}
+
 function isDefinitiveStorageLimit(reason: unknown): boolean {
   return reason instanceof ApiError && apiProblemCode(reason) === 'document_state_limit';
 }
@@ -1024,7 +1036,11 @@ export function useOfficeSession(source: OfficeSource) {
           ?.split('\n')
           .map((name) => name.trim())
           .filter((name) => name !== '');
-        setLayoutNotice(stayed && stayed.length > 0 ? `留在页上：${stayed.join('、')}` : '');
+        const cascade = result.result?.sheetDeletionCascade;
+        const cascadeNotice = cascade && cascade.length > 0 ? cascadeNoticeText(cascade) : '';
+        setLayoutNotice(
+          cascadeNotice || (stayed && stayed.length > 0 ? `留在页上：${stayed.join('、')}` : '')
+        );
         setUncertain(false);
         void listOfficeProposals(result.documentId)
           .then((queue) => {

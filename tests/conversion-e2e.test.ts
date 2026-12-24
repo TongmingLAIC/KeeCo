@@ -357,7 +357,10 @@ describe('E2E: agent conversion through the real collaboration and catalog', () 
       tenantId: TENANT,
       name: '报销智能体',
       actor: stack.constructionAgentId,
-      spec: CONSTRUCTION_SPEC,
+      spec: {
+        ...CONSTRUCTION_SPEC,
+        metadata: { ...CONSTRUCTION_SPEC.metadata, name: '报销智能体' }
+      },
       idempotencyKey: `conversion:${job.id}`
     });
     const completed = await stack.service.getJob(

@@ -1,0 +1,38 @@
+.capabilities-workspace,
+.plugin-info-modal,
+.plugin-add-picker {
+  --keeco-weight-bold: var(--keeco-catalog-bold);
+  --capability-accent: var(--keeco-color-primary);
+  --capability-soft: var(--keeco-color-primary-soft);
+  --capability-panel: var(--keeco-color-bg-fill);
+  --capability-ink: var(--keeco-color-text-heading);
+  --capability-text: var(--keeco-color-text-body);
+  --capability-muted: var(--keeco-color-text-secondary);
+  --capability-line: var(--keeco-color-border);
+  --capability-wash: color-mix(
+    in srgb,
+    var(--capability-soft) 54%,
+    var(--keeco-color-bg-container)
+  );
+  --capability-fill: var(--keeco-primary-fill, var(--keeco-color-primary));
+  --capability-on-fill: var(--keeco-color-on-primary);
+}
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .capabilities-workspace[data-category='plugins']
+    .keeco-catalog-enable-switch[aria-checked='true'] {
+    --ant-switch-handle-bg: var(--keeco-color-on-primary);
+    background: var(--keeco-color-primary);
+  }
+  .capabilities-workspace[data-default-theme],
+  .capabilities-workspace[data-category='plugins'],
+  .plugin-info-modal,
+  .plugin-add-picker {
+    --capability-accent: var(--keeco-catalog-accent);
+    --capability-soft: var(--keeco-catalog-tint);
+    --capability-ink: var(--keeco-catalog-heading);
+    --capability-text: var(--keeco-catalog-body);
+    --capability-muted: var(--keeco-catalog-secondary);
+    --capability-panel: var(--keeco-catalog-canvas);
+    --capability-line: var(--keeco-catalog-border);
+  }
+}

@@ -983,31 +983,44 @@ describePg('published automation through API and independent worker', () => {
     }
   });
 
-  it('the independent worker schedules due work after API shutdown and refuses a disabled owner', async () => {
-    const task = await create();
-    const due = (
-      await pool.query('SELECT next_due_at FROM automation_tasks WHERE id=$1', [task.id])
-    ).rows[0].next_due_at as Date;
-    await built!.app.close();
-    built = undefined;
-    await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
-    await until(async () => Date.now() > due.getTime());
-    worker = await composeExecutionWorker({
-      modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
-      context: new Context(),
-      config,
-      mountAutomation,
-      mountOffice: cordisOfficeMount()
-    });
-    expect(worker.automation).toBeTruthy();
-    await worker.runOnce();
-    expect(
-      (await pool.query('SELECT status,reason FROM automation_runs WHERE task_id=$1', [task.id]))
-        .rows[0]
-    ).toMatchObject({ status: 'failed', reason: 'account_disabled' });
-    expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
-    expect(requests).toHaveLength(0);
-  });
+  it.each(['before preparation', 'after preparation'])(
+    'FS-R008: the independent worker refuses an owner disabled %s',
+    async (phase) => {
+      const task = await create({
+        name: '下班前的飞书待处理事项',
+        prompt: '只读核对我的飞书任务和日程，列出今天仍未完成的事项。'
+      });
+      const due = (
+        await pool.query('SELECT next_due_at FROM automation_tasks WHERE id=$1', [task.id])
+      ).rows[0].next_due_at as Date;
+      await built!.app.close();
+      built = undefined;
+      await until(async () => Date.now() > due.getTime());
+      worker = await composeExecutionWorker({
+        modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
+        context: new Context(),
+        config,
+        mountAutomation,
+        mountOffice: cordisOfficeMount()
+      });
+      expect(worker.automation).toBeTruthy();
+      if (phase === 'after preparation') {
+        const store = new SqlAutomationStore(postgresEngine(pool), { now: () => due });
+        expect(await store.materializeDue()).toBe(1);
+        const work = (await store.claim())!;
+        expect(await store.savePrepared(work, await mountedExecution.prepare(work))).toBe(true);
+        expect(await store.release(work, 1)).toBe(true);
+      }
+      await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
+      await worker.runOnce();
+      expect(
+        (await pool.query('SELECT status,reason FROM automation_runs WHERE task_id=$1', [task.id]))
+          .rows[0]
+      ).toMatchObject({ status: 'failed', reason: 'account_disabled' });
+      expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
+      expect(requests).toHaveLength(0);
+    }
+  );
 
   it('refuses another owner, forged actor fields and an unpublished model override without model effects', async () => {
     const task = await create({ enabled: false });

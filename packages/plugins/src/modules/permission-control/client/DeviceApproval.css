@@ -1,9 +1,47 @@
 .sess-dock-page[data-device] {
+  .sess-dock-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .sess-dock-head {
+    flex-wrap: wrap;
+  }
+  .sess-dock-title {
+    flex-basis: 9rem;
+  }
+  .sess-decision-status {
+    margin-inline-start: auto;
+  }
+  .sess-dock-title strong {
+    text-wrap: balance;
+  }
+  .device-read-action {
+    display: block;
+    color: var(--keeco-color-text);
+    font-weight: var(--keeco-weight-medium);
+    margin-block-start: var(--keeco-space-1);
+  }
   .device-message,
   .device-review dd {
     margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .device-notes {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-3);
+    .device-hint {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      line-height: var(--keeco-leading-body);
+      text-wrap: pretty;
+      overflow-wrap: anywhere;
+    }
+    .device-settings {
+      flex: none;
+    }
   }
   .device-review {
     margin: var(--keeco-space-3) 0;
@@ -18,10 +56,50 @@
       text-align: end;
       font-weight: var(--keeco-weight-medium);
     }
+    & > .device-read-content {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--keeco-space-1);
+      padding: var(--keeco-space-3);
+      background: var(--keeco-color-bg-fill);
+      border-radius: var(--keeco-radius-lg);
+      dd {
+        color: var(--keeco-color-text-heading);
+        text-align: start;
+      }
+    }
     .device-masked {
       display: block;
       text-align: end;
       color: var(--keeco-color-primary);
+    }
+    &:has(> .device-clock-review) {
+      gap: var(--keeco-space-3);
+      padding: var(--keeco-space-4);
+      border-radius: var(--keeco-radius-lg);
+      background: var(--keeco-color-bg-fill);
+    }
+    & > .device-clock-review {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--keeco-space-1);
+      overflow-wrap: anywhere;
+      dd {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--keeco-space-1) var(--keeco-space-3);
+        text-align: start;
+        color: var(--keeco-color-text-heading);
+      }
+      strong {
+        font-size: calc(var(--keeco-font-body) * 2.25);
+        line-height: 1.15;
+        font-weight: var(--keeco-weight-strong);
+        font-variant-numeric: tabular-nums;
+      }
+      & + div {
+        padding-block-start: var(--keeco-space-3);
+        border-block-start: 1px solid var(--keeco-color-split);
+      }
     }
   }
   dt,
@@ -50,23 +128,33 @@
       line-height: 1.65;
     }
     .device-review {
-      padding: var(--keeco-space-4);
-      border-radius: var(--keeco-mobile-radius);
-      background: var(--keeco-mobile-paper);
+      padding: 0;
+      gap: var(--keeco-space-3);
+      background: transparent;
+      &:has(> .device-clock-review) {
+        padding: 0;
+        background: transparent;
+      }
+      > .device-clock-review {
+        display: flex;
+        flex-direction: column-reverse;
+        strong {
+          font-size: clamp(2.25rem, 12vw, 3.25rem);
+          letter-spacing: -0.03em;
+        }
+      }
       .device-masked {
         text-decoration: underline;
       }
     }
+    .device-notes {
+      border-block-start: 1px solid var(--keeco-mobile-split, var(--keeco-color-split));
+      padding-block-start: var(--keeco-space-3);
+    }
     .sess-dock-actions {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
       border: 0;
-      gap: var(--keeco-space-2);
-      & > button {
-        width: 100%;
-        height: auto;
+      .keeco-button {
         min-height: 48px;
-        white-space: normal;
       }
     }
   }

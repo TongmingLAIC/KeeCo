@@ -72,6 +72,30 @@ it('publishes chunked attachments through the shared owner, fences handles and r
       nativeInputReady: true
     });
     expect(saved.id).not.toBe(uploadId);
+    const source = {
+      kind: 'attachment' as const,
+      attachmentId: String(saved.id),
+      mediaType: 'audio/webm',
+      byteSize: bytes.length
+    };
+    const principal = { tenantId: owner.tenantId, userId: owner.userId };
+    expect(await host.readMedia(principal, source)).toEqual({
+      kind: 'inline',
+      mediaType: source.mediaType,
+      data: bytes.toString('base64')
+    });
+    await expect(host.readMedia({ ...principal, userId: newEntityId() }, source)).rejects.toThrow(
+      'owner_changed'
+    );
+    await expect(host.readMedia(principal, { ...source, mediaType: 'image/jpeg' })).rejects.toThrow(
+      'media_type_changed'
+    );
+    await expect(
+      host.readMedia(principal, { ...source, digest: 'sha256:' + '0'.repeat(64) })
+    ).rejects.toThrow('version_changed');
+    await expect(host.readMedia(principal, { ...source, byteSize: 0 })).rejects.toThrow(
+      'version_changed'
+    );
     expect(await call('attachment.commit', { uploadId })).toEqual(saved);
     expect(native.blobs.size).toBe(1);
     expect(
@@ -108,6 +132,31 @@ it('publishes chunked attachments through the shared owner, fences handles and r
       status: 404
     });
     current = account;
+    for (const [name, mediaType, status] of [
+      ['note.txt', 'text/plain', 'ready'],
+      ['table.csv', 'text/csv', 'ready'],
+      ['config.json', 'application/json', 'ready'],
+      ['binary.bin', 'application/octet-stream', 'failed']
+    ] as const) {
+      const note = Buffer.from('{"测试":4}');
+      const { uploadId } = await call('attachment.begin', {
+        name,
+        mediaType,
+        sizeBytes: note.length
+      });
+      await call('attachment.append', { uploadId, offset: 0, data: note.toString('base64') });
+      const receipt = await call('attachment.commit', { uploadId });
+      const state = {
+        status,
+        nativeInputReady: false,
+        textExtractionStatus: status,
+        extractedCharacters: status === 'ready' ? note.toString().length : 0
+      };
+      expect(receipt).toMatchObject(state);
+      const details = await call('attachment.metadata', { id: receipt.id });
+      expect(details).toMatchObject(state);
+      expect(JSON.stringify(details)).not.toContain('测试');
+    }
     const stale = await call('attachment.begin', {
       name: 'meeting.webm',
       mediaType: 'audio/webm',

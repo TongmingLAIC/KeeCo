@@ -6,6 +6,7 @@ import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/F
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { ApiError } from '@keeco/shared/api/errors';
+import { OfficeViewActive } from './officeViewState';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -58,6 +59,60 @@ it('keeps delivery unavailable while opening or after access loss', async () => 
   expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
   await screen.findByText('暂无查看权限');
   expect(screen.queryByRole('button', { name: /下载|转发/ })).toBeNull();
+});
+
+it('reads phone slides in order without toolbars and releases them when inactive', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {}
+  }));
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:slide';
+      static override revokeObjectURL = revoke;
+    }
+  );
+  const slides = ['first', 'next'].map((slideId) => ({ slideId, elements: [] }));
+  const deck = { ...base, format: 'pptx' as const, version: 3 };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'render'
+      ? { ...deck, result: { svg: '<svg/>' } }
+      : { ...deck, result: { inspect: { slides } } }
+  );
+  const reader = (active: boolean) => (
+    <OfficeViewActive value={active}>
+      <OfficeReadOnlyPreview name="报告.pptx" documentId={deck.documentId} allowDelivery />
+    </OfficeViewActive>
+  );
+  try {
+    const view = render(reader(true));
+    await screen.findByRole('img', { name: '幻灯片 1' });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText('只读')).toBeNull();
+    expect(screen.queryByLabelText('选择页面或工作表')).toBeNull();
+    await screen.findByRole('img', { name: '幻灯片 2' });
+    expect(screen.getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual([
+      '幻灯片 1',
+      '幻灯片 2'
+    ]);
+    expect(invokeOffice).toHaveBeenLastCalledWith(
+      'render',
+      { documentId: deck.documentId, targetVersion: 3, slideId: 'next' },
+      undefined,
+      expect.any(AbortSignal)
+    );
+    view.rerender(reader(false));
+    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('status', { name: '正在读取文件…' })).toBeNull();
+    vi.mocked(invokeOffice).mockRejectedValueOnce(new ApiError(403, 'access revoked'));
+    view.rerender(reader(true));
+    await screen.findByText('暂无查看权限');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('reads paginated source without an editor or any mutation request', async () => {
@@ -859,6 +914,47 @@ it('shows a read-only sheet chart below the value grid', async () => {
   expect(gallery.textContent).toContain('销量');
 });
 
+it('names the deleted chart sources in the read-only chart label', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '数据', calculation: '' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+                titleSourceDeleted: true,
+                dataSourceDeleted: ['系列 1', '系列 2']
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="图表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '图表表' });
+  const image = document.querySelector('.office-readonly-charts img') as HTMLImageElement;
+  // The reader label names the deleted sources, matching the grid.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1、系列 2）');
+});
+
 it('shows formulas and blanks zero cells in the read-only sheet like the grid', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -1005,6 +1101,42 @@ it('lists only the visible worksheets in the read-only page picker', async () =>
   expect(labels).not.toContain('隐藏表');
 });
 
+it('shows a colored dot on a read-only sheet picker entry that sets a tab color', async () => {
+  const sheet = (sheetId: string, name: string, extra?: Record<string, unknown>) => ({
+    sheetId,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+    cells: [{ cell: 'A1', value: name, calculation: '' as const }],
+    ...extra
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [sheet('s1', '红色表', { tabColor: '#ff0000' }), sheet('s2', '普通表')]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="多表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '红色表' });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择页面或工作表' }));
+  const content = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('.ant-select-item-option-content')].find(
+      (item) => item.textContent === name
+    )!;
+  const dot = [...content('红色表').querySelectorAll('span')].find(
+    (span) => span.style.backgroundColor
+  );
+  expect(dot?.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  expect(
+    [...content('普通表').querySelectorAll('span')].some((span) => span.style.backgroundColor)
+  ).toBe(false);
+});
+
 it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -1130,6 +1262,34 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(plain.verticalAlign).toBe('bottom');
 });
 
+it('flags a read-only sheet whose window was only partially loaded', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '大表',
+            rowCount: 100000,
+            columnCount: 2,
+            truncated: true,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '首行', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="大表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '大表' });
+  // A truncated window shows the loaded part with a hint to move elsewhere,
+  // matching the snapshot and print preview.
+  expect(screen.getByText('此处只显示已载入的区域，可用下方翻页查看其他位置。')).toBeTruthy();
+});
+
 it('lays out the read-only sheet right-to-left and drops hidden headers', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -1184,6 +1344,101 @@ it('collapses a merged area into one spanning cell in the read-only sheet', asyn
   await screen.findByRole('table', { name: '合并' });
   const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
   expect(title.colSpan).toBe(3);
+});
+
+it('spans a read-only merge only over the columns that actually show', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            hiddenColumns: ['B'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '合并标题', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  // Column B is hidden, so the merge spans A and C only.
+  expect(title.colSpan).toBe(2);
+});
+
+it('spans a read-only merge only over the rows that actually show', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 3,
+            columnCount: 1,
+            mergedCells: ['A1:A3'],
+            hiddenRows: [2],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '合并标题', calculation: '' },
+              { cell: 'A3', value: '', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  // Row 2 is hidden, so the merge spans rows 1 and 3 only.
+  expect(title.rowSpan).toBe(2);
+});
+
+it('shows a read-only merge whose stored anchor sits on a hidden column', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 1,
+            columnCount: 2,
+            // The merge's stored top-left (A1) is on a hidden column, so the
+            // value must anchor on the first shown column instead of vanishing.
+            mergedCells: ['A1:B1'],
+            hiddenColumns: ['A'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '合并标题', calculation: '' },
+              { cell: 'B1', value: '', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  // Only column B shows, so the merge spans that one column.
+  expect(title.colSpan).toBe(1);
 });
 
 it('rotates a read-only sheet cell by its text rotation', async () => {

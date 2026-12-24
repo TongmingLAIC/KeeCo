@@ -118,7 +118,7 @@
   }
   .capabilities-content
     .capability-list[data-layout='grid']
-    .capability-list-item
+    .capability-list-item:where(:not(.plugin-directory[data-catalog] *))
     > .capability-item-actions
     > .keeco-icon-button[aria-haspopup='menu'] {
     opacity: 1;

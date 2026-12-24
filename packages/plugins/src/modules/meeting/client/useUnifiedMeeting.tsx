@@ -7,7 +7,7 @@ import {
   acquireMeetingAudio,
   type SpeechAudioSource
 } from '../../speech/client/meetingAudioSource';
-import { readHostBridge, type HostStatusSnapshot } from '@keeco/shared/host/hostBridge';
+import { useSystemAudioAvailable } from '@keeco/shared/host/useHostStatus';
 import { useMeetingUIBinding } from './runtime';
 import type { MeetingUIBinding } from './registry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -126,7 +126,7 @@ export function useUnifiedMeeting(
     refresh();
     return subscribeSpeechModel(speechDefaultKey, refresh);
   }, [speechKey, speechDefaultKey, recording, starting]);
-  const [systemAudioAvailable, setSystemAudioAvailable] = useState(false);
+  const systemAudioAvailable = useSystemAudioAvailable(!!sessionId && !!subjectId) === true;
   const [audioSource, setAudioSourceState] = useState<'microphone' | 'system-and-microphone'>(
     'microphone'
   );
@@ -134,28 +134,10 @@ export function useUnifiedMeeting(
   const audioDefaultKey = `keeco.meeting.audio-default.${subjectId}`;
   const preparingAudio = useRef<{ owner: object; abort: AbortController } | null>(null);
   useEffect(() => {
-    if (!sessionId || !subjectId) return;
-    const host = readHostBridge();
-    if (!host) return;
-    let stopped = false;
-    const update = (status: HostStatusSnapshot) => {
-      if (stopped) return;
-      const available =
-        status.capabilities.systemAudioCapture === true &&
-        typeof navigator.mediaDevices?.getDisplayMedia === 'function';
-      setSystemAudioAvailable(available);
-    };
-    void host
-      .getStatus()
-      .then(update)
-      .catch(() => undefined);
-    const unsubscribe = host.onStatus(update);
-    return () => {
-      stopped = true;
-      unsubscribe();
-    };
-  }, [sessionId, subjectId]);
-  useEffect(() => {
+    if (!systemAudioAvailable) {
+      setAudioSourceState('microphone');
+      return;
+    }
     if (working.current || live.current) return;
     let saved: string | null = null;
     try {
@@ -163,9 +145,7 @@ export function useUnifiedMeeting(
     } catch {
       setSettingsError('无法读取已保存的会议设置，请重新选择。');
     }
-    setAudioSourceState(
-      saved === 'microphone' || !systemAudioAvailable ? 'microphone' : 'system-and-microphone'
-    );
+    setAudioSourceState(saved === 'microphone' ? 'microphone' : 'system-and-microphone');
   }, [audioSourceKey, audioDefaultKey, systemAudioAvailable]);
   const liveKey = `keeco.meeting.live.${subjectId}`;
   const gateSilenceKey = `keeco.meeting.gate-silence.${subjectId}`;

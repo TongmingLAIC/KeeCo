@@ -14,6 +14,7 @@ import { apiCommand, apiErrorFromResponse, ApiError, type RequestOptions } from 
 import { filePreviewByteLimit, filePreviewKind } from '../../shared/domain/artifactPayload';
 import * as local from './sessionApi';
 import { waitForRetry } from '../../shared/api/readRecovery';
+import { deliverSessionPoll } from '../../shared/api/sessionPoll';
 import * as submissions from './submission';
 
 const targetSchema = z.strictObject({
@@ -295,11 +296,17 @@ export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClie
           if (previews.some((entry) => entry.frame.sessionId !== sessionId))
             throw new Error('remote_preview_session_mismatch');
           if (previewsTruncated) handlers.onEnvelope({ kind: 'preview_reset' });
-          handlers.onEnvelope({ kind: 'events', page });
+          if (page.resyncRequired) {
+            handlers.onEnvelope({ kind: 'events', page });
+            return;
+          }
+          deliverSessionPoll(
+            page.events,
+            previews,
+            (entry) => handlers.onEnvelope({ kind: 'preview', frame: entry.frame }),
+            () => handlers.onEnvelope({ kind: 'events', page })
+          );
           next = page.cursor;
-          if (page.resyncRequired) return;
-          for (const entry of previews)
-            handlers.onEnvelope({ kind: 'preview', frame: entry.frame });
           if (nextPreviewSeq !== undefined) previewSeq = nextPreviewSeq;
           // Peer transports allow 180 session requests/minute. Leave room for
           // item refreshes, submission status and controls during long answers.

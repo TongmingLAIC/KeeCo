@@ -1,4 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useContext, type ReactNode } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { DesktopSessionContext, MobileSessionActionsContext } from './SessionConversationPane';
@@ -17,28 +18,38 @@ import {
 } from './callPresentation';
 import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
-/** A settled turn with a known result folds automatically in the foreground. */
+function hasPublicReasoning(entry?: TimelineEntry) {
+  if (entry?.kind !== 'item' || entry.item.kind !== 'agent_message') return false;
+  const payload = record(entry.item.payload);
+  return !!(payload?.reasoningSummary || (payload?.externalActivity && payload.reasoning));
+}
+
 export default function ProcessDisclosure({
   process,
+  reasoningTokens,
   inline = [],
   answer,
   items,
   renderEntry,
   toolPreviews,
   background = false,
+  keepOpen = false,
   groupActivity
 }: {
   process?: ProcessEntry | undefined;
+  reasoningTokens?: number | undefined;
   inline?: TimelineEntry[];
   answer?: TimelineEntry | undefined;
   items: readonly SessionItemView[];
   renderEntry: (entry: TimelineEntry) => ReactNode;
   toolPreviews?: ReadonlySet<string>;
   background?: boolean;
+  keepOpen?: boolean;
   groupActivity?: GroupActivity | undefined;
 }) {
   const desktop = useContext(DesktopSessionContext);
   const mobile = useContext(MobileSessionActionsContext);
+  const conversation = desktop || !!mobile;
   const entries = [...(process?.entries ?? inline), ...(answer ? [answer] : [])].filter((entry) => {
     if (entry.kind !== 'item') return true;
     // A completed model dispatch has no visible row. It must not split adjacent file operations.
@@ -59,18 +70,22 @@ export default function ProcessDisclosure({
   const sessionId = items[0]?.sessionId;
   const [expanded, setExpanded] = useSessionDisclosure(
     JSON.stringify([sessionId, 'turn', process?.currentRunId ?? process?.key]),
-    !answer && !background
+    !background && (!answer || (keepOpen && transcriptPolicy.collapseTiming === 'next-input'))
   );
   const completed = !!process?.settled && !process.running;
-  const latestPlan =
-    mobile && completed && !background
-      ? entries.findLast((entry) => entry.kind === 'item' && entry.item.kind === 'plan')
-      : undefined;
   const keepVisible = (entry: TimelineEntry) => {
-    if (entry === answer || entry === latestPlan) return true;
+    if (entry === answer) return true;
     if (entry.kind !== 'item') return false;
     if (entry.memberArrival) return true;
-    const eventType = record(entry.item.payload)?.lastEventType;
+    const payload = record(entry.item.payload);
+    if (
+      !background &&
+      transcriptPolicy.foldedReplies === 'all' &&
+      entry.item.kind === 'agent_message' &&
+      (payload?.text || payload?.summary)
+    )
+      return true;
+    const eventType = payload?.lastEventType;
     if (eventType === 'model.routing.applied' || eventType === 'question.follow_up_refused')
       return true;
     if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
@@ -81,35 +96,16 @@ export default function ProcessDisclosure({
       callFamily([entry.item], items).some((item) => hasPendingApproval(item.payload))
     );
   };
-  const answerPayload =
-    answer?.kind === 'item'
-      ? (answer.item.payload as {
-          reasoningSummary?: string;
-          reasoning?: string;
-          externalActivity?: unknown;
-        } | null)
-      : null;
-  const answerHasReasoning = !!(
-    answerPayload?.reasoningSummary ||
-    (answerPayload?.externalActivity && answerPayload.reasoning)
-  );
+  const answerHasReasoning = hasPublicReasoning(answer);
   const foldable =
     completed &&
     ['succeeded', 'blocked'].includes(process.outcome ?? '') &&
     transcriptPolicy.foldCompletedTurns &&
     (answerHasReasoning || entries.some((entry) => !keepVisible(entry)));
   const open = !foldable || expanded;
-  const planSummary =
-    latestPlan &&
-    answer &&
-    entries.length === 2 &&
-    !answerHasReasoning &&
-    process?.outcome === 'succeeded'
-      ? [answer, latestPlan]
-      : undefined;
   const steps = entries.filter((entry) => entry !== answer);
   const readsOnly =
-    desktop &&
+    conversation &&
     foldable &&
     process.outcome === 'succeeded' &&
     !answerHasReasoning &&
@@ -148,29 +144,32 @@ export default function ProcessDisclosure({
     .join(' · ');
   return (
     <section className="sess-process" aria-label={process ? interfaceCopy('处理过程') : undefined}>
-      {completed && (!planSummary || process.duration) ? (
+      {completed ? (
         <ChatTurnProcess
           turnKey={process.key}
           icon={
-            desktop &&
+            conversation &&
             (process.outcome === 'succeeded' ? (
               <CircleCheck size={16} aria-hidden />
             ) : process.outcome === 'failed' || process.outcome === 'blocked' ? (
               <TriangleAlert size={16} aria-hidden />
             ) : null)
           }
-          label={
-            readsOnly
-              ? [
-                  interfaceCopy(steps.length === 1 ? '已查阅 1 项' : '已查阅 {{v0}} 项', {
-                    v0: steps.length
-                  }),
-                  process.duration && turnLabel
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : turnLabel
-          }
+          label={[
+            readsOnly &&
+              interfaceCopy(steps.length === 1 ? '已查阅 1 项' : '已查阅 {{v0}} 项', {
+                v0: steps.length
+              }),
+            (!readsOnly || process.duration) && turnLabel,
+            process.outcome === 'succeeded' &&
+              reasoningTokens &&
+              !entries.some(hasPublicReasoning) &&
+              interfaceCopy('思考 {{v0}} tokens', {
+                v0: reasoningTokens.toLocaleString(interfaceLocale())
+              })
+          ]
+            .filter(Boolean)
+            .join(' · ')}
           open={open}
           foldable={foldable}
           onToggle={() => setExpanded(!open)}
@@ -179,7 +178,7 @@ export default function ProcessDisclosure({
       {process?.observation && problem ? <p>{problem}</p> : null}
       <ConversationProcessFlow
         sessionId={sessionId}
-        entries={planSummary ?? entries}
+        entries={entries}
         groupActivity={groupActivity}
         settled={!!process?.settled}
         runStates={process?.runStates}

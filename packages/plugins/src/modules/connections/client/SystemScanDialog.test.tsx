@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SystemScanDialog } from './SystemScanDialog';
 import {
   deviceConnectionCard,
+  gatewayKeyTransferCode,
   peerConnectionReference,
   serviceConnectionCard
 } from '@keeco/contracts';
@@ -49,7 +51,58 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete (window as unknown as { __keecoCodeScanner?: unknown }).__keecoCodeScanner;
+});
+const gateway = {
+  version: 1 as const,
+  origin: 'https://gateway.example',
+  name: '我的手机',
+  ticket: 'x'.repeat(43),
+  expiresAt: new Date(Date.now() + 120_000).toISOString()
+};
+it('requires confirmation before the phone imports a gateway key and offers model selection', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  scan.mockResolvedValue({ status: 'scanned', value: gatewayKeyTransferCode(gateway) });
+  request.mockResolvedValue({ data: { id: 'provider-a' } });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <SystemScanDialog open onClose={vi.fn()} />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  await screen.findByText(gateway.origin);
+  expect(screen.getByText(gateway.name)).toBeTruthy();
+  expect(document.body.textContent).not.toContain(gateway.ticket);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '确认添加' }));
+  const link = await screen.findByRole('link', { name: '选择模型' });
+  expect(link.getAttribute('href')).toBe(
+    '/settings/models?tab=services&provider=provider-a&add=model'
+  );
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith('/api/self/v1/maas/providers/import-gateway-key', {
+    method: 'POST',
+    body: {
+      origin: gateway.origin,
+      name: 'KeeCo · 我的手机',
+      ticket: gateway.ticket,
+      providerKey: expect.stringMatching(/^setup-[0-9a-f]{32}$/)
+    }
+  });
+});
+it('keeps expired codes and web-only scans out of the import path', async () => {
+  const view = mount();
+  paste(gatewayKeyTransferCode(gateway));
+  await screen.findByText('请使用 KeeCo 手机端的「扫一扫」添加 API Key。');
+  view.unmount();
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  mount();
+  paste(gatewayKeyTransferCode({ ...gateway, expiresAt: new Date(0).toISOString() }));
+  await screen.findByText('二维码已过期或已使用，请在网页上重新生成。');
+  expect(screen.queryByRole('button', { name: '确认添加' })).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 it('scans and previews an account but consumes it only after explicit confirmation', async () => {
   scan.mockResolvedValue({ status: 'scanned', value: accountCode });

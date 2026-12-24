@@ -65,8 +65,19 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun feishuRefusesRendererProvidedIdentityAndUrls() {
+        for (request in listOf(
+            mapOf("action" to "status", "ownerId" to "other"),
+            mapOf("action" to "connect", "access" to "write"),
+            mapOf("action" to "connect", "access" to "calendar", "url" to "https://example.com")
+        )) assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "feishu.personal", request))))
+    }
+
+    @Test
     fun sharedDomainOperationsReachTheTrustedDispatch() {
         for ((operation, payload) in listOf(
+            "feishu.personal" to mapOf("action" to "status"),
+            "feishu.personal" to mapOf("action" to "connect", "access" to "tasks"),
             "runtime.ui.snapshot" to null,
             "speech.models" to emptyMap<String, Any?>(),
             "memory.scopes" to emptyMap<String, Any?>(),
@@ -125,15 +136,19 @@ class KeecoNativeBridgeTest {
     fun pluginLifecycleUsesStrictOwnerIssuedReferences() {
         val id = "019a0245-3b42-7000-8000-000000000001"
         val command = mapOf("id" to id, "action" to "disable", "expectedControlVersion" to 3L)
+        val reinstall = mapOf("builtin" to "android-share", "digest" to "sha256:${"a".repeat(64)}",
+            "action" to "install", "reinstallAfter" to id)
         for ((operation, payload) in listOf(
             "plugin.packages.list" to null,
             "plugin.packages.list" to mapOf("inventory" to "cordis"),
             "plugin.installations.list" to null,
             "plugin.installations.inspect" to mapOf("id" to id),
             "plugin.installations.control" to command,
+            "plugin.installations.control" to reinstall,
             "plugin.packages.code-approval" to mapOf("id" to id, "digest" to "sha256:${"a".repeat(64)}", "approved" to false)
         )) assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, payload))))
         for (payload in listOf(
+            reinstall + mapOf("reinstallAfter" to "foreign"),
             command + mapOf("ownerId" to id),
             command + mapOf("expectedControlVersion" to 0),
             command + mapOf("expectedControlVersion" to 1.5),
@@ -627,6 +642,19 @@ class KeecoNativeBridgeTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun replyFeedbackRejectsExtraIdentityAndUnboundedInput() {
+        val target = mapOf("sessionId" to "019a0245-3b42-7000-8000-000000000001", "itemId" to "run:reply")
+        val input = mapOf("rating" to "up", "reasons" to listOf("解决了我的问题"), "details" to "")
+        fun code(operation: String, payload: Map<String, Any>) =
+            failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
+        assertEquals("mobile_bridge_operation_unavailable", code("session.feedback.get", target))
+        assertEquals("mobile_bridge_operation_unavailable", code("session.feedback.save", target + ("input" to input)))
+        assertEquals("mobile_bridge_malformed_envelope", code("session.feedback.get", target + ("userId" to "forged")))
+        assertEquals("mobile_bridge_malformed_envelope",
+            code("session.feedback.save", target + ("input" to input + ("details" to "a".repeat(4001)))))
     }
 
     @Test

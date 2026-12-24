@@ -27,6 +27,8 @@ const NATIVE_REMINDERS = 'the phone schedules native reminders; no HTTP host has
 
 /** Matchers that answer a path no backend route has, with the reason. */
 export const UNBACKED = {
+  'POST /api/self/v1/maas/providers/import-gateway-key':
+    'only the trusted phone host redeems the gateway ticket and seals the key locally',
   'POST /api/v1/personal-todos/reminders/open': NATIVE_REMINDERS,
   'POST /api/v1/personal-todos/reminders/request': NATIVE_REMINDERS
 };

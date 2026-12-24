@@ -14,7 +14,10 @@ import type { AppWeaveHost } from '@keeco/plugins/appweave/host/generated-plugin
 import { pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
 import type { KleinPluginHost } from '@keeco/plugins/klein/host/generated-plugins';
 import type { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
-import type { KnowledgeSubscriptionHost } from '@keeco/plugins/knowledge-subscription/host/service';
+import {
+  knowledgePlanOf,
+  type KnowledgeSubscriptionHost
+} from '@keeco/plugins/knowledge-subscription/host/service';
 import type { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import type { SafeWebTransport } from '@keeco/websearch';
@@ -111,6 +114,8 @@ export interface LocalPluginEngineHost {
   readonly kleinPlugins: KleinPluginHost | undefined;
   readonly appweavePlugins: AppWeaveHost | undefined;
   readonly knowledgeHost: KnowledgeSubscriptionHost | undefined;
+  /** The host's public-network channel, for a speech protocol whose audio is downloaded from a URL it names. */
+  readonly speechFetch: typeof fetch | undefined;
   readonly pluginProjectSource:
     | ((input: PluginEngineCall, value: unknown) => Promise<{ projectId: string; root: string }>)
     | undefined;
@@ -401,7 +406,10 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 store: host.catalogServices.get()!.catalog,
                 credentials: new ProviderCredentialResolver(await host.secrets.box()),
                 principal: actor,
-                assertCurrent: input.assertCurrent
+                assertCurrent: input.assertCurrent,
+                // A protocol whose audio is downloaded from a URL it names uses
+                // the host's own public-network channel.
+                fetchMedia: host.speechFetch
               };
               const resolved = await resolveGatewayTts(ttsOptions, ttsModel);
               if (resolved) {
@@ -582,6 +590,14 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
             const run = await runtime.context.personalLocalRuns?.store.getRun(invocation.runId);
             if (!run || !invocation.sessionId || run.sessionId !== invocation.sessionId)
               throw new Error('app_host_delivery_scope_denied');
+            // Bind navigation to the plan sealed for this run, never to a title or model output.
+            const subscriptionPlanId =
+              pluginSource.packageKey === 'knowledge-subscription' &&
+              pluginSource.operation === 'knowledge.brief' &&
+              !partial &&
+              document?.kind === 'brief'
+                ? knowledgePlanOf(run.binding?.pluginComposition)?.id
+                : undefined;
             const eventId = newEntityId();
             const now = new Date();
             await sessions.store.appendEvents(actor, invocation.sessionId, [
@@ -601,6 +617,7 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                   ...(document ? { document } : {}),
                   pluginDelivery: {
                     ...pluginSource,
+                    ...(subscriptionPlanId ? { subscriptionPlanId } : {}),
                     name: registration.displayName ?? input.executableId,
                     artifactId,
                     evidenceId,

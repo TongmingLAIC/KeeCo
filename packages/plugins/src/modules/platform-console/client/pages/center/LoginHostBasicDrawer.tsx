@@ -16,7 +16,7 @@ import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayou
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { useUpdateLoginHost } from '@keeco/shared/hooks';
 import { useId, useRef, useState } from 'react';
-import { ChevronRight, Globe } from 'lucide-react';
+import { ChevronRight, Earth } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { LoginHostConfirm } from './LoginHostConfirm';
 import type { LoginMethod } from './LoginHostPreview';
@@ -42,7 +42,6 @@ export function LoginHostBasicDrawer({
   onClose
 }: {
   host: LoginHost | null;
-  /** Hostname of the current default, used by the default-change confirmation. */
   currentDefaultHostname?: string;
   toggle?: LoginMethod;
   onOpenOAuth?: (host: LoginHost) => void;
@@ -77,7 +76,8 @@ function HostSettings({
   const { message, modal } = App.useApp();
   const formId = useId();
   const [form] = Form.useForm<HostFormValues>();
-  const [savedHost, setSavedHost] = useState(host);
+  const passwordEnabled = Form.useWatch('passwordEnabled', form);
+  const feishuEnabled = Form.useWatch('feishuEnabled', form);
   const [dirty, setDirty] = useState(Boolean(toggle));
   const [error, setError] = useState('');
   const [closing, setClosing] = useState(false);
@@ -101,17 +101,16 @@ function HostSettings({
     try {
       // Unsupported methods and mail settings are not editable here; send their stored values back.
       const body = buildLoginHostUpdateRequest({
-        ...hostToForm(savedHost),
+        ...hostToForm(host),
         displayName: values.displayName,
         isDefault: values.isDefault,
         passwordEnabled: values.passwordEnabled,
         feishuEnabled: values.feishuEnabled
       });
-      const saved = await update.mutateAsync({ hostId: host.id, body });
-      setSavedHost(saved);
-      form.setFieldsValue(hostToForm(saved));
+      await update.mutateAsync({ hostId: host.id, body });
       setDirty(false);
       message.success(t('loginHostsPage.saved'));
+      onClose();
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : t('loginHostDetailPage.saveError'));
     } finally {
@@ -121,15 +120,17 @@ function HostSettings({
 
   const save = (values: HostFormValues) => {
     if (saving.current || !dirty) return;
-    if (!values.passwordEnabled && !values.feishuEnabled) {
+    if (!values.passwordEnabled && !(values.feishuEnabled && host.feishuOAuthReady)) {
       modal.info({
         title: t('loginHostsPage.lastMethodTitle'),
-        content: '当前版本可用的登录方式是密码和飞书，请至少保留其中一种。',
+        content: values.feishuEnabled
+          ? interfaceCopy('如需飞书登录，请先补全应用凭据和回调地址。')
+          : '当前版本可用的登录方式是密码和飞书，请至少保留其中一种。',
         okText: t('loginHostsPage.lastMethodBack')
       });
       return;
     }
-    if (values.isDefault && !savedHost.isDefault) {
+    if (values.isDefault && !host.isDefault) {
       modal.confirm({
         title: t('loginHostsPage.defaultChangeTitle'),
         content: (
@@ -167,7 +168,7 @@ function HostSettings({
   }
 
   function unsupportedRow(name: UnsupportedSwitch, label: string) {
-    const stored = savedHost[name];
+    const stored = host[name];
     return (
       <div key={name} className="login-hosts-switch-row" data-unsupported>
         <div className="login-hosts-switch-label">
@@ -194,10 +195,7 @@ function HostSettings({
   }
 
   const mailStored = Boolean(
-    savedHost.smtpHost ||
-    savedHost.smtpUsername ||
-    savedHost.smtpFromAddress ||
-    savedHost.hasSmtpPassword
+    host.smtpHost || host.smtpUsername || host.smtpFromAddress || host.hasSmtpPassword
   );
 
   return (
@@ -208,10 +206,10 @@ function HostSettings({
       overlaySize="standard"
       title={
         <div className="platform-detail-heading">
-          <Globe size={20} aria-hidden />
+          <Earth size={20} aria-hidden />
           <div>
             <strong>{interfaceCopy('域名基本信息')}</strong>
-            <small>{savedHost.displayName}</small>
+            <small>{host.displayName}</small>
           </div>
         </div>
       }
@@ -222,7 +220,12 @@ function HostSettings({
             <StatusNotice as="span" tone="info" role="status" className="login-hosts-hint">
               {dirty && t('loginHostsPage.pendingChanges')}
             </StatusNotice>
-            <Button disabled={update.isPending} onClick={requestClose}>
+            <Button
+              color="primary"
+              variant="filled"
+              disabled={update.isPending}
+              onClick={requestClose}
+            >
               {t('loginHostDetailPage.cancel')}
             </Button>
             <SaveButton
@@ -248,10 +251,10 @@ function HostSettings({
         disabled={update.isPending}
         onValuesChange={(_, values) =>
           setDirty(
-            values.displayName !== savedHost.displayName ||
-              values.isDefault !== savedHost.isDefault ||
-              values.passwordEnabled !== savedHost.passwordEnabled ||
-              values.feishuEnabled !== savedHost.feishuEnabled
+            values.displayName !== host.displayName ||
+              values.isDefault !== host.isDefault ||
+              values.passwordEnabled !== host.passwordEnabled ||
+              values.feishuEnabled !== host.feishuEnabled
           )
         }
         onFinish={save}
@@ -290,7 +293,7 @@ function HostSettings({
               </Form.Item>
             </dd>
           </div>
-          {savedHost.isDefault ? (
+          {host.isDefault ? (
             <div>
               <dt>{t('loginHostsPage.setDefault')}</dt>
               <dd>
@@ -321,7 +324,14 @@ function HostSettings({
             <div>
               <dt>{interfaceCopy('应用凭据')}</dt>
               <dd>
-                <Button type="link" block onClick={() => onOpenOAuth(savedHost)}>
+                <Button
+                  type="link"
+                  block
+                  onClick={() => {
+                    if (!dirty) onClose();
+                    onOpenOAuth(host);
+                  }}
+                >
                   {interfaceCopy('飞书应用配置')}
                   <ChevronRight size={16} aria-hidden />
                 </Button>
@@ -336,11 +346,11 @@ function HostSettings({
         <StatusNotice tone="info">
           {!host.feishuOAuthReady
             ? interfaceCopy('如需飞书登录，请先补全应用凭据和回调地址。')
-            : savedHost.passwordEnabled && savedHost.feishuEnabled
+            : passwordEnabled && feishuEnabled
               ? interfaceCopy('飞书应用已配置。登录页将同时提供密码与飞书两种方式。')
               : interfaceCopy('飞书应用已配置。')}
         </StatusNotice>
-        {(savedHost.emailOtpEnabled || savedHost.dingtalkEnabled || savedHost.wecomEnabled) && (
+        {(host.emailOtpEnabled || host.dingtalkEnabled || host.wecomEnabled) && (
           <div className="login-hosts-switch-list">
             {unsupportedRow('emailOtpEnabled', t('loginHostsPage.methodEmailOtp'))}
             {unsupportedRow('dingtalkEnabled', t('loginHostsPage.methodDingtalk'))}
@@ -357,37 +367,37 @@ function HostSettings({
                 {
                   key: 'host',
                   label: t('loginHostDetailPage.smtpHost'),
-                  value: savedHost.smtpHost
+                  value: host.smtpHost
                 },
                 {
                   key: 'port',
                   label: t('loginHostDetailPage.smtpPort'),
-                  value: String(savedHost.smtpPort)
+                  value: String(host.smtpPort)
                 },
                 {
                   key: 'user',
                   label: t('loginHostDetailPage.smtpUsername'),
-                  value: savedHost.smtpUsername
+                  value: host.smtpUsername
                 },
                 {
                   key: 'password',
                   label: t('loginHostDetailPage.smtpPassword'),
-                  value: savedHost.hasSmtpPassword ? '已保存' : '未保存'
+                  value: host.hasSmtpPassword ? '已保存' : '未保存'
                 },
                 {
                   key: 'from',
                   label: t('loginHostDetailPage.smtpFromAddress'),
-                  value: savedHost.smtpFromAddress
+                  value: host.smtpFromAddress
                 },
                 {
                   key: 'name',
                   label: t('loginHostDetailPage.smtpFromName'),
-                  value: savedHost.smtpFromName
+                  value: host.smtpFromName
                 },
                 {
                   key: 'tls',
                   label: t('loginHostDetailPage.smtpUseTls'),
-                  value: savedHost.smtpUseTls ? '开启' : '关闭'
+                  value: host.smtpUseTls ? '开启' : '关闭'
                 }
               ]}
             />

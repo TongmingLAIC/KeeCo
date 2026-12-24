@@ -1,6 +1,7 @@
 import { z, ZodError } from 'zod';
 import { systemCalendarEvent } from '@keeco/contracts';
-import { ConnectorInvokeError, type ConnectorDefinition } from '@keeco/connections';
+import type { ConnectorDefinition } from '@keeco/connections';
+import { ConnectorInvokeError } from '@keeco/connections/portable';
 
 const calendarPageLimit = () =>
   new ConnectorInvokeError(
@@ -21,6 +22,8 @@ export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
   {
     id: 'list-calendars',
     title: '读取日历列表',
+    description:
+      '列出可读取的飞书日历。按 calendars[].title 确认日历，将对应的 id 作为 calendarId 传给 read-events 查询日程。',
     version: '2.0.0',
     effect: 'none',
     requiredScopes: ['calendar:calendar:read'],
@@ -32,6 +35,8 @@ export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
   {
     id: 'read-events',
     title: '读取日程',
+    description:
+      '查看飞书日程和会议安排。使用 list-calendars 返回的日历 id 作为 calendarId，按用户时区传入 ISO 8601 时间 from（含）和 to（不含），每次最多 31 天。全天日程按 calendarDates 显示日期。',
     version: '2.0.0',
     effect: 'none',
     requiredScopes: ['calendar:calendar.event:read'],

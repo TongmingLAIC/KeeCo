@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Copy, ScanLine, Share2 } from 'lucide-react';
@@ -104,6 +105,7 @@ export function PeerConnectDialog(props: PeerConnectDialogProps) {
 
 function HostingPeerConnectDialog({
   remoteAvailable,
+  clientOnly,
   name,
   onClose,
   onChanged,
@@ -361,6 +363,7 @@ function HostingPeerConnectDialog({
   return (
     <>
       <Modal
+        classNames={pluginDialogSlots}
         title={
           <span className="connection-flow-title">
             {interfaceCopy(pairingId || requests.length ? '设备配对' : '连接设备')}
@@ -385,7 +388,9 @@ function HostingPeerConnectDialog({
                 }
               }}
               items={[
-                { key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy },
+                ...(!clientOnly
+                  ? [{ key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy }]
+                  : []),
                 {
                   key: 'join',
                   label: interfaceCopy('连接对方'),
@@ -460,7 +465,7 @@ function HostingPeerConnectDialog({
                   )}
                   {activePair.state === 'pending' && activePair.direction === 'outgoing' && (
                     <Button
-                      variant="outlined"
+                      className="keeco-decision-cancel"
                       disabled={busy}
                       onClick={() =>
                         void work(async () => {
@@ -474,6 +479,17 @@ function HostingPeerConnectDialog({
                       {interfaceCopy('取消请求')}
                     </Button>
                   )}
+                  <Button
+                    type={activePair.state === 'expired' ? 'default' : 'primary'}
+                    className={activePair.state === 'expired' ? 'keeco-decision-cancel' : undefined}
+                    disabled={busy}
+                    onClick={() => {
+                      onChanged();
+                      onClose();
+                    }}
+                  >
+                    {interfaceCopy(complete ? '完成' : '关闭')}
+                  </Button>
                   {activePair.state === 'expired' && (
                     <Button
                       type="primary"
@@ -491,16 +507,6 @@ function HostingPeerConnectDialog({
                       {interfaceCopy('重新配对')}
                     </Button>
                   )}
-                  <Button
-                    type={activePair.state === 'expired' ? 'default' : 'primary'}
-                    disabled={busy}
-                    onClick={() => {
-                      onChanged();
-                      onClose();
-                    }}
-                  >
-                    {interfaceCopy(complete ? '完成' : '关闭')}
-                  </Button>
                 </div>
               )}
             </>
@@ -778,7 +784,7 @@ function HostingPeerConnectDialog({
               {(!nativeCodeScanner() || code.trim()) && (
                 <div className="peer-connect-actions">
                   {!preview && (
-                    <Button disabled={busy} onClick={onClose}>
+                    <Button className="keeco-decision-cancel" disabled={busy} onClick={onClose}>
                       {interfaceCopy('取消')}
                     </Button>
                   )}

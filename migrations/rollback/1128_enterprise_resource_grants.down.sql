@@ -1,0 +1,3 @@
+DROP VIEW enterprise_grant_resources;
+DROP VIEW enterprise_installation_resources;
+DROP TABLE enterprise_resource_grants;

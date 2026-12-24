@@ -10,9 +10,12 @@ import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
 import {
   ArrowDown,
   ArrowLeft,
+  CalendarClock,
   ChevronRight,
+  CircleHelp,
   Layers,
   ListTodo,
+  MessageSquare,
   Search,
   SquarePen,
   UserRound
@@ -249,6 +252,63 @@ function MattersPage() {
                               ? interfaceCopy('我')
                               : interfaceCopy('事项负责人'))}
                         </span>
+                        {item.aggregates && item.aggregates.discussionCount > 0 && (
+                          <span>
+                            <MessageSquare size={13} aria-hidden />
+                            {interfaceCopy('讨论 {{v0}}', {
+                              v0: String(item.aggregates.discussionCount)
+                            })}
+                          </span>
+                        )}
+                        {item.aggregates && item.aggregates.openTodoCount > 0 && (
+                          <span>
+                            <ListTodo size={13} aria-hidden />
+                            {interfaceCopy('待办 {{v0}}', {
+                              v0: String(item.aggregates.openTodoCount)
+                            })}
+                          </span>
+                        )}
+                        {item.aggregates && item.aggregates.pendingDecisionCount > 0 && (
+                          <span>
+                            <CircleHelp size={13} aria-hidden />
+                            {interfaceCopy('待决定 {{v0}}', {
+                              v0: String(item.aggregates.pendingDecisionCount)
+                            })}
+                          </span>
+                        )}
+                        {item.aggregates && item.aggregates.memberCount > 0 && (
+                          <span>
+                            <UserRound size={13} aria-hidden />
+                            {interfaceCopy('成员 {{v0}}', {
+                              v0: String(item.aggregates.memberCount)
+                            })}
+                          </span>
+                        )}
+                        {(item.workspace?.priority === 'urgent' ||
+                          item.workspace?.priority === 'high') && (
+                          <span
+                            className="matter-list-priority"
+                            data-priority={item.workspace.priority}
+                          >
+                            {interfaceCopy(
+                              item.workspace.priority === 'urgent' ? '紧急' : '高优先级'
+                            )}
+                          </span>
+                        )}
+                        {item.workspace?.dueAt && (
+                          <span>
+                            <CalendarClock size={13} aria-hidden />
+                            {interfaceCopy('截止')}{' '}
+                            <time dateTime={item.workspace.dueAt}>
+                              {new Date(item.workspace.dueAt).toLocaleString(interfaceLocale(), {
+                                month: 'numeric',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </time>
+                          </span>
+                        )}
                         <time dateTime={item.updatedAt}>
                           {interfaceCopy('更新于')}{' '}
                           {new Date(item.updatedAt).toLocaleString(interfaceLocale(), {

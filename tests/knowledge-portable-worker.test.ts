@@ -370,6 +370,13 @@ it('runs the shipped crawler over the host protocol without a system Python or o
             modelCalls++;
             expect(input.tools).toBeUndefined();
             expect(input.tool_choice).toBeUndefined();
+            expect(input.messages).toMatchObject([
+              {
+                role: 'system',
+                content: expect.stringContaining('不说明配图状态、下载权限或授权结论')
+              },
+              { role: 'user', content: expect.stringMatching(/"image_available":\s*false/) }
+            ]);
             return {
               content: JSON.stringify({
                 title: '协议验证简报',
@@ -555,19 +562,20 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
   const origin = 'https://news.example.org';
   const a = origin + '/story-a',
     b = origin + '/story-b';
+  const published = new Date(Date.now() - 60000);
   let evidence: { articles: { source: string }[] } = { articles: [] };
   const pages: Record<string, string> = {
-    '/a.xml': `<rss><channel><item><title>A</title><link>${a}</link></item></channel></rss>`,
-    '/b.xml': `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>B</title><link href="${b}"/></entry></feed>`,
-    '/news': `<article><h2><a href="/story-a">A</a></h2></article><a href="https://elsewhere.example.com/x">outside</a>`
+    '/a.xml': `<rss><channel><item><title>A</title><link>${a}</link><pubDate>${published.toUTCString()}</pubDate></item><item><title>Undated</title><link>${a}?other</link><pubDate>unknown</pubDate></item></channel></rss>`,
+    '/b.xml': `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>B</title><link href="${b}"/><published>${published.toISOString()}</published></entry><entry><title>Edit</title><link href="${b}?other"/><updated>${published.toISOString()}</updated></entry></feed>`,
+    '/news': `<article><h2><a href="/story-c">C</a></h2></article><a href="https://elsewhere.example.com/x">outside</a>`
   };
-  for (const path of ['/story-a', '/story-b'])
+  for (const path of ['/story-a', '/story-b', '/story-c'])
     pages[path] =
       '<article><h1>' +
       path +
-      '</h1><time datetime="' +
-      new Date(Date.now() - 60000).toISOString() +
-      '"></time><p>' +
+      '</h1>' +
+      (path === '/story-c' ? `<time datetime="${published.toISOString()}"></time>` : '') +
+      '<p>' +
       '文章正文。'.repeat(40) +
       '</p></article>';
   const seen: string[] = [];
@@ -594,7 +602,7 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
   for (const [listing, article] of [
     ['/a.xml', a],
     ['/b.xml', b],
-    ['/news', a]
+    ['/news', origin + '/story-c']
   ]) {
     const result = await previewKnowledgeSource({
       listing: origin + listing,

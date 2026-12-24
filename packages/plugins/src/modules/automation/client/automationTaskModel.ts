@@ -216,7 +216,21 @@ const runReasonCopy: Record<string, string> = {
   task_deleted: '任务已删除，本次执行已跳过。',
   automation_submission_invalid: '任务设置无效，请检查后重新保存。',
   automation_agent_unavailable: '执行智能体不可用，请检查安装与授权',
-  automation_model_not_in_publication: '任务的模型已变更，请检查智能体的模型设置。'
+  automation_model_not_in_publication: '任务的模型已变更，请检查智能体的模型设置。',
+  // The dispatcher settles a failed/skipped run with a RunFailureCode (or
+  // execution_canceled when the run carried no failure). These are persisted
+  // ledger codes; every surface that shows run.reason must localize them.
+  execution_canceled: '本次执行已取消。',
+  task_blocked: '任务被阻止，本次未执行。',
+  budget_exhausted: '本次执行已达到预算上限。',
+  unknown_side_effect: '有一项操作的结果未确认，请先核对操作结果再重试。',
+  model_unavailable: '执行模型当前不可用，请检查智能体的模型设置。',
+  provider_truncated: '模型输出被截断，本次结果不完整。',
+  internal_error: '执行时发生内部错误，请查看运行会话。',
+  bridge_receipt_failed: '执行回执未能确认，请查看运行会话。',
+  bridge_settled_failed: '执行结算未能确认，请查看运行会话。',
+  history_unavailable: '读取会话历史失败，本次未能继续。',
+  recovery_unavailable: '本次执行未能恢复，可在会话中继续。'
 };
 
 export function fromAutomationRunWire(run: AutomationRun, taskName: string): AutomationRunRecord {

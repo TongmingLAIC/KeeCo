@@ -8,6 +8,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentAttachment, uploadAgentAttachment } from '@keeco/shared/api';
+import { getSessionGeneration } from '../../shared/api/session';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { AgentInputComposerAttachment } from '@keeco/components/advanced';
 import type { SessionAttachmentRef } from './types';
 import {
@@ -18,6 +20,7 @@ import {
 } from './sessionDraft';
 
 const localTransport = { upload: uploadAgentAttachment, get: getAgentAttachment };
+const parseFailure = () => interfaceCopy('无法解析附件，请检查文件内容或换用支持的格式。');
 let localSequence = 0;
 
 export interface UseSessionAttachmentsInput {
@@ -161,7 +164,7 @@ export function useSessionAttachments(
                       view.status === 'ready'
                         ? undefined
                         : view.status === 'failed'
-                          ? '附件解析失败'
+                          ? parseFailure()
                           : '附件尚未解析完成，请稍后重试'
                   }
                 : item
@@ -190,11 +193,13 @@ export function useSessionAttachments(
   const importAttachment = useCallback(
     async (id: string, fromCurrentOwner = false) => {
       const originScope = scopeKey;
+      const session = getSessionGeneration();
       if (sessionDraftGeneration(userId) !== importGeneration) return;
       const view = await (transport.importLocal && !fromCurrentOwner
         ? transport.importLocal(id)
         : transport.get(id));
-      if (sessionDraftGeneration(userId) !== importGeneration) return;
+      if (session !== getSessionGeneration() || sessionDraftGeneration(userId) !== importGeneration)
+        return;
       const ref = {
         fileId: view.id,
         name: view.name,
@@ -203,7 +208,7 @@ export function useSessionAttachments(
       };
       const prior = loadSessionAttachmentRefs(userId, scope);
       saveSessionAttachmentRefs(userId, scope, [
-        ...prior.filter((item) => item.fileId !== id),
+        ...prior.filter((item) => item.fileId !== view.id),
         ref
       ]);
       if (!mounted.current || activeScope.current !== originScope) {
@@ -213,7 +218,7 @@ export function useSessionAttachments(
         return;
       }
       setAttachments((current) => [
-        ...current.filter((item) => item.attachment?.id !== id),
+        ...current.filter((item) => item.attachment?.id !== view.id),
         {
           localId: 'sess-attachment-' + ++localSequence,
           name: view.name,
@@ -221,7 +226,9 @@ export function useSessionAttachments(
           sizeBytes: view.sizeBytes,
           state: view.status === 'ready' ? 'ready' : 'error',
           attachment: view,
-          ...(view.status === 'ready' ? {} : { error: '附件尚未准备好' })
+          ...(view.status === 'ready'
+            ? {}
+            : { error: view.status === 'failed' ? parseFailure() : '附件尚未准备好' })
         }
       ]);
     },
@@ -346,7 +353,11 @@ export function useSessionAttachments(
                     mediaType: view.mediaType,
                     sizeBytes: view.sizeBytes,
                     error:
-                      view.status === 'ready' ? undefined : '附件尚未解析完成，恢复后请重试发送'
+                      view.status === 'ready'
+                        ? undefined
+                        : view.status === 'failed'
+                          ? parseFailure()
+                          : '附件尚未解析完成，恢复后请重试发送'
                   }
                 : item
             )

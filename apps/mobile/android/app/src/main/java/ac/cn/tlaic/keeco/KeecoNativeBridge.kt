@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 31L
+    private const val PROTOCOL_MINOR = 34L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -189,6 +189,8 @@ object KeecoNativeBridge {
         "session.detail",
         "session.planReview",
         "session.contextStatistics",
+        "session.feedback.get",
+        "session.feedback.save",
         "session.recover",
         "session.commands",
         "session.goals.list",
@@ -199,6 +201,7 @@ object KeecoNativeBridge {
         "result.read",
         "result.release",
         "runtime.ui.snapshot",
+        "feishu.personal",
         "plugin.packages.list",
         "plugin.packages.code-approval",
         "plugin.installations.list",
@@ -208,6 +211,7 @@ object KeecoNativeBridge {
         "model.settings.get",
         "model.settings.save",
         "model.provider.save",
+        "model.provider.importGateway",
         "model.model.save",
         "model.catalog",
         "model.check",
@@ -291,11 +295,7 @@ object KeecoNativeBridge {
         "device.execution.permission.request" to "device.execution.permission.request",
         "device.execution.disconnect" to "device.execution.disconnect",
         "device.execution.query" to "device.execution.query",
-        "device.execution.describe" to "device.execution.describe",
-        "device.execution.open" to "device.execution.open",
-        "device.execution.observe" to "device.execution.observe",
-        "device.execution.act" to "device.execution.act",
-        "device.execution.close" to "device.execution.close",
+        // Display inspection is confined to the native acceptance host.
         "device.describe" to "device.describe",
         "device.start" to "device.start",
         "device.poll" to "device.poll",
@@ -326,6 +326,8 @@ object KeecoNativeBridge {
         "session.detail" to "session.detail",
         "session.planReview" to "session.planReview",
         "session.contextStatistics" to "session.contextStatistics",
+        "session.feedback.get" to "session.feedback.get",
+        "session.feedback.save" to "session.feedback.save",
         "session.recover" to "session.recover",
         "session.commands" to "session.commands",
         "session.goals.list" to "session.goals.list",
@@ -336,6 +338,7 @@ object KeecoNativeBridge {
         "result.read" to "result.read",
         "result.release" to "result.release",
         "runtime.ui.snapshot" to "runtime.ui.snapshot",
+        "feishu.personal" to "feishu.personal",
         "plugin.packages.list" to "plugin.packages.list",
         "plugin.packages.code-approval" to "plugin.packages.code-approval",
         "plugin.installations.list" to "plugin.installations.list",
@@ -345,6 +348,7 @@ object KeecoNativeBridge {
         "model.settings.get" to "model.settings.get",
         "model.settings.save" to "model.settings.save",
         "model.provider.save" to "model.provider.save",
+        "model.provider.importGateway" to "model.provider.importGateway",
         "model.model.save" to "model.model.save",
         "model.catalog" to "model.catalog",
         "model.check" to "model.check",
@@ -634,7 +638,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
+            "feishu.personal", "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
                 if (payload == null || !validPluginPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
@@ -678,8 +682,7 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
-        "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
-        "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
+            "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
             "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
@@ -703,6 +706,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
+            "session.feedback.get", "session.feedback.save",
             "session.recover", "session.goals.list", "session.goals.create", "session.goals.control" -> {
                 if (payload == null || !validSessionActionPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
@@ -813,6 +817,21 @@ object KeecoNativeBridge {
                 val name = payload["defaultModelName"]
                 if (name != null) body["defaultModelName"] = name
                 TrustedWire.write(body)
+            }
+            "model.provider.importGateway" -> {
+                val origin = payload?.get("origin") as? String
+                val ticket = payload?.get("ticket") as? String
+                val providerKey = payload?.get("providerKey") as? String
+                val name = payload?.get("name") as? String
+                if (payload == null || payload.size != 4 ||
+                    origin == null || origin.length > 320 || !origin.matches(Regex("https://[^/@?#\\s]+")) ||
+                    ticket == null || !ticket.matches(Regex("[A-Za-z0-9_-]{43}")) ||
+                    providerKey == null || !PROVIDER_KEY_PATTERN.matches(providerKey) ||
+                    name.isNullOrBlank() || name.length > 256) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "model.provider.save" -> {
                 if (!validModelProviderSavePayload(payload)) {
@@ -1330,8 +1349,35 @@ object KeecoNativeBridge {
     }
 
     private fun validPluginPayload(operation: String, payload: Map<*, *>): Boolean {
+        if (operation == "feishu.personal") {
+            val keys = payload.keys
+            if (payload["action"] == "status") return keys == setOf("action")
+            if (payload["action"] == "connect") {
+                val basic = payload["access"] in setOf("tasks", "calendar", "both")
+                if (keys == setOf("action", "access")) return basic
+                val groups = payload["groups"] as? List<*> ?: return false
+                val allowed = setOf("docs", "wiki", "drive", "sheets", "base", "meetings", "minutes",
+                    "contacts", "im", "mail", "approval", "okr", "attendance")
+                return keys == setOf("action", "access", "groups") && (basic || payload["access"] == "extra") &&
+                    groups.size in 1..allowed.size && groups.distinct().size == groups.size && groups.all { it in allowed }
+            }
+            if ((payload["id"] as? String)?.matches(sessionEntityId) != true) return false
+            fun text(key: String, max: Int) = ((payload[key] as? String)?.length ?: 0) in 1..max
+            return when (payload["action"]) {
+                "poll", "disconnect" -> keys == setOf("action", "id")
+                "calendars" -> keys == setOf("action", "id") ||
+                    (keys == setOf("action", "id", "offset") && (payload["offset"] as? Long ?: -1L) in 0L..999L)
+                "tasks" -> keys == setOf("action", "id") ||
+                    (keys == setOf("action", "id", "cursor") && text("cursor", 1024))
+                "events" -> keys == setOf("action", "id", "calendarId", "from", "to") &&
+                    text("calendarId", 1024) && text("from", 64) && text("to", 64)
+                else -> false
+            }
+        }
         if (operation == "plugin.installations.control" && payload["action"] == "install")
-            return payload.keys == setOf("action", "builtin", "digest") &&
+            return (payload.keys == setOf("action", "builtin", "digest") ||
+                (payload.keys == setOf("action", "builtin", "digest", "reinstallAfter") &&
+                    (payload["reinstallAfter"] as? String)?.matches(sessionEntityId) == true)) &&
                 (payload["builtin"] as? String)?.matches(Regex("^[a-z][a-z0-9-]{0,63}$")) == true &&
                 (payload["digest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) == true
         val id = payload["id"] as? String ?: return false
@@ -1358,6 +1404,15 @@ object KeecoNativeBridge {
             "session.recover" -> keys.size == 6 && sequence("inputSeq", 1L) &&
                 sequence("expectedRevision") && sequence("expectedControlRevision") &&
                 sequence("expectedPolicyRevision") && sequence("expectedEventHead")
+            "session.feedback.get" -> keys.size == 2 && bounded(payload["itemId"], 1, 2048)
+            "session.feedback.save" -> {
+                val input = payload["input"] as? Map<*, *> ?: return false
+                val reasons = input["reasons"] as? List<*> ?: return false
+                keys.size == 3 && bounded(payload["itemId"], 1, 2048) &&
+                    input.size == 3 && input["rating"] in setOf("up", "down") &&
+                    reasons.size <= 6 && reasons.all { bounded(it, 1, 40) } &&
+                    bounded(input["details"], 0, 4000)
+            }
             "session.goals.list" -> keys.size == 1
             "session.goals.create" -> keys.all {
                 it in setOf("sessionId", "creationToken", "draftId", "objective", "execution", "sourceInput",

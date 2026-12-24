@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
+import { isolateMobileEntry } from './mobile-ui-entry.mjs';
 import { newEntityId } from '@keeco/ids';
 const evidence = resolve('.local/system-scan-navigation');
 await mkdir(evidence, { recursive: true });
@@ -57,6 +58,8 @@ try {
     isMobile: true,
     hasTouch: true
   });
+  await isolateMobileEntry(context, 'http://127.0.0.1:5173');
+  await context.routeWebSocket('**/*', () => {});
   await context.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith('/api/')) return route.continue();
@@ -125,30 +128,30 @@ try {
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
   await page.screenshot({ path: join(evidence, 'home.png') });
-  const headerBox = await page.locator('.home-mobile-header').boundingBox();
-  const searchBox = await page.locator('.mobile-home-search').boundingBox();
-  assert.ok(searchBox.y >= headerBox.y + headerBox.height);
-  await page.getByRole('button', { name: '添加', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await page.getByRole('menuitem').count(), 1);
-  await page.screenshot({ path: join(evidence, 'scan-menu.png') });
-  await page.getByRole('menuitem', { name: '扫一扫' }).focus();
+  const scan = page
+    .locator('.home-mobile-header')
+    .getByRole('button', { name: '扫一扫', exact: true });
+  await scan.click({ trial: true });
+  const create = page.locator('.mobile-home-create');
+  assert.deepEqual(await create.getByRole('button').allTextContents(), ['新会话', '新建项目']);
+  const search = page.getByRole('button', { name: '搜索 KeeCo', exact: true });
+  await search.waitFor();
+  await scan.focus();
   await page.keyboard.press('Enter');
   await page.getByText('暂不支持此二维码', { exact: true }).waitFor();
   await page
     .getByRole('dialog')
     .getByRole('button', { name: /Close|关闭/ })
     .click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '添加');
-  report.checks.push('search below header; plus menu has one scanner action; close restores focus');
-  await page.getByRole('button', { name: '搜索会话', exact: true }).click();
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '扫一扫');
+  report.checks.push('the home exposes all four actions and closing the scanner restores focus');
+  await search.click();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
   await page.getByRole('option', { name: /梳理移动端首页布局/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'search.png') });
   await page.getByRole('button', { name: '关闭搜索' }).click();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
-  report.checks.push('inline search and draft retention');
+  report.checks.push('workspace search from home retains the draft');
   await page.goto('http://127.0.0.1:5173');
   for (const size of [
     { width: 320, height: 640 },

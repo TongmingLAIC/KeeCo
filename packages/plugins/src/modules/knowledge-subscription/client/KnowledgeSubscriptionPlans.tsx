@@ -1,7 +1,11 @@
-﻿import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
+import { KnowledgeSources } from './KnowledgeSources';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import { PersonalPlanFields, type SchedulePreference } from './PersonalPlanFields';
 import {
   Check,
   ChevronDown,
@@ -13,12 +17,14 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { KnowledgeWorkspace } from './KnowledgeWorkspace';
+import { LinkeeBrief } from './LinkeeBrief';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
 import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
+import type { LinkeeBriefing, SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import {
   Alert,
   AutoComplete,
@@ -178,7 +184,7 @@ export function KnowledgePlanPicker({
   );
 }
 
-function PlanLoadError({ retry }: { retry(): void }) {
+export function PlanLoadError({ retry }: { retry(): void }) {
   return (
     <Alert
       type="error"
@@ -446,6 +452,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           {gateway ? (
             <div className="knowledge-voice-entry">
               <AutoComplete
+                className="knowledge-voice-picker"
                 value={voiceDraft}
                 onChange={(value) => setVoiceEdit(String(value))}
                 // The list is controlled: antd would open it on its own whenever
@@ -520,6 +527,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               </AutoComplete>
               {voiceChanged && voiceTyped && (
                 <Button
+                  className="knowledge-voice-save"
                   type="primary"
                   disabled={saving || verifying || !!providerPreview}
                   onClick={() => commitVoice(voiceDraft)}
@@ -853,11 +861,50 @@ function KnowledgeNetworkSettings() {
   );
 }
 
-export function KnowledgePlanManager() {
+export function KnowledgeSettings() {
+  const plans = useKnowledgePlans();
+  return (
+    <>
+      <HostSettings />
+      <KnowledgeNetworkSettings />
+      {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+    </>
+  );
+}
+
+export function KnowledgePlanManager({ workspace = false }: { workspace?: boolean } = {}) {
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const selectPlan = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('knowledgeView', 'plans');
+    next.set('knowledgePlan', id);
+    setParams(next, { replace: true, state: location.state });
+  };
   const plans = useKnowledgePlans();
   const { user } = useAuth();
   const client = useQueryClient();
   const go = useNavigate();
+  const feedPath = '/api/v1/knowledge-subscription/briefings';
+  const feedKey = [feedPath, authSubjectId(user), user?.tenantId];
+  const feed = useQuery({
+    queryKey: feedKey,
+    queryFn: ({ signal }) => apiGet<LinkeeBriefing>(feedPath, { signal }),
+    enabled: workspace && Boolean(plans.data) && isLocalOwner(user),
+    retry: false,
+    refetchInterval: 15 * 60_000
+  });
+  const updateDelivery = async (receiving: boolean) => {
+    const next = await apiCommand<LinkeeBriefing>(feedPath, { receiving });
+    await client.cancelQueries({ queryKey: feedKey });
+    client.setQueryData<LinkeeBriefing>(feedKey, (old) =>
+      receiving ? next : { ...next, linkeeBrief: old?.linkeeBrief ?? null }
+    );
+  };
+  const directory = plans.data && {
+    ...plans.data,
+    ...(feed.isError ? { unavailable: true } : feed.data)
+  };
   const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
   const hostSettings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
@@ -866,7 +913,17 @@ export function KnowledgePlanManager() {
     retry: false
   });
   const [addingSource, setAddingSource] = useState(false);
-  const [managingSources, setManagingSources] = useState(false);
+  const [sourceDialogOpen, showSourceDialog] = useState(false);
+  const sourceRoute = !workspace && params.get('knowledgeView') === 'sources';
+  const managingSources = sourceDialogOpen || (sourceRoute && !!plans.data);
+  const setManagingSources = (open: boolean) => {
+    showSourceDialog(open);
+    if (!open && sourceRoute) {
+      const next = new URLSearchParams(params);
+      next.delete('knowledgeView');
+      setParams(next, { replace: true, state: location.state });
+    }
+  };
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   const [removingSource, setRemovingSource] = useState<{ id: string; name: string }>();
   const [removingPlan, setRemovingPlan] = useState<SubscriptionPlan>();
@@ -878,6 +935,9 @@ export function KnowledgePlanManager() {
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlan>();
   const [draft, setDraft] = useState<Draft>();
+  const [scheduleAfterSave, setScheduleAfterSave] = useState<SchedulePreference>();
+  const [choosing, setChoosing] = useState(false);
+  const [schedulePlanId, setSchedulePlanId] = useState<string>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const formId = useId();
@@ -936,8 +996,9 @@ export function KnowledgePlanManager() {
       setSourceBusy(false);
     }
   };
-  const start = (plan?: SubscriptionPlan) => {
+  const start = (plan?: SubscriptionPlan, preset?: Pick<Draft, 'name' | 'focus' | 'sources'>) => {
     setEditing(plan);
+    setScheduleAfterSave(undefined);
     setDraft(
       plan
         ? {
@@ -947,18 +1008,18 @@ export function KnowledgePlanManager() {
             days: plan.days,
             orientation: plan.orientation
           }
-        : { name: '', sources: [], focus: '', days: 5, orientation: 'follow' }
+        : { name: '', sources: [], focus: '', days: 5, orientation: 'follow', ...preset }
     );
     setError('');
   };
-  const save = async () => {
-    if (!draft || !draft.name.trim() || !draft.sources.length || saving) return;
+  const save = async (values = draft, target = editing) => {
+    if (!values || !values.name.trim() || !values.sources.length || saving) return false;
     setSaving(true);
     setError('');
     try {
       const plan = await apiCommand<SubscriptionPlan>(
-        editing ? path + '/' + editing.id + '/update' : path,
-        editing ? { ...draft, version: editing.version } : draft
+        target ? path + '/' + target.id + '/update' : path,
+        target ? { ...values, version: target.version } : values
       );
       const key = [path, authSubjectId(user), user?.tenantId];
       client.setQueryData<SubscriptionPlanDirectory>(
@@ -974,52 +1035,140 @@ export function KnowledgePlanManager() {
       void client.invalidateQueries({ queryKey: key });
       void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
       setDraft(undefined);
+      if (workspace) {
+        if (draft && scheduleAfterSave) setSchedulePlanId(plan.id);
+        selectPlan(plan.id);
+      }
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+      return false;
     } finally {
       setSaving(false);
     }
   };
   const available = plans.data?.sources ?? [];
+  const selected =
+    plans.data?.plans.find((plan) => plan.id === params.get('knowledgePlan')) ??
+    plans.data?.plans[0];
+  const sourceOptions = !workspace && draft && (
+    <>
+      <div className="knowledge-source-options">
+        {[...new Set([...available, ...draft.sources])].map((source) => {
+          const selected = draft.sources.includes(source);
+          return (
+            <Button
+              key={source}
+              htmlType="button"
+              color={selected ? 'primary' : 'default'}
+              variant={selected ? 'filled' : 'outlined'}
+              disabled={!selected && draft.sources.length >= 12}
+              aria-pressed={selected}
+              icon={selected ? <Check size={14} /> : undefined}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  sources: selected
+                    ? draft.sources.filter((s) => s !== source)
+                    : [...draft.sources, source]
+                })
+              }
+            >
+              {source}
+              {!available.includes(source) && ' · ' + copy('不可用')}
+            </Button>
+          );
+        })}
+        <Button type="text" icon={<Plus size={14} />} onClick={() => setAddingSource(true)}>
+          {copy('添加来源')}
+        </Button>
+      </div>
+      {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
+    </>
+  );
   return (
     <>
-      <section className="knowledge-plans" aria-label={copy('订阅方案')}>
-        <PluginDetailSectionHeading
-          title={copy('订阅方案')}
-          actions={
-            <>
-              <Button
-                variant="outlined"
-                icon={<MessageSquare size={16} />}
-                disabled={!plans.data}
-                onClick={() =>
-                  configureInSession(go, PLAN_SESSION_OPERATIONS, copy(PLAN_SESSION_PROMPT))
-                }
-              >
-                {copy('在会话中配置')}
-              </Button>
-              <Button
-                variant="outlined"
-                icon={<Rss size={16} />}
-                disabled={!plans.data}
-                onClick={() => setManagingSources(true)}
-              >
-                {copy('配置来源')}
-              </Button>
-              <Button
-                type="primary"
-                icon={<Plus size={16} />}
-                disabled={!plans.data}
-                onClick={() => start()}
-              >
-                {copy('新建方案')}
-              </Button>
-            </>
-          }
-        />
+      <section
+        className={workspace ? 'knowledge-page' : 'knowledge-plans'}
+        aria-label={copy('订阅方案')}
+      >
+        {workspace &&
+          directory &&
+          !plans.isError &&
+          (params.get('knowledgeView') === 'linkee' ? (
+            <LinkeeBrief
+              directory={directory}
+              create={(preset) => start(undefined, preset)}
+              refresh={() => void feed.refetch()}
+              busy={feed.isFetching}
+              {...(isLocalOwner(user) ? { updateDelivery } : {})}
+            />
+          ) : (
+            <KnowledgeWorkspace
+              key={JSON.stringify([selected?.id, selected?.version])}
+              directory={directory}
+              plan={selected}
+              schedulePlanId={schedulePlanId}
+              schedulePreference={scheduleAfterSave}
+              onScheduleOpened={() => setSchedulePlanId(undefined)}
+              select={selectPlan}
+              start={start}
+              sources={() => setManagingSources(true)}
+              canSchedule={
+                !!selected &&
+                !!choices.data?.some(
+                  (choice) =>
+                    choice.ref.provider === 'knowledge-subscription' &&
+                    choice.ref.id === selected.id
+                )
+              }
+              saving={saving}
+              error={draft ? '' : error}
+              saveSources={async (sources) => {
+                if (!selected) return false;
+                const { name, focus, days, orientation } = selected;
+                return save({ name, focus, days, orientation, sources }, selected);
+              }}
+            />
+          ))}
+        {!workspace && (
+          <PluginDetailSectionHeading
+            title={copy('订阅方案')}
+            actions={
+              <>
+                <Button
+                  variant="outlined"
+                  icon={<MessageSquare size={16} />}
+                  disabled={!plans.data}
+                  onClick={() =>
+                    configureInSession(go, PLAN_SESSION_OPERATIONS, copy(PLAN_SESSION_PROMPT))
+                  }
+                >
+                  {copy('在会话中配置')}
+                </Button>
+                <Button
+                  variant="outlined"
+                  icon={<Rss size={16} />}
+                  disabled={!plans.data}
+                  onClick={() => setManagingSources(true)}
+                >
+                  {copy('配置来源')}
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<Plus size={16} />}
+                  disabled={!plans.data}
+                  onClick={() => start()}
+                >
+                  {copy('新建方案')}
+                </Button>
+              </>
+            }
+          />
+        )}
         {plans.isLoading && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
         {plans.isError && <PlanLoadError retry={() => void plans.refetch()} />}
-        {plans.data && !plans.isError && (
+        {!workspace && plans.data && !plans.isError && (
           <>
             {!available.length && <Alert type="warning" title={copy('暂无已授权的数据源')} />}
             {!plans.data.plans.length && (
@@ -1324,21 +1473,54 @@ export function KnowledgePlanManager() {
             {sourceError && <Alert type="error" title={sourceError} />}
           </Modal>
         )}
-        {draft && !addingSource && (
+        {draft && choosing && directory && (
+          <KnowledgeSources
+            plan={{ name: draft.name.trim() || copy('新建个人订阅'), sources: draft.sources }}
+            directory={directory}
+            saving={false}
+            error=""
+            close={() => setChoosing(false)}
+            saveSources={async (sources) => {
+              setDraft({ ...draft, sources });
+              return true;
+            }}
+          />
+        )}
+        {draft && !choosing && !addingSource && (
           <Modal
             open
             onCancel={() => {
               if (!saving) setDraft(undefined);
             }}
-            title={copy(editing ? '编辑订阅方案' : '新建订阅方案')}
-            overlaySize="compact"
+            title={copy(editing ? '编辑订阅方案' : workspace ? '新建个人订阅' : '新建订阅方案')}
+            rootClassName={workspace ? 'knowledge-overlay personal-plan-dialog' : undefined}
+            closeIcon={workspace ? <Glyph name="close" /> : undefined}
+            classNames={
+              workspace
+                ? {
+                    container: 'personal-plan-container',
+                    mask: 'personal-plan-mask',
+                    close: 'personal-plan-close',
+                    title: 'personal-plan-title',
+                    header: 'personal-plan-header',
+                    footer: 'personal-plan-footer'
+                  }
+                : {}
+            }
+            overlaySize={workspace ? 'prompt' : 'compact'}
             footer={
               <>
-                <Button type="text" disabled={saving} onClick={() => setDraft(undefined)}>
+                <Button
+                  variant={personal ? 'outlined' : 'text'}
+                  presentation={personal ? 'catalog-footer-secondary' : undefined}
+                  disabled={saving}
+                  onClick={() => setDraft(undefined)}
+                >
                   {copy('取消')}
                 </Button>
                 <SaveButton
                   variant="solid"
+                  presentation={personal ? 'catalog-footer-primary' : undefined}
                   icon={null}
                   htmlType="submit"
                   form={formId}
@@ -1347,109 +1529,101 @@ export function KnowledgePlanManager() {
                     !draft.name.trim() ||
                     !draft.sources.length ||
                     !validDays(draft.days) ||
+                    (scheduleAfterSave && !scheduleAfterSave.time) ||
                     draft.sources.some((s) => !available.includes(s))
                   }
                 >
-                  {copy('保存')}
+                  {workspace ? copy('保存方案') : copy('保存')}
                 </SaveButton>
               </>
             }
           >
             <Form id={formId} layout="vertical" onFinish={() => void save()} disabled={saving}>
-              <Form.Item label={copy('方案名称')} htmlFor={formId + '-name'} required>
-                <Input
-                  id={formId + '-name'}
-                  autoFocus
-                  maxLength={80}
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              {workspace ? (
+                <PersonalPlanFields
+                  draft={draft}
+                  change={setDraft}
+                  id={formId}
+                  available={available}
+                  chooseSources={() => setChoosing(true)}
+                  editing={!!editing}
+                  orientationOptions={planOrientationOptions.map(({ value, label }) => ({
+                    value,
+                    label: copy(label)
+                  }))}
+                  schedule={scheduleAfterSave}
+                  setSchedule={setScheduleAfterSave}
                 />
-              </Form.Item>
-              <fieldset className="knowledge-plan-sources">
-                <legend>{copy('数据源')}</legend>
-                <div className="knowledge-source-options">
-                  {[...new Set([...available, ...draft.sources])].map((source) => {
-                    const selected = draft.sources.includes(source);
-                    return (
-                      <Button
-                        key={source}
-                        htmlType="button"
-                        color={selected ? 'primary' : 'default'}
-                        variant={selected ? 'filled' : 'outlined'}
-                        disabled={!selected && draft.sources.length >= 12}
-                        aria-pressed={selected}
-                        icon={selected ? <Check size={14} /> : undefined}
-                        onClick={() =>
-                          setDraft({
-                            ...draft,
-                            sources: selected
-                              ? draft.sources.filter((s) => s !== source)
-                              : [...draft.sources, source]
-                          })
+              ) : (
+                <>
+                  <Form.Item label={copy('方案名称')} htmlFor={formId + '-name'} required>
+                    <Input
+                      id={formId + '-name'}
+                      autoFocus
+                      maxLength={80}
+                      value={draft.name}
+                      onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    />
+                  </Form.Item>
+                  <fieldset className="knowledge-plan-sources">
+                    <legend>{copy('数据源')}</legend>
+                    {sourceOptions}
+                  </fieldset>
+                  <div className="knowledge-plan-window">
+                    <Form.Item label={copy('最近天数')} htmlFor={formId + '-days'}>
+                      <InputNumber
+                        id={formId + '-days'}
+                        min={1}
+                        max={90}
+                        precision={0}
+                        value={draft.days}
+                        status={validDays(draft.days) ? undefined : 'error'}
+                        onChange={(days) => setDraft({ ...draft, days: days ?? 0 })}
+                      />
+                      <small>{copy('简报回看最近几天的新闻。')}</small>
+                      {!validDays(draft.days) && (
+                        <small>{copy('请输入 1 到 90 之间的天数。')}</small>
+                      )}
+                    </Form.Item>
+                    <Form.Item label={copy('视频画幅')} htmlFor={formId + '-orientation'}>
+                      <Select
+                        id={formId + '-orientation'}
+                        value={draft.orientation}
+                        options={planOrientationOptions.map((option) => ({
+                          value: option.value,
+                          label: copy(option.label)
+                        }))}
+                        onChange={(orientation) =>
+                          setDraft({ ...draft, orientation: orientation as PlanOrientation })
                         }
-                      >
-                        {source}
-                        {!available.includes(source) && ' · ' + copy('不可用')}
-                      </Button>
-                    );
-                  })}
-                  <Button
-                    type="text"
-                    icon={<Plus size={14} />}
-                    onClick={() => setAddingSource(true)}
-                  >
-                    {copy('添加来源')}
-                  </Button>
-                </div>
-                {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
-              </fieldset>
-              <div className="knowledge-plan-window">
-                <Form.Item label={copy('最近天数')} htmlFor={formId + '-days'}>
-                  <InputNumber
-                    id={formId + '-days'}
-                    min={1}
-                    max={90}
-                    precision={0}
-                    value={draft.days}
-                    status={validDays(draft.days) ? undefined : 'error'}
-                    onChange={(days) => setDraft({ ...draft, days: days ?? 0 })}
-                  />
-                  <small>{copy('简报回看最近几天的新闻。')}</small>
-                  {!validDays(draft.days) && <small>{copy('请输入 1 到 90 之间的天数。')}</small>}
-                </Form.Item>
-                <Form.Item label={copy('视频画幅')} htmlFor={formId + '-orientation'}>
-                  <Select
-                    id={formId + '-orientation'}
-                    value={draft.orientation}
-                    options={planOrientationOptions.map((option) => ({
-                      value: option.value,
-                      label: copy(option.label)
-                    }))}
-                    onChange={(orientation) =>
-                      setDraft({ ...draft, orientation: orientation as PlanOrientation })
-                    }
-                  />
-                  <small>{copy('做视频时使用的画面比例。')}</small>
-                </Form.Item>
-              </div>
-              <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
-                <TextArea
-                  id={formId + '-focus'}
-                  maxLength={1200}
-                  rows={3}
-                  value={draft.focus}
-                  onChange={(e) => setDraft({ ...draft, focus: e.target.value })}
-                />
-              </Form.Item>
+                      />
+                      <small>{copy('做视频时使用的画面比例。')}</small>
+                    </Form.Item>
+                  </div>
+                  <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
+                    <TextArea
+                      id={formId + '-focus'}
+                      maxLength={1200}
+                      rows={3}
+                      value={draft.focus}
+                      onChange={(e) => setDraft({ ...draft, focus: e.target.value })}
+                    />
+                  </Form.Item>
+                </>
+              )}
               {error && <Alert type="error" title={error} />}
             </Form>
           </Modal>
         )}
       </section>
-      {/* The settings cards are siblings of the plans card, not inside it. */}
-      <HostSettings />
-      <KnowledgeNetworkSettings />
-      {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+      <KnowledgeBriefHistory />
+      {!workspace && (
+        <>
+          <HostSettings />
+          <KnowledgeNetworkSettings />
+          {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+        </>
+      )}
     </>
   );
 }

@@ -5,6 +5,7 @@ import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { formatDateTime } from '@keeco/shared/dateTime';
+import { Link } from 'react-router-dom';
 import { TodoSharingDialog } from './TodoSharing';
 import { useTodoApi, type TodoItemFailure } from './TodoApi';
 import { useState } from 'react';
@@ -111,6 +112,11 @@ export function TodoDetail({
         (todoRepeatLabel(d) || '不重复'),
       !!(d.reminders.length || d.recurrence)
     ],
+    // The repeat rule says it recurs; the series index says which occurrence this
+    // is, so a person can see how far the recurrence has actually run.
+    ...(todo.series && todo.series.index > 0
+      ? ([['重复进度', `第 ${todo.series.index + 1} 次`, true]] as [string, string, boolean][])
+      : []),
     [
       '项目 / 标签',
       [projectName, d.list, ...d.tags].filter(Boolean).join(' · ') || '无',
@@ -366,12 +372,28 @@ export function TodoDetail({
               </StatusNotice>
             )}
             <footer className="keeco-todo-meta">
-              {todo.sharing?.members.length
-                ? '已共享'
-                : todo.meetingAction
-                  ? '来自会议'
-                  : '仅自己可见'}
-              <span>{formatDateTime(todo.updatedAt)} 更新</span>
+              {todo.sharing?.members.length ? (
+                '已共享'
+              ) : todo.meetingAction ? (
+                // The footer names the meeting source; link to it so the person
+                // can open where the action came from instead of hunting for it.
+                <Link to={`/session/${encodeURIComponent(todo.meetingAction.sessionId)}`}>
+                  来自会议
+                </Link>
+              ) : (
+                '仅自己可见'
+              )}
+              <span>
+                {interfaceCopy('创建于 ')}
+                <time dateTime={todo.createdAt}>{formatDateTime(todo.createdAt)}</time>
+                {todo.updatedAt !== todo.createdAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={todo.updatedAt}>{formatDateTime(todo.updatedAt)}</time>
+                    {interfaceCopy(' 更新')}
+                  </>
+                )}
+              </span>
             </footer>
           </div>
         </div>

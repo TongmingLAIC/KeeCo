@@ -45,6 +45,10 @@ describe('workflowNodeKindTitle', () => {
     expect(workflowNodeKindTitle('ModelCall')).toBe('大模型调用');
     expect(workflowNodeKindTitle('MessageReply')).toBe('回复消息');
     expect(workflowNodeKindTitle('IntentDetector')).toBe('意图识别');
+    // The authoring catalog names these; the observability node list must not
+    // degrade a sub-workflow or human-question node to the generic label.
+    expect(workflowNodeKindTitle('SubWorkflow')).toBe('子工作流');
+    expect(workflowNodeKindTitle('Question')).toBe('人机问答');
   });
 
   it('degrades unknown kinds to a generic label', () => {
@@ -73,6 +77,15 @@ describe('execution status helpers', () => {
     expect(workflowNodeRunStatusLabel('waiting')).toBe('等待中');
     expect(workflowNodeRunStatusLabel('compensated')).toBe('已补偿');
     expect(workflowNodeRunStatusLabel('mystery')).toBe('状态未知');
+  });
+
+  it('labels the interrupted, unknown and timed-out node run statuses', () => {
+    // The workflow runtime reports these from the driver journal and call
+    // receipts; the observability node list must not read them as 状态未知.
+    expect(workflowNodeRunStatusLabel('interrupted')).toBe('执行已停止');
+    expect(workflowNodeRunStatusLabel('unknown')).toBe('结果待确认');
+    expect(workflowNodeRunStatusLabel('timed_out')).toBe('已超时');
+    expect(workflowNodeRunStatusLabel('not_run')).toBe('未运行');
   });
 });
 

@@ -85,7 +85,7 @@ export function CreationSession(owner: SessionExtensionOwner) {
                   node: (
                     <section
                       className="sess-creations"
-                      aria-label={zh ? 'KeeCo 创作结果' : 'KeeCo Creation result'}
+                      aria-label={zh ? 'KeeCo 创作结果' : 'KeeCo Creator result'}
                     >
                       <StatusNotice
                         tone="error"

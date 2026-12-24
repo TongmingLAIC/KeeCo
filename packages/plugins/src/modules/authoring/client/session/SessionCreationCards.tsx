@@ -230,14 +230,23 @@ export function SessionCreationCards({
                         <ul>
                           {artifact.skillBindings.map((skill) => (
                             <li key={skill.id}>
-                              {localizedAssetField(
-                                creations
-                                  .flatMap((job) => job.artifacts)
-                                  .find((item) => item.entityId === skill.id),
-                                'name',
-                                i18n.language
-                              ) || skill.id}
-                              <small> · {skill.revisionId}</small>
+                              <Disclosure key={skill.revisionId}>
+                                <Disclosure.Summary>
+                                  {localizedAssetField(
+                                    creations
+                                      .flatMap((job) => job.artifacts)
+                                      .find((item) => item.entityId === skill.id),
+                                    'name',
+                                    i18n.language
+                                  ) || interfaceCopy('技能')}
+                                </Disclosure.Summary>
+                                <p>
+                                  {interfaceCopy('技能标识')} · {skill.id}
+                                </p>
+                                <p>
+                                  {interfaceCopy('版本')} · {skill.revisionId}
+                                </p>
+                              </Disclosure>
                             </li>
                           ))}
                         </ul>

@@ -26,7 +26,7 @@
  * real async-context facility (see `platform-facilities.ts`).
  */
 export { SqliteRunStore } from './store/sqlite.js';
-export { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
+export { ATTACHMENT_TURN_BYTES, SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
 export { RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements } from './store/sqlite-schema.js';
 export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
 export {
@@ -47,6 +47,7 @@ export * from './domain/approval.js';
 export * from './domain/driver.js';
 export * from './domain/plan-progress.js';
 export * from './native-finalization.js';
+export * from './native-discovery.js';
 export * from './session-lookup.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';

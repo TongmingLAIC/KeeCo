@@ -64,21 +64,32 @@ const config = z.strictObject({
   })
 });
 
-export async function openIsolatedInference(env = process.env) {
-  let raw;
-  try {
-    raw = JSON.parse(env.KEECO_HARNESS_INFERENCE ?? 'null');
-  } catch {
-    throw new Error('Invalid KEECO_HARNESS_INFERENCE JSON');
-  }
-  const parsed = config.safeParse(raw);
-  const key = env.KEECO_HARNESS_INFERENCE_API_KEY;
-  if (!parsed.success || typeof key !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(key))
-    throw new Error(
-      'Explicit isolated KEECO_HARNESS_INFERENCE and KEECO_HARNESS_INFERENCE_API_KEY required'
-    );
+const credentials = z.strictObject({
+  settings: config,
+  apiKey: z.string().regex(/^[\x21-\x7e]{1,4096}$/)
+});
 
-  const { baseUrl, ...settings } = parsed.data;
+// A single pipe from the caller keeps credentials out of argv and child environments.
+export async function openIsolatedInference(input) {
+  if (!input || input.isTTY) throw new Error('Pipe isolated settings and apiKey as JSON to stdin');
+  const bytes = Buffer.alloc(65536);
+  let size = 0;
+  let parsed;
+  try {
+    for await (const chunk of input) {
+      if (!Buffer.isBuffer(chunk) || chunk.length > bytes.length - size) throw new Error();
+      size += chunk.copy(bytes, size);
+    }
+    parsed = credentials.safeParse(JSON.parse(bytes.toString('utf8', 0, size)));
+  } catch {
+    // JSON syntax errors can quote the input, including the credential.
+    throw new Error('Invalid isolated inference input');
+  } finally {
+    bytes.fill(0);
+  }
+  if (!parsed.success) throw new Error('Invalid isolated inference settings or apiKey');
+  const { baseUrl, ...settings } = parsed.data.settings;
+  let key = parsed.data.apiKey;
   const { protocol, modelId, requestLimit, maxOutputTokens } = settings;
   const url =
     versionedBase(baseUrl) +
@@ -123,6 +134,7 @@ export async function openIsolatedInference(env = process.env) {
     },
     async close() {
       lifetime.abort();
+      key = '';
     }
   };
 }

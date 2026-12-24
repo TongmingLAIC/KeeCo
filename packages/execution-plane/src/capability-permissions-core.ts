@@ -72,7 +72,12 @@ import {
   type ExecutionPrincipal
 } from '@keeco/agent-runtime/portable';
 import type { Pool, PoolClient } from 'pg';
-import { SESSION_INTERNAL_TOOLS, isOfficeMetadataDiscovery } from './session-internal-tools.js';
+import {
+  SESSION_CONVERSATION_TOOLS,
+  SESSION_RESOURCE_TOOLS,
+  SESSION_INTERNAL_TOOLS,
+  isOfficeMetadataDiscovery
+} from './session-internal-tools.js';
 import { readSessionTaskLineage } from './session-task-lineage.js';
 import { createSessionApprovalPolicy } from './session-tool-waivers.js';
 
@@ -113,6 +118,7 @@ export const permissionScopeSchema = z.discriminatedUnion('kind', [
         expiresAt: z.string().datetime()
       })
       .optional(),
+    resourceGrantIds: z.array(z.uuidv7()).max(200).optional(),
     officeTask: officeTaskScopeSchema.optional(),
     browserPublicOpen: z.strictObject({ expiresAt: z.iso.datetime() }).optional(),
     /** Previewing catalogue themes does not authorize reading a document. */
@@ -341,6 +347,8 @@ export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): bo
   if (grant.kind === 'resources' && wanted.kind === 'resources')
     return (
       !grant.officeTask &&
+      permissionDigest(grant.resourceGrantIds ?? []) ===
+        permissionDigest(wanted.resourceGrantIds ?? []) &&
       permissionDigest(grant.recipient ?? null) === permissionDigest(wanted.recipient ?? null) &&
       (!grant.recipient || Date.parse(grant.recipient.expiresAt) > Date.now()) &&
       (!grant.browserPublicOpen ||
@@ -593,19 +601,13 @@ export interface CapabilityPermissionStorage {
       migrated_from?: string | null;
     }[]
   >;
-  policies(
+  resourceAccess(
     ids: string[],
-    tenants: string[]
+    tenants: string[],
+    accountId: string,
+    run?: RunRecord
   ): Promise<
-    {
-      capability: string;
-      tenant_id: string;
-      allow_use: boolean;
-      allow_delegation: boolean;
-      allow_persistent: boolean;
-      require_confirmation?: boolean;
-      revision?: number;
-    }[]
+    { capability: string; tenantId: string; grantId?: string; requiresConfirmation?: boolean }[]
   >;
   updateSettings(
     subjectId: string,
@@ -641,15 +643,18 @@ export interface ManagedCapabilityAuthority {
   runs(pool: Pool): PgRunStore;
   /** The transaction client the run store holds the Run in, or null outside one. */
   transactionClient?(pool: Pool): PoolClient | null;
-  policyBasis?(
-    pool: Pool,
-    tenantId: string,
-    capability: string
-  ): Promise<AuthorizationBasisRef | null>;
 }
 
 export interface CapabilityAvailabilitySource {
   refresh(capabilities?: readonly string[]): Promise<void>;
+}
+
+function resourceScope(contexts: { id: string; grantId?: string | undefined }[]) {
+  const resourceGrantIds = contexts.flatMap((c) => (c.grantId ? [c.grantId] : [])).sort();
+  return {
+    contextIds: contexts.map((c) => c.id).sort(),
+    ...(resourceGrantIds.length ? { resourceGrantIds } : {})
+  };
 }
 
 function contextGrantAuthority(
@@ -659,9 +664,9 @@ function contextGrantAuthority(
     id: context.id,
     tenantId: context.tenantId,
     kind: context.kind,
+    ...(context.grantId ? { grantId: context.grantId } : {}),
     canRemember: context.canRemember,
-    requiresConfirmation: context.requiresConfirmation,
-    policyRevision: context.policyRevision
+    requiresConfirmation: context.requiresConfirmation
   };
 }
 
@@ -884,7 +889,7 @@ export class CapabilityPermissions {
       source,
       capability,
       'builtin:assistant',
-      args,
+      undefined,
       !this.usesProviderAvailability(capability)
     );
     const relevant = definition.delegated
@@ -900,7 +905,7 @@ export class CapabilityPermissions {
       executorKey: 'builtin:assistant',
       scope: {
         kind: 'resources',
-        contextIds: relevant.map((c) => c.id).sort(),
+        ...resourceScope(relevant),
         definitionDigest: permissionDigest(definition.schema)
       },
       scopeLabel: relevant.map((c) => c.name).join('、'),
@@ -1186,33 +1191,6 @@ export class CapabilityPermissions {
     }
   }
 
-  private async policyBasis(
-    client: PoolClient,
-    capability: string,
-    ids: readonly string[],
-    contexts: Awaited<ReturnType<CapabilityPermissions['contexts']>>['contexts']
-  ): Promise<AuthorizationBasisRef[]> {
-    const refs = new Map<string, AuthorizationBasisRef>();
-    for (const context of contexts) {
-      if (context.kind === 'personal' || !ids.includes(context.id)) continue;
-      const basis = await this.managed?.policyBasis?.(
-        client as unknown as Pool,
-        context.tenantId,
-        capability
-      );
-      if (
-        !basis ||
-        basis.revision !== String(context.policyRevision) ||
-        basis.authority !== 'account' ||
-        basis.domain !== 'capability' ||
-        basis.scope.tenantId !== context.tenantId
-      )
-        throw new Error('policy_evidence_required');
-      refs.set(basis.id, basis);
-    }
-    return [...refs.values()].sort((a, b) => a.id.localeCompare(b.id));
-  }
-
   private async verifyPolicyEvents(
     client: PoolClient,
     subjectId: string,
@@ -1390,7 +1368,8 @@ export class CapabilityPermissions {
     const contexts = await this.contextsFor(
       permissionSource(principal),
       ids,
-      permissionExecutor(run)
+      permissionExecutor(run),
+      run
     );
     const actions: import('./office-task-permission.js').OfficeTaskScope['actions'] = {};
     for (const id of ids) {
@@ -1643,23 +1622,51 @@ export class CapabilityPermissions {
     };
   }
 
+  private isBoundSessionTool(run: RunRecord, id: string) {
+    if (!run.input.sessionContext?.sessionId || !run.binding) return false;
+    if (!SESSION_CONVERSATION_TOOLS.has(id) && !SESSION_RESOURCE_TOOLS.has(id)) return false;
+    const candidates = run.binding.catalogCandidates;
+    if (id === 'catalog.consult' && !candidates?.length) return false;
+    if (
+      id === 'skill.read' &&
+      !run.binding.skills?.length &&
+      !candidates?.some((c) => c.kind === 'skill')
+    )
+      return false;
+    const definition = this.definition(id, run);
+    const pin = run.binding?.tools.find((tool) => tool.capability === id);
+    return (
+      definition?.registered &&
+      'provider' in definition &&
+      definition.provider?.kind === 'builtin' &&
+      definition.capability === id &&
+      pin?.plugin === null &&
+      !pin.application &&
+      !pin.applicationAgent &&
+      !pin.component &&
+      !pin.cordis &&
+      !pin.sessionPlugin &&
+      !pin.workflow &&
+      !pin.connector &&
+      !this.usesProviderAvailability(id, run)
+    );
+  }
+
   /** Reuse reads only within this operation. Never cache account or policy authority
    * across requests: revocation must be visible on the next runtime check. */
   async contextsFor(
     source: IdentityAuthentication,
     capabilities: string[],
     executorKey = 'builtin:assistant',
-    _args?: Record<string, unknown>,
+    run?: RunRecord,
     includeResourceSetting = true
   ) {
     const identity = await this.identity(source);
     const ids = [...new Set(capabilities)];
-    const policies = {
-      rows: await this.recordStore.policies(
-        ids,
-        identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId)
-      )
-    };
+    const tenants = identity.contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId);
+    const access = tenants.length
+      ? await this.recordStore.resourceAccess(ids, tenants, identity.subjectId, run)
+      : [];
     const settingIds =
       includeResourceSetting && executorKey === RESOURCE_ACCESS_EXECUTOR
         ? ids.filter(hasResourceAccessSetting)
@@ -1670,18 +1677,19 @@ export class CapabilityPermissions {
           rows: await this.recordStore.settings(identity.subjectId, settingIds, executorKey)
         };
     const settingsById = new Map(settings.rows.map((r) => [r.capability, r]));
-    const policiesById = new Map<string, Map<string, (typeof policies.rows)[number]>>();
-    for (const policy of policies.rows) {
-      const tenants = policiesById.get(policy.capability) ?? new Map();
-      tenants.set(policy.tenant_id, policy);
-      policiesById.set(policy.capability, tenants);
+    const byCapability = new Map<string, Map<string, (typeof access)[number]>>();
+    for (const grant of access) {
+      const tenants = byCapability.get(grant.capability) ?? new Map();
+      tenants.set(grant.tenantId, grant);
+      byCapability.set(grant.capability, tenants);
     }
     return {
       identity,
       capabilities: new Map(
         ids.map((id) => {
           const setting = settingsById.get(id);
-          const policies = policiesById.get(id);
+          const grants = byCapability.get(id);
+          const sessionTool = run && this.isBoundSessionTool(run, id);
           return [
             id,
             {
@@ -1696,22 +1704,19 @@ export class CapabilityPermissions {
               migratedFrom: setting?.migrated_from ?? null,
               subjectId: identity.subjectId,
               contexts: identity.contexts
-                .filter((c) => {
-                  const policy = policies?.get(c.tenantId);
-                  return (
+                .filter(
+                  (c) =>
                     c.kind === 'personal' ||
-                    (policy?.allow_use === true && policy.allow_delegation === true)
-                  );
-                })
+                    grants?.has(c.tenantId) ||
+                    (sessionTool &&
+                      c.tenantId === run.tenantId &&
+                      c.id === run.input.principal?.subject.id)
+                )
                 .map((c) => ({
                   ...c,
-                  requiresConfirmation:
-                    c.kind !== 'personal' &&
-                    policies?.get(c.tenantId)?.require_confirmation === true,
-                  canRemember:
-                    c.kind === 'personal' || policies?.get(c.tenantId)?.allow_persistent === true,
-                  policyRevision:
-                    c.kind === 'personal' ? null : (policies?.get(c.tenantId)?.revision ?? null)
+                  grantId: grants?.get(c.tenantId)?.grantId,
+                  requiresConfirmation: grants?.get(c.tenantId)?.requiresConfirmation === true,
+                  canRemember: c.kind === 'personal'
                 }))
             }
           ];
@@ -1724,11 +1729,11 @@ export class CapabilityPermissions {
     source: IdentityAuthentication,
     capability: string,
     executorKey = 'builtin:assistant',
-    args?: Record<string, unknown>,
+    run?: RunRecord,
     includeResourceSetting = true
   ) {
     return (
-      await this.contextsFor(source, [capability], executorKey, args, includeResourceSetting)
+      await this.contextsFor(source, [capability], executorKey, run, includeResourceSetting)
     ).capabilities.get(capability)!;
   }
 
@@ -1805,13 +1810,10 @@ export class CapabilityPermissions {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         `${subjectId}:${executorKey}:${capability}`
       ]);
-      await client.query(
-        'SELECT tenant_id FROM capability_enterprise_policies WHERE tenant_id=ANY($1::text[]) AND capability=$2 ORDER BY tenant_id FOR SHARE',
-        [contexts.filter((c) => c.kind !== 'personal').map((c) => c.tenantId), capability]
-      );
       const view = this.transactionView(client);
       await verify(view);
-      const basis = await this.policyBasis(client, capability, contextIds, contexts);
+      // Resource access settings may only remember personal contexts.
+      const basis: AuthorizationBasisRef[] = [];
       const result = await client.query(
         `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode)
          SELECT $1,$2,$3,$4,$5::integer+1,$6::jsonb,$7
@@ -1843,11 +1845,6 @@ export class CapabilityPermissions {
         ]
       );
       await verify(view);
-      if (
-        permissionDigest(await this.policyBasis(client, capability, contextIds, contexts)) !==
-        permissionDigest(basis)
-      )
-        throw new Error('policy_evidence_changed');
       await this.verifyPolicyEvents(client, subjectId, executorKey, [{ id, capability, basis }]);
       await client.query('COMMIT');
       return { enabled, revision: revision + 1 };
@@ -1908,7 +1905,12 @@ export class CapabilityPermissions {
           !this.usesProviderAvailability(id, run)
       )
       .sort();
-    const policy = await this.contextsFor(permissionSource(principal), members, offer.executorKey);
+    const policy = await this.contextsFor(
+      permissionSource(principal),
+      members,
+      offer.executorKey,
+      run
+    );
     const contracts = members.flatMap((id) => {
       const current = policy.capabilities.get(id),
         definition = this.definition(id, run);
@@ -2002,7 +2004,7 @@ export class CapabilityPermissions {
       permissionSource(principal),
       capability,
       executorKey,
-      args,
+      run,
       !provider
     );
     if (provider) {
@@ -2132,13 +2134,17 @@ export class CapabilityPermissions {
       return { code: 'CAPABILITY_UNAVAILABLE', message: '此能力当前不可用。' };
     if (!run.input.principal)
       return { code: 'CAPABILITY_IDENTITY_REQUIRED', message: '当前执行身份无法使用此能力。' };
-    const context = await this.contexts(
+    const { identity, capabilities } = await this.contextsFor(
       permissionSource(run.input.principal),
-      capability,
+      [capability],
       permissionExecutor(run, capability),
-      args
+      run
     );
-    if (this.usesProviderAvailability(capability, run))
+    const context = capabilities.get(capability)!;
+    if (
+      this.usesProviderAvailability(capability, run) &&
+      context.contexts.some((c) => c.tenantId === run.tenantId)
+    )
       return { code: 'CAPABILITY_UNAVAILABLE', message: '当前插件或所需资源不可用。' };
     const offer = this.offerFromContext(run, capability, args, context);
     if (offer) {
@@ -2159,7 +2165,9 @@ export class CapabilityPermissions {
       };
     return {
       code: 'CAPABILITY_POLICY_DENIED',
-      message: '当前资源权限或企业使用、委托策略不允许此操作。'
+      message: identity.contexts.some((c) => c.tenantId === run.tenantId && c.kind !== 'personal')
+        ? '当前账号无权使用此资源。请联系管理员在「安全与审计 → 资源授权」中检查授权范围。'
+        : '当前账号无权使用此资源。请检查资源访问权限。'
     };
   }
 
@@ -2228,7 +2236,7 @@ export class CapabilityPermissions {
     }
     const visible = new Set<string>();
     for (const [executorKey, group] of grouped) {
-      const current = await this.contextsFor(permissionSource(principal), group, executorKey);
+      const current = await this.contextsFor(permissionSource(principal), group, executorKey, run);
       for (const id of group)
         if (this.offerFromContext(run, id, {}, current.capabilities.get(id)!)) visible.add(id);
     }
@@ -2263,10 +2271,10 @@ export class CapabilityPermissions {
     if (!definition.delegated && !sessionId) return null;
     const scope: PermissionScope = {
       kind: 'resources',
+      ...resourceScope(relevant),
       ...(definition.instances?.length
         ? { contractDigests: definition.instances.map(instanceContractDigest).sort() }
         : {}),
-      contextIds: relevant.map((c) => c.id).sort(),
       ...('schema' in definition ? { definitionDigest: permissionDigest(definition.schema) } : {})
     };
     return {
@@ -2380,7 +2388,7 @@ export class CapabilityPermissions {
     explicitOnly = false,
     callId?: string
   ): Promise<boolean> {
-    const context = await this.contexts(source, offer.capability, offer.executorKey);
+    const context = await this.contexts(source, offer.capability, offer.executorKey, run);
     const definition = this.definition(offer.capability, run);
     const scopeIds =
       offer.scope.kind === 'resources' ? offer.scope.contextIds : [offer.scope.contextId];
@@ -2398,6 +2406,13 @@ export class CapabilityPermissions {
       )
     )
       return false;
+    if (offer.scope.kind === 'resources') {
+      const live = context.contexts
+        .flatMap((c) => (scopeIds.includes(c.id) && c.grantId ? [c.grantId] : []))
+        .sort();
+      if (permissionDigest(live) !== permissionDigest(offer.scope.resourceGrantIds ?? []))
+        return false;
+    }
     if (run && (run.status !== 'running' || run.barrier.active)) return false;
     if (this.usesProviderAvailability(offer.capability, run)) {
       if (run && offer.executorKey !== permissionExecutor(run, offer.capability)) return false;

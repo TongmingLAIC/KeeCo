@@ -1,6 +1,8 @@
 import { shippedSessionToolRole } from './session-tool-roles.js';
+import { ATTACHMENT_WINDOW_BYTES } from './attachment-text-window.js';
 import {
   historyContentDigest,
+  isAttachmentTextResult,
   nativeToolReceiptLocator,
   SESSION_TOOL_RESULT_BYTES,
   type RunToolEvidence,
@@ -299,6 +301,12 @@ export function initialRunResultView(
 }
 
 function runResultPreview(tool: string, value: unknown, content: string, callId: string) {
+  if (
+    record(value) &&
+    isAttachmentTextResult(value) &&
+    utf8ByteLength(content) <= ATTACHMENT_WINDOW_BYTES
+  )
+    return null;
   return preview(tool, value, content, {
     tool: 'agent.result',
     callId,

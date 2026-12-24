@@ -41,6 +41,11 @@ const task = z.object({
   url: z.string().optional(),
   creator: member.optional(),
   members: z.array(member).optional(),
+  tasklists: z.array(z.object({ tasklist_guid: z.string() })).optional(),
+  parent_task_guid: z.string().optional(),
+  repeat_rule: z.string().optional(),
+  start: z.object({ timestamp: z.string(), is_all_day: z.boolean() }).optional(),
+  reminders: z.array(z.object({ id: z.string().optional() })).optional(),
   due: z.object({ timestamp: z.string(), is_all_day: z.boolean() }).optional()
 });
 const approval = z.object({
@@ -297,7 +302,13 @@ export const feishuDomainOperations: readonly FeishuDomainOperation[] = [
         .object({ task })
         .parse(await transport.json(`task/v2/tasks/${part(taskGuid)}?user_id_type=open_id`));
       if (data.task.guid !== taskGuid) throw new Error('feishu_task_mismatch');
-      return data;
+      return {
+        task: {
+          ...data.task,
+          appLink:
+            'https://applink.feishu.cn/client/todo/detail?guid=' + part(taskGuid) + '&mode=app'
+        }
+      };
     }
   ),
   operation(

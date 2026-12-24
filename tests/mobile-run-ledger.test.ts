@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 
 import type { SqliteDriverPort } from '@keeco/storage/driver';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { createLedgerRunFactsPort } from '@keeco/execution-plane/portable';
 
 import {
   mobileRunLedgerCapabilities,
@@ -46,6 +48,61 @@ async function withDriver(
 }
 
 describe('data: mobile run ledger adaptation', () => {
+  it('splits long iOS reads at the native result bound without dropping later receipts', async () => {
+    const binding = new NodeSqliteBinding(':memory:', new DatabaseSync(':memory:'));
+    const execute = binding.execute.bind(binding);
+    let refused = 0;
+    binding.execute = (sql, params) => {
+      const result = execute(sql, params);
+      const bytes = result.rows.reduce((sum, row) => sum + String(row.intent ?? '').length, 0);
+      if (bytes > 16 * 1024 * 1024) {
+        refused++;
+        // JavaScriptCore throws the native token before the JS driver can count bytes.
+        throw 'keeco_host: sqlite_result_too_large: result byte bound exceeded at column 11';
+      }
+      return result;
+    };
+    const driver = MobileSqliteDriver.open(binding);
+    try {
+      const { ledger } = await openMobileRunLedger(driver, { prepareSessions: async () => {} });
+      await driver.query(
+        `WITH RECURSIVE calls(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM calls WHERE n<46)
+         INSERT INTO agent_call_correlations
+           (run_id,call_id,attempt_id,kind,provider_or_tool,dispatch_state,intent_recorded_at,intent,receipt)
+         SELECT 'run','call-'||n,'attempt',CASE WHEN n%2 THEN 'model' ELSE 'tool' END,
+           CASE WHEN n%2 THEN 'provider' ELSE 'office.use' END,'completed',
+           printf('2026-12-01T00:00:%02dZ',n),
+           CASE WHEN n%2 THEN json_set(?,'$.request.purpose',CASE WHEN n=45 THEN 'tool-review' END)
+             ELSE '{"arguments":{}}' END,'{"outcome":"succeeded"}' FROM calls`,
+        [JSON.stringify({ request: { messages: [{ content: 'x'.repeat(740 * 1024) }] } })]
+      );
+      const calls = await ledger.loadCorrelations('run');
+      expect(refused).toBe(1);
+      expect(calls).toHaveLength(46);
+      expect(calls.at(-1)).toMatchObject({
+        callId: 'call-46',
+        providerOrTool: 'office.use',
+        receipt: { outcome: 'succeeded' }
+      });
+      const facts = await createLedgerRunFactsPort({
+        ledger,
+        runs: {
+          getRun: async () => ({ id: 'run', tenantId: 'tenant', input: {} }) as RunRecord,
+          listCalls: async () => []
+        }
+      }).getRun('tenant', 'run');
+      expect(refused).toBe(1);
+      expect(facts?.nativeCalls?.map((call) => call.callId)).toEqual(
+        calls.map((call) => call.callId)
+      );
+      expect(facts?.nativeCalls?.[44]?.requestPurpose).toBe('tool-review');
+      expect(facts?.nativeCalls?.some((call) => call.modelInput)).toBe(false);
+      expect(facts?.nativeCalls?.at(-1)).toEqual(calls.at(-1));
+    } finally {
+      await driver.close();
+    }
+  });
+
   it('applies the agent-runtime schema, then prepares sessions, then wires both ports', async () => {
     await withDriver(async ({ driver }) => {
       const order: string[] = [];

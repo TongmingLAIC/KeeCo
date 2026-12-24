@@ -141,6 +141,62 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
   }
 });
 
+it.each(['pause', 'delete', 'lost-receipt'] as const)(
+  'FS-R010: stops a scheduled Feishu review across a retry (%s)',
+  async (stop) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-automation-stop-'));
+    const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+    let now = new Date('2026-10-01T00:00:00Z');
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const store = await openSqliteAutomationStore(db, { now: () => now });
+    let attempts = 0;
+    let admitted: string | null = null;
+    const canceled: string[] = [];
+    const dispatcher = new AutomationDispatcher(store, {
+      prepare: async () => ({ sealed: true }),
+      find: async () => admitted,
+      start: async () => {
+        attempts++;
+        if (stop === 'lost-receipt') admitted = newEntityId();
+        throw Error('interrupted');
+      },
+      cancel: async (run) => {
+        canceled.push(run.agentExecutionId!);
+        return 'canceled';
+      },
+      outcome: async () => ({ status: 'running' })
+    });
+    try {
+      const task = await store.write(actor, {
+        name: '飞书早报',
+        prompt: '每天九点列出飞书群聊和邮件中的待处理事项，不做写操作。',
+        agentId: newEntityId(),
+        enabled: true,
+        schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
+      });
+      now = new Date('2026-10-01T01:00:00Z');
+      await expect(dispatcher.runOnce()).rejects.toThrow('recoverable');
+      if (stop === 'pause') await store.setEnabled(actor, task.id, false);
+      else await store.delete(actor, task.id);
+      now = new Date('2026-10-02T01:00:00Z');
+      await dispatcher.runOnce();
+      expect(attempts).toBe(1);
+      expect(canceled).toEqual(admitted ? [admitted] : []);
+      expect(await store.listRuns(actor, task.id)).toMatchObject([
+        {
+          status: admitted ? 'failed' : 'skipped',
+          reason: stop === 'pause' ? 'task_paused' : 'task_deleted',
+          agentExecutionId: admitted
+        }
+      ]);
+    } finally {
+      await dispatcher.close();
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
 it('orders listRuns by createdAt DESC, id DESC across limit and task filters', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-list-runs-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));

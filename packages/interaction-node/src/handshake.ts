@@ -41,6 +41,20 @@ export function computeDelegationProof(secret: string, material: string): string
   return createHmac('sha256', secret).update(material).digest('hex');
 }
 
+/** Constant-time equality for hex-encoded HMAC proofs; rejects malformed/non-hex inputs without throwing. */
+export function hexProofsEqual(expected: string, actual: string): boolean {
+  if (
+    typeof expected !== 'string' ||
+    typeof actual !== 'string' ||
+    expected.length !== actual.length ||
+    !/^[0-9a-f]+$/i.test(actual)
+  )
+    return false;
+  const expectedBytes = Buffer.from(expected, 'hex');
+  const actualBytes = Buffer.from(actual, 'hex');
+  return expectedBytes.length === actualBytes.length && timingSafeEqual(expectedBytes, actualBytes);
+}
+
 /**
  * Node-side hello proof: possession of the credential secret over a fresh
  * per-connection nonce (design §14 mutual identity confirmation).
@@ -257,6 +271,8 @@ export class PairingAuthority {
   }
 
   async issuePairing(input: PairingIssue): Promise<{ code: string; expiresMs: number }> {
+    if (!Number.isFinite(input.now) || !Number.isFinite(input.ttlMs) || input.ttlMs <= 0)
+      throw new Error('pairing issue requires finite now and positive ttlMs');
     const bytes = randomBytes(8);
     let code = '';
     for (const byte of bytes) code += PAIRING_CODE_ALPHABET[byte % PAIRING_CODE_ALPHABET.length]!;
@@ -286,7 +302,12 @@ export class PairingAuthority {
   > {
     const record = await this.store.consumeChallenge(sha256Hex(input.code));
     if (record === null) return { status: 'refused', reason: 'pairing_mismatch' };
-    if (record.expiresMs < input.now) return { status: 'refused', reason: 'pairing_expired' };
+    if (
+      !Number.isFinite(record.expiresMs) ||
+      !Number.isFinite(input.now) ||
+      record.expiresMs < input.now
+    )
+      return { status: 'refused', reason: 'pairing_expired' };
     const claims: NodeCredentialClaims = {
       nodeId: input.nodeId,
       accountId: record.issue.accountId,
@@ -340,12 +361,15 @@ export class PairingAuthority {
     providers: NodeCredentialClaims['providers'];
     authorityDomain: string;
   }): Promise<NodeCredentialClaims | null> {
+    const record = this.credentials.get(input.nodeId);
+    if (!record || record.revokedAt !== null) return null;
+    if (record.claims.accountId !== input.accountId || record.claims.deviceId !== input.deviceId)
+      return null;
     const claims: NodeCredentialClaims = { ...input };
     if (!(await this.store.updateCredential(input.nodeId, { claims }))) return null;
-    const record = this.credentials.get(input.nodeId);
-    if (record && record.revokedAt === null)
-      this.credentials.set(input.nodeId, { ...record, claims });
-    else if (!record) return null;
+    const latest = this.credentials.get(input.nodeId);
+    if (!latest || latest.revokedAt !== null) return null;
+    this.credentials.set(input.nodeId, { ...latest, claims });
     return claims;
   }
 
@@ -410,15 +434,18 @@ export class PairingAuthority {
     | { status: 'refused'; reason: HandshakeRefusal } {
     const record = this.credentials.get(input.nodeId);
     if (!record) return { status: 'refused', reason: 'credential_unknown' };
-    if (record.revokedAt !== null && record.revokedAt <= input.now)
+    if (
+      record.revokedAt !== null &&
+      (!Number.isFinite(record.revokedAt) ||
+        !Number.isFinite(input.now) ||
+        record.revokedAt <= input.now)
+    )
       return { status: 'refused', reason: 'credential_revoked' };
+    if (!Number.isFinite(input.now)) return { status: 'refused', reason: 'credential_unknown' };
     const secret = this.secrets.load(input.nodeId);
     if (secret === null) return { status: 'refused', reason: 'credential_unknown' };
     const expected = computeDelegationProof(secret, input.nonce);
-    if (
-      expected.length !== input.proof.length ||
-      !timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(input.proof, 'hex'))
-    )
+    if (!hexProofsEqual(expected, input.proof))
       return { status: 'refused', reason: 'credential_unknown' };
     return { status: 'verified', claims: record.claims };
   }
@@ -445,8 +472,15 @@ export class PairingAuthority {
    * command envelopes). Same store the verification path reads; a node the
    * authority cannot recall has no secret to mint with — fail closed.
    */
-  credentialSecret(nodeId: string): string | null {
-    if (!this.credentials.has(nodeId)) return null;
+  credentialSecret(nodeId: string, now?: number): string | null {
+    const record = this.credentials.get(nodeId);
+    if (!record) return null;
+    if (now !== undefined && !Number.isFinite(now)) return null;
+    if (
+      record.revokedAt !== null &&
+      (!Number.isFinite(record.revokedAt) || now === undefined || record.revokedAt <= now)
+    )
+      return null;
     return this.secrets.load(nodeId);
   }
 }

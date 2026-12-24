@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout from './SessionLayout';
+import { WorkspaceMobileNav } from '../workspace/WorkspaceMobileNav';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
 import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
 import type { RemoteSessionGroup } from './useRemoteSessionGroups';
@@ -24,7 +25,7 @@ const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({
   title: '测试会话',
   scheduledTask: false,
-  occurrences: [] as Array<{ id: string; scheduledAt: string }>,
+  occurrences: [] as Array<{ id: string; scheduledAt: string; inputPreview?: string }>,
   reads: 0,
   error: null as Error | null,
   directoryAvailable: false,
@@ -161,6 +162,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.removeItem('keeco.session.history-width');
+  localStorage.removeItem('keeco.session.pins.test:test');
   backHarness.calls = [];
   backHarness.listeners = [];
 });
@@ -305,8 +307,9 @@ const backHarness = vi.hoisted(() => ({
   listeners: [] as Array<(event: unknown) => void>
 }));
 
-function installBackCarrier(): void {
+function installBackCarrier(changeHints = false): void {
   const carrier = {
+    changeHints,
     request: (envelope: {
       key: string;
       operation: string;
@@ -355,6 +358,32 @@ it('reconciles a background generated title without remounting the editor', asyn
   expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
   expect(input.value).toBe('未发送草稿');
+});
+it('refreshes a placeholder on the native home when a session changes', async () => {
+  vi.useFakeTimers();
+  installBackCarrier(true);
+  historyData.title = '新的会话';
+  function Recent() {
+    return <span>{useSharedSessionLayout()?.recentHistory?.sessions[0]?.title}</span>;
+  }
+  render(
+    <MemoryRouter>
+      <SessionLayout navigation={<span />}>
+        <Recent />
+      </SessionLayout>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const reads = historyData.reads;
+  expect(reads).toBeGreaterThan(0);
+  historyData.title = '已生成的会话标题';
+  for (const listener of backHarness.listeners) listener({ kind: 'session.preview' });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(historyData.reads).toBe(reads);
+  for (const listener of backHarness.listeners) listener({ kind: 'session.changed' });
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(historyData.reads).toBe(reads + 1);
+  expect(screen.getByText('已生成的会话标题')).toBeTruthy();
 });
 it('uses the mounted session title notification without polling its placeholder', async () => {
   function ActiveContent() {
@@ -772,6 +801,45 @@ it('moves focus out before hiding the compact navigation and restores its trigge
   expect(hidFocusedDescendant).toBe(false);
 });
 
+it.each([true, false])(
+  'shows authorized drawer entries and display-only labels when home is active: %s',
+  async (home) => {
+    installBackCarrier();
+    function OpenHistory() {
+      const layout = useSharedSessionLayout()!;
+      return <button onClick={layout.toggleHistory}>打开侧栏</button>;
+    }
+    historyData.directoryAvailable = true;
+    historyData.title = '新的会话';
+    historyData.occurrences = Array.from({ length: 5 }, (_, index) => ({
+      id: `row-${index}`,
+      scheduledAt: '2026-11-18T10:00:00Z',
+      inputPreview: `**发布检查 ${index}**`
+    }));
+    render(
+      <MemoryRouter initialEntries={[home ? '/' : '/files']}>
+        <SessionLayout
+          historyAvailable={home}
+          navigation={
+            <WorkspaceMobileNav entries={[]} surfaces={[]} activateApplication={vi.fn()} />
+          }
+        >
+          <OpenHistory />
+        </SessionLayout>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    const recent = within(await screen.findByRole('navigation', { name: '会话历史' }));
+    const last = await recent.findByRole('link', { name: /发布检查 4/ });
+    expect(last.getAttribute('href')).toBe('/session/row-4');
+    expect(recent.getAllByRole('link')).toHaveLength(5);
+    expect(recent.queryByText('新的会话')).toBeNull();
+    historyData.error = new ApiError(403, 'revoked');
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(recent.queryByRole('link', { name: /发布检查 4/ })).toBeNull());
+  }
+);
+
 it('opens the existing project navigation for the application entry on compact screens', async () => {
   render(<Fixture initialEntry="/session?navigation=projects" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
@@ -779,6 +847,56 @@ it('opens the existing project navigation for the application entry on compact s
   expect(
     within(history).getByRole('button', { name: '全部项目' }).getAttribute('aria-expanded')
   ).toBe('true');
+});
+
+it('pins a drawer row in place and keeps navigation inert during a long-press selection', async () => {
+  installBackCarrier();
+  historyData.directoryAvailable = true;
+  historyData.occurrences = ['first', 'second'].map((id) => ({
+    id,
+    scheduledAt: '2026-11-18T10:00:00Z'
+  }));
+  function Trigger() {
+    const layout = useSharedSessionLayout()!;
+    return <button onClick={layout.toggleHistory}>打开侧栏</button>;
+  }
+  render(
+    <MemoryRouter>
+      <SessionLayout
+        navigation={<WorkspaceMobileNav entries={[]} surfaces={[]} activateApplication={vi.fn()} />}
+      >
+        <Trigger />
+      </SessionLayout>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+  const drawer = within(await screen.findByRole('navigation', { name: '会话历史' }));
+  const links = await drawer.findAllByRole('link');
+  const pointer = (type: string, x: number) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: 200
+    });
+    Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' } });
+    fireEvent(links[1], event);
+  };
+  pointer('pointerdown', 100);
+  pointer('pointermove', 170);
+  pointer('pointerup', 170);
+  fireEvent.click(drawer.getByRole('button', { name: /置\s*顶/ }));
+  expect(drawer.getAllByRole('link')[0]).toBe(links[1]);
+  vi.useFakeTimers();
+  pointer('pointerdown', 100);
+  act(() => vi.advanceTimersByTime(550));
+  expect(screen.getByText('已选 1 项')).toBeTruthy();
+  expect(screen.getByPlaceholderText('搜索项目或会话').closest('[inert]')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
+  expect(drawer.getAllByRole('checkbox', { checked: true })).toHaveLength(1);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(drawer.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
 });
 
 it('hardware back closes the compact history drawer through its own owner', async () => {

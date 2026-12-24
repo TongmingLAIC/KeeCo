@@ -1,7 +1,7 @@
 .device-console-page {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-5);
+  gap: var(--console-gap, var(--keeco-space-5));
   min-width: 0;
 }
 .device-console-page > * {
@@ -21,6 +21,7 @@
 }
 .console-frame[data-surface='admin'][data-sidebar='open'] .device-console-starmap.keeco-button {
   display: inline-flex;
+  min-width: calc(var(--keeco-space-12) * 2 - var(--keeco-space-1));
 }
 .device-console-tabs {
   margin-block: calc(var(--keeco-space-2) * -1) calc(var(--keeco-space-4) * -1);
@@ -99,17 +100,16 @@
   color: var(--keeco-color-text-heading);
   font-weight: var(--keeco-weight-medium);
 }
-.device-registry-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-1);
-}
 .device-registry-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--keeco-space-2);
+  gap: calc(var(--keeco-space-2) + var(--keeco-space-1) / 2);
   overflow-wrap: anywhere;
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.device-console-name:is(:hover, :focus-visible) .device-registry-label {
+  color: var(--keeco-color-primary);
 }
 .device-registry-label > svg {
   flex: none;
@@ -124,8 +124,14 @@
 .device-console-table td {
   transition: background-color var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
-.device-console-detail-text {
-  margin: 0;
+.device-console-caption {
+  margin: 0 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.device-console-subtitle {
+  display: block;
+  font-weight: var(--keeco-weight-regular);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
@@ -155,18 +161,6 @@
   overflow-wrap: anywhere;
 }
 
-.device-console-table .device-console-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: calc(var(--keeco-space-12) + var(--keeco-space-6));
-  min-height: calc(var(--keeco-space-6) + var(--keeco-space-1) / 2);
-  border-radius: var(--keeco-radius-sm);
-}
-.device-console-table .device-console-tag[data-success='true'] {
-  background: var(--keeco-color-success-soft);
-  color: var(--keeco-color-success-on-soft);
-}
 .device-console-footer {
   display: flex;
   align-items: center;
@@ -204,23 +198,32 @@
 }
 @container admin-content (min-width: 768px) {
   .device-console-page .keeco-panel:has(.device-console-table) > .keeco-panel-header {
-    min-height: calc(var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1));
+    min-height: var(
+      --console-header-height,
+      calc(var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1))
+    );
     padding-block: var(--keeco-space-3);
     padding-inline: var(--keeco-space-6);
   }
-  .device-console-table :is(th, td):first-child,
-  .device-console-table :is(th, td):last-child {
-    padding-inline: var(--keeco-space-6);
+  .device-console-page .keeco-panel:has(.device-console-table) .keeco-panel-titles h2 {
+    font-size: var(--console-heading-size, var(--keeco-font-section));
+    font-weight: var(--keeco-weight-strong);
   }
   .device-console-table th {
     height: calc(var(--keeco-space-12) - var(--keeco-space-1));
+    font-size: var(--console-label-size, var(--keeco-font-label));
+  }
+  .device-console-table :is(th, td):first-child {
+    padding-inline-start: var(--keeco-space-6);
+  }
+  .device-console-table :is(th, td):last-child {
+    padding-inline-end: var(--keeco-space-6);
+  }
+  .device-console-table tbody tr:first-child td {
+    border-top: none;
   }
   .device-console-table td {
-    height: clamp(
-      calc(var(--keeco-space-12) + var(--keeco-space-6)),
-      10.5dvh,
-      calc(var(--keeco-space-12) * 2 + var(--keeco-space-1) * 0.75)
-    );
+    height: var(--console-row-height, calc(var(--keeco-space-12) * 2));
   }
   [data-device-view='ops'] .device-console-table td {
     height: calc(
@@ -236,15 +239,26 @@
   }
 }
 @container admin-content (min-width: 960px) {
-  .device-console-table:has(.device-registry-actions) th:first-child,
-  .device-console-table:has(.device-registry-actions) th:last-child {
-    width: 20%;
+  .device-console-table th:nth-child(2) {
+    width: 18.75%;
   }
-  .device-console-table:has(.device-registry-actions) th:nth-last-child(2) {
-    width: 12%;
+  .device-console-table th:nth-child(3) {
+    width: 18.23%;
   }
-  .device-console-table:has(.device-registry-actions) :is(th, td):last-child {
-    padding-inline-start: var(--keeco-space-3);
+  .device-console-table th:nth-child(4) {
+    width: 16.84%;
+  }
+  .device-console-table th:nth-child(5) {
+    width: 17.88%;
+  }
+  .device-console-table:has(th:last-child:nth-child(4)) th:nth-child(2) {
+    width: 23.44%;
+  }
+  .device-console-table:has(th:last-child:nth-child(4)) th:nth-child(3) {
+    width: 21.96%;
+  }
+  .device-console-table th:last-child:nth-child(4) {
+    width: 21.35%;
   }
 }
 @media (min-width: 768px) and (max-height: 840px) {
@@ -254,13 +268,6 @@
   }
   .device-console-detail .keeco-field-grid .keeco-field {
     min-height: var(--keeco-space-12);
-    padding-block: var(--keeco-space-2);
-  }
-  .device-console-detail .keeco-detail-summary {
-    padding-block-end: var(--keeco-space-2);
-  }
-  .device-console-detail .keeco-detail-section {
-    gap: var(--keeco-space-2);
     padding-block: var(--keeco-space-2);
   }
 }

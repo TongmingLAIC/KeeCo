@@ -183,4 +183,55 @@ for (const kind of ['pg', 'sqlite'] as const)
       expect(await second.claim(ids[0]!)).toBe(true);
       for (const id of ids) await first.release(id);
     });
+    it('re-claiming an already-active reservation does not penalize actor fairness order', async () => {
+      const resource = newEntityId();
+      const a1 = await enqueue(resource, 'a', 2, 1),
+        a2 = await enqueue(resource, 'a', 2, 1);
+      const b1 = await enqueue(resource, 'b', 2, 1),
+        b2 = await enqueue(resource, 'b', 2, 1);
+      expect(await first.claim(a1)).toBe(true);
+      expect(await second.claim(b1)).toBe(true);
+      // Duplicate claim on an already-active reservation must be a strict no-op.
+      expect(await second.claim(a1)).toBe(false);
+      await first.release(a1);
+      await second.release(b1);
+      // Actor A was served before actor B, so a2 must still take priority over b2.
+      expect(await second.claim(b2)).toBe(false);
+      expect(await first.claim(a2)).toBe(true);
+      await first.release(a2);
+      expect(await second.claim(b2)).toBe(true);
+      await second.release(b2);
+    });
+    it('awaitScheduling aborts immediately during poll backoff instead of waiting out the timer', async () => {
+      let claims = 0;
+      const released: string[] = [];
+      const controller = new AbortController();
+      let abortedAt = 0;
+      const stub: FairScheduler = {
+        enqueue: async () => true,
+        claim: async () => {
+          claims += 1;
+          if (claims === 3) {
+            setTimeout(() => {
+              abortedAt = Date.now();
+              controller.abort(new Error('fast_cancel'));
+            }, 5);
+          }
+          return false;
+        },
+        release: async (id) => {
+          released.push(id);
+        }
+      };
+      const id = newEntityId();
+      await expect(
+        awaitScheduling(
+          stub,
+          { id, resource: newEntityId(), actor: 'a', limit: 1, actorLimit: 1 },
+          controller.signal
+        )
+      ).rejects.toThrow('fast_cancel');
+      expect(Date.now() - abortedAt).toBeLessThan(60);
+      expect(released).toEqual([id]);
+    });
   });

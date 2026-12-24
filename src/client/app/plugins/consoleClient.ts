@@ -90,10 +90,10 @@ const sdk: Record<string, () => Promise<unknown>> = {
         .AgentWorkflowAuthoring
     }))
   }),
-  '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity': () =>
-    import('@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity'),
   '@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl': () =>
     import('@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl'),
+  '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity': () =>
+    import('@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity'),
   '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal': () =>
     import('@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal'),
   '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation': () =>
@@ -114,6 +114,10 @@ const sdk: Record<string, () => Promise<unknown>> = {
     import('@keeco/plugins/authoring/client/workflowImport'),
   '@keeco/plugins/connections/client/EnterpriseInviteDialog': () =>
     import('@keeco/plugins/connections/client/EnterpriseInviteDialog'),
+  '@keeco/plugins/feishu/client': async () => ({
+    FeishuChannelPermissions: (await import('@keeco/plugins/feishu/client'))
+      .FeishuChannelPermissions
+  }),
   '@keeco/plugins/linkee-community/client': () => import('@keeco/plugins/linkee-community/client'),
   '@keeco/plugins/sessions/client/workflowActivityPresentation': () =>
     import('@keeco/plugins/sessions/client/workflowActivityPresentation'),
@@ -169,8 +173,12 @@ const sdk: Record<string, () => Promise<unknown>> = {
   '@keeco/shared/hooks/useCommunityModelHub': () =>
     import('@keeco/shared/hooks/useCommunityModelHub'),
   '@keeco/shared/hooks/useMobileForm': () => import('@keeco/shared/hooks/useMobileForm'),
+  '@keeco/shared/host/useHostFeature': () => import('@keeco/shared/host/useHostFeature'),
   '@keeco/shared/i18n': () => import('@keeco/shared/i18n'),
+  '@keeco/shared/icons/CapabilityCatalogMark': () =>
+    import('@keeco/shared/icons/CapabilityCatalogMark'),
   '@keeco/shared/icons/NavigationIcon': () => import('@keeco/shared/icons/NavigationIcon'),
+  '@keeco/shared/icons/SpectrumIcon': () => import('@keeco/shared/icons/SpectrumIcon'),
   '@keeco/shared/interfaceCopy': () => import('@keeco/shared/interfaceCopy'),
   '@keeco/shared/interfaceLocale': () => import('@keeco/shared/interfaceLocale'),
   '@keeco/shared/menu/consoleNavigation': () => import('@keeco/shared/menu/consoleNavigation'),

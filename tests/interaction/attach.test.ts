@@ -127,7 +127,12 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
           resolve(/(ws:\/\/\S+)/.exec(line)![1]!);
         }
       });
-      host.on('exit', () => reject(new Error('host browser exited during startup')));
+      host.once('exit', (code, signal) => {
+        clearTimeout(timer);
+        reject(
+          new Error(`host browser exited during startup (${code ?? signal}): ${buffer.trim()}`)
+        );
+      });
     });
 
     // Bootstrap: drive the startup tab to the synthetic site as the user's

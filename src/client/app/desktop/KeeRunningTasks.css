@@ -22,9 +22,14 @@
 }
 
 .kee-running-tasks-summary,
+.kee-running-tasks-observed,
 .kee-running-tasks-state {
   font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
+}
+
+.kee-running-tasks-observed {
+  font-variant-numeric: tabular-nums;
 }
 
 .kee-running-tasks-state {

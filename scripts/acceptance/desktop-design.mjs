@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
 const heading =
-  /^(今天，想做点什么？|What would you like to do today\?|欢迎使用 KeeCo|Welcome to KeeCo)$/;
+  /^(一念为经，众智为纬|One idea, woven by many minds|欢迎使用 KeeCo|Welcome to KeeCo)$/;
 const welcome = /^(欢迎使用 KeeCo|Welcome to KeeCo)$/;
 async function dismissSetup(page) {
   const title = page.getByRole('heading', { name: welcome });
@@ -66,7 +66,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await page.getByRole('heading', { name: heading }).first().waitFor({ state: 'visible' });
   await dismissSetup(page);
   await page
-    .getByRole('heading', { name: /^(今天，想做点什么？|What would you like to do today\?)$/ })
+    .getByRole('heading', { name: /^(一念为经，众智为纬|One idea, woven by many minds)$/ })
     .waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /^(应用菜单|App menu|Application menu)$/ }).click();
   await page.getByRole('menuitem', { name: /^(设置|Settings)$/ }).click();
@@ -86,7 +86,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     .click();
   await page.waitForURL(origin + '/');
   await ready(page);
-  await page.getByRole('heading', { name: '今天，想做点什么？', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '一念为经，众智为纬', exact: true }).waitFor();
   assert.equal(await page.locator('.home-dashboard-grid').count(), 0);
   await capture(page, evidence, report, 'home-empty-light-zh');
   const layout = await page.evaluate(() => {

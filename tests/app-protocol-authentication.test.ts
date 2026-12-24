@@ -311,7 +311,8 @@ describe('machine credential revalidation (§4)', () => {
 
     await world.accounts.update(MANAGER, accountId, {
       tenantId: TENANT,
-      name: 'CI Bot'
+      name: 'CI Bot',
+      scopes: ['models.read', 'models.write']
     }); // any committed update advances the revision
     const next = await world.authority.revalidate({
       tenantId: TENANT,
@@ -377,6 +378,62 @@ describe('machine credential revalidation (§4)', () => {
         tenantId: TENANT,
         subject: { kind: 'service', id: account.id },
         credentialId: key.id,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
+  });
+
+  it('revoking all scopes on the service account denies existing keys with previously granted scopes', async () => {
+    const world = await makeWorld();
+    const { accountId, keyId } = await mintKey(world, { scopes: ['models.read', 'models.write'] });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: accountId },
+        credentialId: keyId,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'allow', scopes: ['models.read', 'models.write'] });
+
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: []
+    });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: accountId },
+        credentialId: keyId,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
+  });
+
+  it('a bound key with no recorded operation scopes cannot inherit account operations during revalidation', async () => {
+    const world = await makeWorld();
+    const account = await world.accounts.create(MANAGER, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: [],
+      modelScope: [],
+      workspaceScope: [],
+      ipAllowlist: []
+    });
+    const rawKey = await world.keys.create({
+      tenantId: TENANT,
+      serviceAccountId: account.id,
+      name: 'unscoped-key'
+    });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: account.id },
+        credentialId: rawKey.key.id,
         requiredOperation: 'models.read'
       })
     ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
@@ -912,5 +969,202 @@ describe('machine credential failure log (§5)', () => {
         'tenantId'
       ]);
     }
+  });
+});
+
+describe('machine credential live account ceiling enforcement', () => {
+  it('enforces both account and key endpointScope/ipAllowlist in revalidate without turning disjoint or narrowed sets unrestricted', async () => {
+    const world = await makeWorld();
+    const { accountId, keyId } = await mintKey(world, {
+      endpointScope: ['/v1/*'],
+      ipAllowlist: ['10.0.0.0/8']
+    });
+    const subject = { kind: 'service' as const, id: accountId };
+
+    // Narrow the account to a specific endpoint and IP inside the key's snapshot.
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: ['/v1/chat'],
+      modelScope: ['gpt-x'],
+      workspaceScope: [],
+      ipAllowlist: ['10.1.2.3']
+    });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { endpoint: '/v1/chat', remoteAddress: '10.1.2.3' }
+      })
+    ).resolves.toMatchObject({ decision: 'allow' });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { endpoint: '/admin' }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'endpoint_not_permitted' });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { endpoint: '/v1/other' }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'endpoint_not_permitted' });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { remoteAddress: '8.8.8.8' }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'address_not_permitted' });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { remoteAddress: null }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'address_not_permitted' });
+
+    // Completely disjoint account vs key restrictions must deny everything.
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: ['/v2/*'],
+      modelScope: ['gpt-x'],
+      workspaceScope: [],
+      ipAllowlist: ['192.168.1.0/24']
+    });
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { endpoint: '/v2/chat' }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'endpoint_not_permitted' });
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject,
+        credentialId: keyId,
+        requiredOperation: 'models.read',
+        resource: { remoteAddress: '192.168.1.5' }
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'address_not_permitted' });
+  });
+
+  it('enforces live account ipAllowlist and endpointScope in authenticate after account tightening', async () => {
+    const world = await makeWorld();
+    const { accountId, token } = await mintKey(world, {
+      endpointScope: ['/v1/*'],
+      ipAllowlist: ['10.0.0.0/8']
+    });
+
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: ['/v1/chat'],
+      modelScope: ['gpt-x'],
+      workspaceScope: [],
+      ipAllowlist: ['10.1.2.3']
+    });
+
+    await expect(
+      world.authority.authenticate({
+        bearer: `Bearer ${token}`,
+        remoteAddress: '10.1.2.3',
+        endpoint: '/v1/chat'
+      })
+    ).resolves.toMatchObject({ subjectId: accountId });
+
+    const badIp = rejection(
+      await world.authority
+        .authenticate({
+          bearer: `Bearer ${token}`,
+          remoteAddress: '10.9.9.9',
+          endpoint: '/v1/chat'
+        })
+        .catch((e: unknown) => e)
+    );
+    expect(badIp.code).toBe('machine_credential_ip_rejected');
+
+    const badEndpoint = rejection(
+      await world.authority
+        .authenticate({
+          bearer: `Bearer ${token}`,
+          remoteAddress: '10.1.2.3',
+          endpoint: '/v1/other'
+        })
+        .catch((e: unknown) => e)
+    );
+    expect(badEndpoint.code).toBe('machine_credential_endpoint_rejected');
+  });
+
+  it('enforces newly added account ipAllowlist and endpointScope in authenticate when key inherited empty restrictions', async () => {
+    const world = await makeWorld();
+    const { accountId, token } = await mintKey(world, {
+      endpointScope: [],
+      ipAllowlist: []
+    });
+
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: ['/v1/*'],
+      modelScope: ['gpt-x'],
+      workspaceScope: [],
+      ipAllowlist: ['10.0.0.0/8']
+    });
+
+    await expect(
+      world.authority.authenticate({
+        bearer: `Bearer ${token}`,
+        remoteAddress: '10.1.2.3',
+        endpoint: '/v1/chat'
+      })
+    ).resolves.toMatchObject({ subjectId: accountId });
+
+    const badIp = rejection(
+      await world.authority
+        .authenticate({
+          bearer: `Bearer ${token}`,
+          remoteAddress: '8.8.8.8',
+          endpoint: '/v1/chat'
+        })
+        .catch((e: unknown) => e)
+    );
+    expect(badIp.code).toBe('machine_credential_ip_rejected');
+
+    const badEndpoint = rejection(
+      await world.authority
+        .authenticate({
+          bearer: `Bearer ${token}`,
+          remoteAddress: '10.1.2.3',
+          endpoint: '/admin'
+        })
+        .catch((e: unknown) => e)
+    );
+    expect(badEndpoint.code).toBe('machine_credential_endpoint_rejected');
   });
 });

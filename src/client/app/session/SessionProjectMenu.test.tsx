@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useEffect, type ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { SessionProjectMenu } from './SessionProjectMenu';
+import { MobileSessionActions, SessionProjectMenu } from './SessionProjectMenu';
 function LocationProbe({ onPath }: { onPath: (path: string) => void }) {
   const location = useLocation();
   useEffect(() => {
@@ -68,9 +68,75 @@ function show(projectId?: string, initialPath = '/session/other') {
     initialPath
   );
 }
+function showMobile(projectId?: string | null) {
+  const actions = { onClose: vi.fn(), onSelect: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn() };
+  wrap(
+    <MobileSessionActions session={{ id: 'session', title: '整理方案', projectId }} {...actions} />
+  );
+  return actions;
+}
+
+it.each([
+  ['多选会话', 'onSelect'],
+  ['删除会话', 'onDelete']
+] as const)(
+  'hands %s back to the mobile list without reading or mutating the session',
+  async (name, action) => {
+    const actions = showMobile(null);
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+    expect(actions[action]).toHaveBeenCalledOnce();
+    expect(actions.onClose).not.toHaveBeenCalled();
+    expect(api.detail).not.toHaveBeenCalled();
+    expect(api.remove).not.toHaveBeenCalled();
+  }
+);
+
+it('pins a mobile history row locally and closes the action sheet', async () => {
+  const actions = showMobile(null);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'session'
+  ]);
+  expect(actions.onClose).toHaveBeenCalledOnce();
+  expect(api.detail).not.toHaveBeenCalled();
+});
+
+it('uses the mobile search result’s actual project and rechecks it before removal', async () => {
+  api.detail.mockResolvedValue({ session: { id: 'session', projectId: 'original', revision: 4 } });
+  const actions = showMobile();
+  fireEvent.click(await screen.findByRole('menuitem', { name: '移出项目' }));
+  expect(api.detail).toHaveBeenCalledOnce();
+  fireEvent.click(await screen.findByRole('button', { name: '移出项目' }));
+  await waitFor(() => expect(actions.onChanged).toHaveBeenCalledOnce());
+  expect(api.detail).toHaveBeenCalledTimes(2);
+  expect(api.assign).toHaveBeenCalledWith('session', null, 4);
+  expect(actions.onClose).toHaveBeenCalledOnce();
+});
+
+it('does not infer a missing project if a search detail lookup failed', async () => {
+  api.detail.mockRejectedValue(new Error('会话读取失败'));
+  showMobile();
+  await screen.findByText('会话读取失败');
+  expect(screen.queryByText('添加到项目')).toBeNull();
+  expect(screen.queryByText('移出项目')).toBeNull();
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('reuses the rename dialog and announces a completed mobile rename', async () => {
+  api.rename.mockResolvedValue({ title: '新版方案', revision: 8 });
+  const actions = showMobile(null);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '重命名会话' }));
+  fireEvent.change(await screen.findByLabelText('会话名称'), { target: { value: '新版方案' } });
+  fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }));
+  await waitFor(() => expect(actions.onChanged).toHaveBeenCalledOnce());
+  expect(api.rename).toHaveBeenCalledWith('session', { title: '新版方案', expectedRevision: 7 });
+  expect(actions.onClose).toHaveBeenCalledOnce();
+});
+
 it('adds an ungrouped session through its context menu using a fresh revision', async () => {
   show();
   fireEvent.contextMenu(screen.getByRole('link', { name: '整理方案' }));
+  expect(screen.queryByText('多选会话')).toBeNull();
   fireEvent.click(await screen.findByText('添加到项目'));
   fireEvent.click(await screen.findByRole('button', { name: '产品发布' }));
   fireEvent.click(await screen.findByRole('button', { name: /^移\s*动$/ }));

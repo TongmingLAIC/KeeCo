@@ -102,17 +102,25 @@ export async function hydratePgSessionItems(
           'applicationDeclaration', c.intent->'applicationDeclaration',
           'notDispatched', c.intent->'notDispatched'
         ) AS intent
-       FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
-       WHERE ${bound} AND q."callId"=c.call_id)`,
+       FROM agent_call_correlations c WHERE (c.run_id, c.call_id) IN (
+         SELECT r.id, unnest(ARRAY[m.call_id, CASE WHEN m.kind='model' THEN
+           m.receipt#>>'{result,continuedFromCallId}' END])
+         FROM ${page} JOIN agent_runs r ON ${sameSession}
+         JOIN agent_call_correlations m ON m.run_id=r.id AND m.call_id=q."callId"
+         WHERE r.tenant_id=$1)
+       ORDER BY c.intent_recorded_at, c.call_id`,
       args
     ),
     pool.query<LegacyMessageCall & { runId: string }>(
       `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error, c.idempotency_key AS "idempotencyKey"
        FROM agent_calls c WHERE (c.run_id, c.id) IN (
-         SELECT r.id, COALESCE(q."callId", CASE WHEN q."legacySettlement" THEN (
+         SELECT r.id, unnest(ARRAY[m.id, CASE WHEN m.kind='model' THEN
+           m.result->>'continuedFromCallId' END])
+         FROM ${page} JOIN agent_runs r ON ${sameSession}
+         JOIN agent_calls m ON m.run_id=r.id AND m.id=COALESCE(q."callId", CASE WHEN q."legacySettlement" THEN (
            SELECT last_call.id FROM agent_calls last_call WHERE last_call.run_id=r.id
            ORDER BY last_call.created_at DESC, last_call.id DESC LIMIT 1) END)
-         FROM ${page} JOIN agent_runs r ON ${sameSession} WHERE r.tenant_id=$1)
+         WHERE r.tenant_id=$1)
        ORDER BY c.created_at, c.id`,
       args
     )

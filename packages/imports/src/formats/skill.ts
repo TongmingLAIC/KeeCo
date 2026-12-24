@@ -46,21 +46,17 @@ interface SkillFrontmatter {
 }
 
 function splitFrontmatter(text: string): { frontmatter: string | null; body: string } | null {
-  const normalized = text.startsWith('---\r\n') ? text.slice(6) : null;
-  if (normalized === null && !text.startsWith('---\n')) return { frontmatter: null, body: text };
-  const rest = normalized ?? text.slice(4);
-  const endLF = rest.indexOf('\n---\n');
-  const endCRLF = rest.indexOf('\r\n---\r\n');
-  if (endLF >= 0 && (endCRLF < 0 || endLF <= endCRLF)) {
-    return { frontmatter: rest.slice(0, endLF), body: rest.slice(endLF + 5) };
-  }
-  if (endCRLF >= 0) {
-    return { frontmatter: rest.slice(0, endCRLF), body: rest.slice(endCRLF + 7) };
-  }
-  if (rest.trimEnd().endsWith('---')) {
-    return { frontmatter: rest.slice(0, rest.lastIndexOf('---')), body: '' };
-  }
-  return null; // unterminated frontmatter
+  const open = /^---\r?\n/.exec(text);
+  if (!open) return { frontmatter: null, body: text };
+  const rest = text.slice(open[0].length);
+  const empty = /^---(?:\r?\n([\s\S]*)|[ \t]*)$/.exec(rest);
+  if (empty) return { frontmatter: '', body: empty[1] ?? '' };
+  const close = /\r?\n---(?:\r?\n|[ \t]*$)/.exec(rest);
+  if (!close) return null; // unterminated frontmatter
+  return {
+    frontmatter: rest.slice(0, close.index),
+    body: rest.slice(close.index + close[0].length)
+  };
 }
 
 function asStringList(value: unknown): string[] {

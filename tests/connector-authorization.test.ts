@@ -939,7 +939,10 @@ describe('connector dispatch E2E (T6)', () => {
         requiredScopes: [],
         dataClasses: [],
         resourceType: 'fixture.read',
-        inputSchema: {},
+        inputSchema: {
+          type: 'object',
+          properties: { message: { type: 'string' } }
+        },
         timeoutMs: 1000
       };
       let executions = 0;

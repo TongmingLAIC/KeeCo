@@ -218,7 +218,7 @@ export function MemoryReview({
                     }}
                     options={history.map((r) => ({
                       value: r.revision,
-                      label: `${new Date(r.updatedAt).toLocaleString(interfaceLocale())} · ${interfaceCopy('版本')} ${r.revision}${r.erased ? ` · ${interfaceCopy('已遗忘')}` : ''}`
+                      label: `${new Date(r.updatedAt).toLocaleString(interfaceLocale())} · ${interfaceCopy('版本')} ${r.revision}${r.erased ? ` · ${interfaceCopy('已遗忘')}` : ''}${r.enabled ? '' : ` · ${interfaceCopy('已停用')}`}`
                     }))}
                   />
                   {nextBeforeRevision !== null ? (

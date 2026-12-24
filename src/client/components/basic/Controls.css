@@ -8,6 +8,276 @@
   padding-inline: 0;
   text-align: start;
 }
+.keeco-button.keeco-primary-action-onboarding {
+  width: 100%;
+  min-height: 46px;
+  border: none;
+  border-radius: var(--keeco-radius-lg);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
+  box-shadow: var(--keeco-shadow-action);
+}
+.keeco-button.keeco-primary-action-onboarding:hover:not(:disabled) {
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  filter: brightness(1.08);
+}
+.keeco-button.keeco-primary-action-onboarding:disabled {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  box-shadow: none;
+}
+.keeco-button.keeco-button-onboarding-back {
+  padding: 0;
+  border: none;
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-onboarding-alternative {
+  color: var(--keeco-color-primary);
+}
+.keeco-button.keeco-button-onboarding-soft {
+  border-radius: var(--keeco-radius-lg);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-onboarding-soft:not(:disabled):not(.ant-btn-disabled) {
+  border-color: transparent;
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.keeco-button.keeco-button-onboarding-soft:not(:disabled):not(.ant-btn-disabled):hover {
+  border-color: currentColor;
+}
+.keeco-button.keeco-button-catalog-view {
+  min-height: 34px;
+  height: auto;
+  padding-inline: 10px;
+  border-color: transparent;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-catalog-view:hover:not(:disabled) {
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-icon-button.keeco-icon-button-catalog-install.ant-btn {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+}
+.keeco-icon-button.keeco-icon-button-catalog-install.ant-btn:hover:not(:disabled) {
+  background: var(--keeco-color-primary);
+  color: var(--keeco-color-on-primary);
+}
+.keeco-icon-button.keeco-icon-button-muted.ant-btn {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-button.keeco-button-catalog-import {
+  min-width: 117px;
+  min-height: 38px;
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.keeco-button.keeco-button-catalog-primary {
+  min-width: 122px;
+  min-height: 38px;
+  gap: var(--keeco-space-1);
+  border: none;
+  border-radius: var(--keeco-radius-lg);
+  font-weight: var(--keeco-weight-medium);
+  background: var(--capability-fill, var(--keeco-color-primary));
+  color: var(--capability-on-fill, var(--keeco-color-on-primary));
+  box-shadow: var(--keeco-shadow-cta);
+}
+.keeco-button.keeco-button-catalog-primary:hover:not(:disabled) {
+  background: var(--capability-fill, var(--keeco-color-primary));
+  filter: brightness(1.08);
+}
+.keeco-button.keeco-button-navigation-tab {
+  height: 46px;
+  padding-inline: 3px;
+  border: 0;
+  border-radius: 0;
+  border-block-end: 2px solid transparent;
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-button.keeco-button-navigation-tab[aria-current]:not([aria-current='false']) {
+  color: var(--keeco-color-primary);
+  border-block-end-color: currentColor;
+}
+.keeco-button.keeco-button-search-trigger {
+  justify-content: flex-start;
+  min-height: 40px;
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-button.keeco-button-secondary-surface {
+  border-color: var(--keeco-color-border);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-primary);
+}
+.keeco-button.keeco-button-inline-link {
+  padding-inline: 0;
+  color: var(--keeco-color-primary);
+}
+.keeco-button.keeco-button-media-contrast {
+  color: var(--keeco-color-on-media);
+}
+.keeco-button.keeco-button-catalog-choice {
+  min-height: 24px;
+  height: 24px;
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-primary);
+}
+.keeco-button.keeco-button-catalog-footer-secondary,
+.keeco-button.keeco-button-catalog-footer-primary {
+  min-width: 62px;
+  min-height: 36px;
+  margin: 0;
+  padding-inline: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+}
+.keeco-button.keeco-button-catalog-footer-secondary {
+  color: var(--keeco-color-primary);
+  border-color: var(--keeco-color-border);
+}
+.keeco-button.keeco-button-catalog-footer-primary:not(:disabled) {
+  color: var(--keeco-color-on-media);
+  background: var(--keeco-color-primary);
+  border-color: transparent;
+}
+.keeco-button.keeco-button-sidebar-management {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-body);
+}
+.keeco-button.keeco-button-sidebar-management[aria-expanded='true'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-container);
+}
+.keeco-button.keeco-button-sidebar-management:hover {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-text-heading);
+}
+.keeco-button.keeco-button-resource-filter {
+  padding-block: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-md);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-inline-inherit {
+  padding-inline: 0;
+  color: inherit;
+}
+.keeco-button.keeco-button-workflow-step {
+  min-height: 72px;
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--capability-line, var(--keeco-color-border));
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.keeco-button.keeco-button-workflow-step[aria-pressed='true'] {
+  border-color: var(--capability-accent, var(--keeco-color-primary));
+  background: var(--capability-soft, var(--keeco-color-primary-soft));
+}
+.keeco-button.keeco-button-console-scope {
+  border-color: var(--keeco-color-border);
+  border-radius: calc(var(--keeco-radius-lg) - var(--keeco-space-1) / 2);
+}
+.keeco-button.keeco-button-console-search {
+  border-radius: var(--keeco-radius-lg);
+}
+.keeco-button.keeco-button-knowledge-source-row {
+  padding: 8px 0;
+}
+.keeco-button.keeco-button-brief-search {
+  background: var(--keeco-catalog-canvas, var(--keeco-color-bg-container));
+  color: var(--keeco-catalog-secondary, var(--keeco-color-text-secondary));
+  font-size: 13px;
+}
+.keeco-button.keeco-button-catalog-filter-empty {
+  border-color: var(--capability-line, var(--keeco-catalog-border));
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-catalog-filter-empty:hover {
+  background: var(--capability-wash, var(--keeco-catalog-tint));
+  border-color: var(--capability-accent, var(--keeco-catalog-accent));
+}
+.keeco-button.keeco-button-selected-text {
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-selected-text[aria-pressed='true'] {
+  color: var(--keeco-color-primary);
+}
+.keeco-button.keeco-button-control-reveal,
+.keeco-icon-button-control-reveal {
+  opacity: var(--keeco-reveal-control-opacity, 1);
+}
+.keeco-button.keeco-button-branding-restore {
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-button.keeco-button-login-preview-option {
+  border-radius: var(--keeco-radius-lg);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button.keeco-button-compact-link {
+  padding-inline: var(--keeco-space-1);
+}
+.keeco-button.keeco-button-report-action {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+}
+.keeco-button-connection-review-action:not([data-button-type='link'], [data-button-type='text']) {
+  padding-inline: var(--keeco-space-3);
+}
+.keeco-button.keeco-button-connection-review-action[data-button-type='default']:enabled:not(
+    [data-danger]
+  ) {
+  color: var(--keeco-color-primary);
+  border-color: var(--keeco-color-border);
+}
+.keeco-button.keeco-button-connection-review-action[data-button-type='primary']:enabled:not(
+    [data-danger]
+  ) {
+  background: var(--keeco-color-primary);
+  border-color: transparent;
+}
+.keeco-button.keeco-button-heading-action {
+  padding-inline-start: 0;
+  font-size: var(--keeco-font-section);
+}
+.keeco-button.keeco-button-medium-text {
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled):not([data-danger]) {
+  background: var(--keeco-primary-action-background, var(--ant-color-primary));
+  color: var(--keeco-primary-action-foreground, var(--ant-color-text-light-solid));
+  border: var(--keeco-primary-action-border, 1px solid transparent);
+  border-radius: var(--keeco-primary-action-radius, var(--keeco-radius-control));
+}
+.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled):not([data-danger]):hover {
+  background: var(--keeco-primary-action-hover-background, var(--ant-color-primary-hover));
+}
+.keeco-button.keeco-button-resource-filter[aria-pressed='false']:not(:hover) {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
 /* Icon actions have their own geometry; text padding must not consume the glyph. */
 .keeco-button.ant-btn-icon-only,
 .keeco-icon-button.ant-btn {
@@ -48,6 +318,51 @@
     :disabled
   ):not(.ant-btn-disabled) {
   color: var(--keeco-color-error-on-soft, var(--ant-color-error));
+}
+
+.keeco-decision-actions {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+}
+.keeco-decision-actions > .keeco-button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-decision-cancel
+  ~ .keeco-button.ant-btn-color-primary.ant-btn-variant-solid:not(:disabled):not(
+    .ant-btn-disabled
+  ) {
+  color: var(--keeco-color-on-media);
+  background: var(--keeco-mobile-gradient, var(--keeco-color-decision));
+  border-color: transparent;
+  box-shadow: none;
+  &:is(:hover, :focus-visible) {
+    filter: brightness(0.94);
+  }
+  &:active {
+    filter: brightness(0.88);
+  }
+}
+.keeco-button.ant-btn.keeco-decision-cancel:not(:disabled):not(.ant-btn-disabled) {
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-fill);
+  border-color: transparent;
+  box-shadow: none;
+  &:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-heading);
+    background: var(--ant-color-fill-secondary);
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-decision-actions > .keeco-button {
+    min-height: var(--keeco-touch-target);
+    flex: 1 1 auto;
+    &:last-child {
+      flex-grow: 2;
+    }
+  }
 }
 
 .keeco-button.ant-btn[data-hover-style='highlight']:not(:disabled):not(.ant-btn-disabled) {
@@ -194,7 +509,7 @@
     font-size: var(--keeco-mobile-section);
     font-weight: var(--keeco-weight-medium);
     overflow-wrap: anywhere;
-    &:not(.ant-btn-color-dangerous) {
+    &:not(.ant-btn-color-dangerous):not(.keeco-decision-cancel) {
       border: none;
       box-shadow: none;
       color: var(--keeco-mobile-accent);

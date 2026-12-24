@@ -18,6 +18,8 @@ import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
 import { WorkspaceMainTabsProvider, useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
+import { MobileSessionActionsContext } from './SessionConversationPane';
+import { MobileTurnHeading } from './MobileSessionActions';
 import RunTree from './RunTree';
 import type { SessionLayoutContext } from './SessionLayoutContext';
 import type { UseSessionViewResult } from './useSessionView';
@@ -184,14 +186,27 @@ vi.mock('./SessionComposerAdapter', () => ({
 vi.mock('./SessionTimeline', () => ({
   default: ({
     onRestore,
+    onReferenceLink,
     renderInteraction,
     tail
   }: {
     onRestore?: (seq: number) => void;
+    onReferenceLink?: (url: string) => void;
     renderInteraction?: (id: string) => ReactNode;
     tail?: (scrollHint: ReactNode) => ReactNode;
   }) => (
     <>
+      <MobileSessionActionsContext.Consumer>
+        {(onOpen) =>
+          onOpen && (
+            <MobileTurnHeading
+              profile={{ name: '写作助手' }}
+              timestamp={undefined}
+              onOpen={onOpen}
+            />
+          )
+        }
+      </MobileSessionActionsContext.Consumer>
       <p>既有正文</p>
       {mocks.view.state.itemOrder.map((id: string) => {
         const item = mocks.view.state.items[id];
@@ -206,6 +221,11 @@ vi.mock('./SessionTimeline', () => ({
         );
       })}
       {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
+      {onReferenceLink && (
+        <button onClick={() => onReferenceLink('https://team.feishu.cn/docx/abc')}>
+          引用链接到输入框
+        </button>
+      )}
       {tail?.(null)}
     </>
   )
@@ -284,6 +304,29 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it('prefills an editable link only for a writable current session, scoped to its account', () => {
+  mocks.remoteFileOwner = 'owner-account';
+  const page = () => (
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(page());
+  fireEvent.click(screen.getByRole('button', { name: '引用链接到输入框' }));
+  expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({
+    text: 'https://team.feishu.cn/docx/abc',
+    oncePerNavigation: true
+  });
+  mocks.remoteFileOwner = 'next-account';
+  view.rerender(page());
+  expect(screen.getByLabelText('会话带入内容').textContent).toBe('');
+  mocks.view.state = { ...mocks.view.state, role: 'viewer' };
+  view.rerender(page());
+  expect(screen.queryByRole('button', { name: '引用链接到输入框' })).toBeNull();
+});
 
 it('pauses a snapshot source jump when history fails and resumes after a successful retry', () => {
   vi.useFakeTimers();
@@ -619,8 +662,9 @@ function HomeDestination() {
     </output>
   );
 }
-function openMobileSession(remote: boolean, sessionReturnTo?: string) {
+function openMobileSession(remote: boolean, sessionReturnTo?: string, mobileSwitchSession = false) {
   mocks.compact = true;
+  mocks.historyOpen = false;
   const id = remote ? '01900000-0000-7000-8000-000000000003' : 'session-one';
   const pairing = '01900000-0000-7000-8000-000000000002';
   const query = remote
@@ -633,7 +677,7 @@ function openMobileSession(remote: boolean, sessionReturnTo?: string) {
         {
           pathname: '/session/' + id,
           search: query,
-          state: { sessionReturnTo }
+          state: { sessionReturnTo, mobileSwitchSession }
         }
       ]}
     >
@@ -651,8 +695,13 @@ it.each([false, true])(
     openMobileSession(remote);
     const back = screen.getByRole('button', { name: remote ? '返回设备会话' : '返回首页' });
     expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '更多操作' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '展开导航' })).toBeNull();
+    const header = within(screen.getByRole('group', { name: '原名称' }));
+    expect(header.getAllByRole('button')).toEqual([
+      back,
+      header.getByRole('button', { name: '展开导航' }),
+      header.getByRole('button', { name: '新建会话' }),
+      header.getByRole('button', { name: '会话操作' })
+    ]);
     mocks.beforeNavigate.mockReturnValueOnce(false);
     fireEvent.click(back);
     expect(screen.queryByLabelText('首页位置')).toBeNull();
@@ -690,6 +739,16 @@ it('removes revoked mobile content and directs the user to the exact pairing', (
     '/profile/devices?peer=01900000-0000-7000-8000-000000000002'
   );
 });
+it('resolves the project from the loaded session for older switcher search results', () => {
+  const projectId = '01900000-0000-7000-8000-000000000004';
+  mocks.view.state.session!.projectId = projectId;
+  openMobileSession(false, undefined, true);
+  fireEvent.click(screen.getByRole('button', { name: '返回项目' }));
+  expect(JSON.parse(screen.getByLabelText('首页位置').textContent!).path).toBe(
+    '/projects?project=' + projectId
+  );
+});
+
 it('returns to the originating project only after the draft guard accepts', () => {
   const path = '/projects?project=01900000-0000-7000-8000-000000000004';
   openMobileSession(false, path);
@@ -702,21 +761,14 @@ it('returns to the originating project only after the draft guard accepts', () =
 });
 
 it.each([false, true])(
-  'opens the fresh local composer from the mobile actions menu (remote=%s)',
+  'opens a fresh local composer directly from the guarded mobile header (remote=%s)',
   async (remote) => {
     openMobileSession(remote);
-    const trigger = screen.getByRole('button', { name: '更多操作' });
-    fireEvent.click(trigger);
-    const sheet = within(await screen.findByRole('dialog', { name: '会话操作' }));
-    const fresh = await sheet.findByRole('button', {
-      name: remote ? '在本机新建会话' : '新会话'
-    });
-    if (remote) {
-      expect(sheet.queryByRole('button', { name: '打开工作区' })).toBeNull();
-      expect(screen.queryByRole('button', { name: '新会话' })).toBeNull();
-    } else {
-      expect(sheet.getByRole('button', { name: '打开工作区' })).toBeTruthy();
-    }
+    const fresh = screen.getByRole('button', { name: '新建会话' });
+    mocks.beforeNavigate.mockReturnValueOnce(false);
+    fireEvent.click(fresh);
+    expect(screen.queryByLabelText('首页位置')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     const command = vi.spyOn(platformApi, 'apiCommand');
     try {
       fireEvent.click(fresh);
@@ -903,6 +955,38 @@ it('opens a new conversation with the welcome composer instead of an empty timel
   expect(screen.queryByText('既有正文')).toBeNull();
   expect(screen.getByText('可以输入')).toBeTruthy();
 });
+
+it.each([true, false])(
+  'returns from the mobile draft to its project or home after checking the draft guard (project=%s)',
+  async (project) => {
+    mocks.view.state.session = null;
+    mocks.compact = true;
+    mocks.historyOpen = false;
+    const id = '01900000-0000-7000-8000-000000000004';
+    mocks.getProject.mockResolvedValue({ project: { id, name: '测试项目', lifecycle: 'active' } });
+    render(
+      <MemoryRouter
+        initialEntries={[project ? '/session?project=' + id + '&compose=1' : '/session']}
+      >
+        <Routes>
+          <Route path="/session" element={<SessionPage />} />
+          <Route path="/projects" element={<HomeDestination />} />
+          <Route path="/" element={<HomeDestination />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByText('可以输入');
+    const back = screen.getByRole('button', { name: project ? '返回项目' : '返回首页' });
+    expect(screen.getByRole('button', { name: '展开导航' })).toBeTruthy();
+    mocks.beforeNavigate.mockReturnValueOnce(false);
+    fireEvent.click(back);
+    expect(screen.queryByLabelText('首页位置')).toBeNull();
+    fireEvent.click(back);
+    expect(JSON.parse(screen.getByLabelText('首页位置').textContent!).path).toBe(
+      project ? '/projects?project=' + id : '/'
+    );
+  }
+);
 
 it('starts a project conversation on the same welcome composer, unlocked once the project is active', async () => {
   mocks.view.state.session = null;
@@ -1475,7 +1559,10 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   mocks.compact = true;
   open();
   const conversation = screen.getByText('既有正文');
-  fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  const opener = screen.getByRole('button', { name: '更多操作' });
+  fireEvent.click(opener);
+  const actions = within(await screen.findByRole('dialog', { name: '会话操作' }));
+  fireEvent.click(await actions.findByRole('button', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1483,10 +1570,9 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
-  const opener = screen.getByRole('button', { name: '打开工作区' });
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
-  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(opener);
   const sheet = within(await screen.findByRole('dialog', { name: '会话操作' }));
   fireEvent.click(sheet.getByRole('button', { name: '打开工作区' }));
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
@@ -1702,9 +1788,7 @@ it.each(['start', 'collapsed'])(
     });
     try {
       const mounted = render(authoringPage());
-      // The docx editor module is code-split; a cold import can outlive the
-      // default 1s query window on loaded machines.
-      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 15000 });
+      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
       fireEvent.click(
         screen.getByRole('button', {
           name: target === 'start' ? '新建标签页' : '收起标签页'
@@ -1773,7 +1857,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
   );
   try {
     const first = render(page('initial-link'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
     await act(async () => {});
     // The "+" popup's terminal entry (no terminal container yet) opens the
     // start guide so the remount replays against a guide-held panel.
@@ -1790,7 +1874,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
     render(page('new-link-visit'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
     expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );

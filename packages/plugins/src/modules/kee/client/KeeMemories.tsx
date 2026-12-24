@@ -162,6 +162,11 @@ function MemoryCard({
       <div className="kee-card-meta">
         <Bot size={18} aria-hidden />
         <KeeBadge>{copy(memoryKindLabels[entry.kind])}</KeeBadge>
+        {entry.createdAt !== entry.updatedAt && (
+          <time dateTime={entry.createdAt}>
+            {copy('写入于 {{time}}', { time: date.format(new Date(entry.createdAt)) })}
+          </time>
+        )}
         <time dateTime={entry.updatedAt}>{date.format(new Date(entry.updatedAt))}</time>
       </div>
       <KeeMarkdown

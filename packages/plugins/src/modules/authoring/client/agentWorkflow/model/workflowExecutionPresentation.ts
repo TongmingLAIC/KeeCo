@@ -255,9 +255,34 @@ export function workflowObservationLinkageLabel(kind: string): string {
   return OBSERVATION_LINKAGE_LABELS[kind] ?? '扩展证据';
 }
 
-export function workflowObservationTimelineKindLabel(kind: string): string {
+const LEDGER_EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
+  'run.created': '创建执行',
+  'run.started': '开始执行',
+  'graph.transition': '推进执行',
+  'run.succeeded': '执行成功',
+  'run.failed': '执行失败',
+  'run.canceled': '执行取消',
+  'run.refused': '执行被拒绝',
+  'run.rewound': '回退执行',
+  'input.steered': '追加输入',
+  'input.tool_boundary': '工具边界输入',
+  'call.settled': '调用结束',
+  'call.failed': '调用失败',
+  'call.re-dispatched': '重新派发',
+  'call.side-effect-unknown': '调用结果不确定'
+};
+
+/**
+ * The server stamps every observation timeline row `kind:'execution'` and puts
+ * the real ledger event type beside it. Naming the row from `kind` alone would
+ * collapse run.started, graph.transition and run.succeeded/run.failed into the
+ * same constant label, so prefer the concrete type when it is present.
+ */
+export function workflowObservationTimelineKindLabel(kind: string, type?: string): string {
+  const typed = type ? LEDGER_EVENT_TYPE_LABELS[type] : undefined;
+  if (typed) return typed;
   const labels: Readonly<Record<string, string>> = {
-    execution: '执行启动',
+    execution: '执行事件',
     node_run: '节点运行',
     wait: '等待',
     human_task: '人工审批',
@@ -266,7 +291,27 @@ export function workflowObservationTimelineKindLabel(kind: string): string {
   return labels[kind] ?? OBSERVATION_LINKAGE_LABELS[kind] ?? '运行事件';
 }
 
-export function workflowObservationTimelineDetail(kind: string, detail?: string): string {
+export function workflowObservationTimelineDetail(
+  kind: string,
+  detail?: string,
+  type?: string
+): string {
+  if (type) {
+    if (type === 'run.created') return '已记录本次执行';
+    if (type === 'run.started') return '已创建本次执行';
+    if (type === 'graph.transition') return '已推进到下一个节点';
+    if (type === 'run.succeeded') return '本次执行已完成';
+    if (type === 'run.failed') return '本次执行失败';
+    if (type === 'run.canceled') return '本次执行已取消';
+    if (type === 'run.refused') return '本次执行未开始';
+    if (type === 'run.rewound') return '已回退到保存点';
+    if (type === 'input.steered') return '已追加输入';
+    if (type === 'input.tool_boundary') return '已在工具调用边界送达输入';
+    if (type === 'call.settled') return '本次调用已结束';
+    if (type === 'call.failed') return '本次调用失败';
+    if (type === 'call.re-dispatched') return '已重新派发本次调用';
+    if (type === 'call.side-effect-unknown') return '本次调用可能已产生外部影响';
+  }
   if (kind === 'execution') return '已创建本次执行';
   if (kind === 'node_run') return workflowNodeKindLabel(detail ?? '');
   if (kind === 'checkpoint') return '已保存可恢复状态';
@@ -295,6 +340,23 @@ export function workflowFieldPolicyLabel(policy?: string): string {
   if (policy === 'default_deny') return '默认隐藏敏感字段';
   if (policy === 'digest_only') return '仅显示校验码';
   return '已隐藏原始内容';
+}
+
+const EFFECT_STATUS_LABELS: Readonly<Record<string, string>> = {
+  succeeded: '已执行',
+  failed: '执行失败',
+  canceled: '已取消',
+  cancelled: '已取消',
+  intended: '待执行',
+  dispatched: '执行中',
+  unknown: '结果不确定',
+  confirmed_applied: '已核验发生',
+  confirmed_not_applied: '已核验未发生'
+};
+
+/** Effect status is a ledger enum; never print the raw code to the operator. */
+export function workflowEffectStatusLabel(status: string): string {
+  return EFFECT_STATUS_LABELS[status] ?? status;
 }
 
 export function workflowFailurePresentation(failureCode: string): WorkflowFailurePresentation {
@@ -770,6 +832,8 @@ export interface WorkflowDebugNodeTrailItem {
   runId?: string;
   label: string;
   statusLabel: string;
+  /** Attempt count of the latest run; >1 means the node was retried. */
+  attemptNumber?: number;
   failed: boolean;
   ran: boolean;
 }
@@ -804,6 +868,7 @@ export function presentWorkflowDebugNodes(input: {
       runId: run.id,
       label: node.label,
       statusLabel,
+      attemptNumber: run.attemptNumber,
       failed: run.status === 'failed' || timeout,
       ran: true
     };

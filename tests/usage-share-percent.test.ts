@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSharePercent } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/usage-share-percent.ts';
+import { formatSharePercent } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/usage-share-percent.js';
 
 describe('formatSharePercent', () => {
   it('keeps ordinary shares', () => {

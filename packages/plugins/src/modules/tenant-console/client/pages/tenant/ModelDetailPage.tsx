@@ -1,3 +1,5 @@
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { checkSavedChatModel } from '@keeco/shared/modelReadiness';
 import { catalogCapabilityLabels, modelTypeLabel } from '@keeco/shared/modelConfiguration';
@@ -33,7 +35,7 @@ import {
   useHighImpactConfirm
 } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Bot, ExternalLink } from 'lucide-react';
+import { Box, ExternalLink } from 'lucide-react';
 import { useContext, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -65,6 +67,8 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   hasOpenProtocolRoute,
+  modelReferenceContextLengthLabel,
+  modelReferenceStatusLabel,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   protocolRouteStrategyLabel,
@@ -189,7 +193,8 @@ export default function ModelDetailPage({
   const canManage = Boolean(managedModel);
   const providersQuery = useProviders({ enabled: canManage });
   const { revision: modelHubRevision } = useCommunityModelHub();
-  const modelSpecsQuery = useModelSpecs({ enabled: canManage });
+  const hasModelHub = useHostFeature('communityModelHub');
+  const modelSpecsQuery = useModelSpecs({ enabled: hasModelHub && canManage });
   const grantsQuery = useGrants({ enabled: Boolean(model), retry: false });
   const routesQuery = useProviderRoutes(canManage ? modelId : undefined);
   const protocolRouteGraphQuery = useProtocolRouteGraph(canManage ? modelId : undefined);
@@ -339,7 +344,7 @@ export default function ModelDetailPage({
       ...assetLocalization(record),
       providerName: providersById.get(record.providerId)?.name
     });
-    const modelSpecId = record.modelSpecId ?? reference?.id;
+    const modelSpecId = record.modelSpecId ?? (hasModelHub ? reference?.id : undefined);
     catalogForm.resetFields();
     catalogForm.setFieldsValue({
       ...assetLocalization(record),
@@ -389,7 +394,9 @@ export default function ModelDetailPage({
     editSection?.includes('pricing') && editSection.length === 1
       ? '编辑 Token 价格'
       : editSection?.includes('asset') && editSection.length === 1
-        ? '编辑标准模型资产'
+        ? hasModelHub
+          ? '编辑标准模型资产'
+          : '编辑模型信息'
         : editSection?.includes('channel')
           ? '编辑渠道模型'
           : '编辑';
@@ -649,7 +656,9 @@ export default function ModelDetailPage({
   const narrowForm = useMobileForm();
   const priceEditor = editSection?.length === 1 && editSection[0] === 'pricing';
   const editForm =
-    canManage && editSection ? (
+    canManage && !hasModelHub && editSection?.includes('asset') ? (
+      <AssetLocalizationFields layout="model" />
+    ) : canManage && editSection ? (
       <ModelCatalogForm<CatalogForm>
         form={catalogForm}
         onValuesChange={catalogDraft.changed}
@@ -786,7 +795,7 @@ export default function ModelDetailPage({
                 {!onExit && (
                   <>
                     <EnterpriseDetailHeader
-                      icon={Bot}
+                      icon={Box}
                       title={activeSection === 'protocol' ? '协议路由' : record.displayName}
                       meta={statusTag}
                       description={
@@ -974,7 +983,11 @@ export default function ModelDetailPage({
                             },
                             {
                               label: '发布状态',
-                              value: modelSpec ? modelSpecStatusLabel(modelSpec.status) : ''
+                              value: modelSpec
+                                ? modelSpecStatusLabel(modelSpec.status)
+                                : modelReference
+                                  ? modelReferenceStatusLabel(modelReference.status)
+                                  : ''
                             },
                             {
                               label: '基础模型',
@@ -985,6 +998,17 @@ export default function ModelDetailPage({
                               value: modalityText(
                                 modelSpec?.modalities ?? modelReference?.modalities
                               )
+                            },
+                            {
+                              label: '上下文',
+                              // The asset detail shows 最大输出 from the matched
+                              // spec/reference; it must not drop the context
+                              // window those same sources carry.
+                              value: modelSpec?.contextWindow
+                                ? `${formatTokenWindow(modelSpec.contextWindow)} Token`
+                                : modelReference
+                                  ? `${modelReferenceContextLengthLabel(modelReference)} Token`
+                                  : ''
                             },
                             {
                               label: '最大输出',
@@ -1504,7 +1528,7 @@ export default function ModelDetailPage({
           title={
             <span className="model-detail-edit-title">
               <span className="enterprise-detail-icon">
-                <Bot size={20} aria-hidden />
+                <Box size={20} aria-hidden />
               </span>
               {editModalTitle}
             </span>
@@ -1633,10 +1657,11 @@ const modalityLabels: Record<string, string> = {
   text: '文本',
   image: '图像',
   audio: '音频',
-  video: '视频'
+  video: '视频',
+  document: '文档'
 };
 
-function modalityText(values: readonly string[] | undefined) {
+export function modalityText(values: readonly string[] | undefined) {
   if (!values?.length) return '—';
   return values.map((value) => modalityLabels[value] ?? value).join('、');
 }

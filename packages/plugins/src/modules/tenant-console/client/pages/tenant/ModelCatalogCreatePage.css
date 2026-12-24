@@ -41,6 +41,12 @@
   gap: var(--keeco-space-5);
 }
 
+.model-catalog-create-panel .enterprise-detail-header {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
 .model-catalog-create-steps {
   display: flex;
   flex-wrap: wrap;

@@ -230,6 +230,21 @@ it('restores the selected resource from the URL after remounting the page', asyn
   expect(api.read).not.toHaveBeenCalledWith({ kind: 'project', id: 'first' }, expect.anything());
 });
 
+it('marks a private memory in the document header, matching the recall preview', async () => {
+  api.read.mockResolvedValue({
+    memory: { text: '# 正文\n\n只给我看' },
+    revision: 3,
+    enabled: true,
+    private: true,
+    updatedAt: '2026-10-11T00:00:00Z'
+  });
+  page();
+  await screen.findByRole('heading', { name: '正文' });
+  // The recall preview and call records mark a private memory with "私密"; the
+  // document header must not present it as an ordinary shared memory.
+  expect(screen.getByText(/私密/)).toBeTruthy();
+});
+
 it('keeps a cleared document’s history reachable without offering an empty recall preview', async () => {
   api.read.mockResolvedValue({
     memory: { text: '' },

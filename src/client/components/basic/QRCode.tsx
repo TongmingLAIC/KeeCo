@@ -1,7 +1,7 @@
 import { StatusNotice } from './StatusNotice';
 import { QRCode as AntQRCode, type QRCodeProps as AntQRCodeProps } from 'antd';
 import { useState } from 'react';
-import logoMarkUrl from '../../shared/assets/logo-mark.png';
+import { logoMarkUrl } from '@keeco/shared/productBrand';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button } from './Controls';
 import { copyTextToClipboard } from './copyText';

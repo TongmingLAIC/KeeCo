@@ -2,6 +2,7 @@ import {
   shippedResourcePermissions,
   shippedSessionToolPermissions
 } from '@keeco/plugins/composition/resource-permissions';
+import { isDesktopFileTool, toolActions } from '@keeco/plugins/system-shared/desktop-files';
 import {
   localFileDefinition,
   projectFileDeclaration,
@@ -94,7 +95,7 @@ export function supportsFolderWriteRecovery(id: string | undefined): boolean {
 
 // Project reads and journaled writes can recheck the original peer grant at use.
 export function supportsPeerProjectFileCall(id: string): boolean {
-  if (id === localFileDefinition.id) return false;
+  if (id === localFileDefinition.id || isDesktopFileTool(id)) return false;
   return (
     id === 'workspace.files.write' ||
     id === 'project.files.write' ||
@@ -152,7 +153,9 @@ const dispatchBoundResourceReads = new Set([
   'sessions.files.read'
 ]);
 
+// Handing a file to another app requires read access, but must never use read recovery.
 export const isBoundResourceRead = (id: string) =>
+  (!isDesktopFileTool(id) || toolActions[id] === 'inspect') &&
   dispatchBoundResourceReads.has(applicationPolicyCapability(id));
 export function applicationDomain(id: string): keyof typeof applicationDomains | undefined {
   return (Object.keys(applicationDomains) as (keyof typeof applicationDomains)[]).find((key) =>

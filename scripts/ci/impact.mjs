@@ -9,8 +9,14 @@ export function scopePolicy(scope) {
   const system = scope === 'system';
   const client = system || scope === 'client' || scope === 'client-docs';
   return {
-    prepare: scope !== 'plugins',
-    'source-checks': scope !== 'plugins',
+    // The system-level client guards (`src/client/*.test.mjs`, run by
+    // `npm run test:node -w @keeco/client` inside source-checks) walk
+    // `packages/plugins/src/modules/*/client/**`. A plugin-only change can
+    // therefore break them, so their job and its prepared build must run for
+    // plugin scope too. Unrelated heavy jobs stay narrowed below.
+    prepare: true,
+    'source-checks': true,
+    'plugin-tests': system || scope === 'plugins',
     'client-tests': client,
     'client-builds': client,
     'backend-tests': client,
@@ -25,9 +31,11 @@ export function backendMatrix(scope) {
   return [
     ['serial', scope === 'system' ? 6 : 2],
     ['unit', scope === 'system' ? 4 : 2]
-  ].flatMap(([project, count]) =>
-    Array.from({ length: count }, (_, index) => ({ project, shard: `${index + 1}/${count}` }))
-  );
+  ]
+    .flatMap(([project, count]) =>
+      Array.from({ length: count }, (_, index) => ({ project, shard: `${index + 1}/${count}` }))
+    )
+    .map((entry, index) => ({ ...entry, worker: index + 1 }));
 }
 
 // UI-only changes still affect browser and cross-layer contracts in tests/.

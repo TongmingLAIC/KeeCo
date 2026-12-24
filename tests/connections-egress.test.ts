@@ -4,8 +4,10 @@ import { promisify } from 'node:util';
 import { Context } from '@keeco/cordis';
 import type { Obligation, OperationManifest } from '@keeco/contracts';
 import {
+  bindPublicCatalogFetch,
   EgressError,
   EgressService,
+  runWithAuthorizedFetch,
   type EgressAuditEntry,
   type ProviderDefinition
 } from '@keeco/connections';
@@ -65,6 +67,102 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('anonymous public catalog', () => {
+  const baseUrl = 'https://catalog.example/vendor/registry/';
+  const url = baseUrl + 'manifest.json';
+  const input = {
+    tenantId: 'tenant-1',
+    connectionId: 'conn-1',
+    provider,
+    signal: new AbortController().signal,
+    call: { runId: null, callId: 'permissions' },
+    validate: async () => undefined
+  };
+
+  it('confines reads to a canonical HTTPS directory without user-controlled headers or redirects', async () => {
+    const egress = new EgressService(new Context());
+    const send = vi.fn(async () => new Response(null, { status: 302, headers: { location: url } }));
+    const prepare = vi.fn(async () => ({ send }));
+    const source = { baseUrl, transport: { prepare } };
+    for (const base of [
+      'http://catalog.example/vendor/',
+      'https://a@catalog.example/vendor/',
+      baseUrl + '?x',
+      baseUrl + '../'
+    ])
+      expect(() => bindPublicCatalogFetch(egress, { ...source, baseUrl: base }, input)).toThrow(
+        EgressError
+      );
+    const fetch = bindPublicCatalogFetch(egress, source, input);
+    for (const target of [
+      'https://api.github.com/manifest.json',
+      baseUrl.replace('registry/', 'registry-extra/') + 'manifest.json',
+      baseUrl + '../manifest.json',
+      baseUrl + '%2e%2e/manifest.json',
+      baseUrl + 'services/%2Fname.json',
+      url + '?',
+      url + '#secret'
+    ])
+      await expect(fetch(target)).rejects.toMatchObject({ code: 'egress_origin_refused' });
+    for (const init of [
+      { method: 'POST', body: 'x' },
+      { credentials: 'include' },
+      { headers: { cookie: 'session' } },
+      { headers: { authorization: 'Bearer private' } },
+      { headers: { 'x-api-key': 'secret' } }
+    ] satisfies RequestInit[])
+      await expect(fetch(url, init)).rejects.toMatchObject({ code: 'egress_request_failed' });
+    expect(prepare).not.toHaveBeenCalled();
+    await expect(fetch(url)).rejects.toMatchObject({ code: 'egress_redirect_refused' });
+    expect(send).toHaveBeenCalledOnce();
+    expect(egress.auditLog()[0]).toMatchObject({
+      activity: 'application-read',
+      activityId: 'permissions',
+      runId: null,
+      callId: null,
+      operation: 'public-catalog',
+      url: 'https://catalog.example'
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['network', 'authorization', 'audit'])(
+    'only permits fallback on a network failure (%s)',
+    async (failure) => {
+      const denied = new Error('disconnected');
+      const egress = new EgressService(new Context(), {
+        auditSink: (entry) => {
+          if (failure === 'audit' && entry.outcome === 'response')
+            throw new Error('audit unavailable');
+        }
+      });
+      const send = vi.fn(async () => {
+        if (failure === 'network') throw new Error('offline');
+        return new Response('{}');
+      });
+      const fetch = bindPublicCatalogFetch(
+        egress,
+        { baseUrl, transport: { prepare: async () => ({ send }) } },
+        {
+          ...input,
+          validate: async () => {
+            if (failure === 'authorization') throw denied;
+          }
+        }
+      );
+      const result = runWithAuthorizedFetch(fetch, () => fetch(url).catch(() => 'fallback'));
+      if (failure === 'network') await expect(result).resolves.toBe('fallback');
+      if (failure === 'authorization') {
+        await expect(result).rejects.toBe(denied);
+        expect(send).not.toHaveBeenCalled();
+      }
+      if (failure === 'audit')
+        await expect(result).rejects.toMatchObject({ code: 'egress_audit_failed' });
+      await expect(fetch(url)).rejects.toMatchObject({ code: 'egress_request_failed' });
+    }
+  );
 });
 
 describe('egress gateway origin control (§4.5)', () => {

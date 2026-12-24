@@ -48,7 +48,7 @@ export function FeishuLoginProgress({ step }: { step: 'redirect' | 'callback' })
       </ul>
       <div className="tm-feishu-login-origin">
         <LockKeyhole size={13} aria-hidden="true" />
-        {step === 'redirect' ? 'open.feishu.cn' : window.location.hostname}
+        {step === 'redirect' ? 'feishu.cn' : window.location.hostname}
       </div>
     </section>
   );

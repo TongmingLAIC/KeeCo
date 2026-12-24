@@ -1,14 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { useContext, useState, type ReactNode } from 'react';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Activity, ChartColumn, CreditCard, RotateCw } from 'lucide-react';
+import { ChartColumn, CreditCard, Gauge, RotateCw, TriangleAlert } from 'lucide-react';
 import { App, Button, ContentState, Form, Tag, UnitInputNumber } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { DataTable, ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { QuotaRisk, TenantQuota, UpdateTenantQuotaRequest } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
@@ -52,6 +54,16 @@ const subjectTypes: Record<QuotaRisk['subjectType'], string> = {
   team: '团队',
   user: '成员',
   account: '成员'
+};
+const overagePolicyLabels: Record<QuotaRisk['overagePolicy'], string> = {
+  notify: '仅通知，不拦截',
+  limit: '限制超额调用',
+  block: '拦截超额调用',
+  approve: '需审批后继续'
+};
+const recommendedActionLabels: Record<string, string> = {
+  review_quota: '复核额度',
+  monitor: '继续观察'
 };
 
 function formValues(quota: TenantQuota): BudgetForm {
@@ -110,6 +122,7 @@ export default function QuotasPage() {
 }
 
 function TenantBudgets({ tenantId }: { tenantId: string }) {
+  const enterprise = useContext(ManagementToolbarContext)?.name;
   const { pathname } = useLocation();
   const { message, modal } = App.useApp();
   const canViewUsage = useCan('usage.viewAll');
@@ -275,12 +288,12 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
   if (editing)
     return (
       <ProPageContainer surface="admin">
-        <div className="enterprise-detail-grid">
+        <div className="enterprise-detail-grid tenant-budget-editor">
           <PagePanel>
             <EnterpriseDetailHeader
-              icon={CreditCard}
-              title="编辑企业预算"
-              description="达到上限后，新的模型调用默认会被拒绝。填写 0 表示不限。"
+              icon={Gauge}
+              title="企业月度预算"
+              description={enterprise ? enterprise + ' · 按月结算' : '按月结算'}
             />
             {saveError && (
               <StatusNotice as="div" tone="error" role="alert" className="keeco-cost-feedback">
@@ -299,17 +312,19 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                   )
                 )
               }
-              layout="vertical"
+              layout="horizontal"
+              labelAlign="left"
+              labelCol={{ xs: { span: 24 }, sm: { span: 6 } }}
+              wrapperCol={{ xs: { span: 24 }, sm: { span: 18 } }}
+              colon={false}
               className="quota-form"
               requiredMark={false}
               onFinish={submit}
             >
-              <h3 className="quota-form-heading">企业合计</h3>
               <div className="quota-form-grid">
                 <Form.Item
                   name="monthlyTokenLimit"
                   label="企业月度 Tokens"
-                  extra="0 表示不限。"
                   rules={[{ required: true, message: '请输入 Tokens 上限' }]}
                 >
                   <UnitInputNumber unit="Tokens" min={0} precision={0} step={100000} {...grouped} />
@@ -317,18 +332,15 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                 <Form.Item
                   name="monthlyCostLimitYuan"
                   label="企业月度费用"
-                  extra="按人民币元填写，0 表示不限。"
                   rules={[{ required: true, message: '请输入费用上限' }]}
                 >
                   <UnitInputNumber unit="元" min={0} precision={2} step={100} />
                 </Form.Item>
-              </div>
-              <h3 className="quota-form-heading">成员标准额度</h3>
-              <div className="quota-form-grid">
+
                 <Form.Item
                   name="memberMonthlyTokenLimit"
                   label="成员标准 Tokens"
-                  extra="成员所在团队与成员本人都未单独设置时使用；0 表示不限。"
+                  tooltip="团队和成员均未单独设置额度时，使用此标准。"
                   rules={[{ required: true, message: '请输入 Tokens 上限' }]}
                 >
                   <UnitInputNumber unit="Tokens" min={0} precision={0} step={10000} {...grouped} />
@@ -336,24 +348,24 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                 <Form.Item
                   name="memberMonthlyCostLimitYuan"
                   label="成员标准费用"
-                  extra="按人民币元填写，0 表示不限。"
                   rules={[{ required: true, message: '请输入费用上限' }]}
                 >
                   <UnitInputNumber unit="元" min={0} precision={2} step={10} />
                 </Form.Item>
-              </div>
-              <h3 className="quota-form-heading">结算周期</h3>
-              <div className="quota-form-grid">
+
                 <Form.Item
                   name="billingCycleDay"
                   label="每月起始日"
-                  extra="短月没有该日期时使用月末。"
+                  tooltip="短月没有该日期时使用月末。"
                   rules={[{ required: true, message: '请输入 1–31 之间的日期' }]}
                 >
                   <UnitInputNumber unit="日" min={1} max={31} precision={0} />
                 </Form.Item>
               </div>
 
+              <StatusNotice tone="info">
+                达到上限后，新的模型调用默认会被拒绝。额度填 0 表示不限，费用以人民币元计。
+              </StatusNotice>
               <footer className="enterprise-detail-actions">
                 <Button disabled={update.isPending} onClick={closeDetail}>
                   取消
@@ -449,6 +461,23 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                 items={[
                   { label: '预警对象', value: subjectTypes[risk.subjectType] },
                   { label: '统计项目', value: cost ? '费用' : 'Token' },
+                  ...(risk.triggeredLevel > 0
+                    ? [{ label: '触发阈值', value: risk.triggeredLevel + '%' }]
+                    : []),
+                  ...(risk.recommendedAction
+                    ? [
+                        {
+                          label: '推荐处理',
+                          value:
+                            recommendedActionLabels[risk.recommendedAction] ??
+                            risk.recommendedAction
+                        }
+                      ]
+                    : []),
+                  {
+                    label: '超额处理',
+                    value: overagePolicyLabels[risk.overagePolicy] ?? risk.overagePolicy
+                  },
                   ...(cost ? [{ label: '计价币种', value: '人民币' }] : [])
                 ]}
               />
@@ -580,7 +609,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           />
           <MetricCard
             label="本周期 Token"
-            icon={Activity}
+            icon={usageMetricIcons.tokens}
             loading={canViewUsage && usage.isLoading}
             unavailable={Boolean(usageUnavailable)}
             value={totals ? tokenSummary(totals.totalTokens) : '—'}
@@ -590,7 +619,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           />
           <MetricCard
             label="达到预警线"
-            icon={ChartColumn}
+            icon={TriangleAlert}
             loading={canViewUsage && risks.isLoading}
             unavailable={!canViewUsage || Boolean(risks.error)}
             value={warnings?.length ?? '—'}
@@ -606,6 +635,9 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           <div className="tenant-budget-footer">
             <span>当前显示 {rows.length} 条记录</span>
             <span>
+              {data.createdAt && (
+                <>创建 {new Date(data.createdAt).toLocaleString('zh-CN', { hour12: false })} · </>
+              )}
               最近更新 {new Date(data.updatedAt).toLocaleString('zh-CN', { hour12: false })}
             </span>
           </div>
@@ -692,14 +724,14 @@ function BudgetTable({ rows }: { rows: BudgetRow[] }) {
         {
           title: '适用范围',
           key: 'scope',
-          width: '19%',
+          width: '18.78%',
           hidden: compact,
           render: (_, row) => row.scope
         },
         {
           title: '上限或周期',
           key: 'limit',
-          width: compact ? '37%' : '19%',
+          width: compact ? '37%' : '18.26%',
           render: (_, row) => (
             <>
               {row.limit}
@@ -710,14 +742,14 @@ function BudgetTable({ rows }: { rows: BudgetRow[] }) {
         {
           title: '本期用量',
           key: 'usage',
-          width: '19%',
+          width: '16.87%',
           hidden: compact,
           render: (_, row) => row.usage ?? '—'
         },
         {
           title: '状态',
           key: 'status',
-          width: compact ? 90 : '19%',
+          width: compact ? 90 : '17.74%',
           render: (_, row) => row.status
         }
       ]}

@@ -356,8 +356,8 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
       availableAutomaticTools: (binding, capabilities) =>
         d.executionBinding?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),
-      runtimeCatalog: (principal, model) =>
-        sessionRuntimeSummaries(sessionDelegates, principal, model),
+      runtimeCatalog: (principal, model, kind) =>
+        sessionRuntimeSummaries(sessionDelegates, principal, model, kind),
       installedSkillCatalog: async (run) => {
         const principal = run.input.principal;
         if (

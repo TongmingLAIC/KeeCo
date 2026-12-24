@@ -1,4 +1,5 @@
 import {
+  capabilityTerm,
   capabilityRelevanceFloor,
   translatedCapabilityNames,
   sameOwnerBoost
@@ -33,6 +34,7 @@ export interface CapabilityDocument {
 export interface CapabilityRouteConfig {
   minScore: number;
   minOwnerShare: number;
+  coverDistinctTerms?: boolean;
   topK: number;
   maxTools: number;
   maxBytes: number;
@@ -128,7 +130,7 @@ function words(value: string) {
         if (!stop.has(pair)) result.add(pair);
       }
     } else if (token.length > 1 && !stop.has(token)) {
-      result.add(token.length > 4 ? token.replace(/ies$/, 'y').replace(/([^sui])s$/, '$1') : token);
+      result.add(capabilityTerm(token));
     }
   }
   return result;
@@ -339,6 +341,29 @@ export function createCapabilityIndex(documents: readonly CapabilityDocument[]):
       own += remaining * (ownAtCutoff / atCutoff);
     }
     result.ownerShare = own / total;
+    // Multiple independently named subjects may split the owner vote. Spend
+    // one slot per new term, never on incidental matches in long descriptions.
+    if (
+      config.coverDistinctTerms &&
+      best.score >= config.minScore &&
+      (tied || result.ownerShare < config.minOwnerShare)
+    ) {
+      const uncovered = words(actionText(query, true));
+      for (const match of ranked.slice(0, topK)) {
+        if (match.score < Math.max(config.minScore, best.score * capabilityRelevanceFloor)) break;
+        const entry = byName.get(match.name)!;
+        const terms = words(entry.title + ' ' + entry.name.split('.').slice(1).join(' '));
+        const added = [...terms].filter((term) => uncovered.has(term));
+        if (!added.length) continue;
+        admit(match.name, 'route');
+        if (held.has(match.name)) for (const term of added) uncovered.delete(term);
+        if (result.selected.length >= maxTools) break;
+      }
+      if (result.routeBytes) {
+        result.reason = 'matched';
+        return result;
+      }
+    }
     if (best.score < config.minScore) result.reason = 'below_threshold';
     else if (tied || result.ownerShare < config.minOwnerShare) result.reason = 'ambiguous';
     else {

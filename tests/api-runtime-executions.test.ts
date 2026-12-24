@@ -5,6 +5,7 @@ import {
   EchoModelAdapter
 } from '@keeco/agent-runtime';
 import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -83,6 +84,16 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     const TENANT = graphPrincipal.tenantId;
     const WORKSPACE = graphPrincipal.workspaceId;
     const ACTOR = graphPrincipal.subject.id;
+    await pool.query(
+      `INSERT INTO identity_tenants(id, name, kind, status)
+       VALUES ($1, 'Execution route account', 'personal', 'active')`,
+      [TENANT]
+    );
+    await pool.query(
+      `INSERT INTO identity_users(id, tenant_id, email, display_name, status, roles, password_hash, created_at, updated_at)
+       VALUES ($1, $2, $3, 'Execution route actor', 'active', '[]', 'fixture', now(), now())`,
+      [ACTOR, TENANT, `${ACTOR}@exec-route.test.invalid`]
+    );
 
     // Catalog: one enabled openai.chat model on an active credentialed
     // provider — the minimum production admission requires. The provider URL
@@ -158,6 +169,21 @@ describePg('workflow executions surface (PostgreSQL)', () => {
       environmentId: 'env-fixture',
       actor: ACTOR
     });
+    const accountId = newEntityId();
+    await pool.query('INSERT INTO identity_accounts(id) VALUES ($1) ON CONFLICT DO NOTHING', [
+      accountId
+    ]);
+    await pool.query(
+      `INSERT INTO identity_account_memberships(user_id,account_id,tenant_id)
+       VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET status='linked',left_at=NULL`,
+      [ACTOR, accountId, TENANT]
+    );
+    await pool.query(
+      `INSERT INTO enterprise_resource_grants(
+         id,tenant_id,kind,resource_id,resource_binding,scope,subject_id,granted_by_account_id
+       ) VALUES ($1,$2,'Workflow',$3,$3,'tenant',$2,$4)`,
+      [newEntityId(), TENANT, workflow.id, accountId]
+    );
 
     // P14 composition order, same as WorkflowRunHost: the runtime (and its
     // graph port) exist first, the service is constructed with that port,

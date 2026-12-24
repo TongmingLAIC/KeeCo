@@ -16,7 +16,6 @@ export type MobileNavigationControl = {
 
 export type MobileTopBarProps = {
   title: ReactNode;
-  /** A pushed level returns; a first-level page opens navigation instead. */
   back?: MobileBack | undefined;
   navigation?: MobileNavigationControl | undefined;
   actions?: ReactNode;
@@ -28,24 +27,29 @@ export function MobileTopBar({ title, back, navigation, actions, className }: Mo
   const BackIcon = androidPresentation() ? ArrowLeft : ChevronLeft;
   return (
     <header className={['keeco-mobile-top-bar', className].filter(Boolean).join(' ')}>
-      {back ? (
-        <IconButton
-          htmlType="button"
-          label={back.label ?? interfaceCopy('返回')}
-          icon={<BackIcon size={23} strokeWidth={1.8} aria-hidden />}
-          onClick={back.onBack}
-        />
-      ) : navigation ? (
-        <IconButton
-          htmlType="button"
-          className="mobile-navigation-trigger"
-          label={interfaceCopy('展开导航')}
-          icon={<NavigationMenuIcon />}
-          aria-expanded={navigation.open}
-          aria-controls={navigation.controls}
-          onClick={navigation.onToggle}
-        />
-      ) : null}
+      {(back || navigation) && (
+        <div className="keeco-mobile-top-bar-leading">
+          {back && (
+            <IconButton
+              htmlType="button"
+              label={back.label ?? interfaceCopy('返回')}
+              icon={<BackIcon size={23} strokeWidth={1.8} aria-hidden />}
+              onClick={back.onBack}
+            />
+          )}
+          {navigation && (
+            <IconButton
+              htmlType="button"
+              className="mobile-navigation-trigger"
+              label={interfaceCopy('展开导航')}
+              icon={<NavigationMenuIcon />}
+              aria-expanded={navigation.open}
+              aria-controls={navigation.controls}
+              onClick={navigation.onToggle}
+            />
+          )}
+        </div>
+      )}
       <h1 className="keeco-mobile-top-bar-title">{title}</h1>
       <div className="keeco-mobile-top-bar-actions">{actions}</div>
     </header>

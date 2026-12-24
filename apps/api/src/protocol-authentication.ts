@@ -179,12 +179,22 @@ function keyScopeArray(scopes: Record<string, unknown>, key: string): string[] {
   return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
 }
 
-/** Intersection with legacy empty semantics: an empty side is unrestricted. */
-function intersectDimensions(accountDim: readonly string[], keyDim: readonly string[]): string[] {
-  if (accountDim.length === 0) return [...keyDim];
-  if (keyDim.length === 0) return [...accountDim];
-  const allowed = new Set(accountDim);
-  return keyDim.filter((value) => allowed.has(value));
+/** Strict set intersection for explicit operation grants: an empty side grants nothing. */
+function intersectOperationScopes(
+  accountScopes: readonly string[],
+  keyScopes: readonly string[]
+): string[] {
+  if (accountScopes.length === 0 || keyScopes.length === 0) return [];
+  const allowed = new Set(accountScopes.map((value) => value.trim()).filter(Boolean));
+  const seen = new Set<string>();
+  const effective: string[] = [];
+  for (const raw of keyScopes) {
+    const value = raw.trim();
+    if (!value || !allowed.has(value) || seen.has(value)) continue;
+    seen.add(value);
+    effective.push(value);
+  }
+  return effective;
 }
 
 /**
@@ -315,8 +325,12 @@ export function createMachineCredentialAuthority(deps: {
           'The credential is not bound to an active service account with a live owner.'
         );
       }
+      const remoteAddress = request.remoteAddress ?? null;
       const ipAllowlist = keyScopeArray(view.scopes, 'ipAllowlist');
-      if (!ipAllowed(ipAllowlist, request.remoteAddress ?? null)) {
+      if (
+        !ipAllowed(account.ipAllowlist, remoteAddress) ||
+        !ipAllowed(ipAllowlist, remoteAddress)
+      ) {
         fail('authenticate', 'machine_credential_ip_rejected', {
           tenantId: view.tenantId,
           credentialId: view.id
@@ -329,7 +343,10 @@ export function createMachineCredentialAuthority(deps: {
       }
       const endpointScope = keyScopeArray(view.scopes, 'endpoints');
       if (request.endpoint !== undefined && request.endpoint !== null) {
-        if (!scopeAllows(endpointScope, request.endpoint)) {
+        if (
+          !scopeAllows(account.endpointScope, request.endpoint) ||
+          !scopeAllows(endpointScope, request.endpoint)
+        ) {
           fail('authenticate', 'machine_credential_endpoint_rejected', {
             tenantId: view.tenantId,
             credentialId: view.id
@@ -469,7 +486,10 @@ export function createMachineCredentialAuthority(deps: {
       // scopes ∩ key scopes. Unlike the legacy boundary dimensions, an
       // empty operation set allows NOTHING on the protocol path — protocol
       // access is an explicit grant, never an unrecorded default.
-      const effective = intersectDimensions(account.scopes, keyScopeArray(view.scopes, 'names'));
+      const effective = intersectOperationScopes(
+        account.scopes,
+        keyScopeArray(view.scopes, 'names')
+      );
       if (!effective.includes(query.requiredOperation.trim())) {
         fail('revalidate', 'operation_not_granted', {
           tenantId: query.tenantId,
@@ -480,11 +500,10 @@ export function createMachineCredentialAuthority(deps: {
       }
       const resource = query.resource;
       if (resource?.endpoint != null) {
-        const endpoints = intersectDimensions(
-          account.endpointScope,
-          keyScopeArray(view.scopes, 'endpoints')
-        );
-        if (!scopeAllows(endpoints, resource.endpoint)) {
+        if (
+          !scopeAllows(account.endpointScope, resource.endpoint) ||
+          !scopeAllows(keyScopeArray(view.scopes, 'endpoints'), resource.endpoint)
+        ) {
           fail('revalidate', 'endpoint_not_permitted', {
             tenantId: query.tenantId,
             credentialId: query.credentialId
@@ -493,11 +512,11 @@ export function createMachineCredentialAuthority(deps: {
         }
       }
       if (resource?.remoteAddress !== undefined) {
-        const allowlist = intersectDimensions(
-          account.ipAllowlist,
-          keyScopeArray(view.scopes, 'ipAllowlist')
-        );
-        if (!ipAllowed(allowlist, resource.remoteAddress ?? null)) {
+        const remoteAddress = resource.remoteAddress ?? null;
+        if (
+          !ipAllowed(account.ipAllowlist, remoteAddress) ||
+          !ipAllowed(keyScopeArray(view.scopes, 'ipAllowlist'), remoteAddress)
+        ) {
           fail('revalidate', 'address_not_permitted', {
             tenantId: query.tenantId,
             credentialId: query.credentialId

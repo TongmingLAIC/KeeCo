@@ -23,6 +23,7 @@ import {
   modelServiceBinding,
   type ModelServiceConnection
 } from '@keeco/contracts/omniroute/model-service-setup';
+import { sessionParameters, type SessionParameters } from './catalog/model-parameters.js';
 import type { ModelCatalogStore } from './catalog/port.js';
 import { syncModelServicePolicy } from './model-service-policy.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
@@ -127,7 +128,7 @@ export async function modelCandidates(
 }
 
 /** A fully resolved, authorized model binding — everything but the credential. */
-export interface AuthorizedModelBinding {
+export interface AuthorizedModelBinding extends SessionParameters {
   /** Authorized member of the resource owner, for resource billing only. */
   readonly resourcePrincipal?: ModelPrincipal;
   readonly model: ModelRecord;
@@ -248,7 +249,13 @@ export async function resolveModelRoute(
       unregisteredProtocols.add(route.protocol);
       continue;
     }
-    return { model, route, provider, ...(resourcePrincipal ? { resourcePrincipal } : {}) };
+    return {
+      model,
+      route,
+      provider,
+      ...(resourcePrincipal ? { resourcePrincipal } : {}),
+      ...(await sessionParameters(store, provider, route, model.protocolCapabilities))
+    };
   }
   const protocolMismatch =
     protocol && configuredProtocols.length > 0 && !configuredProtocols.some(matchesProtocol);

@@ -2,7 +2,6 @@ import { accountAuthority } from './helpers/account-world.js';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import Fastify from 'fastify';
 import { agentCardPath } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
@@ -13,6 +12,7 @@ import { SessionA2AProjection } from '../apps/api/src/a2a-session.js';
 import type { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Context, type Fiber } from '@keeco/cordis';

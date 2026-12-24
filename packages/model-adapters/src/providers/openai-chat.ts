@@ -14,7 +14,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import {
   joinedInstructions,
   openAiToolNameRestorer,
@@ -33,6 +33,14 @@ import { resolveProviderOptions } from './types.js';
 // response: the run ledger keys a tool dispatch by it for the whole run, and the
 // next request replays it.
 const newCallId = () => `call_${newEntityId()}`;
+
+/** OpenAI-compatible providers emit reasoning under `reasoning_content` or `reasoning`. */
+function reasoningField(record: Record<string, unknown>): string | undefined {
+  if (typeof record['reasoning_content'] === 'string' && record['reasoning_content'])
+    return record['reasoning_content'];
+  if (typeof record['reasoning'] === 'string' && record['reasoning']) return record['reasoning'];
+  return undefined;
+}
 
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
 function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -63,7 +71,7 @@ function parseOpenAiResponse(
       'model provider response carried no message'
     );
   const content = message['content'];
-  const reasoning = message['reasoning_content'];
+  const reasoning = reasoningField(message);
   const parts = Array.isArray(content) ? outputContent(content, 'openai.chat') : [];
   const audio = asRecord(message['audio']);
   if (typeof audio?.data === 'string')
@@ -97,12 +105,14 @@ function parseOpenAiResponse(
     ...(parts.length
       ? {
           contentParts: [
-            ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : []),
+            ...(typeof content === 'string' && content
+              ? [{ type: 'text' as const, text: content }]
+              : []),
             ...parts
           ]
         }
       : {}),
-    ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}),
+    ...(reasoning ? { reasoning } : {}),
     toolCalls,
     finishReason: finish,
     ...(usage ? { usage } : {})
@@ -110,7 +120,7 @@ function parseOpenAiResponse(
 }
 
 async function consumeOpenAiSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
   callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
@@ -128,13 +138,27 @@ async function consumeOpenAiSse(
   let done = false;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
+    if (frame.event === 'error')
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the stream',
+        usage
+      );
     if (frame.data === '[DONE]') {
       done = true;
       break;
     }
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) continue;
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
+    if (payload['error'])
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the stream',
+        usage
+      );
     const choices = asArray(payload['choices']) ?? [];
     for (const rawChoice of choices) {
       const choice = asRecord(rawChoice);
@@ -143,9 +167,10 @@ async function consumeOpenAiSse(
         finishRaw = choice['finish_reason'] as string;
       const delta = asRecord(choice['delta']);
       if (!delta) continue;
-      if (typeof delta['reasoning_content'] === 'string' && delta['reasoning_content']) {
-        reasoning += delta['reasoning_content'];
-        onDelta?.({ reasoning: delta['reasoning_content'] });
+      const reasoningChunk = reasoningField(delta);
+      if (reasoningChunk) {
+        reasoning += reasoningChunk;
+        onDelta?.({ reasoning: reasoningChunk });
       }
       if (typeof delta['content'] === 'string' && delta['content']) {
         content += delta['content'];
@@ -205,7 +230,11 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => ({ ...call, id: callId(call.id) }));
+    .map(([, call]) => ({
+      ...call,
+      id: callId(call.id),
+      arguments: call.arguments || '{}'
+    }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

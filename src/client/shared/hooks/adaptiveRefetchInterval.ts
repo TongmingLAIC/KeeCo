@@ -12,28 +12,44 @@ export interface AdaptiveRefetchOptions<TData> {
   isActive?: (data: TData | undefined) => boolean;
   /** Optional structural comparison override when volatile metadata (e.g. heartbeats) updates. */
   isEqual?: (prev: TData | undefined, next: TData | undefined) => boolean;
+  /** Stop polling immediately when an error is non-retryable (e.g. 401/403/404/410). */
+  shouldRetryError?: (error: unknown) => boolean;
+  /** Back off repeated initial errors even before the first successful payload arrives. */
+  backOffInitialError?: boolean;
 }
 
 /**
  * Dynamic TanStack Query `refetchInterval` callback that polls at `activeMs`
- * while work is active or data is changing (under structural sharing), and backs
- * off exponentially up to `maxMs` when repeated polls return identical results or errors.
+ * while work is active or data is changing (under structural sharing), backs
+ * off exponentially up to `maxMs` when repeated polls return identical results
+ * or retryable errors, and stops when `shouldRetryError` rejects a permanent error.
  */
 export function adaptiveRefetchInterval<TData = unknown>(options: AdaptiveRefetchOptions<TData>) {
-  const { activeMs, maxMs, isActive, isEqual } = options;
+  const {
+    activeMs,
+    maxMs,
+    isActive,
+    isEqual,
+    shouldRetryError,
+    backOffInitialError = false
+  } = options;
   const states = new WeakMap<object, AdaptiveState<TData>>();
   return (query: {
     state: {
       data: TData | undefined;
+      error?: unknown;
       dataUpdatedAt: number;
       errorUpdatedAt: number;
       dataUpdateCount?: number;
       errorUpdateCount?: number;
       status: string;
     };
-  }): number => {
+  }): number | false => {
     const data = query.state.data;
     const status = query.state.status;
+    if (status === 'error' && shouldRetryError && !shouldRetryError(query.state.error)) {
+      return false;
+    }
     const dataCount = query.state.dataUpdateCount ?? query.state.dataUpdatedAt;
     const errorCount = query.state.errorUpdateCount ?? query.state.errorUpdatedAt;
     const activeNow = status === 'success' && Boolean(isActive?.(data));
@@ -67,7 +83,7 @@ export function adaptiveRefetchInterval<TData = unknown>(options: AdaptiveRefetc
         isEqual(entry.lastData, data));
     if (status === 'success' && (!unchanged || entry.lastStatus === 'error')) {
       entry.delayMs = activeMs;
-    } else if (data !== undefined) {
+    } else if (data !== undefined || (backOffInitialError && status === 'error')) {
       entry.delayMs = Math.min(maxMs, entry.delayMs * 2);
     }
     entry.lastDataCount = dataCount;

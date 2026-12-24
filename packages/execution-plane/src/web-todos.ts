@@ -114,7 +114,7 @@ export async function webTodoRuntime(
       const withCommitGuard = async <T>(action: () => Promise<T>) =>
         components.withCommitGuard(binding.principal, [tool], () =>
           pgTransaction(pool, async (client) => {
-            const permissions = new CapabilityPermissions(client as unknown as Pool, catalog);
+            const permissions = new CapabilityPermissions(pool, catalog);
             const verify = async () => {
               const query = nativeToolDispatchQuery(ref, false);
               if (

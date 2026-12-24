@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tokenAmount } from '../src/client/app/session/token-amount.ts';
+import { tokenAmount } from '../src/client/app/session/token-amount.js';
 
 describe('tokenAmount', () => {
   it('keeps ordinary counts', () => {

@@ -15,6 +15,7 @@ import {
 import './InteractionView.css';
 
 function settingNotice(status: ComputerUseStatus, windows: boolean, needsPermission: boolean) {
+  if (!status.composed) return interfaceCopy('请检查插件的启用状态和访问权限。');
   if (!status.capabilities) return interfaceCopy('暂时无法检测电脑操作状态，请重新检查。');
   if (windows) {
     if (!status.setting?.enabled)
@@ -61,7 +62,7 @@ export function ComputerTabStart({
     !!status?.capabilities?.permissionStates.some(
       (p) => p.state !== 'granted' && p.state !== 'not_applicable'
     );
-  const ready = !local || (setting?.enabled && status?.capabilities?.available);
+  const ready = !local || (status?.composed && setting?.enabled && status.capabilities?.available);
   const canLaunchApps = ready && !windows;
   const update = async (enabled: boolean) => {
     if (!setting || saving) return;
@@ -95,6 +96,7 @@ export function ComputerTabStart({
         const current = await computerUseApi.status();
         if (cancelled) return;
         setStatus(current);
+        if (!current.composed && current.configured && current.setting) return;
         if (!current.composed)
           throw Error(interfaceCopy('本机未提供原生电脑操作。请检查 KeeCo 桌面版和系统版本。'));
         if (!current.setting) throw Error(interfaceCopy('无法读取电脑操作授权，请重新检查。'));
@@ -201,12 +203,12 @@ export function ComputerTabStart({
         {local && status && setting && !appsLoading ? (
           <StatusNotice as="div" tone="info" role="status">
             <p>{settingNotice(status, windows, needsPermission)}</p>
-            {!setting.enabled || needsPermission ? (
+            {status.composed && (!setting.enabled || needsPermission) ? (
               <ControlButton disabled={saving} onClick={() => void update(true)}>
                 {interfaceCopy(setting.enabled ? '申请系统权限' : '启用电脑操作')}
               </ControlButton>
             ) : null}
-            {(setting.enabled && !ready) || !status.capabilities ? (
+            {!status.composed || (setting.enabled && !ready) || !status.capabilities ? (
               <ControlButton
                 variant="text"
                 disabled={saving}
@@ -309,7 +311,7 @@ export function ComputerTabStart({
           </ControlButton>
         </StatusNotice>
       ) : null}
-      {resources?.length ? (
+      {(!local || status?.composed) && resources?.length ? (
         <ul className="ix-resource-list">
           {resources.map((row) => (
             <li key={row.resourceId}>

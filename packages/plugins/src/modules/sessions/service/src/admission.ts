@@ -426,6 +426,13 @@ export interface SessionAdmissionStore {
     inputId: string
   ): Promise<SessionInputRecord | null>;
 
+  /** Event identity and route only. Execution must read the original ceiling. */
+  getDeliveryInput?(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null>;
+
   listInputs(
     scope: { tenantId: string },
     sessionId: string,

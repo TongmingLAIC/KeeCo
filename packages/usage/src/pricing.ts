@@ -150,6 +150,7 @@ export function resolvePricingAt(
       if (!record(raw) || !record(raw.prices) || Object.keys(raw.prices).length === 0)
         return invalid();
       let applies = true;
+      let dayTypes: readonly string[] = ['*'];
       if (schedule.version === 2) {
         if (
           !Array.isArray(raw.dayTypes) ||
@@ -157,7 +158,8 @@ export function resolvePricingAt(
           raw.dayTypes.some((type) => typeof type !== 'string' || !pricingDayTypes.has(type))
         )
           return invalid();
-        applies = raw.dayTypes.includes(dayType);
+        dayTypes = [...new Set(raw.dayTypes as string[])];
+        applies = dayTypes.includes(dayType!);
       } else if (raw.dayTypes !== undefined) return invalid();
       const start = boundary(raw.start, false),
         end = boundary(raw.end, true);
@@ -165,10 +167,16 @@ export function resolvePricingAt(
       for (const [field, value] of Object.entries(raw.prices)) {
         if (!scheduledPriceFields.has(field) || parsePriceToPicos(value) === null) return invalid();
       }
-      return { start, end, applies, prices: raw.prices };
+      return { start, end, applies, dayTypes, prices: raw.prices };
     })
     .sort((a, b) => a.start - b.start);
-  if (bands.some((band, i) => i > 0 && band.start < bands[i - 1]!.end)) return invalid();
+  const lastEndByDayType = new Map<string, number>();
+  for (const band of bands) {
+    for (const type of band.dayTypes) {
+      if (band.start < (lastEndByDayType.get(type) ?? -1)) return invalid();
+      lastEndByDayType.set(type, band.end);
+    }
+  }
   const { timeOfDayPricing: _schedule, ...base } = pricing;
   return {
     ...base,
@@ -293,10 +301,19 @@ export function computeUnitCostPicos(
   measurements: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[],
   protocol?: string
 ): { currency: string; picos: bigint } | null {
+  const seen = new Set<string>();
+  for (const measurement of measurements) {
+    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
+    seen.add(measurement.unit);
+  }
   // Reuse the management page's existing per-protocol pricing contract.
   const inference = pricing?.inferencePricing;
   const configured =
-    protocol && inference && typeof inference === 'object'
+    protocol &&
+    inference &&
+    typeof inference === 'object' &&
+    !Array.isArray(inference) &&
+    Object.hasOwn(inference, protocol)
       ? (inference as Record<string, unknown>)[protocol]
       : undefined;
   if (configured && typeof configured === 'object' && !Array.isArray(configured)) {
@@ -309,8 +326,9 @@ export function computeUnitCostPicos(
       video_second: 'video-second',
       search_unit: 'search-unit'
     };
-    const unit = mapping[String(entry.unit)];
-    const measured = measurements.find((value) => value.unit === unit);
+    const unitKey = typeof entry.unit === 'string' ? entry.unit : '';
+    const unit = Object.hasOwn(mapping, unitKey) ? mapping[unitKey] : undefined;
+    const measured = unit ? measurements.find((value) => value.unit === unit) : undefined;
     const quantity = measured ? parsePriceToPicos(measured.quantity) : null;
     const rate = parsePriceToPicos(entry.pricePerUnit);
     const currency = pricing?.currency ?? pricing?.inputCurrency;
@@ -336,12 +354,11 @@ export function computeUnitCostPicos(
     return null;
   const rates = pricing.units as Record<string, unknown>;
   let numerator = 0n;
-  const seen = new Set<string>();
   for (const measurement of measurements) {
-    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
-    seen.add(measurement.unit);
     const quantity = parsePriceToPicos(measurement.quantity),
-      rate = parsePriceToPicos(rates[measurement.unit]);
+      rate = Object.hasOwn(rates, measurement.unit)
+        ? parsePriceToPicos(rates[measurement.unit])
+        : null;
     if (quantity === null || rate === null) return null;
     numerator += quantity * rate;
   }

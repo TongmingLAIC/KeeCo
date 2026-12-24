@@ -6,10 +6,16 @@
   justify-content: center;
   gap: 6px;
   min-height: 36px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 767px) {
   .agent-approval-card footer button {
-    flex: 1;
+    min-width: 0;
+    min-height: var(--keeco-touch-target);
+    flex: 1 1 auto;
+    &:last-child {
+      flex-grow: 2;
+    }
   }
 }

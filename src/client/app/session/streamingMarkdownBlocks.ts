@@ -45,7 +45,7 @@ const PARTIAL_LINE_UNSAFE_RE = /^(?:[ \t>|<`~]|[-*+_=]|!(?:\[|$)|\d+[.)]?$|\[)/;
 const IMAGE_ONLY_LINE_RE = /^ {0,3}!\[/;
 
 export interface StreamingMarkdownSplitState {
-  prefix: string;
+  prefixLength: number;
   lastMarkdown: string;
   chunks: string[];
   checkedLength: number;
@@ -54,7 +54,7 @@ export interface StreamingMarkdownSplitState {
 
 export function createStreamingMarkdownSplitState(): StreamingMarkdownSplitState {
   return {
-    prefix: '',
+    prefixLength: 0,
     lastMarkdown: '',
     chunks: [],
     checkedLength: 0,
@@ -63,7 +63,7 @@ export function createStreamingMarkdownSplitState(): StreamingMarkdownSplitState
 }
 
 function resetSplitState(state: StreamingMarkdownSplitState): void {
-  state.prefix = '';
+  state.prefixLength = 0;
   state.lastMarkdown = '';
   state.chunks = [];
   state.checkedLength = 0;
@@ -75,7 +75,7 @@ function fallbackToFullDocument(
   markdown: string
 ): { chunks: readonly string[]; tail: string } {
   state.hasGlobalSyntax = true;
-  state.prefix = '';
+  state.prefixLength = 0;
   state.chunks = [];
   state.checkedLength = markdown.length;
   state.lastMarkdown = markdown;
@@ -184,7 +184,7 @@ export function splitStreamingMarkdown(
     return { chunks: state.chunks, tail: '' };
   }
 
-  if (!markdown.startsWith(state.lastMarkdown) || !markdown.startsWith(state.prefix)) {
+  if (!markdown.startsWith(state.lastMarkdown)) {
     resetSplitState(state);
   }
 
@@ -203,7 +203,7 @@ export function splitStreamingMarkdown(
     return fallbackToFullDocument(state, markdown);
   }
 
-  let cursor = state.prefix.length;
+  let cursor = state.prefixLength;
   let chunkStart = cursor;
   let fence: { char: '`' | '~'; length: number } | null = null;
   let htmlEndRe: RegExp | null = null;
@@ -258,7 +258,7 @@ export function splitStreamingMarkdown(
       if (safeBefore && safeNext && pendingSplitEnd > chunkStart) {
         state.chunks.push(markdown.slice(chunkStart, pendingSplitEnd));
         chunkStart = pendingSplitEnd;
-        state.prefix = markdown.slice(0, chunkStart);
+        state.prefixLength = chunkStart;
         inContainerOrIndent = false;
         hasContentInChunk = false;
         chunkUnsafeUntilClosed = false;
@@ -326,6 +326,6 @@ export function splitStreamingMarkdown(
   state.lastMarkdown = markdown;
   return {
     chunks: state.chunks,
-    tail: markdown.slice(state.prefix.length)
+    tail: markdown.slice(state.prefixLength)
   };
 }

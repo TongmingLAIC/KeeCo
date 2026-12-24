@@ -59,6 +59,36 @@ const HISTORY_SCAN_PAGE_SIZE = 200;
 const LOAD_TIMEOUT_MS = 20000;
 const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
 
+// Limit retained data, not tokens. Evicting chunk zero makes every later delta unusable.
+function openingBuffer() {
+  const entries: SessionStreamEnvelope[] = [];
+  let previewSize = 0;
+  let pages = 0;
+  return {
+    entries,
+    append(envelope: SessionStreamEnvelope) {
+      if (envelope.kind === 'preview') {
+        const size = Math.max(256, JSON.stringify(envelope).length);
+        if (previewSize + size > 1024 * 1024) return false;
+        previewSize += size;
+      } else {
+        if (envelope.kind === 'preview_reset' || envelope.kind === 'resync_required') {
+          previewSize = 0;
+          for (let i = entries.length - 1; i >= 0; i--)
+            if (entries[i]?.kind === 'preview') entries.splice(i, 1);
+        }
+        if (++pages > 512)
+          entries.splice(
+            entries.findIndex((entry) => entry.kind !== 'preview'),
+            1
+          );
+      }
+      entries.push(envelope);
+      return pages <= 512;
+    }
+  };
+}
+
 // Keep the sender's text on screen across the home-to-session navigation.
 // The destination replaces it with the authorized snapshot and stream.
 let firstMessageHandoff: { actor: string; sessionId: string; text: string } | undefined;
@@ -83,6 +113,8 @@ export interface SessionSubmitInput {
   /** Local browser tabs prepared for this send. Bind draft tabs before admitting its first Run. */
   websiteResourceIds?: string[];
   modelId?: string;
+  /** Local draft metadata carried across the first turn only. */
+  parameterScope?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentId?: string;
@@ -135,6 +167,7 @@ export interface UseSessionViewResult {
   submitting: boolean;
   pendingFirstMessage?: string | undefined;
   acceptedFirstMessage?: string | undefined;
+  outgoingMessage?: string | undefined;
   controlError?: string;
   stop: () => Promise<void>;
   pause: () => Promise<void>;
@@ -197,8 +230,11 @@ export function useSessionView(
   const completeOpening = opening?.complete;
   const [pendingSend, setPendingSend] = useState<{
     identity: string;
+    actor: string;
     sessionId: string | null;
     text: string;
+    preview?: { policyRevision: number; through: number } | undefined;
+    inputId?: string;
   }>();
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const [streamScope, setStreamScope] = useState<string>();
@@ -213,9 +249,47 @@ export function useSessionView(
   activeSession.current = sessionId;
   const userId = user?.id;
   const identity = `${user?.tenantId}:${userId ?? 'guest'}${remoteSession ? ':' + remoteSessionKey(remoteSession) : ''}`;
-  const submitting =
-    !!pendingSend && pendingSend.identity === identity && pendingSend.sessionId === sessionId;
-  const pendingFirstMessage = submitting && !sessionId ? pendingSend.text : undefined;
+  const currentSend =
+    pendingSend?.identity === identity &&
+    pendingSend.actor === currentEntryActor &&
+    pendingSend.sessionId === sessionId
+      ? pendingSend
+      : undefined;
+  const submitting = !!currentSend && !currentSend.inputId;
+  const pendingFirstMessage = submitting && !sessionId ? currentSend.text : undefined;
+  const preview = currentSend?.preview;
+  const outgoingMessage = useMemo(() => {
+    if (
+      !preview ||
+      state.connection === 'revoked' ||
+      state.session?.id !== sessionId ||
+      state.session.policyRevision !== preview.policyRevision
+    )
+      return undefined;
+    if (currentSend.inputId)
+      return state.items[`input:${currentSend.inputId}`] ? undefined : currentSend.text;
+    // The stream can project the sender's message before the receipt arrives.
+    const projected = state.itemOrder.some((id) => {
+      const item = state.items[id];
+      if (item?.kind !== 'user_message' || Number(item.throughCursor) <= preview.through)
+        return false;
+      const payload = item.payload as { text?: string; excerpt?: string } | null;
+      return (payload?.text ?? payload?.excerpt) === currentSend.text;
+    });
+    return projected ? undefined : currentSend.text;
+  }, [
+    currentSend,
+    preview,
+    sessionId,
+    state.connection,
+    state.session,
+    state.itemOrder,
+    state.items
+  ]);
+  useEffect(() => {
+    if (pendingSend && (!currentSend || (pendingSend.inputId && !outgoingMessage)))
+      setPendingSend(undefined);
+  }, [pendingSend, currentSend, outgoingMessage]);
   const handoff =
     !remoteSession &&
     firstMessageHandoff?.sessionId === sessionId &&
@@ -238,7 +312,8 @@ export function useSessionView(
   const oldest = useRef<number | undefined>(undefined);
   const loadedPolicy = useRef<number | undefined>(undefined);
   const initialSnapshotReady = useRef(false);
-  const initialEnvelopes = useRef<SessionStreamEnvelope[]>([]);
+  const openingCursors = useRef<{ head?: string; page?: string }>({});
+  const initialEnvelopes = useRef(openingBuffer());
   const [inheritedMessages, setInheritedMessages] = useState<SessionForkOriginView['messages']>([]);
   const [showForkOrigin, setShowForkOrigin] = useState(false);
   const nativeHasOlder = useRef(false);
@@ -251,9 +326,7 @@ export function useSessionView(
   >(undefined);
   const olderLoad = useRef<AbortController | null>(null);
   const itemsLoad = useRef<AbortController | null>(null);
-  /** Bumped by every tail page that names an item; a delta read started
-   * before the bump may predate the fold and has to read again. */
-  const itemEvents = useRef(0);
+  const itemHead = useRef(-1);
   const sessionFactEvents = useRef(0);
   const accessEpoch = useRef(0);
   const accessRevoked = useRef(false);
@@ -263,6 +336,7 @@ export function useSessionView(
   const revokeAccess = useCallback(() => {
     accessEpoch.current += 1;
     accessRevoked.current = true;
+    setPendingSend(undefined);
     loadingRef.current?.controller.abort();
     loadingRef.current = null;
     itemsLoad.current?.abort();
@@ -277,7 +351,9 @@ export function useSessionView(
     oldest.current = undefined;
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
-    initialEnvelopes.current = [];
+    openingCursors.current = {};
+    initialEnvelopes.current = openingBuffer();
+    itemHead.current = -1;
     nativeHasOlder.current = false;
     originBefore.current = 0;
     setInheritedMessages([]);
@@ -296,8 +372,9 @@ export function useSessionView(
       envelope.page.events.some((event) => isSessionFactEvent(event.type))
     )
       sessionFactEvents.current += 1;
-    if (envelope.kind === 'events' && envelope.page.events.some((event) => event.itemId))
-      itemEvents.current += 1;
+    if (envelope.kind === 'events')
+      for (const event of envelope.page.events)
+        if (event.itemId) itemHead.current = Math.max(itemHead.current, Number(event.seq));
     // An early subscription may page through history already represented by
     // the item snapshot. Its projection watermark, not the newer event head,
     // proves which events are covered; projection-lag events must still apply.
@@ -403,6 +480,9 @@ export function useSessionView(
       const replace =
         watermark.current === undefined || loadedPolicy.current !== detail.session.policyRevision;
       if (replace) {
+        itemHead.current = -1;
+        itemsLoad.current?.abort();
+        itemsLoad.current = null;
         olderLoad.current?.abort();
         olderLoad.current = null;
         setLoadingOlder(false);
@@ -412,7 +492,7 @@ export function useSessionView(
       const items: SessionItemView[] = [];
       let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
       let after = watermark.current;
-      let nextWatermark = after;
+      let nextWatermark = replace ? undefined : after;
       let snapshotCursor: string | undefined;
       const prefetched = firstPage ? await firstPage : undefined;
       if (!current()) return;
@@ -460,35 +540,39 @@ export function useSessionView(
         after = page.through;
       }
       if (!current()) return;
-      const previous = stateRef.current;
-      const merged = replace
-        ? items
-        : Object.values({
-            ...previous.items,
-            ...Object.fromEntries(items.map((item) => [item.itemId, item]))
-          });
+      if (!replace) nextWatermark = Math.max(watermark.current ?? -1, nextWatermark ?? -1);
       watermark.current = nextWatermark;
       loadedPolicy.current = detail.session.policyRevision;
       loadRetryAttempt.current = 0;
       // Live envelopes may arrive during a read. Keep their cursor and
       // request another delta instead of replacing their newer evidence.
-      if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
+      if (replace && !initialEnvelopes.current.entries.some((entry) => entry.kind === 'events'))
         cursorRef.current = snapshotCursor;
       accessRevoked.current = false;
       dispatch({
         type: 'detailLoaded',
         detail,
-        items: merged,
+        items,
+        through: nextWatermark,
         conversationEvents,
         accessRestored: true
       });
-      // An event received while detail/items were being read invalidates
-      // that in-flight snapshot even if its reported head is already equal.
-      if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
+      // Opening from the head skips the gap after a concurrent item read.
+      // Compare opaque cursors once, including when the head poll finishes last.
+      const { head } = openingCursors.current;
+      openingCursors.current = { page: snapshotCursor };
+      if (
+        sessionFactEvents.current !== factsAtStart ||
+        (head && snapshotCursor && head !== snapshotCursor) ||
+        (openingSnapshot &&
+          localTimeline &&
+          detail.liveRun &&
+          detail.eventHead > (nextWatermark ?? -1))
+      )
+        reloadRequested.current = true;
       initialSnapshotReady.current = true;
-      setLoadDenied(undefined);
-      const buffered = initialEnvelopes.current;
-      initialEnvelopes.current = [];
+      const buffered = initialEnvelopes.current.entries;
+      initialEnvelopes.current = openingBuffer();
       for (const envelope of buffered) applyTailEnvelope(envelope);
       if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
     } catch (error) {
@@ -551,7 +635,9 @@ export function useSessionView(
     oldest.current = undefined;
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
-    initialEnvelopes.current = [];
+    openingCursors.current = {};
+    initialEnvelopes.current = openingBuffer();
+    itemHead.current = -1;
     // Subscribe alongside the initial read. Authorized frames stay buffered until
     // the snapshot is ready, including the first (non-replayable) text fragment.
     setStreamScope(sessionId ? `${accessEpoch.current}:${identity}:${sessionId}` : undefined);
@@ -580,61 +666,65 @@ export function useSessionView(
 
   // Item changes during a run are frequent. They only need the item delta
   // past the loaded watermark, not the session detail and input pages.
-  const loadItems = useCallback(async () => {
-    if (!sessionId || watermark.current === undefined) return;
-    if (loadingRef.current) {
-      reloadRequested.current = true;
-      return;
-    }
-    if (itemsLoad.current) return;
-    const controller = new AbortController();
-    itemsLoad.current = controller;
-    const ticket = itemEvents.current;
-    const policy = loadedPolicy.current;
-    const current = () =>
-      !controller.signal.aborted &&
-      activeSession.current === sessionId &&
-      activeIdentity.current === identity;
-    let again = false;
-    try {
-      let after = watermark.current;
-      const items: import('./types').SessionItemView[] = [];
-      let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
-      for (;;) {
-        const page = await getSessionItems(sessionId, {
-          conversation: true,
-          limit: 200,
-          after,
-          signal: controller.signal
-        });
-        if (!current()) return;
-        if (page.policyRevision !== undefined && page.policyRevision !== policy) {
-          void loadDetail();
-          return;
+  const loadItems = useCallback(
+    async (previousTicket?: number) => {
+      if (!sessionId || watermark.current === undefined) return;
+      if (loadingRef.current || itemsLoad.current) return;
+      const controller = new AbortController();
+      itemsLoad.current = controller;
+      const ticket = itemHead.current;
+      const policy = loadedPolicy.current;
+      const current = () =>
+        !controller.signal.aborted &&
+        activeSession.current === sessionId &&
+        activeIdentity.current === identity;
+      let again = false;
+      try {
+        let after = watermark.current;
+        const items: import('./types').SessionItemView[] = [];
+        let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
+        for (;;) {
+          const page = await getSessionItems(sessionId, {
+            conversation: true,
+            limit: 200,
+            after,
+            signal: controller.signal
+          });
+          if (!current()) return;
+          if (page.policyRevision !== undefined && page.policyRevision !== policy) {
+            void loadDetail();
+            return;
+          }
+          items.push(...page.items);
+          if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
+          const advanced = page.through > after;
+          after = Math.max(after, page.through);
+          if (!page.hasMore || !advanced) break;
         }
-        items.push(...page.items);
-        if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
-        const advanced = page.through > after;
-        after = Math.max(after, page.through);
-        if (!page.hasMore || !advanced) break;
+        if (!current() || watermark.current === undefined) return;
+        watermark.current = Math.max(watermark.current, after);
+        dispatch({ type: 'itemsLoaded', items, conversationEvents });
+        // Publish available steps first. A notification may beat projection,
+        // but a non-projecting event must not cause an endless read loop.
+        if (ticket > watermark.current && ticket === itemHead.current && ticket !== previousTicket)
+          await delay(200, controller.signal);
+        again =
+          current() && itemHead.current > watermark.current && itemHead.current !== previousTicket;
+      } catch (error) {
+        if (current()) {
+          if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
+          else void loadDetail();
+        }
+      } finally {
+        if (itemsLoad.current === controller) itemsLoad.current = null;
       }
-      if (!current() || watermark.current === undefined) return;
-      watermark.current = Math.max(watermark.current, after);
-      dispatch({ type: 'itemsLoaded', items, conversationEvents });
-      again = itemEvents.current !== ticket;
-    } catch (error) {
-      if (current()) {
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
-        else void loadDetail();
-      }
-    } finally {
-      if (itemsLoad.current === controller) itemsLoad.current = null;
-    }
-    if (again) void loadItems();
-  }, [sessionId, identity, loadDetail, revokeAccess]);
+      if (again) void loadItems(ticket);
+    },
+    [sessionId, identity, loadDetail, revokeAccess]
+  );
 
-  // Resync watcher: resync notices and policy changes refetch the
-  // authoritative view; items-behind reads the item delta — never guessed state.
+  // React can batch a page and the next event, leaving itemsBehind true
+  // across commits. Rearm on a completed fold, never on each tail event.
   useEffect(() => {
     if (!sessionId || state.status !== 'ready') return;
     if (!state.needsResync && !state.itemsBehind) return;
@@ -648,7 +738,15 @@ export function useSessionView(
       state.needsResync ? 250 : 120
     );
     return () => window.clearTimeout(timer);
-  }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
+  }, [
+    state.needsResync,
+    state.itemsBehind,
+    state.items,
+    state.status,
+    sessionId,
+    loadDetail,
+    loadItems
+  ]);
 
   const loadOlder = useCallback(
     async (until?: 'question') => {
@@ -856,6 +954,12 @@ export function useSessionView(
     let stopped = false;
     const epoch = accessEpoch.current;
     let attempt = 0;
+    const current = () =>
+      !stopped &&
+      epoch === accessEpoch.current &&
+      !controller.signal.aborted &&
+      activeSession.current === sessionId &&
+      activeIdentity.current === identity;
     const interrupted = () => {
       const view = stateRef.current;
       const reachable =
@@ -874,37 +978,24 @@ export function useSessionView(
             sessionId,
             cursorRef.current,
             {
+              onOpeningCursor: (cursor) => {
+                if (!current() || !localTimeline || openingCursors.current.page === cursor) return;
+                if (!initialSnapshotReady.current || loadingRef.current)
+                  openingCursors.current.head = cursor;
+                else void loadDetail();
+              },
               onEnvelope: (envelope) => {
-                if (
-                  stopped ||
-                  epoch !== accessEpoch.current ||
-                  controller.signal.aborted ||
-                  activeSession.current !== sessionId ||
-                  activeIdentity.current !== identity
-                )
-                  return;
+                if (!current()) return;
                 if (envelope.kind === 'events') {
                   attempt = 0;
                   cursorRef.current = envelope.page.cursor;
                 }
                 if (!initialSnapshotReady.current) {
-                  // Bound provisional memory. Durable history can be re-read;
-                  // a dropped preview remains visibly incomplete, never guessed.
-                  if (initialEnvelopes.current.length >= 512) {
-                    initialEnvelopes.current.shift();
-                    reloadRequested.current = true;
-                  }
-                  initialEnvelopes.current.push(envelope);
+                  if (!initialEnvelopes.current.append(envelope)) reloadRequested.current = true;
                 } else applyTailEnvelope(envelope);
               },
               onServerError: (code) => {
-                if (
-                  stopped ||
-                  epoch !== accessEpoch.current ||
-                  activeSession.current !== sessionId ||
-                  activeIdentity.current !== identity
-                )
-                  return;
+                if (!current()) return;
                 if (code === 'SESSION_REVOKED' || code === 'session_not_found') {
                   stopped = true;
                   revokeAccess();
@@ -997,7 +1088,21 @@ export function useSessionView(
         return { ok: false, error: '请输入内容后再发送。' };
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
-      setPendingSend({ identity, sessionId, text });
+      const actor = entryActor.current;
+      const preview =
+        sessionId &&
+        !remoteSession &&
+        kind === 'advance' &&
+        !input.reviewedPlan &&
+        !state.liveRun &&
+        !hasPendingSessionInput(state) &&
+        state.session?.id === sessionId &&
+        !state.session.dispatchPaused
+          ? { policyRevision: state.session.policyRevision, through: watermark.current ?? -1 }
+          : undefined;
+      const sending = { identity, actor, sessionId, text, preview };
+      setPendingSend(sending);
+      let receiptId: string | undefined;
       const projectId =
         !sessionId && !embeddedRef.current
           ? new URLSearchParams(location.search).get('project')
@@ -1006,7 +1111,6 @@ export function useSessionView(
         ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
         : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
-      const actor = entryActor.current;
       try {
         let targetSessionId = sessionId;
         if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
@@ -1106,6 +1210,7 @@ export function useSessionView(
             result.sessionId,
             {
               modelId: input.modelId ?? 'auto',
+              parameterScope: input.parameterScope,
               knowledgeBaseIds: input.knowledgeBaseIds ?? [],
               plugins: input.plugins ?? [],
               executionOptions: input.executionOptions ?? {},
@@ -1146,7 +1251,9 @@ export function useSessionView(
         }
         // Same session: the tail delivers the facts; refresh the page so
         // queue/steer state stays exact even if the stream lags.
-        void loadDetail();
+        if (preview && result.disposition === 'scheduled' && result.sessionId === sessionId)
+          receiptId = result.inputId;
+        if (!accessRevoked.current) void loadDetail();
         return {
           ok: true,
           sessionId: result.sessionId,
@@ -1171,7 +1278,10 @@ export function useSessionView(
         };
       } finally {
         inflight.current = false;
-        setPendingSend(undefined);
+        setPendingSend((current) => {
+          if (current !== sending) return current;
+          return receiptId ? { ...sending, inputId: receiptId } : undefined;
+        });
       }
     },
     [
@@ -1186,6 +1296,7 @@ export function useSessionView(
       loadDetail,
       onAdmissionBlocked,
       state.liveRun,
+      state.inputs,
       state.session
     ]
   );
@@ -1419,6 +1530,7 @@ export function useSessionView(
       submitting,
       pendingFirstMessage,
       acceptedFirstMessage,
+      outgoingMessage,
       controlError,
       stop,
       pause,
@@ -1449,6 +1561,7 @@ export function useSessionView(
       submitting,
       pendingFirstMessage,
       acceptedFirstMessage,
+      outgoingMessage,
       controlError,
       stop,
       pause,

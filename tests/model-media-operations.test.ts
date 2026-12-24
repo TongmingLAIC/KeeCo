@@ -12,11 +12,14 @@ import {
 // of JSON lines the shared transport cannot read, so the branch calls the
 // trusted host's own port and stores the audio itself. Nothing here needs a
 // database: the branch reads no attachment, and the output writer is a fake.
+// The Alibaba Cloud protocols take the same branch.
 
 const principal = { tenantId: 'tenant', subject: { kind: 'user' as const, id: 'alice' } };
 const run = { id: 'run-1', tenantId: 'tenant', input: { principal } } as unknown as RunRecord;
 const call = vi.fn();
 const audio = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+/** What the port answers by default: the MP3 every Volcengine protocol produces. */
+const mp3 = { audio, mediaType: 'audio/mpeg' };
 
 function harness(
   options: {
@@ -30,7 +33,7 @@ function harness(
     return output;
   };
   const synthesizer =
-    options.synthesizer === false ? undefined : (options.synthesizer ?? vi.fn(async () => audio));
+    options.synthesizer === false ? undefined : (options.synthesizer ?? vi.fn(async () => mp3));
   const media = createModelMediaOperation(
     call as never,
     {} as never,
@@ -93,6 +96,80 @@ describe('model media tool: Volcengine speech synthesis', () => {
     await media(run, request({ protocol: 'volcengine.tts-3.http' }));
     expect(synthesizer).toHaveBeenCalledTimes(1);
     expect(synthesizer!.mock.calls[0]![1].protocol).toBe('volcengine.tts-3.http');
+  });
+
+  it('works for both Alibaba Cloud protocols as well, passing only text and voice', async () => {
+    for (const protocol of ['dashscope.audio-tts.http', 'dashscope.tts.http'] as const) {
+      const { media, synthesizer, written, request } = harness();
+      const result = await media(
+        run,
+        request({ protocol, parameters: { text: '你好', voice: 'Cherry' } })
+      );
+      expect(synthesizer).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          protocol,
+          modelIdentifier: 'model-id',
+          text: '你好',
+          voice: 'Cherry'
+        })
+      );
+      // The same answer shape as every other speech protocol, labelled MP3.
+      expect(result).toMatchObject({ mediaType: 'audio/mpeg', byteSize: audio.byteLength });
+      expect(written[0]!.contentParts![0]).toMatchObject({
+        type: 'audio',
+        source: { kind: 'inline', mediaType: 'audio/mpeg' }
+      });
+    }
+  });
+
+  it('refuses a Qwen-TTS text over 600 characters before the port is called', async () => {
+    const { media, synthesizer, request } = harness();
+    const text = '字'.repeat(601);
+    await expect(
+      media(run, request({ protocol: 'dashscope.tts.http', parameters: { text, voice: 'Cherry' } }))
+    ).rejects.toThrow('model_operation_text_too_long');
+    expect(synthesizer).not.toHaveBeenCalled();
+    // Exactly at the limit is accepted; the limit is counted in characters.
+    await media(
+      run,
+      request({
+        protocol: 'dashscope.tts.http',
+        parameters: { text: '字'.repeat(600), voice: 'Cherry' }
+      })
+    );
+    expect(synthesizer).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes no character limit for Qwen-Audio-TTS, whose document states none', async () => {
+    const { media, synthesizer, request } = harness();
+    await media(
+      run,
+      request({
+        protocol: 'dashscope.audio-tts.http',
+        parameters: { text: '字'.repeat(601), voice: 'longanhuan_v3.1' }
+      })
+    );
+    expect(synthesizer).toHaveBeenCalledTimes(1);
+  });
+
+  // The port labels the audio with what its protocol produced. Qwen-TTS takes
+  // no format parameter and answers with wav, so that is what the attachment
+  // says; nothing here needs an FFmpeg to relabel it.
+  it('stores the audio with the media type the port reports, labelling wav as wav', async () => {
+    const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+    const { media, written, request } = harness({
+      synthesizer: vi.fn(async () => ({ audio: wav, mediaType: 'audio/wav' }))
+    });
+    const result = await media(
+      run,
+      request({ protocol: 'dashscope.tts.http', parameters: { text: '你好', voice: 'Cherry' } })
+    );
+    expect(result).toMatchObject({ mediaType: 'audio/wav', byteSize: wav.byteLength });
+    expect(written[0]!.contentParts![0]).toMatchObject({
+      type: 'audio',
+      source: { kind: 'inline', mediaType: 'audio/wav', data: Buffer.from(wav).toString('base64') }
+    });
   });
 
   it.each([
@@ -209,7 +286,7 @@ describe('model media tool: Volcengine speech synthesis', () => {
     const written: Parameters<ModelOutputWriter>[1][] = [];
     const synthesizer = vi.fn(async () => {
       checks.push('synthesize');
-      return audio;
+      return mp3;
     });
     const media = createModelMediaOperation(
       call as never,

@@ -20,6 +20,12 @@ import {
   type ManagementSessionStore
 } from './management-sessions.js';
 import type { RoleDirectoryStore } from './role-directory.js';
+import {
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  isExpiredTimestamp,
+  trustFloorBump
+} from './trust-clock.js';
 
 type CreateInput<A> = Parameters<ManagementSessionStore<A>['create']>[0];
 type Selector = { tokenHash: string } | { reference: string };
@@ -137,7 +143,7 @@ export class AccountManagementSessionStore implements ManagementSessionStore<Acc
         [value, source.accountId, source.sessionId, at]
       )
     ).rows[0];
-    return row
+    return row && !isExpiredTimestamp(String(row['expires_at']), at)
       ? {
           id: String(row['id']),
           userId: String(row['user_id']),
@@ -303,19 +309,21 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
     source: LocalManagementAuthentication,
     scope: VerifiedManagementScope
   ) {
-    const check = this.live(source, at);
-    if (!(await tx.query(check.sql, check.params)).rows.length)
-      throw new ManagementSessionError('management_denied');
+    if (!(await this.live(tx, source, at))) throw new ManagementSessionError('management_denied');
     await fenceConsole(tx, 'local_management_sessions', at, scope);
   }
-  private live(source: LocalManagementAuthentication, at: string) {
-    return {
-      sql: `SELECT 1 FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
+  private async live(
+    reader: Pick<StorageEngine, 'query'>,
+    source: LocalManagementAuthentication,
+    at: string
+  ): Promise<boolean> {
+    const { rows } = await reader.query(
+      `SELECT s.expires_at FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
         JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
         JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
         WHERE s.id=? AND s.owner_id=? AND h.owner_user_id=? AND h.tenant_id=?
         AND s.token_hash IN (?,?) AND s.revoked_at IS NULL AND s.expires_at>?`,
-      params: [
+      [
         source.sessionId,
         source.ownerId,
         source.userId,
@@ -324,13 +332,24 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
         'browser:' + source.sourceTokenHash,
         at
       ]
-    };
+    );
+    const row = rows[0];
+    return row !== undefined && !isExpiredTimestamp(String(row['expires_at']), at);
   }
   async credential(source: LocalManagementAuthentication) {
-    const check = this.live(source, this.now().toISOString());
-    return (await this.engine.query(check.sql, check.params)).rows.length
-      ? { version: 'host-session', passwordHash: null }
-      : null;
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    if (await this.live(this.engine, source, trustTime.effective))
+      return { version: 'host-session', passwordHash: null };
+    const expired = await this.engine.query(
+      `SELECT s.expires_at FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
+       WHERE s.id=? AND s.owner_id=? AND s.revoked_at IS NULL AND s.expires_at<=?`,
+      [source.sessionId, source.ownerId, trustTime.effective]
+    );
+    if (expired.rows.length)
+      await checkpointObservedExpiries(this.engine, trustTime, [
+        String(expired.rows[0]!['expires_at'])
+      ]);
+    return null;
   }
   private audit(
     source: LocalManagementAuthentication,
@@ -355,17 +374,21 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
   async create(input: CreateInput<LocalManagementAuthentication>) {
     if (input.credentialVersion !== 'host-session')
       throw new ManagementSessionError('management_denied');
-    const at = this.now().toISOString();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const at = trustTime.effective;
+    if (Date.parse(input.expiresAt) <= Date.parse(at))
+      throw new ManagementSessionError('management_denied');
     await this.engine.transact(async (tx) => {
       // Every writer of the host session row conflicts with this write, so it stays live until commit.
       const held = await tx.query(
         'UPDATE host_access_sessions SET revoked_at=revoked_at WHERE id=? AND owner_id=?',
         [input.source.sessionId, input.source.ownerId]
       );
-      const check = this.live(input.source, at);
-      if (held.changes !== 1 || !(await tx.query(check.sql, check.params)).rows.length)
+      if (held.changes !== 1 || !(await this.live(tx, input.source, at)))
         throw new ManagementSessionError('management_denied');
+      const floor = trustFloorBump(at);
       await tx.transaction([
+        floor,
         {
           sql: 'INSERT INTO local_management_sessions(id,owner_id,source_token_hash,tenant_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
           params: [
@@ -390,13 +413,25 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
   }
   async find(selector: Selector, source: LocalManagementAuthentication) {
     if (!(await this.credential(source))) return null;
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const { column, value } = selected(selector);
     const row = (
       await this.engine.query(
         `SELECT id,tenant_id,expires_at,token_hash FROM local_management_sessions WHERE ${column}=? AND owner_id=? AND source_token_hash=? AND revoked_at IS NULL AND expires_at>?`,
-        [value, source.ownerId, source.sourceTokenHash, this.now().toISOString()]
+        [value, source.ownerId, source.sourceTokenHash, trustTime.effective]
       )
     ).rows[0];
+    if (!row) {
+      const expired = await this.engine.query(
+        `SELECT expires_at FROM local_management_sessions WHERE ${column}=? AND owner_id=? AND source_token_hash=? AND revoked_at IS NULL AND expires_at<=?`,
+        [value, source.ownerId, source.sourceTokenHash, trustTime.effective]
+      );
+      if (expired.rows.length)
+        await checkpointObservedExpiries(this.engine, trustTime, [
+          String(expired.rows[0]!['expires_at'])
+        ]);
+    }
+    if (row && isExpiredTimestamp(String(row['expires_at']), trustTime.effective)) return null;
     return row
       ? {
           id: String(row['id']),
@@ -408,8 +443,11 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
       : null;
   }
   async revoke(tokenHash: string, source: LocalManagementAuthentication) {
-    const at = this.now().toISOString();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const at = trustTime.effective;
     await this.engine.transact(async (tx) => {
+      const floor = trustFloorBump(at);
+      await tx.query(floor.sql, floor.params);
       const { rows } = await tx.query(
         'UPDATE local_management_sessions SET revoked_at=? WHERE token_hash=? AND owner_id=? AND source_token_hash=? AND revoked_at IS NULL RETURNING id,tenant_id',
         [at, tokenHash, source.ownerId, source.sourceTokenHash]
@@ -430,7 +468,8 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
 
 /** Already-issued host management references keep their table and migration domain. */
 export async function openSqliteHostManagementSessions(
-  db: SqliteOwnerDatabase
+  db: SqliteOwnerDatabase,
+  options: { now?: () => Date } = {}
 ): Promise<HostManagementSessionStore> {
   await db.migrate('local-management-credentials', 1, [
     {
@@ -446,5 +485,5 @@ export async function openSqliteHostManagementSessions(
     )`
     }
   ]);
-  return new HostManagementSessionStore(sqliteEngine(db));
+  return new HostManagementSessionStore(sqliteEngine(db), options.now);
 }

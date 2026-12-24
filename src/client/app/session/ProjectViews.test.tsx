@@ -296,7 +296,10 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(
     await within(screen.getByRole('dialog', { name: '管理项目参考' })).findByText('需求说明.md')
   ).toBeTruthy();
-  expect(screen.getByText('markdown · 固定 v3 · 当前版本')).toBeTruthy();
+  expect(screen.getByText(/markdown · 固定 v3 · 当前版本/)).toBeTruthy();
+  // The pinned time is separate durable state; a reviewer needs to see when the
+  // reference was added, not only which version it pins.
+  expect(screen.getByText('加入于 2026/10/9')).toBeTruthy();
   // A revised source keeps the pinned version and says so — no silent swap.
   mocks.materials.mockResolvedValue({
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
@@ -305,7 +308,11 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
-  await screen.findByText('markdown · 固定 v3 · 已有新版本');
+  await screen.findByText(/markdown · 固定 v3 · 已有新版本/);
+  // "revised" alone does not say what the newer version is; the host returns
+  // currentVersion, so the label must name it instead of leaving the reader to
+  // hunt for the head revision elsewhere.
+  expect(screen.getByText(/已有新版本 v4/)).toBeTruthy();
   // Adding opens the real file workspace picker and pins the chosen document.
   mocks.materials.mockResolvedValue({ materials: [] });
   fireEvent.click(screen.getByRole('button', { name: '引用文档' }));
@@ -473,6 +480,9 @@ it('shows workspace branch, dirty count and last command, with diff and history 
     </MemoryRouter>
   );
   expect(await screen.findByText(/最近命令 npm test（exit 0）/)).toBeTruthy();
+  // The recorded command carries the time it ran; without it the panel only
+  // says which command last ran, not when.
+  expect(document.querySelector('time[datetime="2026-10-09T00:00:00Z"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
   expect(await screen.findByText('+export const value = 2;')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /提交历史/ }));
@@ -716,6 +726,12 @@ it('keeps the home-page move dialog mounted when inline creation refreshes the p
   fireEvent.click(screen.getByRole('button', { name: /^移\s*动$/ }));
   await screen.findByText('移动失败，请重试');
   // The leaving loading icon adds "loading" to the accessible name, so match by substring.
+  // In test env, antd Button clears innerLoading in useEffect; wait until ant-btn-loading clears so click is not dropped.
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /移\s*动/ }).className).not.toContain(
+      'ant-btn-loading'
+    )
+  );
   fireEvent.click(screen.getByRole('button', { name: /移\s*动/ }));
   await waitFor(() => expect(mocks.assign).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -778,6 +794,37 @@ it('shows the authoritative folder and opens its files, ignoring external source
   await waitFor(() =>
     expect(mocks.filesList).toHaveBeenCalledWith(project.id, '', undefined, expect.any(AbortSignal))
   );
+});
+
+it('shows the project session count and last update in its detail header', async () => {
+  mocks.get.mockResolvedValue({ project: { ...project, sessionCount: 7 } });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  const heading = (await screen.findByRole('heading', { name: project.name })).closest('header')!;
+  expect(within(heading).getByText('7 个会话')).toBeTruthy();
+  expect(within(heading).getByText(/更新于/)).toBeTruthy();
+});
+
+it('dates when the project was created, not only when it last changed', async () => {
+  mocks.location.search = '?project=project-a&tab=settings';
+  mocks.get.mockResolvedValue({
+    project: {
+      ...project,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-09T00:00:00Z'
+    }
+  });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  // The header dates only the last update; the project read also returns
+  // createdAt, which the settings view must not drop.
+  expect(await screen.findByText(/创建于/)).toBeTruthy();
 });
 
 it('does not infer folder access from an imported agent path', async () => {

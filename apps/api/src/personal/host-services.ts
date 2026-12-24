@@ -1,4 +1,5 @@
 import { createAppWeavePlugin } from '@keeco/plugins/appweave';
+import { currentHostPlatform } from '@keeco/connections';
 import { AppWeaveHost } from '@keeco/plugins/appweave/host/generated-plugins';
 import { appweaveTools } from '@keeco/plugins/appweave/host/tools';
 import { codexSkillFramework } from '@keeco/plugins/external-agents';
@@ -34,6 +35,7 @@ import {
   resolveGatewayTts,
   speechDiagnosticOf
 } from '../gateway-tts.js';
+import { pluginHostErrorCode, pluginHostErrorLogFields } from '../plugin-host-capabilities.js';
 import { registerKnowledgePlanRoutes } from '../knowledge-subscription-routes.js';
 import { registerKnowledgeTtsModelsRoute } from '../knowledge-subscription-routes.js';
 import { localMcpListenerScan } from '../local-mcp-discovery.js';
@@ -258,6 +260,29 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
+        ...(options.hostProfile !== 'mobile'
+          ? {
+              backgroundTodos: async () => {
+                const owner = await d.owners.current();
+                if (!owner || owner.ownerId !== todoOwner.ownerId) return null;
+                const binding = await bundle.context({
+                  tenantId: owner.tenantId,
+                  subjectKind: 'user',
+                  subjectId: owner.userId
+                });
+                if (!binding) return null;
+                const proof = await localExecutionPrincipal(owner);
+                return {
+                  principal: {
+                    ...proof.localOwnerAuthentication,
+                    scope: { tenantId: owner.tenantId, userId: owner.userId }
+                  },
+                  installationId: binding.installationId,
+                  service: todoService
+                };
+              }
+            }
+          : {}),
         connections: d.runtime.context.connections,
         core: connectionCoreStore,
         credentials: credentialStore,
@@ -726,6 +751,7 @@ export async function composeHostServices(d: IdentityScope) {
           get knowledgeHost() {
             return knowledgeHost;
           },
+          speechFetch: d.localProviderFetch,
           get pluginProjectSource() {
             return pluginProjectSource;
           },
@@ -844,7 +870,10 @@ export async function composeHostServices(d: IdentityScope) {
           ...(await localModelGovernance(d.database)),
           store: catalogServices.get()!.catalog,
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          principal: { tenantId: actor.tenantId, userId: actor.userId }
+          principal: { tenantId: actor.tenantId, userId: actor.userId },
+          // A protocol whose audio is downloaded from a URL it names uses the
+          // host's own public-network channel.
+          fetchMedia: d.localProviderFetch
         };
         const resolved = await resolveGatewayTts(options, modelId);
         if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };
@@ -868,13 +897,24 @@ export async function composeHostServices(d: IdentityScope) {
                 model: resolved.binding.route.upstreamModelId,
                 voice,
                 signal
-              });
+              }).then((speech) => speech.audio);
         try {
           const audio = await prove();
           return audio.byteLength > 0
             ? { ok: true }
             : { ok: false, reason: '语音服务没有返回音频，请换个音色再试。' };
         } catch (cause) {
+          // The refusal is said in the person's terms below; the operator log
+          // keeps the host-authored facts (endpoint, upstream model and voice,
+          // status, the upstream's own code and sanitized message) so a failed
+          // verification can be diagnosed. Never the credential or the narration.
+          app.log.warn(
+            {
+              code: pluginHostErrorCode(cause),
+              ...(pluginHostErrorLogFields(cause) as Record<string, unknown>)
+            },
+            'narration voice verification failed'
+          );
           const status = speechDiagnosticOf(cause)?.status;
           if (status === 401) return { ok: false, reason: '密钥验证失败，请更换 API Key 后重试。' };
           if (status === 402)
@@ -896,7 +936,13 @@ export async function composeHostServices(d: IdentityScope) {
     // both consult the live settings and the files on disk, never a snapshot.
     d.knowledgePlans.videoAvailable = async () => Boolean(await knowledge.videoPaths());
     await d.knowledgePlans.initialize();
-    registerKnowledgePlanRoutes(app, d.knowledgePlans, knowledge);
+    registerKnowledgePlanRoutes(
+      app,
+      d.knowledgePlans,
+      knowledge,
+      sessions.store,
+      config.runtime.workspaceId
+    );
     if (d.ttsSpeechList) registerKnowledgeTtsModelsRoute(app, d.ttsSpeechList);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({
@@ -1058,7 +1104,7 @@ export async function composeHostServices(d: IdentityScope) {
       const resolution = await selectWorkspaceRoot({
         dataRoot: layout.root,
         configuredRoot: config.personal?.workspaceRoot,
-        platform: process.platform,
+        platform: currentHostPlatform(),
         statfs: nodeStatFs,
         thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
       });

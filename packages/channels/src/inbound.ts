@@ -53,17 +53,12 @@ export interface ChannelActor {
   readonly userId: string;
 }
 
-/**
- * Legacy IdentityResolver (identity.ChannelAccess via the integration
- * adapter): unbound channel identities reject with ChannelError
- * channel_identity_unbound. The identity-side binding surface is the P01 gap;
- * until it lands this port stays unwired and admissions fail bounded.
- */
 export interface ChannelIdentityResolver {
   resolveActor(
     provider: ChannelProvider,
     providerTenantId: string,
-    providerUserId: string
+    providerUserId: string,
+    providerAccountId: string
   ): Promise<ChannelActor>;
 }
 
@@ -160,7 +155,8 @@ export class InboundService {
     const actor = await this.options.identities.resolveActor(
       normalized.provider,
       normalized.providerTenantId,
-      normalized.providerUserId
+      normalized.providerUserId,
+      normalized.accountId
     );
     if (actor.tenantId.trim() === '' || actor.userId.trim() === '')
       throw new ChannelError(

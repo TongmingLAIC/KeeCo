@@ -20,6 +20,7 @@ import {
 import type { RunRecord } from '@keeco/agent-runtime';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/plugins/memory';
 import { hasEnteredMemory } from '../packages/execution-plane/src/session-memory-event.js';
+import { createLedgerRunFactsPort } from '../packages/execution-plane/src/session-run-facts.js';
 import { SqliteDatabase } from '@keeco/storage';
 import { openSqliteReplyFeedbackStore } from '../apps/api/src/feedback-store.js';
 import {
@@ -666,6 +667,34 @@ it('skips full hashing for empty memory and revalidates every material-bearing r
   expect(digests).toHaveBeenCalledOnce();
   Object.assign(call.modelInput!.request, { system: 'tampered' });
   expect(hasEnteredMemory(call, scope)).toBe(false);
+});
+
+it('checks one model input at a time and remembers only settled memory evidence in scope', async () => {
+  const f = await fixture();
+  const call = f.call();
+  const { modelInput, ...progress } = call;
+  const port = createLedgerRunFactsPort({
+    runs: { getRun: async () => f.run, listCalls: async () => [] },
+    ledger: {
+      ...f.ledger,
+      loadProgressCorrelations: async () => [progress],
+      loadRunInputs: async () => []
+    }
+  });
+  const check = async (sessionId = f.sessionId) =>
+    (await port.getRun(f.actor.tenantId, f.run.id))?.enteredMemory?.(sessionId, call.callId);
+  f.setCall({
+    ...call,
+    dispatchState: 'in-flight',
+    modelInput: { ...modelInput!, entry: { ...modelInput!.entry!, phase: 'prepared' } }
+  });
+  expect(await check()).toBe(false);
+  f.setCall({ ...call, receipt: { outcome: 'succeeded' } });
+  expect(await check()).toBe(true);
+  expect(await check()).toBe(true);
+  expect(f.ledger.loadCorrelations).toHaveBeenCalledTimes(2);
+  expect(f.ledger.loadCorrelations).toHaveBeenCalledWith(f.run.id, [call.callId]);
+  expect(await check(newEntityId())).toBe(false);
 });
 
 it('projects memory presence only for a sealed entered request of this session and owner', async () => {

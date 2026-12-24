@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://company.example/"}
 import { gatewayAPIKeysApi } from '@keeco/shared/api';
 vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
   useUserDefaultModel: () => ({
@@ -881,8 +882,48 @@ describe('ProfilePage', () => {
       expect(copy).toHaveBeenCalledTimes(attempt);
       expect(writeText).toHaveBeenLastCalledWith('isolated-test-token');
       expect(document.body.textContent).not.toContain('isolated-test-token');
+      await waitFor(() => expect(button).not.toHaveProperty('disabled', true));
     }
     copy.mockRestore();
+  });
+
+  it('only issues a QR on demand and cancels it without dismissing the key details', async () => {
+    const ticket = 'q'.repeat(43);
+    const transfer = vi.spyOn(gatewayAPIKeysApi, 'transfer').mockResolvedValue({
+      ticket,
+      expiresAt: new Date(Date.now() + 120_000).toISOString()
+    });
+    const cancel = vi
+      .spyOn(gatewayAPIKeysApi, 'cancelTransfer')
+      .mockResolvedValue({ cancelled: true });
+    const copy = vi.spyOn(gatewayAPIKeysApi, 'copy');
+    sharedMock.useGatewayAPIKeys.mockReturnValue({
+      data: [
+        {
+          id: 'key-a',
+          name: '手机',
+          status: 'active',
+          tokenPreview: 'masked',
+          modelScope: ['model-a'],
+          recoverable: true
+        }
+      ]
+    });
+    renderProfile('/profile/api-keys');
+    fireEvent.click(screen.getByRole('button', { name: '接入信息 手机' }));
+    const info = await screen.findByRole('dialog', { name: '接入信息' });
+    expect(transfer).not.toHaveBeenCalled();
+    expect(document.querySelector('.keeco-qr')).toBeNull();
+    fireEvent.click(within(info).getByRole('button', { name: '手机扫码添加' }));
+    const popup = await screen.findByRole('dialog', { name: '手机扫码添加' });
+    await waitFor(() => expect(popup.querySelector('.keeco-qr svg')).toBeTruthy());
+    expect(popup.textContent).not.toContain(ticket);
+    expect(transfer).toHaveBeenCalledWith('key-a');
+    expect(copy).not.toHaveBeenCalled();
+    fireEvent.keyDown(popup.querySelector('button')!, { key: 'Escape' });
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('key-a', ticket));
+    expect(document.querySelector('.keeco-qr')).toBeNull();
+    expect(screen.getByRole('dialog', { name: '接入信息' })).toBe(info);
   });
 
   it('shows the granted models and does not offer copy for expired keys', async () => {
@@ -915,6 +956,8 @@ describe('ProfilePage', () => {
     expect(copy.textContent).toBe('');
     expect(copy.previousElementSibling?.textContent).toBe(key.tokenPreview);
     expect(screen.queryByRole('button', { name: '复制密钥 临时任务' })).toBeNull();
+    expect(screen.getByRole('button', { name: '手机扫码添加 工作机' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '手机扫码添加 临时任务' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '接入信息 工作机' }));
     const info = await screen.findByRole('dialog', { name: '接入信息' });
     const baseUrl = `${window.location.origin}/api/llm/v1`;

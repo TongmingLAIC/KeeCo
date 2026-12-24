@@ -415,6 +415,27 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getAllByLabelText('搜索知识库').length).toBeGreaterThan(0);
   });
 
+  it('marks a disabled knowledge base in the listing, matching the detail', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ enabled: false })] : []
+    }));
+    renderKnowledgeHub();
+    // The detail and the compact preview mark a disabled base with 已停用; the
+    // merged listing must not present it as an active base by omitting state.
+    expect(screen.getByText(/已停用/)).toBeTruthy();
+  });
+
+  it('marks a provisioning or failed base in the listing, matching the detail header', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub();
+    // A base can be enabled yet still failed to provision; the detail header and
+    // the catalog row surface that status, so the merged listing must not read a
+    // failed base as healthy by leaving only the document count.
+    expect(screen.getByText(/失败/)).toBeTruthy();
+  });
+
   it('keeps new knowledge bases private for users without content management', async () => {
     state.permissions.clear();
     renderKnowledgeHub();
@@ -480,6 +501,37 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getByText('manual.md')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回知识库' }));
     expect(screen.queryByRole('heading', { name: '可访问的知识库' })).toBeNull();
+  });
+
+  it('surfaces a failed base status in the detail header, not only in settings', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // A base can be enabled yet still failed to provision; the header must not
+    // present it as healthy by leaving status only in the settings tab.
+    expect(screen.getAllByText(/失败/).length).toBeGreaterThan(0);
+  });
+
+  it('surfaces a failed base status in the mobile book cover too, matching the header', () => {
+    state.mobile = true;
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // The desktop header shows provisioning/failed status; the mobile book cover
+    // must keep it instead of only marking a disabled base.
+    const cover = window.document.querySelector('.mobile-knowledge-book');
+    expect(cover?.textContent).toContain('失败');
+  });
+
+  it('keeps the base description on the mobile book cover, matching the header', () => {
+    state.mobile = true;
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // The desktop header shows base.description (KnowledgeBaseDetail.tsx); the
+    // mobile book cover must not drop what the knowledge base is for.
+    const cover = window.document.querySelector('.mobile-knowledge-book');
+    expect(cover?.textContent).toContain('对外产品的使用手册');
   });
 
   it('falls back to the detail query for an unlisted base deep link', () => {

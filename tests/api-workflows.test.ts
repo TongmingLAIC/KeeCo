@@ -121,6 +121,17 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
 
     const list = await server.inject({ url: '/api/v1/workflows', headers: { cookie: session } });
     expect((list.json() as { id: string }[]).map((w) => w.id)).toContain(workflowId);
+    const catalog = await server.inject({
+      method: 'POST',
+      url: '/api/v1/session-catalog/search',
+      headers: { cookie: session },
+      payload: { kinds: ['workflow', 'model'], query: 'ETL Daily' }
+    });
+    expect(catalog.statusCode, catalog.body).toBe(200);
+    expect(catalog.json()).toMatchObject({
+      items: [{ kind: 'workflow', id: workflowId, status: 'listed' }],
+      unavailableSources: ['models']
+    });
 
     const detail = await server.inject({
       url: `/api/v1/workflows/detail?workflowId=${workflowId}`,

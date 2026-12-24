@@ -33,6 +33,14 @@ export interface ChartPointLabel {
   text?: string | undefined;
   /** c:dLbl/c:txPr/a:bodyPr@rot: this point's label rotation in degrees. */
   rotation?: number | undefined;
+  /** c:dLbl/c:spPr/a:solidFill: this point's label background fill. */
+  fill?: string | undefined;
+  /** c:dLbl/c:spPr/a:ln: this point's label box outline colour. */
+  border?: string | undefined;
+  /** c:dLbl/c:spPr/a:ln@w: this point's label box outline width in points. */
+  borderWidth?: number | undefined;
+  /** c:dLbl/c:showLegendKey: a colour swatch precedes this point's label. */
+  legendKey?: boolean | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -79,8 +87,16 @@ export interface DisplayChart {
   showLeaderLines?: boolean | undefined;
   /** c:dLbls/c:showLegendKey: a small colour swatch precedes each data label. */
   showLegendKey?: boolean | undefined;
+  /** c:dLbls/c:leaderLines/c:spPr/a:ln: the outside-label leader line colour. */
+  leaderLineColor?: string | undefined;
+  /** c:dLbls/c:leaderLines/c:spPr/a:ln@w: the leader line width in points. */
+  leaderLineWidth?: number | undefined;
   /** c:dLbls/c:spPr fill: a background box behind each data label. */
   dataLabelFill?: string | undefined;
+  /** c:dLbls/c:spPr/a:ln: the data-label box outline colour. */
+  dataLabelBorder?: string | undefined;
+  /** c:dLbls/c:spPr/a:ln@w: the data-label box outline width in points. */
+  dataLabelBorderWidth?: number | undefined;
   /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
   dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
@@ -110,6 +126,13 @@ export interface DisplayChart {
   /** c:chartSpace/c:txPr: the chart-wide default text style (font, size). */
   chartTextStyle?: ChartTextStyle | undefined;
   pointColors?: Record<number, string>;
+  /** c:dPt/c:spPr/a:gradFill: per-slice gradient fills, keyed by index. */
+  pointGradients?:
+    | Record<number, { stops: Array<{ offset: number; color: string }>; angleDeg: number }>
+    | undefined;
+  /** c:dPt/c:spPr/a:pattFill: per-slice hatch pattern fills, keyed by index. */
+  pointPatterns?:
+    Record<number, { preset: string; foreground: string; background: string }> | undefined;
   /** c:dPt/c:spPr/a:ln fills on a pie/doughnut slice: per-slice border colours. */
   pointBorders?: Record<number, string> | undefined;
   /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
@@ -227,6 +250,10 @@ export interface DisplayChart {
         minorUnit?: number | undefined;
         /** True when c:valAx/c:minorGridlines draws gridlines between majors. */
         showMinorGridlines?: boolean | undefined;
+        /** c:valAx/c:minorGridlines/c:spPr/a:ln: the minor-gridline colour/width/dash. */
+        minorGridlineColor?: string | undefined;
+        minorGridlineWidth?: number | undefined;
+        minorGridlineDash?: string | undefined;
         /** c:valAx/c:minorTickMark: a small stub at each minor unit. */
         minorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
@@ -252,10 +279,14 @@ export interface DisplayChart {
   categoryAxisTitle?: string | undefined;
   /** c:catAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
   categoryAxisTitleRotation?: number | undefined;
+  /** c:catAx/c:title/c:txPr: the category-axis caption's own text style. */
+  categoryAxisTitleStyle?: ChartTextStyle | undefined;
   /** c:valAx/c:title: the value-axis caption, when present. */
   valueAxisTitle?: string | undefined;
   /** c:valAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
   valueAxisTitleRotation?: number | undefined;
+  /** c:valAx/c:title/c:txPr: the value-axis caption's own text style. */
+  valueAxisTitleStyle?: ChartTextStyle | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
@@ -281,12 +312,18 @@ export interface DisplayChart {
     markerColor?: string | undefined;
     /** c:marker/c:spPr/a:ln outline colour, distinct from the marker fill. */
     markerOutlineColor?: string | undefined;
+    /** c:marker/c:spPr/a:ln@w outline stroke width in pt. */
+    markerOutlineWidth?: number | undefined;
     /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
     negativeColor?: string | undefined;
     /** c:invertIfNegative on this series: its negative bars draw inverted. */
     invertNegative?: boolean | undefined;
     /** c:ser/c:spPr/a:noFill: the series draws outline only, with no fill. */
     noFill?: boolean | undefined;
+    /** c:ser/c:spPr/a:gradFill: a gradient fill for the bars/slices. */
+    gradient?: { stops: Array<{ offset: number; color: string }>; angleDeg: number } | undefined;
+    /** c:ser/c:spPr/a:pattFill: a hatch pattern fill for the bars/slices. */
+    pattern?: { preset: string; foreground: string; background: string } | undefined;
     /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
     pointColors?: Record<number, string> | undefined;
     /** c:dPt/c:marker: per-point marker overrides, keyed by index. */
@@ -309,20 +346,39 @@ export interface DisplayChart {
     /** c:errBars: how the whisker half-length is derived. fixedVal reads
      *  c:val as absolute units, stdErr uses the series standard error, stdDev
      *  scales the sample deviation by c:val, percentage scales each point by
-     *  c:val percent. */
+     *  c:val percent. c:errBarType picks which side(s) draw: both (default),
+     *  plus (above only) or minus (below only). c:noEndCap val="1" omits the
+     *  caps at the whisker ends. */
     errorBar?:
       | {
           type: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage';
           value?: number | undefined;
+          direction?: 'both' | 'plus' | 'minus' | undefined;
+          noEndCap?: boolean | undefined;
+          /** c:errBars/c:spPr/a:ln: the whisker's own line colour/width. */
+          color?: string | undefined;
+          width?: number | undefined;
         }
       | undefined;
     /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
-     *  (moving average). */
+     *  (moving average). c:spPr/a:ln gives the line its own colour/width. */
     trendline?:
       | {
           type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg';
           order?: number | undefined;
           period?: number | undefined;
+          color?: string | undefined;
+          width?: number | undefined;
+          /** c:trendline/c:forward|c:backward: extend the fit N categories past
+           *  the last / before the first point. */
+          forward?: number | undefined;
+          backward?: number | undefined;
+          /** c:trendline/c:intercept: pin the fit's y-intercept to this value. */
+          intercept?: number | undefined;
+          /** c:trendline/c:dispEqn: print the fitted equation on the chart. */
+          dispEqn?: boolean | undefined;
+          /** c:trendline/c:dispRSqr: print R² beside the equation. */
+          dispRSqr?: boolean | undefined;
         }
       | undefined;
   }>;
@@ -395,7 +451,9 @@ function upDownBarsValue(
   if (!node) return undefined;
   const barFill = (name: string, fallback: string) => {
     const bars = directChildren(node, NS.chart, name)[0];
-    const fill = bars && elementsByNs(bars, NS.drawing, 'solidFill')[0];
+    // Read spPr's own solidFill, not the a:ln outline's inner solidFill.
+    const props = bars && directChildren(bars, NS.chart, 'spPr')[0];
+    const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
     return colorValue(fill, resolveColor) ?? fallback;
   };
   const gap = numberValue(directChildren(node, NS.chart, 'gapWidth')[0]);
@@ -594,6 +652,44 @@ function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): 
   return /^[0-9A-Fa-f]{6}$/.test(raw) ? `#${raw}` : raw;
 }
 
+/** c:ser/c:spPr/a:gradFill: the gradient's colour stops and linear angle.
+ *  A gradient with fewer than two resolvable stops cannot be painted. */
+function gradientFill(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { stops: Array<{ offset: number; color: string }>; angleDeg: number } | undefined {
+  if (!node) return undefined;
+  const grad = directChildren(node, NS.drawing, 'gradFill')[0];
+  if (!grad) return undefined;
+  const list = directChildren(grad, NS.drawing, 'gsLst')[0];
+  const stops = (list ? directChildren(list, NS.drawing, 'gs') : [])
+    .map((stop) => ({
+      offset: Number(attr(stop, 'pos') ?? '0') / 100000,
+      color: colorValue(directChildren(stop, NS.drawing, 'srgbClr')[0] ?? stop, resolveColor)
+    }))
+    .filter((stop): stop is { offset: number; color: string } => Boolean(stop.color))
+    .sort((left, right) => left.offset - right.offset);
+  if (stops.length < 2) return undefined;
+  const linear = directChildren(grad, NS.drawing, 'lin')[0];
+  const angleDeg = linear ? Number(attr(linear, 'ang') ?? '0') / 60000 : 0;
+  return { stops, angleDeg };
+}
+
+/** c:ser/c:spPr/a:pattFill: a hatch pattern's preset name and its foreground
+ *  and background colours. A pattern missing either colour cannot be painted. */
+function patternFill(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { preset: string; foreground: string; background: string } | undefined {
+  if (!node) return undefined;
+  const pattern = directChildren(node, NS.drawing, 'pattFill')[0];
+  if (!pattern) return undefined;
+  const foreground = colorValue(directChildren(pattern, NS.drawing, 'fgClr')[0], resolveColor);
+  const background = colorValue(directChildren(pattern, NS.drawing, 'bgClr')[0], resolveColor);
+  if (!foreground || !background) return undefined;
+  return { preset: attr(pattern, 'prst') ?? 'pct20', foreground, background };
+}
+
 function textStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
@@ -701,8 +797,12 @@ function parseDataLabels(
   position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
   leaderLines: boolean | undefined;
+  leaderColor: string | undefined;
+  leaderWidth: number | undefined;
   legendKey: boolean;
   fill: string | undefined;
+  border: string | undefined;
+  borderWidth: number | undefined;
   rotation: number | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -722,7 +822,11 @@ function parseDataLabels(
   let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
   let leaderLines: boolean | undefined;
+  let leaderColor: string | undefined;
+  let leaderWidth: number | undefined;
   let fill: string | undefined;
+  let border: string | undefined;
+  let borderWidth: number | undefined;
   let rotation: number | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -755,9 +859,21 @@ function parseDataLabels(
     position = blockPosition;
     style = blockStyle;
     leaderLines = blockLeaderLines;
+    // c:dLbls/c:leaderLines/c:spPr/a:ln styles the outside-label connector.
+    const leaderNode = directChildren(block, NS.chart, 'leaderLines')[0];
+    const leaderProps = leaderNode && directChildren(leaderNode, NS.chart, 'spPr')[0];
+    const leaderLine = lineStyle(leaderProps, resolveColor);
+    leaderColor = leaderLine.color ?? leaderColor;
+    leaderWidth = leaderLine.width ?? leaderWidth;
     const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
-    const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
+    // Read the fill from spPr's own solidFill, not the a:ln outline's inner
+    // solidFill (which is the border colour).
+    const blockFill = blockSpPr && directChildren(blockSpPr, NS.drawing, 'solidFill')[0];
     fill = colorValue(blockFill, resolveColor) ?? fill;
+    // c:dLbls/c:spPr/a:ln outlines the label boxes; its w is the stroke width.
+    const blockLine = lineStyle(blockSpPr, resolveColor);
+    border = blockLine.color ?? border;
+    borderWidth = blockLine.width ?? borderWidth;
     // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
     const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
     const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
@@ -783,6 +899,15 @@ function parseDataLabels(
       const entryRotation = Number.isFinite(entryRot) ? entryRot / 60000 : undefined;
       // c:delete val="1" on the entry turns that point's label off outright.
       const deleted = labelFlag(entry, 'delete') === true;
+      // c:dLbl/c:spPr/a:solidFill paints this point's label background; a:ln
+      // outlines it.
+      const entrySpPr = directChildren(entry, NS.chart, 'spPr')[0];
+      const entryFill = entrySpPr
+        ? colorValue(directChildren(entrySpPr, NS.drawing, 'solidFill')[0], resolveColor)
+        : undefined;
+      const entryLine = lineStyle(entrySpPr, resolveColor);
+      const entryBorder = entryLine.color;
+      const entryBorderWidth = entryLine.width;
       points[index] = {
         ...(deleted ? { deleted: true } : {}),
         showValues: deleted
@@ -810,6 +935,12 @@ function parseDataLabels(
         ...(entryFormat !== undefined ? { format: entryFormat } : {}),
         ...(entryText ? { text: entryText } : {}),
         ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
+        ...(entryFill !== undefined ? { fill: entryFill } : {}),
+        ...(entryBorder ? { border: entryBorder } : {}),
+        ...(entryBorderWidth ? { borderWidth: entryBorderWidth } : {}),
+        ...(hasLabelFlag(entry, 'showLegendKey')
+          ? { legendKey: labelFlag(entry, 'showLegendKey') }
+          : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
@@ -822,7 +953,21 @@ function parseDataLabels(
     separator ??= point.separator;
     position ??= point.position;
   }
-  return { ...global, separator, format, position, style, leaderLines, fill, rotation, points };
+  return {
+    ...global,
+    separator,
+    format,
+    position,
+    style,
+    leaderLines,
+    leaderColor,
+    leaderWidth,
+    fill,
+    border,
+    borderWidth,
+    rotation,
+    points
+  };
 }
 
 function seriesOf(
@@ -840,7 +985,7 @@ function seriesOf(
       const name =
         cacheValues(tx && elementsByNs(tx, NS.chart, 'strCache')[0], 'v')[0] ||
         xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ||
-        titleText(tx) ||
+        titleText(tx && directChildren(tx, NS.chart, 'rich')[0]) ||
         `系列 ${index + 1}`;
       // A `#REF!` in a series value or category reference means the source
       // range is gone - usually the worksheet it read was deleted. Excel keeps
@@ -874,6 +1019,10 @@ function seriesOf(
       const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
       // c:ser/c:spPr/a:noFill: a bar/column with no fill draws outline only.
       const noFill = !!properties && directChildren(properties, NS.drawing, 'noFill').length > 0;
+      // c:ser/c:spPr/a:gradFill paints the bars with a gradient.
+      const gradient = gradientFill(properties, resolveColor);
+      // c:ser/c:spPr/a:pattFill paints the bars with a hatch pattern.
+      const pattern = patternFill(properties, resolveColor);
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
@@ -907,6 +1056,7 @@ function seriesOf(
       const outlineColor = colorValue(lineFill, resolveColor);
       const markerColor = colorValue(markerFill, resolveColor);
       const markerOutline = colorValue(markerLineFill, resolveColor);
+      const markerOutlineWidth = markerLine && attr(markerLine, 'w');
       // c:invertIfNegative/c:spPr names the explicit fill a negative bar takes.
       const invertNode = directChildren(series, NS.chart, 'invertIfNegative')[0];
       const invertProps = invertNode && directChildren(invertNode, NS.chart, 'spPr')[0];
@@ -944,7 +1094,29 @@ function seriesOf(
         errBarsType === 'percentage'
           ? errBarsType
           : undefined;
-      const errorBar = errorBarType ? { type: errorBarType, value: errorBarValue } : undefined;
+      // c:errBarType "plus"/"minus" draws a one-sided whisker; "both" is default.
+      const errBarTypeNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'errBarType')[0];
+      const errBarDirectionRaw = errBarTypeNode ? attr(errBarTypeNode, 'val') : undefined;
+      const errBarDirection: 'both' | 'plus' | 'minus' | undefined =
+        errBarDirectionRaw === 'plus' || errBarDirectionRaw === 'minus'
+          ? errBarDirectionRaw
+          : undefined;
+      // c:noEndCap val="1" omits the caps at the whisker ends.
+      const noEndCapNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'noEndCap')[0];
+      const noEndCap = !!noEndCapNode && !['0', 'false'].includes(attr(noEndCapNode, 'val') ?? '1');
+      // c:errBars/c:spPr/a:ln colours the whisker independently of the series.
+      const errBarsProps = errBarsNode && directChildren(errBarsNode, NS.chart, 'spPr')[0];
+      const errBarsLine = lineStyle(errBarsProps, resolveColor);
+      const errorBar = errorBarType
+        ? {
+            type: errorBarType,
+            value: errorBarValue,
+            ...(errBarDirection !== undefined ? { direction: errBarDirection } : {}),
+            ...(noEndCap ? { noEndCap } : {}),
+            ...(errBarsLine.color ? { color: errBarsLine.color } : {}),
+            ...(errBarsLine.width ? { width: errBarsLine.width } : {})
+          }
+        : undefined;
       // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
       // power or movingAvg. c:order is the polynomial degree, c:period the
       // moving-average window.
@@ -961,6 +1133,28 @@ function seriesOf(
         trendlineType === 'movingAvg'
           ? trendlineType
           : undefined;
+      // c:trendline/c:spPr/a:ln gives the line its own colour/width.
+      const trendlineProps = trendlineNode && directChildren(trendlineNode, NS.chart, 'spPr')[0];
+      const trendlineLine = lineStyle(trendlineProps, resolveColor);
+      // c:forward/c:backward extend the fit N categories past/before the data.
+      const trendForward = numberValue(
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'forward')[0]
+      );
+      const trendBackward = numberValue(
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'backward')[0]
+      );
+      const trendIntercept = numberValue(
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'intercept')[0]
+      );
+      // c:dispEqn/c:dispRSqr print the fitted equation and R² on the chart.
+      const trendDispEqnNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'dispEqn')[0];
+      const trendDispRSqrNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'dispRSqr')[0];
+      const trendDispEqn =
+        !!trendDispEqnNode && !['0', 'false'].includes(attr(trendDispEqnNode, 'val') ?? '1');
+      const trendDispRSqr =
+        !!trendDispRSqrNode && !['0', 'false'].includes(attr(trendDispRSqrNode, 'val') ?? '1');
       const trendline = trendlineKind
         ? {
             type: trendlineKind,
@@ -969,7 +1163,14 @@ function seriesOf(
             ),
             period: numberValue(
               trendlineNode && directChildren(trendlineNode, NS.chart, 'period')[0]
-            )
+            ),
+            ...(trendlineLine.color ? { color: trendlineLine.color } : {}),
+            ...(trendlineLine.width ? { width: trendlineLine.width } : {}),
+            ...(trendForward !== undefined ? { forward: trendForward } : {}),
+            ...(trendBackward !== undefined ? { backward: trendBackward } : {}),
+            ...(trendIntercept !== undefined ? { intercept: trendIntercept } : {}),
+            ...(trendDispEqn ? { dispEqn: true } : {}),
+            ...(trendDispRSqr ? { dispRSqr: true } : {})
           }
         : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
@@ -982,10 +1183,11 @@ function seriesOf(
       const deletedPoints: number[] = [];
       for (const point of directChildren(series, NS.chart, 'dPt')) {
         const pointIndex = directChildren(point, NS.chart, 'idx')[0];
-        const pointColor = colorValue(
-          elementsByNs(point, NS.drawing, 'solidFill')[0],
-          resolveColor
-        );
+        // Read the fill from dPt's own spPr direct solidFill, not a descendant
+        // search (which would pick up the a:ln border's inner solidFill).
+        const pointProps = directChildren(point, NS.chart, 'spPr')[0];
+        const pointFill = pointProps && directChildren(pointProps, NS.drawing, 'solidFill')[0];
+        const pointColor = colorValue(pointFill, resolveColor);
         if (pointIndex && pointColor)
           seriesPointColors[Number(attr(pointIndex, 'val'))] = pointColor;
         // c:dPt/c:marker overrides this point's marker symbol/size.
@@ -1022,9 +1224,12 @@ function seriesOf(
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
         ...(markerOutline ? { markerOutlineColor: markerOutline } : {}),
+        ...(markerOutlineWidth ? { markerOutlineWidth: Number(markerOutlineWidth) / 12700 } : {}),
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
+        ...(gradient ? { gradient } : {}),
+        ...(pattern ? { pattern } : {}),
         ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
         ...(Object.keys(seriesPointMarkers).length ? { pointMarkers: seriesPointMarkers } : {}),
         ...(deletedPoints.length ? { deletedPoints } : {}),
@@ -1159,6 +1364,12 @@ export function parseChart(
       ? directChildren(overrides[0]!, NS.chart, 'idx')[0]
       : undefined;
   const pointColors: Record<number, string> = {};
+  const pointGradients: Record<
+    number,
+    { stops: Array<{ offset: number; color: string }>; angleDeg: number }
+  > = {};
+  const pointPatterns: Record<number, { preset: string; foreground: string; background: string }> =
+    {};
   const pointBorders: Record<number, string> = {};
   const pointExplosion: Record<number, number> = {};
   const seriesExplosion =
@@ -1167,13 +1378,21 @@ export function parseChart(
       : undefined;
   for (const point of overrides) {
     const index = directChildren(point, NS.chart, 'idx')[0];
-    const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
+    // Read the fill from the dPt's own spPr direct solidFill, not a descendant
+    // search (which would pick up the a:ln border's inner solidFill).
+    const pointProps = directChildren(point, NS.chart, 'spPr')[0];
+    const fill = pointProps && directChildren(pointProps, NS.drawing, 'solidFill')[0];
     // colorValue falls back to a direct srgbClr when no theme resolver is set
     // (the xlsx chart preview path passes none), so the slice fill still shows.
     const color = colorValue(fill, resolveColor);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
+    // c:dPt/c:spPr/a:gradFill or a:pattFill paints this slice with a gradient
+    // or hatch pattern.
+    const pointGradient = gradientFill(pointProps, resolveColor);
+    if (index && pointGradient) pointGradients[Number(attr(index, 'val'))] = pointGradient;
+    const pointPattern = patternFill(pointProps, resolveColor);
+    if (index && pointPattern) pointPatterns[Number(attr(index, 'val'))] = pointPattern;
     // c:dPt/c:spPr/a:ln fills the slice's own border, overriding the series.
-    const pointProps = directChildren(point, NS.chart, 'spPr')[0];
     const pointLine = pointProps && directChildren(pointProps, NS.drawing, 'ln')[0];
     const pointBorder = colorValue(
       pointLine && directChildren(pointLine, NS.drawing, 'solidFill')[0],
@@ -1265,6 +1484,12 @@ export function parseChart(
     const rot = bodyPr && attr(bodyPr, 'rot');
     const value = rot !== undefined ? Number(rot) : NaN;
     return Number.isFinite(value) ? value / 60000 : undefined;
+  };
+  // c:catAx/c:title/c:txPr and c:valAx/c:title/c:txPr give each caption its own
+  // font/size/colour, independent of the axis tick-label style.
+  const axisTitleStyle = (axis: XmlElement | undefined): ChartTextStyle | undefined => {
+    const title = axis && directChildren(axis, NS.chart, 'title')[0];
+    return title ? textStyle(directChildren(title, NS.chart, 'txPr')[0], resolveColor) : undefined;
   };
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const categoryScaling =
@@ -1377,6 +1602,8 @@ export function parseChart(
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
     pointColors,
+    ...(Object.keys(pointGradients).length ? { pointGradients } : {}),
+    ...(Object.keys(pointPatterns).length ? { pointPatterns } : {}),
     ...(Object.keys(pointBorders).length ? { pointBorders } : {}),
     pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
     explosionPercent: seriesExplosion,
@@ -1456,8 +1683,12 @@ export function parseChart(
     dataLabelFormat: dataLabels.format,
     dataLabelPosition: dataLabels.position,
     showLeaderLines: dataLabels.leaderLines,
+    ...(dataLabels.leaderColor ? { leaderLineColor: dataLabels.leaderColor } : {}),
+    ...(dataLabels.leaderWidth ? { leaderLineWidth: dataLabels.leaderWidth } : {}),
     showLegendKey: dataLabels.legendKey,
     dataLabelFill: dataLabels.fill,
+    dataLabelBorder: dataLabels.border,
+    dataLabelBorderWidth: dataLabels.borderWidth,
     dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     serLines:
@@ -1481,6 +1712,19 @@ export function parseChart(
           showGridlines: !!majorGridlines,
           minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
           showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
+          ...(() => {
+            // c:minorGridlines/c:spPr/a:ln gives the minor gridlines their own style.
+            const minorGrid = elementsByNs(valueAxisNode, NS.chart, 'minorGridlines')[0];
+            const minorLine = lineStyle(
+              minorGrid && directChildren(minorGrid, NS.chart, 'spPr')[0],
+              resolveColor
+            );
+            return {
+              ...(minorLine.color ? { minorGridlineColor: minorLine.color } : {}),
+              ...(minorLine.width ? { minorGridlineWidth: minorLine.width } : {}),
+              ...(minorLine.dash ? { minorGridlineDash: minorLine.dash } : {})
+            };
+          })(),
           minorTickMark: minorTickMarkValue(valueAxisNode),
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
@@ -1498,9 +1742,15 @@ export function parseChart(
     ...(axisTitleRotation(categoryAxisNode) !== undefined
       ? { categoryAxisTitleRotation: axisTitleRotation(categoryAxisNode) }
       : {}),
+    ...(axisTitleStyle(categoryAxisNode)
+      ? { categoryAxisTitleStyle: axisTitleStyle(categoryAxisNode) }
+      : {}),
     valueAxisTitle: axisTitle(valueAxisNode),
     ...(axisTitleRotation(valueAxisNode) !== undefined
       ? { valueAxisTitleRotation: axisTitleRotation(valueAxisNode) }
+      : {}),
+    ...(axisTitleStyle(valueAxisNode)
+      ? { valueAxisTitleStyle: axisTitleStyle(valueAxisNode) }
       : {}),
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)

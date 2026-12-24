@@ -8,7 +8,8 @@ const { settings, save, queryState } = vi.hoisted(() => ({
   settings: {
     enabled: true,
     provider: 'aliyun_dashscope',
-    providerConfig: { apiKey: { configured: true, last4: 'ab12' } }
+    providerConfig: { apiKey: { configured: true, last4: 'ab12' } },
+    updatedAt: '2026-11-20T03:30:00.000Z'
   } as AsrSettings,
   queryState: {
     error: null as (Error & { status?: number }) | null,
@@ -107,6 +108,17 @@ describe('ASR secret mask presentation', () => {
     ).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
   });
+});
+
+it('dates the ASR settings panel by the last update, as the speech page does', () => {
+  const { container } = render(
+    <AntdApp>
+      <AsrPanel tenantId="enterprise" canManage />
+    </AntdApp>
+  );
+  // The speech recognition page shows 「最近更新」 from AsrSettings.updatedAt;
+  // the settings panel of the same record must not drop when it last changed.
+  expect(container.querySelector('time[datetime="2026-11-20T03:30:00.000Z"]')).not.toBeNull();
 });
 
 it('保留草稿并允许清空可选字段；失败后可重试，成功后清除输入的密钥', async () => {

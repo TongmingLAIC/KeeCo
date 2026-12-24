@@ -42,7 +42,16 @@ export type AdmissionRefusal =
  */
 export class ViewGateway {
   private readonly tickets = new Map<string, WatchTicketRecord>();
-  private readonly subscribers = new Map<string, FrameSubscriber & { resourceId: string }>();
+  private readonly subscribers = new Map<
+    string,
+    { readonly subscriber: FrameSubscriber & { resourceId: string }; readonly fence: number }
+  >();
+
+  private pruneExpiredTickets(now: number): void {
+    for (const [ref, ticket] of this.tickets) {
+      if (ticket.expiresAt <= now) this.tickets.delete(ref);
+    }
+  }
 
   /** Issue a watch ticket bound to account/resource/audience/fence/TTL. */
   issueTicket(input: {
@@ -53,6 +62,7 @@ export class ViewGateway {
     ttlMs: number;
     now: number;
   }): WatchTicketRecord {
+    this.pruneExpiredTickets(input.now);
     const record: WatchTicketRecord = {
       ticketRef: `view_${newEntityId()}`,
       subjectId: input.subjectId,
@@ -75,7 +85,10 @@ export class ViewGateway {
   }): { admitted: true; subscriber: FrameSubscriber } | { refused: AdmissionRefusal } {
     const ticket = this.tickets.get(input.ticketRef);
     if (!ticket) return { refused: 'ticket_unknown' };
-    if (ticket.expiresAt <= input.now) return { refused: 'ticket_expired' };
+    if (ticket.expiresAt <= input.now) {
+      this.tickets.delete(input.ticketRef);
+      return { refused: 'ticket_expired' };
+    }
     if (ticket.subjectId !== input.subjectId) return { refused: 'ticket_account_mismatch' };
     if (ticket.resourceId !== input.resourceId) return { refused: 'ticket_resource_mismatch' };
     if (ticket.fence !== input.currentFence) return { refused: 'ticket_fence_stale' };
@@ -85,7 +98,7 @@ export class ViewGateway {
       ticketRef: ticket.ticketRef,
       resourceId: input.resourceId
     };
-    this.subscribers.set(subscriber.subscriberId, subscriber);
+    this.subscribers.set(subscriber.subscriberId, { subscriber, fence: ticket.fence });
     return { admitted: true, subscriber };
   }
 
@@ -96,11 +109,23 @@ export class ViewGateway {
   fenceMoved(resourceId: string, newFence: number): void {
     for (const [ref, ticket] of this.tickets)
       if (ticket.resourceId === resourceId && ticket.fence !== newFence) this.tickets.delete(ref);
+    for (const [subscriberId, entry] of this.subscribers) {
+      if (entry.subscriber.resourceId === resourceId && entry.fence !== newFence)
+        this.subscribers.delete(subscriberId);
+    }
   }
 
   /** Explicit revocation (user stopped sharing, session ended). */
   revokeTicket(ticketRef: string): void {
     this.tickets.delete(ticketRef);
+    for (const [subscriberId, entry] of this.subscribers) {
+      if (entry.subscriber.ticketRef === ticketRef) this.subscribers.delete(subscriberId);
+    }
+  }
+
+  /** Release a subscriber when a live view session drops a watch or disconnects. */
+  releaseSubscriber(subscriberId: string): void {
+    this.subscribers.delete(subscriberId);
   }
 
   ticketCount(): number {

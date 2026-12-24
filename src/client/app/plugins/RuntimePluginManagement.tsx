@@ -209,15 +209,19 @@ function ManagementContent({
                       {interfaceCopy('相关页面会关闭，未提交的编辑不会保存。')}
                     </StatusNotice>
                     <Button
+                      className="keeco-decision-cancel"
+                      disabled={busy}
+                      onClick={() => setConfirm(undefined)}
+                    >
+                      {interfaceCopy('取消')}
+                    </Button>
+                    <Button
                       type="primary"
                       danger
                       disabled={busy || query.isError || !query.data.canManage}
                       onClick={() => void change(confirm, false)}
                     >
                       {interfaceCopy(busy ? '正在应用' : '确认停用')}
-                    </Button>
-                    <Button type="text" disabled={busy} onClick={() => setConfirm(undefined)}>
-                      {interfaceCopy('取消')}
                     </Button>
                   </>
                 ) : (

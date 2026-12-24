@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { URLSearchParams } from 'node:url';
 import { chromium } from 'playwright';
+import { dismissMobileWelcome, isolateMobileEntry } from './mobile-ui-entry.mjs';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
@@ -111,9 +112,9 @@ try {
     if (url.pathname === '/api/v1/sessions' && request.method() === 'GET')
       requests.push(url.search);
   });
+  await isolateMobileEntry(context, origin);
   await page.goto(origin);
-  const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
-  if (await skip.isVisible().catch(() => false)) await skip.click();
+  await dismissMobileWelcome(page);
   const recent = page.getByRole('region', { name: '本机会话', exact: true });
   const row = (session) =>
     recent.locator(`a[href="/session/${session.id}"]`).filter({ hasText: session.title });
@@ -135,17 +136,17 @@ try {
   }
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('返回后继续整理本周安排');
-  const search = page.getByRole('button', { name: '搜索全部内容', exact: true });
+  const search = page.locator('.mobile-home-search');
   await search.press('Enter');
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).waitFor();
   await page.getByRole('button', { name: '关闭搜索', exact: true }).press('Enter');
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
-  await page.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === '搜索全部内容'
-  );
+  await page.locator('.mobile-home-search:focus').waitFor();
   await first.press('Enter');
   await page.waitForURL((url) => url.pathname === '/session/' + expected[0].id);
-  await page.getByRole('textbox', { name: '消息输入' }).waitFor();
+  const conversation = page.locator('.sess-conversation:visible');
+  const editor = conversation.getByRole('textbox', { name: '消息输入' });
+  await editor.waitFor();
   await page.goBack();
   await search.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
@@ -155,33 +156,24 @@ try {
   report.checks.push(
     '390/320 first-screen recent; includes project sessions; no duplicate read; keyboard search return; draft survives navigation and reload'
   );
-  const menu = page.getByRole('complementary', { name: '主导航' });
-  const openHistory = async () => {
-    await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
-    await menu.getByRole('button', { name: '最近使用', exact: true }).press('Enter');
-  };
-  await openHistory();
-  const projectToggle = menu.getByRole('button', { name: '项目与会话', exact: true });
+  const menu = page.locator('.mobile-session-switcher');
+  await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
+  const projectToggle = menu.getByRole('button', { name: project.name, exact: true });
   await projectToggle.waitFor();
   if ((await projectToggle.getAttribute('aria-expanded')) === 'true')
     await projectToggle.press('Enter');
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'false');
-  await page.keyboard.press('Escape');
-  await page.reload();
-  await search.waitFor();
-  await openHistory();
-  await projectToggle.waitFor();
-  assert.equal(
-    await projectToggle.getAttribute('aria-expanded'),
-    'false',
-    'Project section collapse survives reload'
-  );
+  const projectSession = expected.find((row) => row.projectId === project.id);
+  const child = menu.locator(`a.mobile-switch-session[href="/session/${projectSession.id}"]`);
+  await child.waitFor({ state: 'hidden' });
   await projectToggle.press('Enter');
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'true');
+  await child.waitFor();
   await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   report.checks.push(
-    'shared project section toggles by keyboard and retains collapse after reload'
+    'keyboard project toggle reveals its session and closing preserves the home draft'
   );
   blocked = true;
   await page.reload();
@@ -198,6 +190,27 @@ try {
   await page.screenshot({ path: join(evidence, 'recovered-320.png') });
   report.checks.push(
     'read failure distinct from empty; keyboard retry restores real records and draft'
+  );
+  await page.getByRole('navigation', { name: '首页快捷入口' }).locator('a[href="/files"]').click();
+  await page.locator('.mobile-page-header:visible .mobile-navigation-trigger').click();
+  await child.click();
+  await page.waitForURL((url) => url.pathname === '/session/' + projectSession.id);
+  const switcher = conversation.getByRole('button', { name: '展开导航' });
+  await editor.fill('切回以后继续编辑');
+  await switcher.click();
+  const other = expected.find((item) => !item.projectId);
+  await menu.getByPlaceholder('搜索项目或会话').fill(other.title);
+  await menu.locator(`a[href="/session/${other.id}"]`).click();
+  await page.waitForURL((url) => url.pathname === '/session/' + other.id);
+  await switcher.click();
+  const previous = menu.getByRole('link', { name: /切回/ });
+  assert.equal(await previous.getAttribute('href'), '/session/' + projectSession.id);
+  await previous.click();
+  await page.waitForURL((url) => url.pathname === '/session/' + projectSession.id);
+  await page.getByRole('button', { name: '返回项目' }).waitFor();
+  assert.equal(await editor.inputValue(), '切回以后继续编辑');
+  report.checks.push(
+    'files to project session, search another session, switch back and restore its draft'
   );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
+import { isTerminalRun } from '@keeco/agent-runtime';
 import { HarnessError } from '@keeco/harness/runtime/types';
-import { currentHostPlatform } from '@keeco/connections';
+import { ClientPortError } from '@keeco/interaction-view';
 import {
   CuaProvider,
   NativeComputerClient,
@@ -33,9 +34,11 @@ import {
   type InteractionIdentityDirectory
 } from './interaction-compose.js';
 import { computerGrantMessage, type KeeCoComputerGrant } from './interaction-availability.js';
+import type { DesktopPluginGate, DesktopPluginUse } from './desktop-system-plugins.js';
 
 export interface LocalComputerHost {
   readonly binary: { binaryPath: string; sha256: string; controllerPid: number };
+  readonly gate: DesktopPluginGate;
   readonly ownerId: string;
   readonly composition: Pick<Composition, 'mount'>;
 }
@@ -55,7 +58,7 @@ export async function mountLocalComputer(
     >;
   }
 ) {
-  const { binary, ownerId, permissions, store, directory, runs, attachments } = input;
+  const { binary, ownerId, gate, permissions, store, directory, runs, attachments } = input;
   const verified = await verifyDriverInstallation({
     binaryPath: binary.binaryPath,
     expectedSha256: binary.sha256
@@ -80,14 +83,60 @@ export async function mountLocalComputer(
       revision: current.settingsRevision
     };
   };
-  const pending = new AsyncLocalStorage<{ revision: number; signal: AbortSignal | undefined }>();
+  const pending = new AsyncLocalStorage<{
+    use: DesktopPluginUse;
+    client: NativeComputerClient;
+    revision?: number;
+    signal?: AbortSignal;
+  }>();
+  const runUses = new Map<string, DesktopPluginUse>();
   let revoking = false;
+  let stopping = false;
+  const available = () => !stopping && gate.enabled();
+  const acquire = async (operation: string) => {
+    if (!available()) throw Error('computer_plugin_unavailable');
+    const use = await gate.acquire(operation);
+    const actor = await owner(ownerId);
+    if (
+      use.owner.ownerId !== ownerId ||
+      use.owner.userId !== actor.userId ||
+      use.owner.tenantId !== actor.tenantId ||
+      use.signal.aborted ||
+      stopping
+    )
+      throw Error('computer_plugin_unavailable');
+    return use;
+  };
+  const assertCurrent = async (operation: string) => {
+    const use = pending.getStore()?.use;
+    if (use) await use.assert();
+    else await acquire(operation);
+    if (stopping || use?.signal.aborted) throw Error('computer_plugin_unavailable');
+  };
+  const withOpen = async <T>(work: () => Promise<T>) => {
+    const unavailable = () => {
+      throw new ClientPortError(
+        'resource_use_forbidden',
+        '电脑操作插件不可用，请检查插件是否已启用。'
+      );
+    };
+    const use = await acquire('computer.open').catch(unavailable);
+    const result = await pending.run({ use, client }, work);
+    await use.assert().catch(unavailable);
+    return result;
+  };
   const grant = async (subjectId: string): Promise<KeeCoComputerGrant> => {
     try {
-      if (revoking) return 'revoked';
+      if (revoking || !available()) return 'revoked';
       const setting = await read(subjectId);
+      await assertCurrent(inputs.getStore() ? 'computer.act' : 'computer.observe');
       const call = pending.getStore();
-      if (call && (call.signal?.aborted || call.revision !== setting.revision)) return 'revoked';
+      if (
+        revoking ||
+        call?.signal?.aborted ||
+        (call?.revision !== undefined && call.revision !== setting.revision)
+      )
+        return 'revoked';
       return setting.enabled ? 'granted' : setting.revision ? 'denied' : 'unset';
     } catch {
       return 'unknown';
@@ -101,8 +150,12 @@ export async function mountLocalComputer(
     envelope: TrustedExecutionEnvelope;
     signal: AbortSignal;
   }>();
-  const os = currentHostPlatform() === 'win32' ? 'windows' : 'macos';
-  const client = new NativeComputerClient(binary, os, async () => {
+  const os = gate.platform;
+  const authorizeDriver = async (tool: string) => {
+    if (tool === 'check_permissions') {
+      await assertCurrent('computer.open');
+      return true;
+    }
     if ((await grant(ownerId)) !== 'granted') return false;
     // The pipe can wait behind a capture. Recheck the original lease for every
     // queued input, including each chord of a multi-key action.
@@ -117,6 +170,8 @@ export async function mountLocalComputer(
     const resource = await store.getResource(envelope.binding.resourceId);
     const lease = await store.getLease(envelope.leaseId);
     return (
+      available() &&
+      !pending.getStore()?.use.signal.aborted &&
       !signal.aborted &&
       envelope.subjectId === ownerId &&
       Date.parse(envelope.deadline) > Date.now() &&
@@ -136,9 +191,13 @@ export async function mountLocalComputer(
           lease.holder.kind === 'run' &&
           lease.holder.runId === envelope.runId)
     );
-  });
+  };
+  let client = new NativeComputerClient(binary, os, authorizeDriver);
+  const currentClient = () => pending.getStore()?.client ?? client;
   const provider = new CuaProvider({
-    client,
+    get client() {
+      return currentClient();
+    },
     version: '1.0.0',
     attachments,
     native: {
@@ -159,6 +218,18 @@ export async function mountLocalComputer(
   );
   const manager = new ResourceManager({ store, provider });
   const activeResources = new ActiveBrowserResources();
+  const revocations = new Set<(resourceId: string) => Promise<void>>();
+  const revoke = async () => {
+    for (const resourceId of provider.activeResourceIds()) {
+      try {
+        await manager.close({ resourceId, reason: 'revoked' });
+      } finally {
+        for (const notify of revocations) await notify(resourceId);
+        for (const session of await store.listResourceSessions(ownerId, resourceId))
+          if (activeResources.resourceIdFor(session) === resourceId) activeResources.clear(session);
+      }
+    }
+  };
   const leases = new LeaseManager({ store });
   const ttlMs = 300_000;
 
@@ -319,12 +390,20 @@ export async function mountLocalComputer(
     async run(args, run, signal, dispatch) {
       if (plugin.closed || !dispatch || !run.input.sessionContext)
         throw new HarnessError('电脑操作需要有效会话。', 'DISPATCH_REFUSED');
+      const use = await acquire(spec.id);
+      // A running task cannot inherit access from a new installation or activation.
+      const prior = runUses.get(run.id);
+      if (prior) await prior.assert();
+      else runUses.set(run.id, use);
       const setting = await read(ownerId);
       if (!setting.enabled || revoking)
         throw new HarnessError('请先在会话的「电脑操作」标签页启用电脑操作。', 'DISPATCH_REFUSED');
-      const result = await pending.run({ revision: setting.revision, signal }, () =>
-        invoke(spec.id, args, run, signal, dispatch)
+      const effective = signal ? AbortSignal.any([signal, use.signal]) : use.signal;
+      const result = await pending.run(
+        { use, client, revision: setting.revision, signal: effective },
+        () => invoke(spec.id, args, run, effective, dispatch)
       );
+      await use.assert();
       if (result.error) {
         const error = result.error as { code: string; message: string; recovery: string };
         throw new HarnessError(JSON.stringify(error), error.code);
@@ -336,6 +415,19 @@ export async function mountLocalComputer(
     name: '@keeco/plugins/computer-use',
     plugin: createComputerUseCordisPlugin(plugin, tools)
   });
+  fiber.ctx.effect(() =>
+    gate.onStop(async () => {
+      stopping = true;
+      try {
+        await revoke();
+      } finally {
+        // No native handles or staged captures may cross an activation boundary.
+        await provider.dispose();
+        client = new NativeComputerClient(binary, os, authorizeDriver);
+        stopping = false;
+      }
+    })
+  );
   // The model can wait on another tool for longer than a lease. Renewal belongs
   // to the host, independent of tab visibility, and can never acquire a lease.
   const maintainRealtime = async (releasedRunId?: string) => {
@@ -343,7 +435,10 @@ export async function mountLocalComputer(
       const current = provider.realtimeRun(id);
       if (!current || (releasedRunId && releasedRunId !== current.runId)) continue;
       const { runId, fence } = current;
-      if ((await ledger.currentEpoch(runId)) === 'revoked') {
+      if (
+        (await grant(ownerId)) !== 'granted' ||
+        (await ledger.currentEpoch(runId)) === 'revoked'
+      ) {
         if (provider.realtimeRun(id)?.fence === fence)
           await provider.clearDesktopControl(id, fence);
       } else if (!releasedRunId && (await provider.desktopMode(id, fence, runId)) === 'realtime') {
@@ -361,17 +456,34 @@ export async function mountLocalComputer(
     provider,
     activeResources,
     grant,
+    available,
+    withOpen,
+    describeSnapshot: () => withOpen(() => provider.describeSnapshot()),
+    onRevoked(notify: (resourceId: string) => Promise<void>) {
+      revocations.add(notify);
+      return () => revocations.delete(notify);
+    },
     binary,
     tools: fiber.ctx.computerUse.contributions,
-    releaseRun: (runId: string) => maintainRealtime(runId),
+    releaseRun: async (runId: string) => {
+      if (runUses.has(runId)) {
+        const run = await runs.getRun(runId);
+        if (!run || isTerminalRun(run.status)) runUses.delete(runId);
+      }
+      return maintainRealtime(runId);
+    },
     close: () => fiber.dispose(),
     async guard(input: { subjectId: string; resourceId: string }) {
       const access = await grant(input.subjectId);
-      if (access !== 'granted' || plugin.closed)
+      if (
+        access !== 'granted' ||
+        plugin.closed ||
+        !provider.activeResourceIds().includes(input.resourceId)
+      )
         return {
           refused: {
             code: 'authorization_revoked',
-            message: computerGrantMessage(access),
+            message: computerGrantMessage(access === 'granted' ? 'revoked' : access),
             recovery: 'stop'
           }
         };
@@ -382,7 +494,18 @@ export async function mountLocalComputer(
       async set(subjectId: string, enabled: boolean, revision: number) {
         const actor = await owner(subjectId);
         if (revoking) throw Error('computer_revocation_pending');
-        revoking = !enabled;
+        if (enabled)
+          return withOpen(async () => {
+            const next = await permissions.setResourceAccess(
+              actor.userId,
+              'computer.open',
+              true,
+              revision
+            );
+            await currentClient().call('request_permissions', {});
+            return next;
+          });
+        revoking = true;
         try {
           const next = await permissions.setResourceAccess(
             actor.userId,
@@ -390,12 +513,7 @@ export async function mountLocalComputer(
             enabled,
             revision
           );
-          if (!enabled) {
-            for (const resourceId of provider.activeResourceIds())
-              await manager.close({ resourceId, reason: 'revoked' });
-          } else {
-            await client.call('request_permissions', {});
-          }
+          await revoke();
           return next;
         } finally {
           revoking = false;

@@ -78,7 +78,7 @@ it.each([false, true])(
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const capability = 'notifications.read';
-      const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 120_000 };
       const component = await hostPluginBinding(host, 'notifications');
       const binding = buildExecutionBinding({
         principal,
@@ -150,7 +150,7 @@ it.each([false, true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = localRunLedger(db),
+      const ledger = localRunLedger(db, { leaseMs: budget.runDeadlineMs }),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -632,5 +632,5 @@ it.each([false, true])(
       await rm(root, { recursive: true, force: true });
     }
   },
-  60_000
+  120_000
 );

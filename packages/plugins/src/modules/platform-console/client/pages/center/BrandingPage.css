@@ -6,6 +6,7 @@
   max-width: 100%;
 }
 .branding-page .tm-option-pills > .keeco-button {
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
   height: calc(var(--keeco-space-8) + var(--keeco-space-1));
 }
 .branding-summary-toolbar,
@@ -40,8 +41,16 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+.branding-pick-color {
+  color: var(--keeco-color-primary);
+}
+@container branding-page (min-width: 800px) {
+  .branding-editor-layout {
+    grid-template-columns: minmax(0, 760fr) minmax(0, 372fr);
+  }
+}
 .branding-editor-heading {
-  padding: var(--keeco-space-6);
+  padding: var(--keeco-space-5) var(--keeco-space-6);
   overflow-wrap: anywhere;
 }
 .branding-editor .tm-option-pills {
@@ -57,6 +66,7 @@
 }
 .branding-fields .branding-field label {
   color: var(--keeco-color-text-secondary);
+  font-size: var(--console-label-size);
 }
 .branding-fields .branding-links-action {
   justify-content: space-between;
@@ -68,10 +78,39 @@
   width: var(--keeco-space-4);
   border-radius: var(--keeco-radius-round);
 }
+.branding-site .platform-fields {
+  padding-inline: var(--keeco-space-6);
+}
+.branding-editor-layout > .branding-site > .keeco-panel-body {
+  padding-bottom: var(--keeco-space-8);
+}
+.branding-site .platform-fields > div {
+  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
+}
+.branding-site .platform-fields > div:last-child,
+.branding-asset-meta > div:last-child,
+.branding-confirm-meta > div:last-child,
+.branding-success .platform-fields > div:last-child,
+.branding-fields .platform-fields > div:last-child {
+  border-bottom: 0;
+}
+.branding-site .platform-fields dt,
+.branding-fields .platform-fields dt {
+  font-size: var(--console-label-size);
+}
+.branding-site .branding-restore {
+  width: calc(100% - var(--keeco-space-8));
+  min-height: var(--keeco-space-12);
+  margin: var(--keeco-space-6) var(--keeco-space-4);
+  justify-content: space-between;
+}
+.branding-asset-meta > div {
+  min-height: calc(2 * var(--keeco-space-8));
+}
 .branding-asset-thumb {
   display: grid;
   place-items: center;
-  height: calc(4 * var(--keeco-space-12));
+  height: calc(4 * var(--keeco-space-12) - var(--keeco-space-2));
   padding: var(--keeco-space-5);
   margin-bottom: var(--keeco-space-4);
   border-radius: var(--keeco-radius-lg);
@@ -90,6 +129,15 @@
 }
 .branding-fields .platform-fields {
   margin-block: calc(-1 * var(--keeco-space-4)) var(--keeco-space-4);
+}
+.branding-fields .platform-fields > div {
+  grid-template-columns: minmax(0, 22%) minmax(0, 1fr);
+}
+.branding-footer > .keeco-button {
+  min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
+}
+.branding-footer > .keeco-button:last-child {
+  min-width: calc(2 * var(--keeco-space-12));
 }
 .branding-footer {
   position: sticky;
@@ -111,34 +159,47 @@
   flex-direction: column;
   align-items: center;
   gap: var(--keeco-space-6);
-  min-height: 80dvh;
-  padding-top: 11dvh;
+  min-height: min(49.5rem, calc(100dvh - var(--console-header-height) - 2 * var(--keeco-space-12)));
+  padding-top: clamp(var(--keeco-space-8), 11.5dvh, 7rem);
   text-align: center;
 }
 .branding-success :is(h2, p) {
   margin: 0;
 }
+.branding-success .keeco-panel-body > h2 {
+  font-size: var(--keeco-font-display);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-display);
+  color: var(--keeco-color-text-heading);
+}
+.branding-success p {
+  margin-top: calc(-1 * var(--keeco-space-2));
+  color: var(--keeco-color-text-secondary);
+}
 .branding-success .platform-fields {
-  width: min(100%, 31rem);
-  padding-inline: var(--keeco-space-5);
+  width: min(100%, 30.75rem);
+  padding: var(--keeco-space-2) var(--keeco-space-5);
   background: var(--keeco-color-bg-fill);
   border-radius: var(--keeco-radius-lg);
   text-align: start;
 }
+.branding-links-form .branding-link-field:last-child {
+  margin-bottom: var(--keeco-space-2);
+}
+.branding-confirm-meta > div,
 .branding-success .platform-fields > div {
   min-height: calc(var(--keeco-space-12) + var(--keeco-space-1));
 }
 .branding-success .keeco-panel-body > svg {
   box-sizing: content-box;
-  color: var(--keeco-color-success);
+  color: var(--keeco-color-success-on-soft);
   background: var(--keeco-color-success-soft);
   border-radius: var(--keeco-radius-xl);
-  padding: var(--keeco-space-4);
+  padding: var(--console-gap);
 }
-@container branding-page (max-width: 910px) {
-  .login-host-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.branding-success .keeco-panel-body > .keeco-button {
+  margin-top: var(--keeco-space-2);
+  min-width: calc(3 * var(--keeco-space-12));
 }
 @container branding-page (max-width: 720px) {
   .platform-related {
@@ -150,6 +211,9 @@
   }
   .branding-footer > :first-child {
     flex-basis: 100%;
+  }
+  .branding-fields .platform-fields > div {
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
   }
   .branding-fields {
     padding-inline: var(--keeco-space-4);

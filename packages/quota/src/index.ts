@@ -56,10 +56,39 @@ export interface RateWindowFactory {
  * deployments must use the Redis-backed factory. Counters expire lazily on
  * access (plus a bounded sweep) and never persist across restarts.
  */
+const DEFAULT_MAX_BUCKETS = 50_000;
+
 export class InMemoryRateWindow implements RateWindow {
   private readonly buckets = new Map<string, { count: number; resetAtMs: number }>();
+  private earliestResetAtMs = Number.POSITIVE_INFINITY;
+  private readonly maxBuckets: number;
 
-  constructor(private readonly now: () => number = () => Date.now()) {}
+  constructor(
+    private readonly now: () => number = () => Date.now(),
+    maxBuckets = DEFAULT_MAX_BUCKETS
+  ) {
+    if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) {
+      throw new Error('quota maxBuckets must be a positive integer');
+    }
+    this.maxBuckets = maxBuckets;
+  }
+
+  get size(): number {
+    return this.buckets.size;
+  }
+
+  private sweepExpired(now: number): void {
+    if (now < this.earliestResetAtMs) return;
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const [key, entry] of this.buckets) {
+      if (entry.resetAtMs <= now) {
+        this.buckets.delete(key);
+      } else if (entry.resetAtMs < earliest) {
+        earliest = entry.resetAtMs;
+      }
+    }
+    this.earliestResetAtMs = earliest;
+  }
 
   async consume(
     bucket: string,
@@ -67,36 +96,50 @@ export class InMemoryRateWindow implements RateWindow {
     windowMs: number,
     amount = 1
   ): Promise<RateWindowResult> {
-    if (!Number.isInteger(limit) || limit < 1) {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('quota limit must be a positive integer');
     }
-    if (!Number.isInteger(windowMs) || windowMs < 1) {
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
       throw new Error('quota window must be a positive ms');
     }
     if (!Number.isSafeInteger(amount) || amount < 1) {
       throw new Error('quota consume amount must be a safe positive integer');
     }
     const now = this.now();
+    this.sweepExpired(now);
     let entry = this.buckets.get(bucket);
     if (!entry || entry.resetAtMs <= now) {
+      if (entry) {
+        this.buckets.delete(bucket);
+      } else if (this.buckets.size >= this.maxBuckets) {
+        const oldest = this.buckets.keys().next().value;
+        if (oldest !== undefined) this.buckets.delete(oldest);
+      }
       entry = { count: 0, resetAtMs: now + windowMs };
       this.buckets.set(bucket, entry);
+      if (entry.resetAtMs < this.earliestResetAtMs) this.earliestResetAtMs = entry.resetAtMs;
     }
-    entry.count += amount;
+    const allowed = amount <= limit - entry.count;
+    entry.count = Math.min(Number.MAX_SAFE_INTEGER, entry.count + amount);
     return {
-      allowed: entry.count <= limit,
+      allowed,
       remaining: Math.max(0, limit - entry.count),
       resetAtMs: entry.resetAtMs
     };
   }
 
   async status(bucket: string, limit: number, windowMs: number): Promise<RateWindowStatus> {
-    if (!Number.isInteger(limit) || limit < 1) {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('quota limit must be a positive integer');
     }
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
+      throw new Error('quota window must be a positive ms');
+    }
     const now = this.now();
+    this.sweepExpired(now);
     const entry = this.buckets.get(bucket);
     if (!entry || entry.resetAtMs <= now) {
+      if (entry) this.buckets.delete(bucket);
       return { allowed: true, remaining: limit, resetAtMs: now + windowMs, consumed: 0 };
     }
     return {
@@ -110,16 +153,17 @@ export class InMemoryRateWindow implements RateWindow {
 
 /** In-memory factory matching `createRateLimiter(...).forTenant` shape. */
 export function createInMemoryRateWindows(now: () => number = () => Date.now()): RateWindowFactory {
-  const windows = new Map<string, InMemoryRateWindow>();
+  const shared = new InMemoryRateWindow(now);
+  const scoped = (tenantId: string, bucket: string) => `${tenantId.length}:${tenantId}:${bucket}`;
   return {
     reservations: new MemoryBudgetReservations(now),
     forTenant(tenantId: string): RateWindow {
-      let window = windows.get(tenantId);
-      if (!window) {
-        window = new InMemoryRateWindow(now);
-        windows.set(tenantId, window);
-      }
-      return window;
+      return {
+        consume: (bucket, limit, windowMs, amount) =>
+          shared.consume(scoped(tenantId, bucket), limit, windowMs, amount),
+        status: (bucket, limit, windowMs) =>
+          shared.status(scoped(tenantId, bucket), limit, windowMs)
+      };
     }
   };
 }
@@ -211,6 +255,10 @@ export class QuotaGuard {
    * never silently treat as admitted-or-refused).
    */
   async peekRequest(request: QuotaRequest): Promise<QuotaDecision | null> {
+    const amount = request.amount ?? 1;
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      throw new Error('quota consume amount must be a safe positive integer');
+    }
     const window = this.windows.forTenant(request.tenantId);
     if (typeof window.status !== 'function') return null;
     const result = await window.status(
@@ -218,9 +266,11 @@ export class QuotaGuard {
       request.limit,
       request.windowMs
     );
+    const allowed = result.allowed && result.consumed + amount <= request.limit;
     return {
       ...result,
-      retryAfterMs: result.allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
+      allowed,
+      retryAfterMs: allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
     };
   }
 }

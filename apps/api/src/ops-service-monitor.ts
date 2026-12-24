@@ -766,6 +766,8 @@ export function createServiceMonitorStore({ database }: ServiceMonitorOptions) {
       const state = statusOf(serviceId);
       return {
         service: serviceId,
+        from,
+        to,
         status: state.status,
         ...(state.reason === undefined ? {} : { statusReason: state.reason }),
         since: since === null ? null : new Date(since * 1000).toISOString(),
@@ -776,6 +778,7 @@ export function createServiceMonitorStore({ database }: ServiceMonitorOptions) {
     monitoring() {
       return {
         available: started,
+        intervalMs: SAMPLE_INTERVAL_MS,
         reason: started ? null : '监控采集尚未启动。',
         since: since === null ? null : new Date(since * 1000).toISOString(),
         lastSampleAt: lastSampleAt === null ? null : new Date(lastSampleAt * 1000).toISOString()

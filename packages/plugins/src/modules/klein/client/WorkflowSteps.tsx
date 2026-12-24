@@ -60,6 +60,7 @@ export default function WorkflowSteps({
             return (
               <li key={node.id} data-state={node.state} data-connected={connected || undefined}>
                 <Button
+                  presentation="workflow-step"
                   className="sess-workflow-step-select"
                   aria-pressed={selected}
                   aria-controls={panelId}
@@ -100,6 +101,7 @@ export default function WorkflowSteps({
         {prerequisite ? (
           <div className="sess-workflow-prerequisite">
             <Button
+              presentation="workflow-step"
               className="sess-workflow-step-select"
               aria-pressed={globalSelected}
               aria-controls={panelId}

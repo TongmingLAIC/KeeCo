@@ -9,11 +9,15 @@ import {
   captureOrgSyncSource,
   orgSyncSourceAuthority
 } from '../apps/api/src/org-sync-source-authority.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
 // Original authority tables in an isolated PostgreSQL schema; no platform/model calls.
 async function fixture(platform = false) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw Error('isolated PostgreSQL required');
   const schema = `org_authority_${randomBytes(6).toString('hex')}`;
   const settings = { ...boundedTestDatabase(config.database, schema), maxConnections: 1 };

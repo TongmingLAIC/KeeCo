@@ -272,4 +272,18 @@ describe('enterprise console home', () => {
     expect(screen.getByRole('button', { name: '本月' }).getAttribute('aria-pressed')).toBe('true');
     expect(dayjs(totalsQuery().from).isSame(dayjs().startOf('month'), 'day')).toBe(true);
   });
+
+  it('restores a stored preset as the current period rather than the dates it once covered', () => {
+    sessionStorage.setItem(
+      'keeco.console-home.range:account-1:tenant-1',
+      JSON.stringify({
+        preset: 'month',
+        from: '2020-01-01T00:00:00.000Z',
+        to: '2020-01-31T00:00:00.000Z'
+      })
+    );
+    renderHome();
+    expect(screen.getByRole('button', { name: '本月' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dayjs(totalsQuery().from).isSame(dayjs().startOf('month'), 'day')).toBe(true);
+  });
 });

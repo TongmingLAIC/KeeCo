@@ -20,7 +20,7 @@ import {
   waitFor
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import SurfaceRenderer from './SurfaceRenderer';
+import SurfaceRenderer, { reconcileSurface } from './SurfaceRenderer';
 import type { SessionSurfaceView } from '../session/types';
 
 const act = vi.hoisted(() => vi.fn());
@@ -542,4 +542,65 @@ it('validates required fields, keeps multiline drafts and submits a deliberate s
     )
   );
   expect((input as HTMLTextAreaElement).disabled).toBe(true);
+});
+
+it('preserves surface identity on unchanged polls, backs off idle pending reads, and stops on 404', async () => {
+  vi.useFakeTimers();
+  try {
+    const pendingSurface = surface({
+      actions: [
+        {
+          actionKey: 'approve',
+          label: '批准',
+          actionToken: 'tok_1',
+          expiresAt: '2999-01-01T00:00:00Z',
+          state: 'pending'
+        }
+      ]
+    });
+    const clone = surface({
+      actions: [
+        {
+          actionKey: 'approve',
+          label: '批准',
+          actionToken: 'tok_1',
+          expiresAt: '2999-01-01T00:00:00Z',
+          state: 'pending'
+        }
+      ]
+    });
+    expect(reconcileSurface(pendingSurface, clone)).toBe(pendingSurface);
+
+    get.mockResolvedValue({ surface: clone });
+    render(<SurfaceRenderer surface={pendingSurface} />);
+    await reactAct(async () => {});
+    expect(get).toHaveBeenCalledTimes(1);
+
+    // First pending poll at 3s (idle #1 -> next delay 3s), second at +3s (idle #2 -> next delay 6s).
+    await reactAct(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+    await reactAct(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(get).toHaveBeenCalledTimes(3);
+    await reactAct(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(get).toHaveBeenCalledTimes(3);
+
+    // Permanent 404 stops polling altogether while preserving the last admitted view.
+    get.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+    await reactAct(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(get).toHaveBeenCalledTimes(4);
+    await reactAct(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(get).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });

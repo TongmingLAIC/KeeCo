@@ -7,6 +7,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Collapse,
   Form,
   FormFull,
   FormSection,
@@ -18,14 +19,16 @@ import {
   Switch,
   UnifiedSearchInput
 } from '@keeco/components/basic';
-import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { isSetupLanguageProtocol, type LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import { ModelParameterProfileEditor } from './ModelNativeCapabilitiesFields';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
   isSpeechSynthesisFormat,
-  isVolcengineSpeechProtocol,
+  isHostSpeechProtocol,
   SPEECH_SYNTHESIS_PROTOCOL,
   SPEECH_SYNTHESIS_FORMATS,
   type SpeechSynthesisFormat
@@ -33,6 +36,7 @@ import {
 import type {
   CreateCatalogRequest,
   DiscoveredProviderModel,
+  ModelParameterProfile,
   ModelProtocol,
   CatalogView,
   ProviderView,
@@ -165,17 +169,32 @@ export function ProviderModelDialog({
   const operation = kind === 'chat' ? undefined : operations.find((item) => item.protocol === kind);
   /** The route new models take, or the route of the model being edited. */
   const route: ModelProtocol = editing
-    ? (modelLanguageProtocol(editing) ?? editing.nativeProtocols?.[0] ?? 'openai.chat')
+    ? ((scope === 'personal' ? editing.sessionProtocol : undefined) ??
+      modelLanguageProtocol(editing) ??
+      editing.nativeProtocols?.[0] ??
+      'openai.chat')
     : kind === SPEECH_SYNTHESIS_PROTOCOL
       ? speechFormat
       : (operation?.protocol ?? protocol);
-  const configurable = editing ? modelLanguageProtocol(editing) !== undefined : kind === 'chat';
+  const configurable = editing ? isSetupLanguageProtocol(route) : kind === 'chat';
+  const storedProfile = editing?.protocolCapabilities?.[route]?.parameterProfile;
+  const [profile, setProfile] = useState<ModelParameterProfile | null | undefined>(storedProfile);
+  const canOverride =
+    scope === 'personal' &&
+    hostCapability('modelOperations') &&
+    configurable &&
+    Boolean(editing || upstreamModelId);
+  const inheritedProfile =
+    editing && editing.upstreamModelId === upstreamModelId
+      ? editing.sessionParameterProfile
+      : undefined;
+  const invalidProfile = interfaceCopy('模型参数配置无效，请检查协议、控件、选项和绑定字段。');
   const speechSynthesis = kind === SPEECH_SYNTHESIS_PROTOCOL;
   const supported =
     !!editing ||
     (configurable ? options.languages.some(({ value }) => value === protocol) : !!operation);
   const manualOnly =
-    isVolcengineSpeechProtocol(route) ||
+    isHostSpeechProtocol(route) ||
     !discover ||
     !supported ||
     (!configurable && !!options.routes) ||
@@ -254,6 +273,7 @@ export function ProviderModelDialog({
     if (nextKind !== SPEECH_SYNTHESIS_PROTOCOL) setSpeechFormat('openai.audio.speech');
     setSelected(new Set());
     setModalities(undefined);
+    setProfile(undefined);
     setSearch('');
     form.setFieldValue('upstreamModelId', '');
   };
@@ -274,19 +294,27 @@ export function ProviderModelDialog({
         : {})
     });
     if (!configurable) return body;
+    const fields = recommendedModelFields(
+      recommend(row.id, row),
+      route,
+      manual
+        ? {
+            contextLength: manual.contextLength,
+            maxOutputTokens: manual.maxOutputTokens,
+            ...(modalities ? { inputModalities: modalities } : {})
+          }
+        : {}
+    );
     return {
       ...body,
-      ...recommendedModelFields(
-        recommend(row.id, row),
-        route,
-        manual
-          ? {
-              contextLength: manual.contextLength,
-              maxOutputTokens: manual.maxOutputTokens,
-              ...(modalities ? { inputModalities: modalities } : {})
+      ...fields,
+      ...(manual && canOverride && profile
+        ? {
+            protocolCapabilities: {
+              [route]: { ...fields.protocolCapabilities?.[route], parameterProfile: profile }
             }
-          : {}
-      )
+          }
+        : {})
     };
   };
   const identityRules = [
@@ -313,7 +341,7 @@ export function ProviderModelDialog({
     }
   ];
   const submit = async (values: SelfModelValues) => {
-    if (working.current || !supported) return;
+    if (working.current || !supported || (canOverride && profile === null)) return;
     working.current = true;
     setError('');
     try {
@@ -340,6 +368,14 @@ export function ProviderModelDialog({
             ...editing.protocolCapabilities,
             [route]: { ...editing.protocolCapabilities?.[route], inputModalities: modalities }
           };
+        if (canOverride && JSON.stringify(profile) !== JSON.stringify(storedProfile)) {
+          const capabilities = { ...(body.protocolCapabilities ?? editing.protocolCapabilities) };
+          const current = { ...capabilities[route] };
+          if (profile) current.parameterProfile = profile;
+          else delete current.parameterProfile;
+          capabilities[route] = current;
+          body.protocolCapabilities = capabilities;
+        }
         if (Object.keys(body).length) await update.mutateAsync({ id: editing.id, body });
         onClose();
         return;
@@ -358,7 +394,17 @@ export function ProviderModelDialog({
           created.push(
             (await create.mutateAsync(createBody(row, row.id === manualId ? values : undefined))).id
           );
-        } catch {
+        } catch (reason) {
+          if (
+            row.id === manualId &&
+            profile &&
+            reason instanceof ApiError &&
+            apiProblemCode(reason) === 'modelhub_invalid_request'
+          ) {
+            setError(invalidProfile);
+            setSelected(new Set(targets.slice(created.length).map((row) => row.id)));
+            return;
+          }
           break;
         }
       }
@@ -369,8 +415,14 @@ export function ProviderModelDialog({
         return;
       }
       onClose();
-    } catch {
-      setError(interfaceCopy('保存失败，请重试'));
+    } catch (reason) {
+      setError(
+        profile &&
+          reason instanceof ApiError &&
+          apiProblemCode(reason) === 'modelhub_invalid_request'
+          ? invalidProfile
+          : interfaceCopy('保存失败，请重试')
+      );
     } finally {
       setCreating(undefined);
       working.current = false;
@@ -393,7 +445,7 @@ export function ProviderModelDialog({
       }
       cancelText={interfaceCopy('取消')}
       confirmLoading={busy}
-      okButtonProps={{ disabled: !supported }}
+      okButtonProps={{ disabled: !supported || (canOverride && profile === null) }}
       closable={!busy}
       keyboard={!busy}
       mask={{ closable: false }}
@@ -589,7 +641,14 @@ export function ProviderModelDialog({
               // While adding, an empty ID is fine as long as the list above supplies the models.
               {...(editing ? {} : { validateTrigger: 'onSubmit' })}
             >
-              <Input autoComplete="off" spellCheck={false} maxLength={256} />
+              <Input
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={256}
+                onChange={() => {
+                  if (!editing) setProfile(undefined);
+                }}
+              />
             </Form.Item>
           </FormFull>
           {configurable && (
@@ -633,6 +692,54 @@ export function ProviderModelDialog({
                   </div>
                 </Form.Item>
               </FormFull>
+              {canOverride && (
+                <FormFull>
+                  <Collapse
+                    size="small"
+                    items={[
+                      {
+                        key: 'parameters',
+                        label: interfaceCopy('会话参数（JSON）'),
+                        children: (
+                          <>
+                            <p>
+                              {interfaceCopy(
+                                '在 controls 中配置会话输入框模型菜单里的推理强度等选项。仅对当前模型的 {{protocol}} 接口生效，留空时使用服务默认设置。',
+                                { protocol: route }
+                              )}
+                            </p>
+                            <Form.Item
+                              validateStatus={profile === null ? 'error' : undefined}
+                              help={profile === null ? invalidProfile : undefined}
+                            >
+                              <ModelParameterProfileEditor
+                                label={interfaceCopy('会话参数（JSON）')}
+                                value={profile}
+                                inherited={inheritedProfile}
+                                onChange={(next) => {
+                                  setError('');
+                                  setProfile(next);
+                                }}
+                              />
+                            </Form.Item>
+                            {profile !== undefined ? (
+                              <Button onClick={() => setProfile(undefined)}>
+                                {interfaceCopy('恢复默认')}
+                              </Button>
+                            ) : (
+                              inheritedProfile && (
+                                <Button onClick={() => setProfile(inheritedProfile)}>
+                                  {interfaceCopy('编辑默认参数的副本')}
+                                </Button>
+                              )
+                            )}
+                          </>
+                        )
+                      }
+                    ]}
+                  />
+                </FormFull>
+              )}
             </>
           )}
         </FormSection>

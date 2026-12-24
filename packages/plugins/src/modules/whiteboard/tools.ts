@@ -104,13 +104,18 @@ export function whiteboardTools(
               markdown: input.markdown
             }
       );
+      const matchedOperation = board.operations.find((o) => o.key === context.key);
+      const matchedNote =
+        d.id === 'whiteboard.note' && matchedOperation
+          ? board.notes.find((n) => n.sourceVersion === matchedOperation.version - 1)
+          : undefined;
       return {
         boardId: board.id,
         version: board.version,
-        changed: board.operations.at(-1)?.after.map((o) => ({ id: o.id, version: o.version })),
+        changed: matchedOperation?.after.map((o) => ({ id: o.id, version: o.version })),
         note:
           d.id === 'whiteboard.note'
-            ? { id: board.notes.at(-1)?.id, title: board.notes.at(-1)?.title }
+            ? { id: matchedNote?.id, title: matchedNote?.title }
             : undefined
       };
     }

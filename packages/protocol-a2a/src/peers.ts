@@ -121,13 +121,13 @@ function keyOf(key: PeerApprovalKey): string {
  * card facts the way PG's jsonb does — structurally, not by reference — so
  * re-approving the same card content is idempotent in BOTH stores.
  */
-function canonicalJson(value: unknown): string {
+export function canonicalPeerCardJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalPeerCardJson).join(',')}]`;
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalPeerCardJson(v)}`).join(',')}}`;
 }
 
 /** In-memory approval store (tests and non-durable deployments). */
@@ -140,7 +140,7 @@ export class InMemoryA2APeerApprovalStore implements A2APeerApprovalStore {
     const now = input.now;
     if (existing) {
       const sameFacts =
-        canonicalJson(existing.cardJson) === canonicalJson(input.cardJson) &&
+        canonicalPeerCardJson(existing.cardJson) === canonicalPeerCardJson(input.cardJson) &&
         existing.cardVersion === input.cardVersion &&
         existing.baseUrl === input.baseUrl &&
         existing.credentialRef === input.credentialRef &&

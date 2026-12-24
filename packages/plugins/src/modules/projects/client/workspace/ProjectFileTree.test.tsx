@@ -668,6 +668,9 @@ it('labels project references and keeps filesystem mutations away from them', as
   );
   const title = await screen.findByText('固定需求.md');
   expect(screen.getByText('项目参考')).toBeTruthy();
+  // The tree shows the same honest "revised" state as the reference manager,
+  // naming the head version the host reported instead of a bare label.
+  expect(screen.getByTitle(/已有新版本 v3/)).toBeTruthy();
   fireEvent.click(title);
   expect(open).toHaveBeenCalledOnce();
   fireEvent.doubleClick(title);

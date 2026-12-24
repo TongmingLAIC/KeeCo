@@ -258,7 +258,8 @@ export async function assertFeishuLegacyMigrationContract(input: {
         const result = await readRecord(tenant, key, reader);
         if (reader && key === appKey) {
           spy.mockRestore();
-          // PG has exactly two pool slots: the transaction already holds one.
+          // PG has three pool slots: the migration holds its lock session and
+          // its transaction, so this write still gets a connection.
           await credentials.modifyRecord(tenant, key, () => ({
             clientSecret: 'rotated-during-migration'
           }));

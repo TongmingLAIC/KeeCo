@@ -37,6 +37,9 @@ export const pluginOwnerSchema = z.discriminatedUnion('kind', [
 ]);
 export type PluginOwner = z.infer<typeof pluginOwnerSchema>;
 
+/** The tenant has no live owner an installation can be read for: disabled, closed or ambiguous. */
+export class PluginOwnerUnavailableError extends Error {}
+
 export function pluginOwnerKey(owner: PluginOwner): string {
   const parsed = pluginOwnerSchema.parse(owner);
   return `${parsed.kind}:${parsed.id}`;
@@ -51,7 +54,9 @@ export const pluginComponentBindingSchema = z.strictObject({
   packageDigest: pluginDigestSchema,
   controlVersion: z.number().int().positive(),
   componentId: z.string().min(1).max(214),
-  resourceId: pluginEntityIdSchema
+  resourceId: pluginEntityIdSchema,
+  /** A host-managed account grant may change independently of the installation. */
+  connectionId: pluginEntityIdSchema.optional()
 });
 export type PluginComponentBinding = z.infer<typeof pluginComponentBindingSchema>;
 
@@ -101,6 +106,8 @@ export function isWithdrawnBuiltinPackage(name: string): boolean {
     name === 'keeco-h2h' ||
     /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
     [
+      '@keeco/plugins/ios-wallet',
+      '@keeco/plugins/folders',
       '@keeco/plugins/http-request',
       '@keeco/plugins/device-link',
       '@keeco/plugins/enterprise-link'

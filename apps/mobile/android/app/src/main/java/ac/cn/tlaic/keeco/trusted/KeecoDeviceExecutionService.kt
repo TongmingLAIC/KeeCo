@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -45,6 +44,7 @@ internal object KeecoDeviceExecutionWindow {
         return true
     }
     @Synchronized fun begin(context: Context, key: String, label: String, stop: () -> (() -> Boolean)): CompletableFuture<Unit> {
+        if (Build.VERSION.SDK_INT != 31) throw IllegalStateException("device_window_not_available")
         check(KeecoDeviceExecutionForeground.resumed && current == null) { "device_window_not_available" }
         check(NotificationManagerCompat.from(context).areNotificationsEnabled()) { "device_stop_notification_required" }
         val app = context.applicationContext
@@ -76,11 +76,12 @@ internal object KeecoDeviceExecutionWindow {
             .addAction(0, "停止", stop).build()
     }
     fun started(service: Service): String? {
+        if (Build.VERSION.SDK_INT != 31) { service.stopSelf(); return null }
         val window = current ?: run { service.stopSelf(); return null }
         if (window.stopping) { service.stopSelf(); return null }
         this.service = java.lang.ref.WeakReference(service)
         try {
-            service.startForeground(NOTIFICATION, notification(window), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0)
+            service.startForeground(NOTIFICATION, notification(window), 0)
             window.ready.complete(Unit)
         } catch (error: Exception) { window.ready.completeExceptionally(error); stop(); service.stopSelf() }
         return window.key

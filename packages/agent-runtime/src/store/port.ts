@@ -45,6 +45,20 @@ export type RunScopeSnapshot = Pick<
   input: Pick<RunRecord['input'], 'principal' | 'context' | 'sessionContext'>;
 };
 
+export type RunSessionSnapshot = Pick<
+  RunRecord,
+  'tenantId' | 'status' | 'runRole' | 'output' | 'failure'
+> & {
+  input: Pick<RunRecord['input'], 'principal' | 'sessionContext'>;
+};
+
+export function readRunSession(
+  runs: Pick<RunStore, 'getRun' | 'getRunSession'>,
+  id: string
+): Promise<RunSessionSnapshot | null> {
+  return runs.getRunSession ? runs.getRunSession(id) : runs.getRun(id);
+}
+
 export type RunHistoryScope = Omit<RunScopeSnapshot, 'idempotencyKey'> &
   Pick<RunRecord, 'barrier'> & {
     binding: Pick<NonNullable<RunRecord['binding']>, 'principal'> | null;
@@ -368,6 +382,7 @@ export interface RunStore {
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
+  getRunSession?(runId: string): Promise<RunSessionSnapshot | null>;
   getRunScope?(runId: string): Promise<RunScopeSnapshot | null>;
   getRunHistoryScope?(runId: string): Promise<RunHistoryScope | null>;
   getRunAuthority?(runId: string): Promise<RunAuthoritySnapshot | null>;
@@ -530,7 +545,7 @@ export interface RunStore {
     runId: string,
     callId: string
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
-  /** Only names returned by committed native tools.load discovery calls, newest first. */
+  /** Only names from committed native discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
   /** Successful native calls by last use. Names confer no visibility or execution rights. */
   listNativeUsedTools?(runId: string): Promise<string[]>;

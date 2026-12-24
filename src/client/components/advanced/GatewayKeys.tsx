@@ -110,6 +110,7 @@ export function GatewayKeys({
   models,
   entries,
   header,
+  renderTransfer,
   create,
   copy,
   rotate,
@@ -120,6 +121,7 @@ export function GatewayKeys({
   models: Model[];
   entries: Entry[];
   header?: (action: ReactNode) => ReactNode;
+  renderTransfer?: (entry: Entry, compact: boolean) => ReactNode;
   create: (input: CreateGatewayAPIKeyRequest) => Promise<Entry>;
   copy: (id: string) => Promise<{ token: string }>;
   rotate: (id: string) => Promise<Entry>;
@@ -331,6 +333,7 @@ export function GatewayKeys({
                         <div className="gateway-key-preview">
                           <code>{entry.tokenPreview}</code>
                           {canCopy(entry) && copyButton(entry)}
+                          {!service && canCopy(entry) && renderTransfer?.(entry, true)}
                         </div>
                       </div>
                     </div>
@@ -456,6 +459,7 @@ export function GatewayKeys({
                   {t('轮换密钥')}
                 </ConfirmActionButton>
               )}
+              {!service && canCopy(details) && renderTransfer?.(details, false)}
               <Button type="primary" onClick={() => setDetails(null)}>
                 {t('完成')}
               </Button>

@@ -1387,6 +1387,9 @@
 .agent-home-send .agent-home-spin {
   color: currentColor;
 }
+.agent-input-composer[data-submitting]:not([data-stopping]) .agent-home-send .agent-home-spin {
+  animation-iteration-count: 3;
+}
 
 .agent-home-permission,
 .agent-home-model-config {
@@ -1660,6 +1663,11 @@
   opacity: 0.55;
 }
 
+.agent-home-model-parameters,
+.agent-home-model-submenu {
+  overflow-wrap: anywhere;
+}
+
 .agent-home-model-parameters {
   flex-shrink: 0;
   margin: 0 calc(-1 * var(--keeco-space-3)) calc(-1 * var(--keeco-space-3));
@@ -1680,6 +1688,7 @@
 
 .agent-home-model-reasoning-options {
   display: flex;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 2px;
   padding: var(--keeco-space-1);
@@ -1688,6 +1697,8 @@
 }
 
 .agent-home-model-reasoning-options button {
+  max-width: 100%;
+  white-space: normal;
   min-width: calc(var(--keeco-space-8) + var(--keeco-space-2));
   min-height: var(--keeco-space-6);
   padding: 0 var(--keeco-space-1);
@@ -1765,6 +1776,15 @@
   width: 100%;
   min-height: var(--keeco-space-12);
   padding: var(--keeco-space-2);
+}
+
+.agent-home-model-submenu > label {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.agent-home-model-submenu > label .ant-input-number {
+  width: 100%;
 }
 
 .agent-home-model-submenu > p,
@@ -2653,19 +2673,12 @@
 .agent-home-mobile-options .agent-home-task-mode-selection {
   order: -3;
 }
-.agent-home-mobile-options .agent-home-model-config-name {
-  display: inline;
-}
 .agent-home-mobile-options .agent-home-model-config {
   order: -2;
-  width: auto;
-  min-width: 44px;
-  max-width: min(120px, calc(100% - 46px));
-  gap: 4px;
-  padding-inline: 6px;
-}
-.agent-home-mobile-options .agent-home-model-config-icon {
-  display: none;
+  width: 44px;
+  max-width: 44px;
+  justify-content: center;
+  padding: 0;
 }
 .agent-home-mobile-options .agent-home-permission {
   order: -1;

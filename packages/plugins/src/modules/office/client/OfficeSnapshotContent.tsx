@@ -545,6 +545,33 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const shownColumns = Array.from({ length: columns }, (_, column) => column).filter(
     (column) => !hiddenColumns.has(sheetColumnName(position.columnStart + column))
   );
+  // A merge spans only the columns that actually show: a hidden column never
+  // renders, so the anchor's colSpan must skip it or the row misaligns.
+  const shownColumnSet = new Set(shownColumns.map((column) => position.columnStart + column));
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (shownColumnSet.has(column)) count++;
+    return Math.max(1, count);
+  };
+  // A merge likewise spans only the rows that actually show: a hidden row never
+  // renders, so the anchor's rowSpan must skip it or the rows below misalign.
+  const shownRowSet = new Set(shownRows.map((row) => position.rowStart + row));
+  const mergeRowSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let row = area.top; row <= area.bottom; row++) if (shownRowSet.has(row)) count++;
+    return Math.max(1, count);
+  };
+  // A merge's value lives at its stored top-left; when that cell is hidden or
+  // outside the window the visible part would vanish, so anchor it on the first
+  // shown column/row instead.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && !shownColumnSet.has(column)) column++;
+    let row = area.top;
+    while (row <= area.bottom && !shownRowSet.has(row)) row++;
+    return { column, row };
+  };
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -674,8 +701,19 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                 >
                   {hideHeaders ? null : <th>{position.rowStart + row}</th>}
                   {shownColumns.map((column) => {
-                    const cell =
+                    const address =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
+                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
+                    const anchor = merge ? mergeAnchor(merge) : undefined;
+                    if (
+                      merge &&
+                      (position.columnStart + column !== anchor!.column ||
+                        position.rowStart + row !== anchor!.row)
+                    )
+                      return null;
+                    // The merge keeps the stored top-left's value and format even
+                    // when that cell is the one hidden.
+                    const cell = merge ? sheetColumnName(merge.left) + merge.top : address;
                     const value = cells.get(cell);
                     // A table style paints banding, header and first/last column
                     // emphasis as inherited display; the cell's own format
@@ -684,13 +722,6 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       ...sheetTableCellFormat(current?.sheet?.tables, cell),
                       ...value?.format
                     };
-                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
-                    if (
-                      merge &&
-                      (merge.left !== position.columnStart + column ||
-                        merge.top !== position.rowStart + row)
-                    )
-                      return null;
                     const text =
                       value?.calculation === 'deferred'
                         ? interfaceCopy('待重算')
@@ -742,8 +773,8 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                     return (
                       <td
                         key={column}
-                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                        rowSpan={merge ? mergeRowSpan(merge) : undefined}
+                        colSpan={merge ? mergeColumnSpan(merge) : undefined}
                         title={sheetFormulaTitle(value)}
                         style={{
                           backgroundColor: format?.fillColor,
@@ -829,7 +860,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                     <img
                       alt={
                         chart.dataSourceDeleted?.length || chart.titleSourceDeleted
-                          ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                          ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}：${[...(chart.titleSourceDeleted ? [interfaceCopy('标题')] : []), ...(chart.dataSourceDeleted ?? [])].join('、')}）`
                           : chart.title || chart.name
                       }
                       src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}

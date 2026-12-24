@@ -5,7 +5,10 @@ import { MemoryRouter, matchRoutes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCenterNavigation } from '@keeco/plugins/platform-console/client/navigation';
 import { buildTenantNavigation } from '@keeco/plugins/tenant-console/client/navigation';
-import { getAdminMenuLayout } from '@keeco/plugins/console-ui/client/shells/AdminConsoleMenu';
+import {
+  getAdminMenuLayout,
+  findAdminMenuParent
+} from '@keeco/plugins/console-ui/client/shells/AdminConsoleMenu';
 import { createPlatformConsoleRoutes } from '@keeco/plugins/platform-console/client/routes';
 import { createTenantConsoleRoutes } from '@keeco/plugins/tenant-console/client/routes';
 import { testRegistry } from '../app/workspace/menu/fixtures.test-support';
@@ -93,12 +96,13 @@ describe('management menu availability', () => {
     ]);
     expect(shape(tenant)).toEqual([
       '首页',
-      '模型与供应商: 供应商, 模型, 模型服务, 模型请求, 服务账号, 网关安全, 语音识别',
-      '智能体与应用: 智能体, 工作流, 运行监控, 会话监控, 插件, 技能',
+      '模型与供应商: 供应商, 模型, 模型服务, 服务账号, 网关安全, 语音识别',
+      '智能体与应用: 智能体, 工作流, 插件, 技能',
+      '监控与排障: 运行监控, 会话监控, 模型请求',
       '组织与访问: 成员, 团队, 登录记录',
       '设备与终端: 浏览器与桌面, 浏览器端点, 共享设备, 节点配对, 电脑操作',
       '用量与成本: 用量分析, 预算与配额, 汇率',
-      '安全与审计: 能力策略, 审计日志',
+      '安全与审计: 资源授权, 审计日志',
       '企业设置: 企业集成, 标签'
     ]);
     const visible = buildTenantNavigation('tenant-a').filter((item) =>
@@ -107,7 +111,7 @@ describe('management menu availability', () => {
     expect(shape(getAdminMenuLayout(visible, t))).toEqual(['首页', '用量分析', '审计日志']);
   });
 
-  it('names every management page the same in the menu, its translation and the desktop registry', () => {
+  it('keeps desktop and console identities in sync and distinguishes parent and child icons', () => {
     const translation = (key: string) =>
       key
         .split('.')
@@ -116,15 +120,32 @@ describe('management menu availability', () => {
       ['platform', buildCenterNavigation()],
       ['tenant', buildTenantNavigation('tenant-a')]
     ] as const) {
-      const menu = items.map((item) => {
-        expect(translation(item.i18nKey)).toBe(item.fallbackLabel);
-        const path = item.to.split('?')[0].replace(/^\/(center|tenant)\/?/, '');
-        return `${path}=${item.fallbackLabel}`;
-      });
-      const registry = testRegistry
-        .menuApplicationsForScope(scope)
-        .flatMap((application) => application.pages.map((page) => `${page.path}=${page.label}`));
-      expect(registry.sort()).toEqual(menu.sort());
+      const menu = new Map(
+        items.map((item) => {
+          expect(translation(item.i18nKey)).toBe(item.fallbackLabel);
+          const path = item.to.split('?')[0].replace(/^\/(center|tenant)\/?/, '');
+          return [path, item] as const;
+        })
+      );
+      const layout = getAdminMenuLayout(items, (key) => key);
+      const applications = testRegistry.menuApplicationsForScope(scope);
+      expect(applications.flatMap((app) => app.pages)).toHaveLength(items.length);
+      for (const app of applications) {
+        const pages = app.pages.map((page) => {
+          const item = menu.get(page.path)!;
+          expect(item.fallbackLabel).toBe(page.label);
+          return item;
+        });
+        if (pages.length === 1) {
+          expect(app.icon.glyph).toBe(pages[0].icon);
+          continue;
+        }
+        const group = findAdminMenuParent(layout, pages[0].key)!;
+        expect(app.icon.glyph).toBe(group.icon);
+        expect(new Set([group.icon, ...pages.map((item) => item.icon)]).size).toBe(
+          pages.length + 1
+        );
+      }
     }
   });
 
@@ -177,6 +198,11 @@ describe('management menu availability', () => {
     '/center/usage',
     '/platform/sandboxes',
     '/tenant/quotas',
+    '/tenant/agent/observability',
+    '/tenant/session-monitor',
+    '/tenant/traces',
+    '/tenant/traces/detail',
+    '/tenant/traces/span',
     '/center/audit',
     '/tenant/audit',
     '/tenant/exchange-rates'

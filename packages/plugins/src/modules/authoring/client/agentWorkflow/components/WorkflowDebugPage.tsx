@@ -27,6 +27,7 @@ import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation,
   workflowFieldPolicyLabel,
+  workflowEffectStatusLabel,
   workflowObservationTimelineDetail,
   workflowObservationTimelineKindLabel
 } from '../model/workflowExecutionPresentation';
@@ -118,7 +119,10 @@ export function WorkflowDebugPage({
     trail.find((node) => node.nodeId === resultNodeId) ??
     trail[0];
   const failedRun = failed && runs.find((run) => run.id === failed.runId);
-  const reason = failedRun?.failureCode || failureCode;
+  // A sub-workflow node reports its child execution's failure through
+  // childFailureCode; the observability and session step lists fall back to it,
+  // so the debug summary must not read a failed child as healthy.
+  const reason = failedRun?.failureCode || failedRun?.childFailureCode || failureCode;
   const failureTitle = failed
     ? `${failed.label}：${reason ? workflowFailurePresentation(reason).title : '失败'}`
     : undefined;
@@ -177,6 +181,9 @@ export function WorkflowDebugPage({
               onClick={() => setSelectedId(node.nodeId)}
             >
               {node.label} · {node.statusLabel}
+              {node.attemptNumber && node.attemptNumber > 1
+                ? ` · ${interfaceCopy('第 {{v0}} 次', { v0: String(node.attemptNumber) })}`
+                : ''}
             </Button>
           ))}
           <Button
@@ -253,13 +260,18 @@ export function WorkflowDebugPage({
               ) : null}
               {timeline.map((event, index) => (
                 <li key={`${event.kind}:${event.at}:${index}`}>
-                  {workflowObservationTimelineKindLabel(event.kind)} ·{' '}
-                  {workflowObservationTimelineDetail(event.kind, event.detail)}
+                  {/* Every server-built timeline event shares kind:'execution';
+                      the real ledger type distinguishes a start from a success
+                      or failure, and the timestamp orders consecutive events. */}
+                  <time dateTime={event.at}>{formatActivityDateTime(event.at)}</time>
+                  {' · '}
+                  {workflowObservationTimelineKindLabel(event.kind, event.type)} ·{' '}
+                  {workflowObservationTimelineDetail(event.kind, event.detail, event.type)}
                 </li>
               ))}
               {effects.map((effect) => (
                 <li key={effect.id}>
-                  {interfaceCopy('外部操作')} · {effect.status}
+                  {effectClassLabel(effect.class)} · {workflowEffectStatusLabel(effect.status)}
                   {effect.failureCode
                     ? ` · ${workflowFailurePresentation(effect.failureCode).title}`
                     : ''}
@@ -372,7 +384,8 @@ function presentEvidence(
   if (io?.redacted || io?.policy === 'digest_only' || io?.policy === 'default_deny') {
     return workflowFieldPolicyLabel(io.policy);
   }
-  if (run?.failureCode) return workflowFailurePresentation(run.failureCode).title;
+  const failureCode = run?.failureCode || run?.childFailureCode;
+  if (failureCode) return workflowFailurePresentation(failureCode).title;
   if (!run) return '未运行';
   return '尚无可显示的输出';
 }
@@ -385,6 +398,13 @@ function presentPayload(value: unknown): string {
   } catch {
     return '输出无法显示';
   }
+}
+
+/** Only non-`none` side effects are journaled; tell a retry-safe write from an unverifiable one. */
+function effectClassLabel(effectClass: string): string {
+  if (effectClass === 'idempotent') return interfaceCopy('可重复写入');
+  if (effectClass === 'external-unknown') return interfaceCopy('外部影响');
+  return interfaceCopy('外部操作');
 }
 
 export function workflowDebugTraceHref(sessionId?: string): string | undefined {

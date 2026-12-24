@@ -141,6 +141,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .agent-approval-card-actions {
+    flex-wrap: nowrap;
+    align-items: stretch;
     width: 100%;
   }
 }

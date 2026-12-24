@@ -1,0 +1,207 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: windows-files
+  version: 1.1.0
+  icon: icon.svg
+  title: Windows 文件与目录
+  description: 让 KeeCo 在你授权的本机目录中检查原文件、在文件资源管理器中定位，或经你确认后用默认应用打开。也可将 KeeCo 文件另存为新副本。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Windows files and folders
+      description: Inspect local files in a folder granted to the session or project. Confirm before revealing or opening an original on Windows. Also saves copies of KeeCo files.
+  tags:
+    zh-CN:
+      - Windows
+      - 文件
+      - 文件夹
+      - 另存为
+      - 文件资源管理器
+    en:
+      - Windows
+      - Files
+      - Folders
+      - Save a copy
+      - File Explorer
+spec:
+  patches:
+    insert:
+      - id: keeco-system-windows-files
+        name: '@keeco/plugins/windows-files'
+  platforms:
+    - windows
+  operations:
+    file.reveal:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 在文件资源管理器中定位
+      description: 显示你选中的文件或文件夹，不授予其他目录的访问权限。
+      operation: file.reveal
+      availability: host
+      effect: external-unknown
+      permissions:
+        files:
+          resourceType: files
+          action: files.read
+        folders:
+          resourceType: files
+          action: files.list
+    file.open:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 用本机应用打开
+      description: 仅打开可安全交接的文档。只能定位时会明确显示定位结果。
+      operation: file.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        files:
+          resourceType: files
+          action: files.read
+    file.export:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 另存文件副本
+      description: 由你选择保存位置。仅在写入新副本成功后标记为已保存，取消不写入。
+      operation: file.export
+      availability: host
+      effect: external-unknown
+      permissions:
+        files:
+          resourceType: files
+          action: files.read
+    os.files.inspect:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 查看本机文件信息
+      description: 只返回授权目录内原文件的大小、修改时间和版本。不会把文件正文交给模型。
+      operation: os.files.inspect
+      availability: host
+      effect: none
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+        projects:
+          resourceType: projects
+          action: projects.files.read
+    os.files.reveal:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 在文件资源管理器中显示原文件
+      description: 确认原件位置后，在当前设备上定位。不会复制或移动文件。
+      operation: os.files.reveal
+      availability: host
+      effect: external-unknown
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+        projects:
+          resourceType: projects
+          action: projects.files.read
+    os.files.open:
+      kind: application
+      entry: keeco-system-windows-files
+      version: 1.0.0
+      title: 用默认应用打开本机原文件
+      description: 由你核对原文件后交给系统默认应用。应用内的编辑可能改变原件。
+      operation: os.files.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+        projects:
+          resourceType: projects
+          action: projects.files.read
+  publicActions:
+    os.files.inspect:
+      order: 1
+      requirements: 需要当前会话读取所选文件夹的权限。项目目录还需项目文件读取权限。
+      metadata:
+        i18n:
+          en:
+            title: Check file details
+            description: Check size, modification time and version without returning file contents.
+            requirements: Allow this session to read the selected folder. Project folders also require project file read access.
+    os.files.reveal:
+      order: 2
+      requirements: 需要当前会话读取所选文件夹的权限。项目目录还需项目文件读取权限。操作前请在本机确认原件路径。
+      metadata:
+        i18n:
+          en:
+            title: Show the original in File Explorer
+            description: Locate a file from the selected folder without moving or copying it.
+            requirements: Allow this session to read the selected folder. Project folders also require project file read access. Confirm the original path on this computer.
+    os.files.open:
+      order: 3
+      requirements: 需要当前会话读取所选文件夹的权限。项目目录还需项目文件读取权限。操作前请在本机确认原件路径。
+      metadata:
+        i18n:
+          en:
+            title: Open the original in the default app
+            description: Edits in that application may change the original document.
+            requirements: Allow this session to read the selected folder. Project folders also require project file read access. Confirm the original path on this computer.
+    file.reveal:
+      order: 4
+      requirements: 需要读取所选文件或列出所选文件夹的权限。
+      metadata:
+        i18n:
+          en:
+            title: Locate in File Explorer
+            description: Reveal the selected KeeCo file or folder.
+            requirements: Allow reading the file or listing the selected folder.
+    file.open:
+      order: 5
+      requirements: 需要读取所选 KeeCo 文件的权限。
+      metadata:
+        i18n:
+          en:
+            title: Open a KeeCo file
+            description: Open a supported document, or show its location if it cannot be opened.
+            requirements: Allow reading the selected KeeCo file.
+    file.export:
+      order: 6
+      requirements: 需要读取所选 KeeCo 文件的权限。由你选择另存位置。
+      metadata:
+        i18n:
+          en:
+            title: Save a copy
+            description: Choose a new destination. Existing files are never overwritten.
+            requirements: Allow reading the selected KeeCo file and choose where to save it.
+  operationGroups:
+    originals:
+      order: 1
+      title: 本机原件
+      description: 在会话中核对、定位或打开所选目录中的文件，单个文件最大 32 MiB。
+      metadata:
+        i18n:
+          en:
+            title: Local originals
+            description: Check, locate or open a file up to 32 MiB in the selected folder.
+      operations:
+        - os.files.inspect
+        - os.files.reveal
+        - os.files.open
+    managed:
+      order: 2
+      title: KeeCo 内的文件
+      description: 在资料库或产物中定位、打开文件或另存副本。
+      metadata:
+        i18n:
+          en:
+            title: KeeCo files
+            description: Locate, open or save copies of files in your library or outputs.
+      operations:
+        - file.reveal
+        - file.open
+        - file.export

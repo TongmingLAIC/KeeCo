@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-share
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 系统分享
+  description: 在 Android 分享面板中选择接收文字或所选附件的应用。仅临时授权接收应用读取所选文件。也可以接收其他应用分享的内容。打开面板后无法确认送达。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android sharing
+      description: Choose an app in the Android share sheet for your text or selected attachments. Only the selected files receive temporary read grants. Receive text and up to 8 files (16 MiB total) from other apps. Opening the sheet cannot confirm delivery.
+  tags:
+    zh-CN:
+      - Android
+      - 系统分享
+      - 文件分享
+    en:
+      - Android
+      - Sharing
+      - File sharing
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-share
+        name: '@keeco/plugins/android-share'
+  platforms: [android]
+  operations:
+    file.share:
+      kind: application
+      entry: keeco-system-android-share
+      version: 1.0.0
+      title: 分享文件
+      description: 一次将最多 8 个已授权的附件交给系统分享面板，合计不超过 16 MiB。接收应用由你选择，打开面板不能证明送达。
+      operation: file.share
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/file.share
+      permissions:
+        device:
+          resourceType: device
+          action: file.share
+    share.text:
+      kind: application
+      entry: keeco-system-android-share
+      version: 1.0.0
+      title: 分享文字
+      description: 把文字交给系统分享面板，由你选择接收应用。分享结果不代表对方已收到。
+      operation: share.text
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/share.text
+      permissions:
+        device:
+          resourceType: device
+          action: share.text
+    share.receive:
+      kind: application
+      entry: keeco-system-android-share
+      version: 1.0.0
+      title: 接收分享内容
+      description: 接收其他应用分享的文字和文件，最多 8 个文件，合计不超过 16 MiB。内容保留 10 分钟供你加入草稿，消息由你发送。
+      operation: share.receive
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/share.receive
+      permissions:
+        device:
+          resourceType: device
+          action: share.receive

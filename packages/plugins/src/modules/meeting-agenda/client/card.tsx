@@ -108,6 +108,11 @@ export function AgendaEventCard({
         </div>
         <div className="meeting-agenda-home-content">
           <strong>{title ?? event.title}</strong>
+          {ended && (
+            // The row, timeline and agenda list layouts label a past event
+            // 已结束; the home card must not present a past event as upcoming.
+            <span className="meeting-agenda-ended">{interfaceCopy('已结束')}</span>
+          )}
           <p>
             {[
               event.location?.name,
@@ -206,6 +211,20 @@ export function AgendaEventCard({
             <span>{agendaTimeLabel(event)}</span>
           </div>
         )}
+        {layout === 'row' && (event.location?.name || event.participants?.length) ? (
+          // The home layout and the agenda list surface location and
+          // participants; the compact row layout must not drop them.
+          <p className="meeting-agenda-row-meta">
+            {[
+              event.location?.name,
+              event.participants?.length
+                ? interfaceCopy('{{count}} 位参与人', { count: event.participants.length })
+                : null
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        ) : null}
       </div>
       <footer className="meeting-agenda-card-footer">
         {disconnected && source && (

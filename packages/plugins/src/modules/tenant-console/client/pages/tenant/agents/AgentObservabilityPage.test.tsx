@@ -6,9 +6,10 @@ import { ApiError, type WorkflowExecutionView } from '@keeco/shared/api';
 
 const uploaded = vi.hoisted(() => vi.fn());
 
+const sessionRuns = vi.hoisted(() => ({ items: [] as Array<Record<string, unknown>> }));
 vi.mock('./useSessionMonitorRuns', () => ({
   useSessionMonitorRuns: () => ({
-    items: [],
+    items: sessionRuns.items,
     hasNextPage: false,
     isLoading: false,
     error: null,
@@ -48,6 +49,20 @@ const journal = vi.hoisted(() => ({
       updatedAt: '2026-07-29T00:01:00Z'
     }
   ]
+}));
+const observation = vi.hoisted(() => ({
+  nodeRuns: [] as Array<{
+    id: string;
+    nodeId: string;
+    nodeKind: string;
+    pathId: string;
+    status: string;
+    attemptNumber: number;
+    iteration?: number;
+    failureCode?: string;
+    childFailureCode?: string;
+    version: number;
+  }>
 }));
 let queryError: Error | null = null;
 let executions: WorkflowExecutionView[] = [
@@ -97,7 +112,7 @@ vi.mock('./useManagedWorkflowRuns', () => ({
     data: {
       execution: executions[0],
       effects: journal.effects,
-      nodeRuns: []
+      nodeRuns: observation.nodeRuns
     },
     isLoading: false,
     error: null
@@ -151,6 +166,8 @@ describe('AgentObservabilityPage', () => {
         updatedAt: '2026-07-29T00:01:00Z'
       }
     ];
+    observation.nodeRuns = [];
+    sessionRuns.items = [];
     refetch.mockReset();
     fetchNextPage.mockReset();
     nextPageError = false;
@@ -236,6 +253,258 @@ describe('AgentObservabilityPage', () => {
     ).toBeNull();
   });
 
+  it('shows the workflow execution deadline in its run info details', () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // Deadline is a real execution field the API returns; the run info panel
+    // must not drop it, so a stalled execution's time limit stays visible.
+    fireEvent.click(screen.getByRole('button', { name: '状态与标识' }));
+    expect(screen.getByText('截止时间')).toBeTruthy();
+    expect(
+      document.querySelector('time[datetime="2026-07-29T01:00:00Z"], [data-deadline]')
+    ).not.toBeNull();
+  });
+
+  it('names which loop iteration each node run belongs to', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-loop',
+        nodeId: 'loop-body',
+        nodeKind: 'ModelCall',
+        pathId: 'path-loop',
+        status: 'succeeded',
+        attemptNumber: 1,
+        iteration: 2,
+        version: 1
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // A looped node repeats its run under the same name; without the iteration a
+    // third pass reads identically to the first. The activity projection carries
+    // iterationLabel and the evidence panel must render it.
+    expect(screen.getByText(/第 3 轮/)).toBeTruthy();
+  });
+
+  it('keeps the retry count and loop iteration in the trace panel', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-loop',
+        nodeId: 'loop-body',
+        nodeKind: 'ModelCall',
+        pathId: 'path-loop',
+        status: 'succeeded',
+        attemptNumber: 3,
+        iteration: 2,
+        version: 1
+      }
+    ];
+    // The side trace panel is a second consumer of the same activity projection
+    // as the evidence panel; make it visible by reporting a wide layout.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class WideResizeObserver {
+        observe() {
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+        }
+        unobserve() {}
+        disconnect() {}
+        constructor(private callback: ResizeObserverCallback) {}
+      }
+    );
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const trace = screen.getByRole('list', { name: '工作流执行节点' });
+    expect(trace.textContent).toContain('第 3 轮');
+    expect(trace.textContent).toContain('第 3 次尝试');
+  });
+
+  it('names a child execution failure in the evidence and trace panels', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-child',
+        nodeId: 'child-call',
+        nodeKind: 'SubWorkflow',
+        pathId: 'path-child',
+        status: 'failed',
+        attemptNumber: 1,
+        childFailureCode: 'model_provider_timeout',
+        version: 1
+      }
+    ];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class WideResizeObserver {
+        observe() {
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+        }
+        unobserve() {}
+        disconnect() {}
+        constructor(private callback: ResizeObserverCallback) {}
+      }
+    );
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // A sub-workflow node reports the failure of its child execution through
+    // childFailureCode; the session step list already falls back to it. The
+    // evidence and trace panels must name it too instead of reading the node as
+    // healthy.
+    const trace = screen.getByRole('list', { name: '工作流执行节点' });
+    expect(trace.textContent).toContain('模型调用超时');
+    expect(screen.getAllByText(/模型调用超时/).length).toBeGreaterThan(1);
+  });
+
+  it('shows the attestation recorder in a node-matched effect step, not just the standalone one', () => {
+    // An attested effect attached to a node run renders in the node-mapped step;
+    // the same attestation shown for a node-less effect includes a 记录 field with
+    // who recorded it and when. Both branches must surface it.
+    observation.nodeRuns = [
+      {
+        id: 'node-run-1',
+        nodeId: 'write-node',
+        nodeKind: 'PluginCall',
+        pathId: 'path-write',
+        status: 'succeeded',
+        attemptNumber: 1,
+        version: 1
+      }
+    ];
+    journal.effects = [
+      {
+        id: 'effect-attested',
+        nodeRunId: 'node-run-1',
+        class: 'external_write',
+        status: 'succeeded',
+        requestDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        attemptNumber: 1,
+        version: 4,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:01:00Z',
+        attestation: {
+          outcome: 'confirmed_applied',
+          reason: '供应商审计日志确认生效',
+          receiptRef: 'agent-attachment:receipt-file',
+          decidedBy: 'reviewer-1',
+          decidedAt: '2026-07-29T00:02:00Z'
+        }
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('核验结论')).toBeTruthy();
+    expect(screen.getByText('依据')).toBeTruthy();
+    expect(screen.getByText('记录')).toBeTruthy();
+    expect(document.body.textContent).toContain('reviewer-1');
+  });
+
+  it('distinguishes a retry-safe effect from an unverifiable external one in the evidence panel', () => {
+    // Production only journals non-`none` side effects, with class `idempotent`
+    // or `external-unknown`. Labelling every effect `外部操作` reads a retry-safe
+    // write the same as an unverifiable external one; the debug page and session
+    // step list keep them apart.
+    observation.nodeRuns = [];
+    journal.effects = [
+      {
+        id: 'effect-idempotent',
+        nodeRunId: 'run-1',
+        class: 'idempotent',
+        status: 'succeeded',
+        requestDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:00:00Z'
+      },
+      {
+        id: 'effect-external',
+        nodeRunId: 'run-2',
+        class: 'external-unknown',
+        status: 'succeeded',
+        requestDigest: 'sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-07-29T00:01:00Z',
+        updatedAt: '2026-07-29T00:01:00Z'
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('可重复写入');
+    expect(text).toContain('外部影响');
+  });
+
+  it('labels a resolved-but-unattested effect instead of leaking its outcome code', () => {
+    // status is `resolved_outcome ?? row.status`, and a resolution
+    // (workflow_effect_resolutions) need not carry an attestation, so the
+    // standalone step sees status='confirmed_applied' with no attestation. The
+    // local label map must still name it instead of printing the raw code.
+    observation.nodeRuns = [];
+    journal.effects = [
+      {
+        id: 'effect-resolved',
+        nodeRunId: 'run-1',
+        class: 'external-unknown',
+        status: 'confirmed_applied',
+        requestDigest: 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        attemptNumber: 1,
+        version: 2,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:00:00Z'
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('已核验发生');
+    expect(text).not.toContain('confirmed_applied');
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
@@ -283,6 +552,63 @@ describe('AgentObservabilityPage', () => {
     );
     expect(screen.getByRole('link', { name: '合同审查流程' })).toBeTruthy();
     expect(screen.queryByText('flow-named')).toBeNull();
+  });
+
+  it('names a conversation-triggered workflow run in Chinese', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'conversation' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('对话触发')).toBeTruthy();
+    expect(screen.queryByText('conversation')).toBeNull();
+  });
+
+  it('names an agent-call-triggered workflow run instead of leaking its camelCase code', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'agentCall' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('会话调用')).toBeTruthy();
+    expect(screen.queryByText('agentCall')).toBeNull();
+  });
+
+  it('names a failed session run reason in the list instead of dropping its failure code', () => {
+    // A failed workflow row surfaces its failure title through workflowFailurePresentation;
+    // a failed session row must name the same reason, not fall through to 未记录.
+    executions = [];
+    sessionRuns.items = [
+      {
+        id: 'run-failed',
+        sessionId: 'session-1',
+        title: '失败的会话',
+        status: 'failed',
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:01:00Z',
+        runtimeRevisionId: 'revision-1',
+        failureCode: 'model_provider_timeout',
+        awaitsAnswer: false,
+        awaitsApproval: false,
+        sessionRound: 1
+      }
+    ];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('失败的会话')).toBeTruthy();
+    expect(document.body.textContent).toContain('模型调用超时');
+    expect(document.body.textContent).not.toContain('未记录');
   });
 
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
@@ -494,5 +820,27 @@ describe('AgentObservabilityPage', () => {
     fireEvent.click(screen.getByText('effect-2 · 第 2 次尝试'));
     expect(await screen.findByText('plugin/tool@revision-9')).toBeTruthy();
     expect(screen.getByText('切换操作后重新填写结论、回执与依据。')).toBeTruthy();
+  });
+
+  it('names a settled external effect by its outcome instead of the raw call status', async () => {
+    journal.effects = [
+      {
+        ...journal.effects[0]!,
+        id: 'effect-1',
+        status: 'succeeded',
+        failureCode: ''
+      }
+    ];
+    executions = [{ ...executions[0]!, id: 'exec-settled-effect', failureCode: '' }];
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'exec-settled-effect' }));
+    expect(await screen.findByText('已执行')).toBeTruthy();
+    expect(screen.queryByText('succeeded')).toBeNull();
   });
 });

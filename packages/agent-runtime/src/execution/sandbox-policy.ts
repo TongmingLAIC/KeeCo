@@ -494,6 +494,29 @@ export function writeToolSeatbelt(
   );
 }
 
+function resolvePrivateSocketWriteRoot(
+  rawWriteRoots: readonly string[],
+  dedupedWriteRoots: readonly string[],
+  index: number | undefined
+): number | undefined {
+  if (index === undefined) return undefined;
+  if (!Number.isInteger(index) || index < 0 || index >= rawWriteRoots.length) {
+    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+  }
+  const target = rawWriteRoots[index];
+  if (target === '/') {
+    throw new IsolationPolicyError('invalid_args', 'private socket root cannot be /');
+  }
+  if (!target) {
+    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+  }
+  const mappedIndex = dedupedWriteRoots.indexOf(target);
+  if (mappedIndex === -1) {
+    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+  }
+  return mappedIndex;
+}
+
 export function writeStdioSeatbelt(
   scratchDir: string,
   params: {
@@ -510,6 +533,11 @@ export function writeStdioSeatbelt(
 ): SeatbeltLaunchFiles {
   const readRoots = uniquePaths(params.readRoots);
   const writeRoots = uniquePaths(params.writeRoots);
+  const privateSocketWriteRoot = resolvePrivateSocketWriteRoot(
+    params.writeRoots,
+    writeRoots,
+    params.privateSocketWriteRoot
+  );
   return writeConfineSeatbelt(
     scratchDir,
     'stdio.sb',
@@ -522,9 +550,7 @@ export function writeStdioSeatbelt(
       ...(params.loopbackOutboundPorts
         ? { loopbackOutboundPorts: params.loopbackOutboundPorts }
         : {}),
-      ...(params.privateSocketWriteRoot !== undefined
-        ? { privateSocketWriteRoot: params.privateSocketWriteRoot }
-        : {}),
+      ...(privateSocketWriteRoot !== undefined ? { privateSocketWriteRoot } : {}),
       ...(params.loopbackListenPorts ? { loopbackListenPorts: params.loopbackListenPorts } : {})
     }),
     [

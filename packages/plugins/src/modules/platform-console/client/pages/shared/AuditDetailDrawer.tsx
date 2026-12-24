@@ -1,15 +1,14 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Drawer, Disclosure, CopyableText } from '@keeco/components/basic';
 
-import { History } from 'lucide-react';
+import { ChevronRight, ScrollText } from 'lucide-react';
 import type { AuditEntry } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   auditDetailText,
-  auditRecordTitle,
-  auditResourceTypeLabel,
   buildAuditActivitySummary
 } from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+import { platformAuditObject, platformAuditTitle } from './platformAuditDisplay';
 
 export function AuditDetailDrawer({
   entry,
@@ -29,14 +28,9 @@ export function AuditDetailDrawer({
   onObject: (type: string, id: string) => void;
 }) {
   const summary = entry && buildAuditActivitySummary(entry);
-  const title = entry ? auditRecordTitle(entry.action) : '';
+  const title = entry ? platformAuditTitle(entry.action) : '';
   const content = entry && (entry.detail || Object.keys(entry.payload ?? {}).length > 0);
   const objectType = entry?.resourceType?.trim();
-  const objectLabel = objectType
-    ? auditResourceTypeLabel(objectType) === '关联对象'
-      ? objectType
-      : auditResourceTypeLabel(objectType)
-    : '';
   return (
     <Drawer
       open={Boolean(entry) || missing}
@@ -44,7 +38,7 @@ export function AuditDetailDrawer({
       rootClassName="keeco-platform-drawer"
       title={
         <div className="platform-detail-heading">
-          <History size={18} aria-hidden />
+          <ScrollText size={20} aria-hidden />
           <div>
             <strong>审计记录详情</strong>
             <small>{title}</small>
@@ -55,7 +49,7 @@ export function AuditDetailDrawer({
       destroyOnHidden
       footer={
         <>
-          <Button variant="outlined" onClick={onClose}>
+          <Button color="primary" variant="filled" onClick={onClose}>
             取消
           </Button>
           <Button type="primary" onClick={onClose}>
@@ -66,10 +60,10 @@ export function AuditDetailDrawer({
     >
       {entry && summary ? (
         <>
-          <p>
+          <p className="identity-audit-context">
             {summary.domain} · {formatFullDateTime(entry.createdAt)} · {timezone}
           </p>
-          <dl className="platform-fields">
+          <dl className="platform-fields identity-audit-fields">
             <div>
               <dt>操作主体</dt>
               <dd>{entry.actorEmail || entry.actorId || '未记录'}</dd>
@@ -80,7 +74,7 @@ export function AuditDetailDrawer({
             </div>
             <div>
               <dt>对象类型</dt>
-              <dd>{objectLabel || '未记录'}</dd>
+              <dd>{objectType ? platformAuditObject(objectType) : '未记录'}</dd>
             </div>
             <div>
               <dt>动作代码</dt>
@@ -101,6 +95,7 @@ export function AuditDetailDrawer({
               <dd>
                 <Button type="link" onClick={() => onAction(entry.action)}>
                   筛选此动作
+                  <ChevronRight size={16} aria-hidden />
                 </Button>
               </dd>
             </div>
@@ -110,6 +105,7 @@ export function AuditDetailDrawer({
                 <dd>
                   <Button type="link" onClick={() => onTenant(entry.tenantId!)}>
                     筛选此企业
+                    <ChevronRight size={16} aria-hidden />
                   </Button>
                 </dd>
               </div>
@@ -120,6 +116,7 @@ export function AuditDetailDrawer({
                 <dd>
                   <Button type="link" onClick={() => onObject(objectType, entry.resourceId!)}>
                     按此对象筛选
+                    <ChevronRight size={16} aria-hidden />
                   </Button>
                 </dd>
               </div>

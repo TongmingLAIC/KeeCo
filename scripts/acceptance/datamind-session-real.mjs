@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { nativeToolReceiptLocator } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
@@ -76,6 +77,19 @@ async function api(method, url, payload) {
   assert(response.statusCode < 300, `${url}: ${response.statusCode} ${response.body}`);
   return response.json();
 }
+function successfulResults(ids) {
+  return report.events
+    .filter((event) => event.type === 'tool/result' && ids.has(event.data.message?.toolCallId))
+    .map((event) => event.data.message)
+    .filter((message) => !message.isError)
+    .map(({ content, toolCallId }) => {
+      const parts = content.filter((part) => part.type === 'text').map((part) => part.text);
+      // The native transcript appends a separate receipt locator after the stored JSON.
+      if (parts.at(-1) === nativeToolReceiptLocator(toolCallId)) parts.pop();
+      return parts.join('');
+    })
+    .filter((text) => text && !text.startsWith('Error:'));
+}
 try {
   provider = await openConnectedCodingModel(acceptancePath(), process.argv[3], {
     maxOutputTokens: 8192
@@ -96,6 +110,7 @@ try {
     }),
     {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'isolated-datamind-real',
         state: async () => 'available',
@@ -105,15 +120,15 @@ try {
       }
     }
   );
-  const login = await host.accounts.localDefault({
+  const login = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-datamind-real'
   });
-  headers = { host: `127.0.0.1:${port}`, origin, cookie: `${cookieName}=${login.login.token}` };
+  headers = { host: `127.0.0.1:${port}`, origin, cookie: `${cookieName}=${login.token}` };
   const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
   const providerId = newEntityId(),
     modelId = newEntityId(),
-    tenantId = login.tenantId;
+    tenantId = login.owner.tenantId;
   await catalog.createProvider({
     id: providerId,
     tenantId,
@@ -161,6 +176,15 @@ try {
     protocol: 'openai.chat',
     status: 'enabled'
   });
+  // A fresh local owner has no data bundle. Install it without selecting it in
+  // the turn so the ordinary chat discovery path is still under test.
+  const installed = await api('POST', '/api/v1/standard-plugins/builtins/data/install', {
+    idempotencyKey: 'datamind-acceptance-install'
+  });
+  if (installed.desiredState !== 'enabled')
+    await api('POST', `/api/v1/standard-plugins/installations/${installed.id}/enable`, {
+      expectedControlVersion: installed.controlVersion
+    });
   const attachments = [];
   const filenames = officeScenario
     ? ['01-generated.docx', '02-manual.docx', '03-agent-revised.docx']
@@ -436,18 +460,8 @@ try {
           const ids = new Set(
             calls.filter((event) => event.data.name === name).map((event) => event.data.callId)
           );
-          const results = report.events
-            .filter(
-              (event) => event.type === 'tool/result' && ids.has(event.data.message?.toolCallId)
-            )
-            .map((event) =>
-              event.data.message.content
-                .filter((part) => part.type === 'text')
-                .map((part) => part.text)
-                .join('')
-            );
           assert(
-            results.some((text) => text && !text.startsWith('Error:')),
+            successfulResults(ids).length,
             `Expected successful real exploration tool: ${name}`
           );
         }
@@ -466,20 +480,7 @@ try {
           const ids = new Set(
             calls.filter((event) => event.data.name === name).map((event) => event.data.callId)
           );
-          const results = report.events
-            .filter(
-              (event) => event.type === 'tool/result' && ids.has(event.data.message?.toolCallId)
-            )
-            .map((event) =>
-              event.data.message.content
-                .filter((part) => part.type === 'text')
-                .map((part) => part.text)
-                .join('')
-            );
-          assert(
-            results.some((text) => text && !text.startsWith('Error:')),
-            `Expected successful lifecycle tool: ${name}`
-          );
+          assert(successfulResults(ids).length, `Expected successful lifecycle tool: ${name}`);
         }
         const published = (
           await host.runtime.context.sqliteDatabase.query(
@@ -541,19 +542,7 @@ try {
       const queryIds = new Set(
         calls.filter((event) => event.data.name === 'data.query').map((event) => event.data.callId)
       );
-      const results = report.events
-        .filter(
-          (event) => event.type === 'tool/result' && queryIds.has(event.data.message?.toolCallId)
-        )
-        .map((event) =>
-          event.data.message.content
-            .filter((part) => part.type === 'text')
-            .map((part) => part.text)
-            .join('')
-        );
-      const successful = results
-        .filter((text) => !text.startsWith('Error:'))
-        .map((text) => JSON.parse(text));
+      const successful = successfulResults(queryIds).map((text) => JSON.parse(text));
       assert(
         successful.some((result) => result.status === 'supported' || result.status === 'partial'),
         'DataMind must return a supported or partial result, not just be invoked'
@@ -631,7 +620,7 @@ try {
         const { chromium } = await import('playwright');
         browser = await chromium.launch({ headless: true });
         const context = await browser.newContext();
-        await context.addCookies([{ name: cookieName, value: login.login.token, url: origin }]);
+        await context.addCookies([{ name: cookieName, value: login.token, url: origin }]);
         const page = await context.newPage();
         page.setDefaultTimeout(30000);
         report.browserErrors = [];

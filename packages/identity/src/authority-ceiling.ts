@@ -125,12 +125,15 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
     }
     const workspaceId = input.workspaceId ?? null;
     if (input.subject.kind === 'service_account' && workspaceId) {
-      const scope = resolved.scope ?? [];
-      if (scope.length && !scope.includes(workspaceId)) {
+      const scope = resolved.scope;
+      if (scope === null || (scope && scope.length && !scope.includes(workspaceId))) {
         const refusal: AuthorityCeilingOutcome = {
           ok: false,
           code: 'authority_workspace_out_of_scope',
-          message: `workspace ${workspaceId} is outside the service account's workspace_scope`
+          message:
+            scope === null
+              ? `service account workspace_scope is malformed; refusing workspace ${workspaceId}`
+              : `workspace ${workspaceId} is outside the service account's workspace_scope`
         };
         await this.audit('authority.ceiling.refused', input.subject, { code: refusal.code });
         return refusal;
@@ -159,7 +162,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
   private async resolve(
     subject: AuthoritySubjectRef
   ): Promise<
-    | ({ ok: true } & AuthorityCeilingFacts & { scope?: string[] })
+    | ({ ok: true } & AuthorityCeilingFacts & { scope?: string[] | null })
     | ({ ok: false } & Pick<Extract<AuthorityCeilingOutcome, { ok: false }>, 'code' | 'message'>)
   > {
     if (subject.kind === 'local-owner') {
@@ -231,14 +234,15 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
           `device ${subject.deviceId} account ${accountId} is ${String(account['status'])}`
         );
       const expiry = await this.first(
-        'SELECT MAX(expires_at) AS latest FROM identity_device_authorization_cache WHERE device_id=?',
+        'SELECT MAX(expires_at) AS latest FROM identity_device_authorization_cache WHERE device_id=? AND allowed=1',
         [subject.deviceId]
       );
       const authorityExpiresAt = expiry && expiry['latest'] ? String(expiry['latest']) : null;
+      const expiryMs = authorityExpiresAt ? Date.parse(authorityExpiresAt) : NaN;
       if (
         this.enforceOfflineDeadline &&
         authorityExpiresAt &&
-        this.now().getTime() > Date.parse(authorityExpiresAt)
+        (!Number.isFinite(expiryMs) || this.now().getTime() > expiryMs)
       ) {
         return this.refusal(
           'authority_cache_expired',
@@ -275,12 +279,14 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
         'authority_tenant_inactive',
         `service account tenant ${String(serviceAccount['tenant_id'])} is not active`
       );
-    let scope: string[] = [];
+    let scope: string[] | null;
     try {
       const parsed = JSON.parse(String(serviceAccount['allowed_workspaces'] ?? '[]'));
-      if (Array.isArray(parsed)) scope = parsed.map((entry) => String(entry));
+      if (Array.isArray(parsed) && parsed.every((entry) => typeof entry === 'string'))
+        scope = parsed;
+      else scope = null;
     } catch {
-      scope = [];
+      scope = null;
     }
     return {
       ok: true,
@@ -301,7 +307,7 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
   private async accountFacts(
     accountId: string
   ): Promise<
-    | ({ ok: true } & AuthorityCeilingFacts & { scope?: string[] })
+    | ({ ok: true } & AuthorityCeilingFacts & { scope?: string[] | null })
     | ({ ok: false } & Pick<Extract<AuthorityCeilingOutcome, { ok: false }>, 'code' | 'message'>)
   > {
     const owner = await this.first(

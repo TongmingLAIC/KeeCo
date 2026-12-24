@@ -13,3 +13,18 @@ export function sessionReturnPath(value: unknown): string | undefined {
   }
   return undefined;
 }
+
+export function mobileNavigationDevice(location: {
+  pathname: string;
+  search: string;
+  state?: { sessionReturnTo?: unknown } | null;
+}) {
+  const params = new URLSearchParams(location.search);
+  if (!location.pathname.startsWith('/session/')) return params.get('homeDevice') ?? '';
+  const origin = sessionReturnPath(location.state?.sessionReturnTo);
+  return (
+    params.get('device') ??
+    (origin?.startsWith('/?') ? new URLSearchParams(origin.slice(1)).get('homeDevice') : null) ??
+    ''
+  );
+}

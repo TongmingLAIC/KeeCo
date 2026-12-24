@@ -23,7 +23,7 @@ export async function buildConsoleClient(key) {
     jsx: 'automatic',
     minify: true,
     legalComments: 'inline',
-    loader: { '.svg': 'dataurl' },
+    loader: { '.svg': 'dataurl', '.png': 'dataurl' },
     external: [
       font,
       'react',
@@ -50,7 +50,13 @@ export async function buildConsoleClient(key) {
     throw new Error('Expected a single console client and stylesheet');
   const imports = Object.values(result.metafile.outputs)
     .flatMap((output) => output.imports)
-    .filter((item) => !(item.kind === 'url-token' && item.path === font));
+    .filter(
+      (item) =>
+        !(
+          item.kind === 'url-token' &&
+          (item.path === font || item.path.startsWith('data:image/png;base64,'))
+        )
+    );
   if (imports.some((item) => item.kind !== 'require-call'))
     throw new Error('Console clients must load all external dependencies through the host');
   const external = [...new Set(imports.map((item) => item.path))].sort();

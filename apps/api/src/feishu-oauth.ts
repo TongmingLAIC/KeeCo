@@ -1,7 +1,7 @@
-import { feishuOAuthConfig } from './feishu-login-config.js';
+import { feishuLoginTokenUrl, feishuOAuthConfig } from './feishu-login-config.js';
 import { loginEventWriter } from './login-events.js';
 import { loginDeviceMetadata } from './login-devices.js';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -24,6 +24,9 @@ export interface FeishuOAuthOptions {
   fetchImpl?: typeof fetch;
 }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+// The verifier is recoverable only with the browser nonce. The cookie itself stays with KeeCo.
+const loginVerifier = (browser: string, state: string) =>
+  createHmac('sha256', browser).update(state).digest('base64url');
 const secretAAD = new TextEncoder().encode('platform-oauth-secret');
 export async function readFeishuLoginConfig(pool: Pool, request: FastifyRequest) {
   let hostname: string;
@@ -60,6 +63,7 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
         config.client_id,
         config.client_secret_sealed,
         config.redirect_uri,
+        config.scope,
         config.authUrl,
         config.tokenUrl,
         config.userInfoUrl
@@ -166,8 +170,14 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     url.searchParams.set('redirect_uri', config.redirect_uri);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('state', state);
+    url.searchParams.set('code_challenge_method', 'S256');
+    url.searchParams.set(
+      'code_challenge',
+      createHash('sha256').update(loginVerifier(browser, state)).digest('base64url')
+    );
     if (config.scope) url.searchParams.set('scope', config.scope);
     return reply
+      .header('cache-control', 'no-store')
       .header('set-cookie', `${browserCookie}=${browser}; ${cookieFlags}; Max-Age=600`)
       .redirect(url.toString(), 302);
   });
@@ -286,28 +296,38 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     let stage = 'feishu_exchange_failed';
     try {
       const clientSecret = options.secrets.decrypt(config.client_secret_sealed, secretAAD);
+      const grant = {
+        grant_type: 'authorization_code',
+        client_id: config.client_id,
+        client_secret: clientSecret,
+        code: body.authCode,
+        redirect_uri: config.redirect_uri,
+        code_verifier: loginVerifier(browser, body.state)
+      };
+      const v3 = config.tokenUrl === feishuLoginTokenUrl;
       const response = await call(config.tokenUrl, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': v3 ? 'application/x-www-form-urlencoded' : 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(15000),
-        body: JSON.stringify({
-          grant_type: 'authorization_code',
-          client_id: config.client_id,
-          client_secret: clientSecret,
-          code: body.authCode,
-          redirect_uri: config.redirect_uri
-        })
+        body: v3 ? new URLSearchParams(grant).toString() : JSON.stringify(grant)
       });
       if (!response.ok) throw new Error('exchange');
       const token = (await response.json()) as {
         code?: number;
-        access_token?: string;
-        data?: { access_token?: string };
+        error?: unknown;
+        token_type?: unknown;
+        access_token?: unknown;
       };
-      if (token.code !== undefined && token.code !== 0) throw new Error('exchange');
-      const accessToken = token.access_token ?? token.data?.access_token;
-      if (!accessToken) throw new Error('exchange');
+      const accessToken = token.access_token;
+      if (
+        token.code !== 0 ||
+        token.error !== undefined ||
+        (token.token_type !== undefined && token.token_type !== 'Bearer') ||
+        typeof accessToken !== 'string' ||
+        !accessToken.trim()
+      )
+        throw new Error('exchange');
       stage = 'feishu_identity_failed';
       const userResponse = await call(config.userInfoUrl, {
         headers: { authorization: `Bearer ${accessToken}` },

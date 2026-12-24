@@ -76,6 +76,9 @@ export async function readSessionDetail(
     return {
       session: {
         ...summary,
+        ...(ctx.subjects?.some((m) => m.tenantId === tenantId && m.userId === actor.id)
+          ? { viewer: subject }
+          : {}),
         title: visibleSessionTitle(
           session.title,
           session.titleSource,

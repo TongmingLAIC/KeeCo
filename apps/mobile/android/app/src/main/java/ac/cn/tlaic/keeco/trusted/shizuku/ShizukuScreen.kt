@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -60,6 +61,7 @@ internal class ShizukuScreen(private val context: Context) {
         } finally { @Suppress("DEPRECATION") current.recycle() }
     }
     @Synchronized fun execute(request: JSONObject, deadline: Long): JSONObject {
+        if (Build.VERSION.SDK_INT != 31) throw IllegalStateException("unsupported_screen_operation")
         check(SystemClock.elapsedRealtime() < deadline) { "expired" }
         return when (request.getString("operation")) {
             "open" -> {

@@ -1,8 +1,11 @@
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
+
 /** Owned input shared by the meeting recorder and streaming recognizer. */
 export interface SpeechAudioSource {
   stream: MediaStream;
   tracks: MediaStreamTrack[];
   context?: AudioContext;
+  readonly revoked?: AbortSignal;
   /** Who was heard since the last call. Only a source with separate inputs can tell. */
   takeSpeaker?(): 'me' | 'others' | undefined;
   dispose(): void;
@@ -40,12 +43,15 @@ export async function acquireSpeechAudio(
   const streams: MediaStream[] = [];
   const nodes: AudioNode[] = [];
   let context: AudioContext | undefined;
+  const revocation = new AbortController();
+  let unsubscribe: (() => void) | undefined;
   let disposed = false;
   let cancelPending: (() => void) | undefined;
   let sampling: ReturnType<typeof setInterval> | undefined;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    unsubscribe?.();
     clearInterval(sampling);
     cancelPending?.();
     signal.removeEventListener('abort', dispose);
@@ -91,6 +97,14 @@ export async function acquireSpeechAudio(
     if (signal.aborted) throw new Error('录音启动已取消');
     let display: MediaStream | undefined;
     if (source === 'system-and-microphone') {
+      const host = readHostBridge();
+      if (!host) throw new Error('当前客户端不支持系统声音录制');
+      unsubscribe = host.onStatus((status) => {
+        if (disposed || status.capabilities.systemAudioCapture === true) return;
+        // MediaStreamTrack.stop() does not fire "ended" on an application-owned track.
+        revocation.abort();
+        dispose();
+      });
       try {
         // Chromium requires video for display capture. The trusted host grants
         // only its own window; video is discarded immediately and never recorded.
@@ -152,11 +166,13 @@ export async function acquireSpeechAudio(
       stream: destination.stream,
       tracks,
       context,
+      revoked: revocation.signal,
       takeSpeaker: () => activity.take(),
       dispose
     };
   } catch (cause) {
     dispose();
+    if (revocation.signal.aborted) throw new Error('系统声音已停用，请重新开始录制。', { cause });
     throw cause;
   }
 }

@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -11,6 +11,7 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { createPollSignal, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import type {
   AuthAttemptView,
   AuthMethodId,
@@ -72,7 +73,9 @@ export function GenericConnectionDialog({
   onAppMissing,
   autoOpenAuthorization = false,
   authorizationWindow,
-  renderBrowserStep
+  renderBrowserStep,
+  renderBrowserAlternative,
+  renderBrowserFailure
 }: {
   open: boolean;
   onClose(): void;
@@ -104,7 +107,10 @@ export function GenericConnectionDialog({
   /** Open the provider page once, retaining a manual link for blocked popups. */
   autoOpenAuthorization?: boolean;
   authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
-  renderBrowserStep?: (url: string | null, userCode?: string) => ReactNode;
+  renderBrowserAlternative?: (url: string) => ReactNode;
+  renderBrowserStep?: (url: string | null, userCode?: string, check?: () => void) => ReactNode;
+  renderBrowserFailure?:
+    ((message: string, retry: () => void, busy: boolean) => ReactNode) | undefined;
 }) {
   useInterfaceLanguage();
   const fieldId = useId();
@@ -130,7 +136,6 @@ export function GenericConnectionDialog({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   const [values, setValues] = useState<Record<string, string>>({});
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptRef = useRef<string | null>(null);
   // 一次打开只自动发起一次；失败后的重试只能来自用户的“重试”，
   // 不随 busy 翻转自动重启（否则失败会变成静默循环重试）。
@@ -161,16 +166,8 @@ export function GenericConnectionDialog({
     [appRecovery]
   );
 
-  const stopPolling = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
   const finishFromPoll = useCallback(
     async (view: AuthAttemptView) => {
-      stopPolling();
       let row: ConnectionIndexView | null = null;
       if (view.connectionId) {
         try {
@@ -198,41 +195,44 @@ export function GenericConnectionDialog({
       );
       if (row) reportConnected(view.attemptId, row);
     },
-    [reportConnected, stopPolling, onConnected]
+    [reportConnected, onConnected]
   );
 
-  const schedulePoll = useCallback(
-    (attemptId: string, intervalSec: number) => {
-      stopPolling();
-      timerRef.current = setTimeout(
-        async () => {
-          timerRef.current = null;
-          if (attemptRef.current !== attemptId) return;
-          try {
-            const next = await viewConnectionAttempt(attemptId);
-            if (attemptRef.current !== attemptId) return;
-            latestAttemptRef.current = next;
-            setAttempt(next);
-            if (next.status === 'pending') {
-              schedulePoll(
-                attemptId,
-                next.step?.kind === 'show-code' ? next.step.intervalSec : intervalSec
-              );
-            } else if (next.status === 'completed') {
-              // 回调在服务端完成（如验证码页授权成功）：轮询发现完成，
-              // 不能当成失败渲染。
-              await finishFromPoll(next);
-            }
-          } catch {
-            // 轮询失败保持当前状态；下一轮再试（等待不因一次网络抖动中断）。
-            if (attemptRef.current === attemptId) schedulePoll(attemptId, intervalSec);
-          }
-        },
-        Math.max(1, intervalSec) * 1000
-      );
-    },
-    [finishFromPoll, stopPolling]
-  );
+  const pollSignal = useMemo(() => createPollSignal(), []);
+  const attemptIntervalMs =
+    Math.max(1, attempt?.step?.kind === 'show-code' ? attempt.step.intervalSec : 3) * 1000;
+  useIdlePoll({
+    enabled: Boolean(
+      open && attempt?.status === 'pending' && !completedFacts && !completionPending
+    ),
+    immediate: false,
+    signal: pollSignal,
+    resetKey: `${attempt?.attemptId ?? ''}:${attempt?.step?.kind ?? ''}`,
+    intervalMs: attemptIntervalMs,
+    maxErrorIntervalMs: 30000,
+    wakeOnFocus: true,
+    poll: async ({ signal }) => {
+      const attemptId = attemptRef.current;
+      if (!attemptId) return 'stop';
+      const next = await viewConnectionAttempt(attemptId);
+      if (signal.aborted || attemptRef.current !== attemptId) return 'stop';
+      const previous = latestAttemptRef.current;
+      const stabilized = previous ? keepUnchangedJson(previous, next) : next;
+      latestAttemptRef.current = stabilized;
+      setAttempt((current) => (current ? keepUnchangedJson(current, stabilized) : stabilized));
+      if (next.status === 'pending') {
+        const nextSec = next.step?.kind === 'show-code' ? next.step.intervalSec : 3;
+        return {
+          status: stabilized === previous ? 'idle' : 'active',
+          delayMs: Math.max(1, nextSec) * 1000
+        };
+      }
+      if (next.status === 'completed') {
+        await finishFromPoll(next);
+      }
+      return 'stop';
+    }
+  });
 
   const begin = useCallback(async () => {
     const epoch = epochRef.current;
@@ -261,10 +261,7 @@ export function GenericConnectionDialog({
       attemptRef.current = begun.attemptId;
       latestAttemptRef.current = begun;
       setAttempt(begun);
-      if (begun.status === 'pending') {
-        const interval = begun.step?.kind === 'show-code' ? begun.step.intervalSec : 3;
-        schedulePoll(begun.attemptId, interval);
-      } else if (begun.status === 'completed') {
+      if (begun.status === 'completed') {
         await finishFromPoll(begun);
       }
     } catch (cause) {
@@ -317,7 +314,6 @@ export function GenericConnectionDialog({
     authMethod,
     connectionId,
     returnToKind,
-    schedulePoll,
     finishFromPoll,
     allowAppSetup,
     allowedAuthMethods
@@ -332,7 +328,6 @@ export function GenericConnectionDialog({
       epochRef.current += 1;
       startedRef.current = false;
       bindingRef.current = '';
-      stopPolling();
       const pending = attemptRef.current;
       attemptRef.current = null;
       setAttempt(null);
@@ -340,7 +335,7 @@ export function GenericConnectionDialog({
       setError(null);
       if (!preserveDraftOnClose) setValues({});
       setBusy(false);
-      if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
+      if (pending) void Promise.resolve(cancelConnectionAttempt(pending)).catch(() => undefined);
       return;
     }
     const binding = JSON.stringify([
@@ -371,7 +366,6 @@ export function GenericConnectionDialog({
       const pending = attemptRef.current;
       attemptRef.current = null;
       setAttempt(null);
-      stopPolling();
       if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
       void begin();
     }
@@ -384,7 +378,6 @@ export function GenericConnectionDialog({
     requestedScopes,
     includeGrantedScopes,
     begin,
-    stopPolling,
     preserveDraftOnClose
   ]);
 
@@ -393,12 +386,11 @@ export function GenericConnectionDialog({
   useEffect(() => {
     return () => {
       epochRef.current += 1;
-      stopPolling();
       const pending = attemptRef.current;
       attemptRef.current = null;
       if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
     };
-  }, [stopPolling]);
+  }, []);
 
   const submitContinue = useCallback(
     async (input: AuthStepInput, confirmed?: AuthAttemptView) => {
@@ -428,7 +420,6 @@ export function GenericConnectionDialog({
         if (epochRef.current !== epoch || attemptRef.current !== attemptId) return;
         if ('completed' in next) {
           latestAttemptRef.current = null;
-          stopPolling();
           setCompletedFacts({
             providerId: next.connection.providerId,
             expiresAt: next.connection.expiresAt
@@ -436,11 +427,7 @@ export function GenericConnectionDialog({
           reportConnected(attemptId, next.connection);
         } else {
           latestAttemptRef.current = next;
-          setAttempt(next);
-          if (next.status === 'pending') {
-            const interval = next.step?.kind === 'show-code' ? next.step.intervalSec : 3;
-            schedulePoll(attemptId, interval);
-          }
+          setAttempt((current) => (current ? keepUnchangedJson(current, next) : next));
         }
       } catch (cause) {
         // 失败保留已输入的值（秘密表单不丢草稿）；迟到失败不碰新状态。
@@ -451,16 +438,15 @@ export function GenericConnectionDialog({
         if (epochRef.current === epoch && attemptRef.current === attemptId) setBusy(false);
       }
     },
-    [reportConnected, schedulePoll, stopPolling]
+    [reportConnected]
   );
 
   const retry = useCallback(async () => {
     const previous = attemptRef.current;
     attemptRef.current = null;
     if (previous) void cancelConnectionAttempt(previous).catch(() => undefined);
-    stopPolling();
     await begin();
-  }, [begin, stopPolling]);
+  }, [begin]);
 
   const title = providerTitle
     ? interfaceCopy('连接 {{v0}}', { v0: providerTitle })
@@ -489,7 +475,12 @@ export function GenericConnectionDialog({
     open && appRecovery === null && !completedFacts && !error && (!attempt || authorizationUrl)
       ? renderBrowserStep?.(
           authorizationUrl,
-          step?.kind === 'show-code' ? step.userCode : undefined
+          step?.kind === 'show-code' ? step.userCode : undefined,
+          attempt?.status === 'pending'
+            ? () => {
+                if (attemptRef.current === attempt.attemptId) pollSignal.notify();
+              }
+            : undefined
         )
       : null;
   const failureCopy: Record<string, string> = {
@@ -497,6 +488,17 @@ export function GenericConnectionDialog({
     cancelled: interfaceCopy('已取消连接'),
     expired: interfaceCopy('授权已过期')
   };
+
+  const terminal = attempt && ['failed', 'cancelled', 'expired'].includes(attempt.status);
+  const failure = terminal
+    ? (failureCopy[attempt.status] ?? interfaceCopy('连接未完成'))
+    : !attempt
+      ? error
+      : null;
+  const browserFailure =
+    open && appRecovery === null && !completedFacts && failure
+      ? renderBrowserFailure?.(failure, () => void retry(), busy)
+      : null;
 
   const content = (
     <div className="generic-connection-content">
@@ -547,10 +549,10 @@ export function GenericConnectionDialog({
               {interfaceCopy('有效期至')} {new Date(completedFacts.expiresAt).toLocaleString()}
             </p>
           ) : null}
-          <div className="generic-connection-dialog-actions">
+          <div className="keeco-decision-actions">
             {completionPending ? (
               <>
-                <Button type="text" onClick={onClose}>
+                <Button className="keeco-decision-cancel" onClick={onClose}>
                   {interfaceCopy('关闭')}
                 </Button>
                 <PrimaryActionButton
@@ -574,10 +576,9 @@ export function GenericConnectionDialog({
             )}
           </div>
         </div>
-      ) : attempt &&
-        (attempt.status === 'failed' ||
-          attempt.status === 'cancelled' ||
-          attempt.status === 'expired') ? (
+      ) : browserFailure ? (
+        browserFailure
+      ) : terminal ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
           {attempt.failureCode ? (
@@ -585,8 +586,8 @@ export function GenericConnectionDialog({
               {attempt.failureCode}
             </StatusNotice>
           ) : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
             <PrimaryActionButton disabled={busy} onClick={() => void retry()}>
@@ -597,8 +598,8 @@ export function GenericConnectionDialog({
       ) : error && !attempt ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={error} />
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
             <PrimaryActionButton disabled={busy} onClick={() => void begin()}>
@@ -614,8 +615,8 @@ export function GenericConnectionDialog({
             {busy ? interfaceCopy('正在发起授权…') : interfaceCopy('正在等待…')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
           </div>
@@ -625,8 +626,8 @@ export function GenericConnectionDialog({
           <strong>{step.title}</strong>
           <p>{step.description}</p>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -649,11 +650,12 @@ export function GenericConnectionDialog({
                 : '在打开的页面中输入以下验证码完成授权。'
             )}
           </p>
+          {renderBrowserAlternative?.(step.verificationUri)}
           <Typography.Text copyable={{ text: step.userCode }}>
             <span className="generic-connection-code">{step.userCode}</span>
           </Typography.Text>
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -668,8 +670,9 @@ export function GenericConnectionDialog({
       ) : step.kind === 'open-url' ? (
         <div className="generic-connection-dialog">
           <p>{interfaceCopy('在打开的页面中完成授权后返回这里。')}</p>
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          {renderBrowserAlternative?.(step.url)}
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -718,8 +721,8 @@ export function GenericConnectionDialog({
             </label>
           ))}
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -743,8 +746,8 @@ export function GenericConnectionDialog({
               : interfaceCopy('等待命令执行')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -763,8 +766,8 @@ export function GenericConnectionDialog({
             {interfaceCopy('正在等待提供方响应…')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
           </div>

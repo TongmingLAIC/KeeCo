@@ -9,7 +9,7 @@ import {
 } from './MobileShell';
 import { MobileTopBar } from './MobileTopBar';
 
-it('opens navigation at the first level and returns from a pushed level', () => {
+it('keeps navigation beside the back action on a pushed level', () => {
   const toggle = vi.fn();
   const back = vi.fn();
   const { rerender } = render(
@@ -31,7 +31,8 @@ it('opens navigation at the first level and returns from a pushed level', () => 
       actions={<button>更多操作</button>}
     />
   );
-  expect(screen.queryByRole('button', { name: '展开导航' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+  expect(toggle).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('button', { name: '返回目录' }));
   expect(back).toHaveBeenCalledOnce();
   expect(screen.getByRole('heading', { level: 1, name: '插件详情' })).toBeTruthy();
