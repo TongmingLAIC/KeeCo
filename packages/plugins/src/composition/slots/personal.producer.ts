@@ -24,7 +24,15 @@ export interface PersonalProducerRoutes {
 }
 export interface PersonalProducerSessionRoutes extends PersonalProducerRoutes {
   storage: StorageEngine;
-  store: Pick<SessionStore, 'getSession' | 'listMemberships' | 'createSession' | 'appendEvents'>;
+  store: Pick<
+    SessionStore,
+    | 'getSession'
+    | 'listMemberships'
+    | 'createSession'
+    | 'appendEvents'
+    | 'listSessions'
+    | 'listEvents'
+  >;
   workspaceId: string;
   resolveActor(): Promise<LocalActor | null | undefined>;
   application: {

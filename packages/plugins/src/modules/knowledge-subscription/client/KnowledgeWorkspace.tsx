@@ -38,7 +38,7 @@ import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { LinkeeCard, BriefSearch } from './LinkeeBrief';
 import { PersonalBrief } from './PersonalBrief';
-import { currentBrief, planPublication } from './deliveredBrief';
+import { currentBrief, latestPlanPublication, planPublication } from './deliveredBrief';
 import { KnowledgeSources } from './KnowledgeSources';
 import './KnowledgeWorkspace.css';
 
@@ -258,6 +258,8 @@ export function KnowledgeWorkspace({
     typeof linked.artifactId === 'string'
       ? linked
       : undefined;
+  // A brief opened from a delivery card names the exact artifact to show. Any
+  // other visit shows the plan's newest brief, from a schedule or a conversation alike.
   const sessionId = selectedBrief?.sessionId ?? latest?.sessionId;
   const publication = useQuery({
     queryKey: [
@@ -275,7 +277,19 @@ export function KnowledgeWorkspace({
     gcTime: 0,
     retry: false
   });
-  const published = publication.isError ? null : publication.data;
+  const newest = useQuery({
+    queryKey: ['knowledge-plan-latest-brief', authSubjectId(user), plan?.id],
+    enabled: !!plan && !selectedBrief,
+    queryFn: ({ signal }) => (plan ? latestPlanPublication(plan.id, signal) : null),
+    gcTime: 0,
+    retry: false
+  });
+  const linkedPublication = publication.isError ? null : publication.data;
+  const latestPublication = newest.isError ? null : newest.data;
+  const published =
+    linkedPublication && (!latestPublication || linkedPublication.time! >= latestPublication.time)
+      ? linkedPublication
+      : (latestPublication ?? linkedPublication);
   const brief = published?.document;
   const delivery:
     Pick<AutomationRun, 'id' | 'sessionId' | 'scheduledAt' | 'finishedAt'> | undefined = published
