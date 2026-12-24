@@ -9,7 +9,7 @@ import { createOfficeSlideRenderer } from './OfficeSlideThumbnails';
 import { OfficeTemplatePreview } from './OfficeTemplatePreview';
 import type { OfficeGeneration, OfficeGenerationPage } from './officeGeneration';
 import type { OfficeSession } from './useOfficeSession';
-import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
+import { officeSlideLayoutLabel } from './OfficePptAdvancedTools';
 
 type PageDraft = Pick<
   OfficeGenerationPage,
@@ -301,7 +301,7 @@ export function OfficeOutlineEditor({
                     disabled={saving}
                     options={outlineLayouts(layouts, page.layout).map((value) => ({
                       value,
-                      label: officeSlideLayoutLabels[value] ?? value
+                      label: officeSlideLayoutLabel(value)
                     }))}
                     onChange={(layout: string) => update(index, { layout })}
                   />

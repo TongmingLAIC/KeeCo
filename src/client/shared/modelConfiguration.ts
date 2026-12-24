@@ -111,7 +111,7 @@ export function modelTypeLabel(kind: string): string {
     realtime: '实时双向流',
     asr: '语音识别'
   };
-  return interfaceCopy(labels[kind] ?? kind);
+  return interfaceCopy(labels[kind] ?? '其他模态');
 }
 
 export const catalogOperations = [

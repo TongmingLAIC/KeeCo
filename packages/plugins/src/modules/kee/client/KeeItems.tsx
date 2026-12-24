@@ -95,8 +95,8 @@ function eventDetailText(detail: Record<string, unknown>, time: Intl.DateTimeFor
   if (detail.response === 'ignore') return copy('不再提醒');
   if (typeof detail.reason === 'string' && detail.reason.trim()) return detail.reason;
   if (typeof detail.from === 'string' && typeof detail.to === 'string') {
-    const from = stateNames[detail.from as OwnerItem['state']] ?? detail.from;
-    const to = stateNames[detail.to as OwnerItem['state']] ?? detail.to;
+    const from = stateNames[detail.from as OwnerItem['state']] ?? '其他状态';
+    const to = stateNames[detail.to as OwnerItem['state']] ?? '其他状态';
     return copy('{{from}} → {{to}}', { from, to });
   }
   return '';

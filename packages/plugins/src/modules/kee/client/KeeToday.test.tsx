@@ -521,6 +521,54 @@ it('shows what each history event recorded, not just who and when', async () => 
   expect(await screen.findByText(/稍后再看/)).toBeTruthy();
 });
 
+it('names an unknown item state in a history event in Chinese instead of leaking the raw state', async () => {
+  const item = {
+    id: 'opened',
+    kind: 'commitment' as const,
+    title: '等法务确认合同条款',
+    outcome: null,
+    state: 'open' as const,
+    nextActor: 'owner' as const,
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: null,
+    trust: 'owner' as const,
+    createdBy: 'conversation' as const,
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 3,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T03:00:00Z',
+    closedAt: null
+  };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/owner-items'
+      ? { items: [item] }
+      : {
+          item: {
+            ...item,
+            links: [],
+            events: [
+              {
+                seq: 3,
+                at: '2026-12-09T03:00:00Z',
+                actor: 'owner' as const,
+                kind: 'updated' as const,
+                runId: null,
+                detail: { from: 'future_state', to: 'open' }
+              }
+            ]
+          }
+        }
+  );
+  show(<KeeItems scope={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: '等法务确认合同条款' }));
+  const detail = await screen.findByRole('list', { name: '经过' });
+  expect(detail.textContent).toContain('其他状态 → 进行中');
+  expect(detail.textContent).not.toContain('future_state');
+});
+
 it('moves a bundled daily item to the device time zone before enabling it', async () => {
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
     timeZone: 'Asia/Shanghai'

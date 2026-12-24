@@ -86,8 +86,8 @@ function previewError(error: Error) {
   const supported = osMismatch ? operatingSystems : clientTypes;
   if (!supported?.length) return error.message;
   return copy('此版本不支持 {{current}}，仅支持 {{supported}}。请选择兼容的版本或设备。', {
-    current: labels[current] ?? current,
-    supported: supported.map((value) => labels[value] ?? value).join(' / ')
+    current: labels[current] ?? '其他平台',
+    supported: supported.map((value) => labels[value] ?? '其他平台').join(' / ')
   });
 }
 
