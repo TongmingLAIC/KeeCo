@@ -2039,7 +2039,13 @@ function yuanToCents(value: number | undefined): number {
   return Math.round(Number(value ?? 0) * 100);
 }
 
-function teamErrorMessage(err: unknown, fallback: string): string {
+const unavailableTeamMessage = 'Team or member is unavailable in this organization.';
+
+function chineseOrFallback(raw: string, fallback: string): string {
+  return raw && /[\u3400-\u9fff]/u.test(raw) ? raw : fallback;
+}
+
+export function teamErrorMessage(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : '';
   const messages: Record<string, string> = {
     'team name is required': '请填写团队名称',
@@ -2047,21 +2053,23 @@ function teamErrorMessage(err: unknown, fallback: string): string {
     'create team failed': '团队创建失败，请检查名称是否重复后重试',
     'update team failed': '团队保存失败，请检查名称是否重复后重试',
     'team tree schema migration required': '团队树数据结构尚未更新，请先执行数据库迁移',
-    'team quota schema migration required': '团队额度数据结构尚未更新，请先执行数据库迁移'
+    'team quota schema migration required': '团队额度数据结构尚未更新，请先执行数据库迁移',
+    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。'
   };
-  return messages[raw] ?? (raw || fallback);
+  return messages[raw] ?? chineseOrFallback(raw, fallback);
 }
 
-function teamMembersErrorMessage(err: unknown, fallback: string): string {
+export function teamMembersErrorMessage(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : '';
   const messages: Record<string, string> = {
     'remove team member failed': '移出成员失败，请确认成员仍属于当前团队后重试。',
     'team member not found': '该成员已不在当前团队。',
     'move members failed': '设置主部门失败，请确认目标团队可用后重试。',
     'permission denied': '当前账号没有额度管理权限，请联系租户管理员。',
-    'quota policy upsert failed': '成员额度保存失败，请稍后重试。'
+    'quota policy upsert failed': '成员额度保存失败，请稍后重试。',
+    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。'
   };
-  return messages[raw] ?? (raw || fallback);
+  return messages[raw] ?? chineseOrFallback(raw, fallback);
 }
 
 function teamFormValues(
