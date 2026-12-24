@@ -194,3 +194,10 @@ it('keeps keyboard focus across tabs and discards the full draft when leaving', 
   expect((await field('应用浏览器标题')).value).toBe(savedTitle);
   expect(harness.reload).not.toHaveBeenCalled();
 });
+
+it('names an unknown default locale in Chinese instead of leaking its raw code', async () => {
+  harness.profile = { ...(harness.profile as BrandingProfile), defaultLocale: 'future-XX' };
+  show();
+  expect(await screen.findByText('其他语言')).toBeTruthy();
+  expect(screen.queryByText('future-XX')).toBeNull();
+});
