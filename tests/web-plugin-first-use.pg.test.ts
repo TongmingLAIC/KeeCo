@@ -79,7 +79,13 @@ testPg.each(['github', 'gitee'])(
         method: 'POST',
         url: '/api/v1/connections/apps',
         headers,
-        payload: { providerId, appType: 'personal', clientType: 'public', clientId: 'fixture' }
+        payload: {
+          providerId,
+          appType: 'personal',
+          clientType: 'public',
+          clientId: 'fixture',
+          redirectUris: ['http://localhost/api/v1/connections/oauth/callback']
+        }
       });
       expect(saved.statusCode, saved.body).toBe(200);
       const start = (appId: string) =>
@@ -87,12 +93,18 @@ testPg.each(['github', 'gitee'])(
           method: 'POST',
           url: '/api/v1/connections/attempts',
           headers,
-          payload: { providerId, appId, authMethod: 'secret-input' }
+          payload: { providerId, appId, authMethod: 'oauth-pkce' }
         });
       expect((await start(id)).statusCode).toBe(404);
       expect(await installations()).toHaveLength(1);
       const begun = await start(saved.json().app.appId);
       expect(begun.statusCode, begun.body).toBe(200);
+      expect(begun.json()).toMatchObject({
+        providerId,
+        authMethod: 'oauth-pkce',
+        status: 'pending',
+        step: { kind: 'open-url' }
+      });
       expect((await installations()).map((row) => row.revision.packageKey)).toContain(
         `@keeco/plugins/${providerId}`
       );
