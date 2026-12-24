@@ -144,8 +144,9 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     await waitFor(() => expect(screen.getByText('浏览器资源')).toBeDefined());
     expect(screen.getByText('林晓')).toBeDefined();
     await screen.findByText('已授权');
-    // 归属渲染：隔离原因可见（A20 —— 残留不视为释放）。
-    expect(screen.getByText(/cleanup-leftovers:process p-2/)).toBeDefined();
+    // 归属渲染：隔离原因可见（A20 —— 残留不视为释放），并按界面语言命名。
+    expect(screen.getByText('清理残留：process p-2')).toBeDefined();
+    expect(screen.queryByText(/cleanup-leftovers/)).toBeNull();
     // 容量与收割事实。
     expect(screen.getByText('隔离资源仍计入容量')).toBeDefined();
     expect(screen.getByText('已通过')).toBeDefined();
@@ -219,8 +220,41 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^查看浏览器资源/ }));
     const drawer = within(await screen.findByRole('dialog'));
     expect(drawer.getByRole('heading', { name: '浏览器资源' })).toBeDefined();
-    expect(drawer.getByText('cleanup-leftovers:process p-2')).toBeDefined();
+    expect(drawer.getByText('清理残留：process p-2')).toBeDefined();
     expect(drawer.getByText('0192f6a1-cccc-7d4e-8a2c-4d5e6f7a8393')).toBeDefined();
+  });
+
+  it('names every status reason prefix instead of leaking its raw code', async () => {
+    const reasons: Array<[string, string]> = [
+      ['cleanup-leftovers:process p-2', '清理残留：process p-2'],
+      ['activation-refused:resource-quarantined', '激活被拒绝：资源已隔离'],
+      ['provider-open-failed:provider unavailable', '打开资源失败：provider unavailable'],
+      ['provider-close-failed:timeout', '关闭资源失败：timeout'],
+      ['cas-lost-requested', '资源状态已被其他操作改变'],
+      ['cas-lost-provisioning', '资源状态已被其他操作改变'],
+      ['local_host_restarted', '本地宿主已重启']
+    ];
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      resources: {
+        ...healthyStatus.resources,
+        live: reasons.map(([statusReason], index) => ({
+          ...healthyStatus.resources.live[0]!,
+          resourceId: `0192f6a1-aaaa-7d4e-8a2c-4d5e6f7a83${90 + index}`,
+          statusReason
+        }))
+      }
+    });
+    openPage();
+    await screen.findByText('已授权');
+    for (const [, expected] of reasons) {
+      expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+    }
+    expect(
+      screen.queryByText(
+        /cleanup-leftovers|activation-refused|provider-open-failed|provider-close-failed|cas-lost|local_host_restarted/
+      )
+    ).toBeNull();
   });
 
   it('shows the failure state honestly — never a fake all-normal view', async () => {
