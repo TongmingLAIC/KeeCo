@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "license": "(Apache-2.0 AND BSD-2-Clause)",
+  "keeco": {
+    "tier": "domain"
+  },
   "exports": {
     ".": {
       "types": "./index.d.ts",

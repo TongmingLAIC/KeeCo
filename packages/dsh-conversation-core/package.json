@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "keeco": {
+    "tier": "kernel"
+  },
   "exports": {
     ".": {
       "types": "./index.d.ts",

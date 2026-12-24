@@ -11,6 +11,7 @@ export function scopePolicy(scope) {
   return {
     prepare: scope !== 'plugins',
     'source-checks': scope !== 'plugins',
+    'plugin-boundary': scope === 'plugins',
     'client-tests': client,
     'client-builds': client,
     'backend-tests': client,

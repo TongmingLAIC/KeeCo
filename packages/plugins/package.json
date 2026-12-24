@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only AND MIT",
+  "keeco": {
+    "tier": "domain"
+  },
   "type": "module",
   "exports": {
     "./package.json": "./package.json",

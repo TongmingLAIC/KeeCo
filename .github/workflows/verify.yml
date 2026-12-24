@@ -22,6 +22,7 @@ jobs:
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
+      plugin-boundary: ${{ steps.classify.outputs.plugin-boundary }}
       client-tests: ${{ steps.classify.outputs.client-tests }}
       client-builds: ${{ steps.classify.outputs.client-builds }}
       backend-tests: ${{ steps.classify.outputs.backend-tests }}
@@ -163,6 +164,18 @@ jobs:
         run: node scripts/ci/system-source.mjs format
       - if: needs.scope.outputs.scope == 'docs'
         run: node scripts/ci/system-source.mjs documents
+  plugin-boundary:
+    needs: scope
+    if: needs.scope.outputs.plugin-boundary == 'true'
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --prefer-offline
+      - run: node scripts/check-kernel-boundary.mjs
   client-tests:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-tests == 'true'
@@ -327,6 +340,7 @@ jobs:
       - prepare
       - local-sqlite
       - source-checks
+      - plugin-boundary
       - client-tests
       - client-builds
       - backend-tests

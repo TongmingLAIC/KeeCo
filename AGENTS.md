@@ -27,6 +27,7 @@ Preserve data ownership, identity, authorization and persistent references.
 - Personal data uses the personal-local desktop host and SQLite. Web deployments and PostgreSQL are configured separately.
 - Write a store once against the [storage engine interface](packages/storage/src/engine.ts) and declare its tables once; the host supplies the engine. Only an engine names a database product.
 - The plugin catalog renders the shared detail layout, declared data and host-owned installation and authorization controls. Product-specific views stay in their owning plugin, and active runtime views use the existing plugin surface. Register a shipped catalog contribution only for an interaction that needs a custom UI or must work before activation.
+- The kernel offers plugins standard capabilities through [`@keeco/kernel-api`](packages/kernel-api/src/index.ts) and knows no plugin; a plugin implements its own business and reaches the host only through them. [check-kernel-boundary.mjs](scripts/check-kernel-boundary.mjs) holds the package layers and the remaining exceptions, which only decrease.
 
 ## Interface
 

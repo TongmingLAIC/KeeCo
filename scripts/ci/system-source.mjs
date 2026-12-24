@@ -85,6 +85,7 @@ switch (process.argv[2]) {
     run('npm', ['run', 'check:public-source']);
     run('npm', ['run', 'check:documentation']);
     run(process.execPath, ['scripts/check-boundaries.mjs']);
+    run(process.execPath, ['scripts/check-kernel-boundary.mjs']);
     const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');
     const documents = sources.filter(isDocumentationPath);
     for (let start = 0; start < documents.length; start += 900)
@@ -113,7 +114,8 @@ switch (process.argv[2]) {
       'plugin-platforms',
       'platform-branches',
       'host-capabilities',
-      'storage-engines'
+      'storage-engines',
+      'kernel-boundary'
     ])
       run(process.execPath, [`scripts/check-${check}.mjs`]);
     run(process.execPath, ['scripts/check-style-tokens.mjs', '--system']);

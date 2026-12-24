@@ -19,9 +19,8 @@
 //                         nothing transitively reachable may import Node
 //                         builtins, Cordis, the database or other workspaces
 //   core-vendor-sdk       packages/** must not bind a desktop shell / cloud
-//                         vendor SDK. Applies to every package today because no
-//                         package tier metadata exists yet — see TIER NOTE below
-//                         before weakening it for future protocol/storage adapters.
+//                         vendor SDK. Applies to every package — see TIER NOTE
+//                         below before weakening it for an adapter.
 //   client-browser        src/client browser production code (app/admin/features/shared)
 //                         must only reach browser-safe code: the closure
 //                         reachable from production files may not import Node
@@ -56,14 +55,10 @@
 //                         the adapter contract. Tests may use independent SDK
 //                         peers, as documented in the MCP SDK boundary README.
 //
-// TIER NOTE: architecture distinguishes core packages from platform adapters,
-// but the repository carries no machine-readable tier metadata today. This
-// guard deliberately applies the conservative rule set to every package rather
-// than guessing exemptions. When a legitimate protocol or storage adapter
-// needs a vendor SDK, add explicit per-package tier metadata (proposal:
-// `keeco.tier: "adapter"` in its package.json, mapped in
-// docs/architecture.md) and scope the allowance to that package — do not
-// weaken the global rule.
+// TIER NOTE: this guard applies the same rules to every package. The layers in
+// keeco.tier (contract, kernel, domain) are enforced by check-kernel-boundary.mjs.
+// When a protocol or storage adapter needs a vendor SDK, scope the allowance to
+// that package instead of weakening the global rule.
 //
 // Existing violations in files this task does not own are recorded in
 // KNOWN_VIOLATIONS with an owner and reason: they are still reported on every
