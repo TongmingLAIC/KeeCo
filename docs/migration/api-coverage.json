@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-24T03:31:02.231Z",
+  "updatedAt": "2026-12-24T05:53:29.773Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -26745,7 +26745,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/personal-todos.ts:125",
+        "locator": "apps/api/src/personal-todos.ts:112",
         "route": "GET /api/v1/personal-todos/capabilities"
       },
       "evidence": [
@@ -26817,7 +26817,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/personal-todos.ts:192",
+        "locator": "apps/api/src/personal-todos.ts:158",
         "route": "GET /api/v1/personal-todos/people"
       },
       "evidence": [
@@ -39023,7 +39023,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/personal/host-services.ts:309",
+        "locator": "apps/api/src/personal/host-services.ts:301",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -50655,7 +50655,7 @@
       "method": "GET",
       "path": "/api/v1/meeting-research",
       "matchPath": "/api/v1/meeting-research",
-      "locator": "apps/api/src/session-meetings.ts:35"
+      "locator": "apps/api/src/session-meetings.ts:36"
     },
     {
       "method": "POST",
@@ -51249,7 +51249,7 @@
       "method": "POST",
       "path": "/api/v1/personal-todos/:id/share",
       "matchPath": "/api/v1/personal-todos/{}/share",
-      "locator": "apps/api/src/personal-todos.ts:207"
+      "locator": "apps/api/src/personal-todos.ts:173"
     },
     {
       "method": "POST",

@@ -12,16 +12,15 @@ import {
   type ReadBack,
   type ResultCoverage
 } from '@keeco/contracts';
-import { personalTodoTools } from '@keeco/plugins/todos';
-import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { expectDeclared } from './helpers/declared-output.js';
-import { openLocalTodos } from './helpers/local-todos.js';
+import { openLocalTodos, sameOrigin } from './helpers/local-todos.js';
+import { ownerPrincipal } from './helpers/kernel-host.js';
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.reverse()) await close();
   cleanups.length = 0;
 });
-it('persists account-owned tasks, replays creates, checks revisions and refuses other accounts', async () => {
+it('persists owned tasks, replays creates, checks revisions and hides them from anyone else', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-todos-test-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   let db = await SqliteDatabase.open(join(directory, 'todos.sqlite'));
@@ -32,14 +31,10 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
   const owner = identity.ownerId,
     other = newEntityId();
   let actor: string | undefined = owner;
-  const { service, invocation, close } = await openLocalTodos(db, identity);
-  registerPersonalTodoRoutes(app, {
-    service,
-    invocation: () => invocation,
-    subjectId: () => actor
-  });
-  const create = (body: Record<string, unknown>) =>
-    app.inject({ method: 'POST', url: '/api/v1/personal-todos', payload: body });
+  const { serve, close } = await openLocalTodos(db, identity);
+  serve(app, () => (actor ? ownerPrincipal({ ...identity, ownerId: actor }) : null));
+  const create = (body: Record<string, unknown>, headers = sameOrigin) =>
+    app.inject({ method: 'POST', url: '/api/v1/personal-todos', payload: body, headers });
   const body = { title: '准备周会', commandKey: 'create-one' };
   const [first, duplicate] = await Promise.all([create(body), create(body)]);
   expect(first.statusCode).toBe(200);
@@ -48,18 +43,22 @@ it('persists account-owned tasks, replays creates, checks revisions and refuses 
   expect(duplicate.json().todo.id).toBe(task.id);
   expect((await create({ ...body, title: '另一项' })).statusCode).toBe(409);
   expect((await create({ ...body, accountId: other })).statusCode).toBe(400);
+  expect((await create(body, { ...sameOrigin, origin: 'https://elsewhere.test' })).statusCode).toBe(
+    403
+  );
   const update = (revision: number, title = task.title, completed = true) =>
     app.inject({
       method: 'POST',
       url: `/api/v1/personal-todos/${task.id}`,
+      headers: sameOrigin,
       payload: { title, completed, expectedRevision: revision }
     });
   expect((await update(1)).json().todo).toMatchObject({ completed: true, revision: 2 });
   expect((await update(1)).statusCode).toBe(200);
   expect((await update(1, '覆盖旧内容')).statusCode).toBe(409);
   actor = other;
-  expect((await app.inject('/api/v1/personal-todos')).statusCode).toBe(403);
-  expect((await update(2)).statusCode).toBe(403);
+  expect((await app.inject('/api/v1/personal-todos')).json().todos).toEqual([]);
+  expect((await update(2)).statusCode).toBe(404);
   actor = undefined;
   expect((await create(body)).statusCode).toBe(401);
   await close();
@@ -83,21 +82,11 @@ it('declares what each todo operation returns and how many entries exist', async
   const db = await SqliteDatabase.open(join(directory, 'todos.sqlite'));
   cleanups.push(() => db.close());
   const identity = await ensureTestLocalOwner(db);
-  const owner = identity.ownerId;
-  const { service, invocation } = await openLocalTodos(db, identity);
-  const tools = personalTodoTools(
-    () => service,
-    async () => ({ ownerId: owner, invocation: invocation as never })
-  );
+  const { tools, callTool } = await openLocalTodos(db, identity);
   let calls = 0;
   const run = async (id: string, input: Record<string, unknown>) => {
-    const tool = tools.find((entry) => entry.id === id)!;
-    const callId = `call-${++calls}`;
-    const result = await tool.run(input, { id: 'run' } as never, undefined, {
-      callId,
-      native: { runId: 'run', callId: `tool:${callId}` }
-    } as never);
-    expectDeclared(tool, result);
+    const result = await callTool(id, input, `call-${++calls}`);
+    expectDeclared(tools.get(id)!, result);
     return result as {
       todo: PersonalTodo;
       todos: (PersonalTodo & { changed: string[] })[];
@@ -190,7 +179,7 @@ it('declares what each todo operation returns and how many entries exist', async
   const complete = { updates: [change(once!, { completed: true })] };
   const receipt = await run('todos.update', complete);
   expect(receipt.todos[0]).toMatchObject({ inSeries: true, details: { recurrence: null } });
-  expect(tools.find((tool) => tool.id === 'todos.update')!.settles!(complete, receipt)).toBe(false);
+  expect(tools.get('todos.update')!.settles!(complete, receipt)).toBe(false);
 
   expect(
     await run('todos.delete', { id: todo.id, expectedRevision: updated.todos[0]!.revision })

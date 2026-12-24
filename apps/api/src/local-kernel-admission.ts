@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import type { ApplicationInvocation, LocalOwnerExecutionProof } from '@keeco/contracts';
 import { KernelRefusal, type CallSource } from '@keeco/harness/kernel';
@@ -5,7 +6,7 @@ import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identit
 import { newEntityId } from '@keeco/ids';
 
 import { StandardPluginError } from '@keeco/plugin-platform';
-import type { KernelAdmission } from '@keeco/plugin-platform/kernel';
+import type { AdmissionRequest, KernelAdmission, KernelOwner } from '@keeco/plugin-platform/kernel';
 import { SqliteOwnerError } from '@keeco/storage';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
 
@@ -50,6 +51,8 @@ export function localKernelAdmission(options: {
     subjectId: owner.userId,
     subjectKind: 'user' as const
   });
+  // Whatever commits inside an admission is held to its guards, so the same call is not decided twice.
+  const inside = new AsyncLocalStorage<AdmissionRequest & { owner: KernelOwner; live: boolean }>();
   return {
     evaluator: (plugin) => ({
       authority: 'device',
@@ -82,6 +85,9 @@ export function localKernelAdmission(options: {
     }),
 
     async admit({ plugin, source }, work) {
+      const outer = inside.getStore();
+      if (outer?.live && outer.source === source && outer.plugin === plugin)
+        return work(outer.owner);
       const { origin, permission } = source;
       const principal = structuredClone(source.principal);
       const evidence = source.evidence as LocalCallEvidence | undefined;
@@ -142,9 +148,15 @@ export function localKernelAdmission(options: {
         );
         if (decision.effect !== 'allow') throw refusal('denied', 403, '应用访问未获授权。');
         const act = () =>
-          checked(() =>
-            work({ id: owner.ownerId, tenantId: owner.tenantId, userId: owner.userId })
-          );
+          checked(async () => {
+            const person = { id: owner.ownerId, tenantId: owner.tenantId, userId: owner.userId };
+            const scope = { plugin, source, owner: person, live: true };
+            try {
+              return await inside.run(scope, () => work(person));
+            } finally {
+              scope.live = false;
+            }
+          });
         const committed = () =>
           checked(() => (commit && evidence ? commit.call(evidence, act) : act()));
         return (await checked(() =>

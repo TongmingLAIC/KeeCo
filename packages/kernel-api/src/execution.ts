@@ -4,10 +4,12 @@ import type { FileRef, ResourceRef } from './data.js';
 import type { ConnectionFetch } from './trust.js';
 
 export interface Tools {
-  /** The id, schemas, effect and permissions come from the plugin's manifest. */
+  /** The id, schemas, effect and permissions come from the plugin's manifest or its release. */
   bind(id: string, handler: (input: unknown, call: ToolCall) => unknown): Dispose;
 }
 export interface ToolCall extends Call {
+  /** The same for every attempt of one call by the model, so that a write happens once. */
+  readonly key: string;
   /** Performs the operation and target approved for this entry of the declared permissions. */
   requestResource(permissionIndex: number): Promise<unknown>;
 }

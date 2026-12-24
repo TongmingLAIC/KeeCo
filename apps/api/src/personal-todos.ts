@@ -1,13 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { isEntityId } from '@keeco/ids';
-import {
-  accountTodoCommandSchema,
-  personalTodoCreateSchema,
-  internalTodoCreateSchema
-} from '@keeco/contracts';
+import { accountTodoCommandSchema, internalTodoCreateSchema } from '@keeco/contracts';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import type {
-  PersonalTasks as PersonalTodos,
   PersonalTodoRouteContext,
   PersonalTodoRoutePort,
   SharedTasks
@@ -88,21 +83,18 @@ export async function personalTodoAccess(request: FastifyRequest, subjectId: str
   };
 }
 
+/** The to-dos of accounts that share them. A device serves its own through the plugin. */
 export function registerPersonalTodoRoutes(
   app: FastifyInstance,
   options: {
-    service: PersonalTodos;
-    shared?: SharedTasks;
-    reminders?: boolean;
-    withMeetingAction?: import('./session-meetings.js').SessionMeetings['withAction'];
-    withPolicy?: <T>(
+    shared: SharedTasks;
+    reminders: boolean;
+    withMeetingAction: import('./session-meetings.js').SessionMeetings['withAction'];
+    withPolicy: <T>(
       request: FastifyRequest,
       capabilities: readonly string[],
       action: () => Promise<T>
     ) => Promise<T>;
-    invocation?: (
-      request: FastifyRequest
-    ) => import('@keeco/contracts').ApplicationInvocation | null;
     subjectId: (request: FastifyRequest) => string | undefined;
   }
 ) {
@@ -114,11 +106,6 @@ export function registerPersonalTodoRoutes(
     if (!response) throw error;
     return response;
   }
-  const service = (request: FastifyRequest) =>
-    options.shared ??
-    (options.invocation
-      ? options.service.forInvocation(options.invocation(request)!)
-      : options.service);
   const { shared, withPolicy, withMeetingAction } = options;
   const capabilitiesRoute: HostRoute<TodoRouteContext> = {
     method: 'GET',
@@ -130,7 +117,7 @@ export function registerPersonalTodoRoutes(
         return {
           reminders: options.reminders ? 'in-app' : 'unavailable',
           systemReminders: false,
-          assignment: Boolean(shared),
+          assignment: true,
           externalTasks: false
         };
       })
@@ -139,41 +126,21 @@ export function registerPersonalTodoRoutes(
     context(request) {
       const subjectId = options.subjectId(request);
       if (!subjectId) throw new RouteError(401, 'authentication_required', '请先登录。');
-      try {
-        if (options.invocation && !options.invocation(request))
-          throw new RouteError(403, 'todos_invocation_required', '待办调用缺少受信主体。');
-      } catch (error) {
-        throw error instanceof RouteError ? error : failure(error);
-      }
       const port: PersonalTodoRoutePort = {
-        list: async (cursor) => service(request).list(subjectId, cursor),
-        linked: async (kind, target) => service(request).linked(subjectId, kind, target),
-        get: async (id) => service(request).get(subjectId, id),
-        create: async (input, source) => service(request).create(subjectId, input, source),
-        update: async (id, input) => service(request).update(subjectId, id, input),
-        remove: async (id, expectedRevision) =>
-          service(request).remove(subjectId, id, expectedRevision)
+        list: async (cursor) => shared.list(subjectId, cursor),
+        linked: async (kind, target) => shared.linked(subjectId, kind, target),
+        get: async (id) => shared.get(subjectId, id),
+        create: async (input, source) => shared.create(subjectId, input, source),
+        update: async (id, input) => shared.update(subjectId, id, input),
+        remove: async (id, expectedRevision) => shared.remove(subjectId, id, expectedRevision)
       };
       return {
         subjectId,
-        createInput: shared ? internalTodoCreateSchema : personalTodoCreateSchema,
-        async admitted(command, body, action) {
-          if (shared && !withPolicy)
-            throw Object.assign(new Error('todos_policy_unavailable'), {
-              statusCode: 503,
-              todoPublicMessage: '待办权限服务不可用。'
-            });
-          const invoke = () => action(port);
-          return withPolicy
-            ? withPolicy(request, todoCommandPermissions(command, body), invoke)
-            : invoke();
-        },
-        ...(withMeetingAction
-          ? {
-              fromMeeting: (selection, consume) =>
-                withMeetingAction(request, subjectId, selection, consume)
-            }
-          : {})
+        createInput: internalTodoCreateSchema,
+        admitted: async (command, body, action) =>
+          withPolicy(request, todoCommandPermissions(command, body), () => action(port)),
+        fromMeeting: (selection, consume) =>
+          withMeetingAction(request, subjectId, selection, consume)
       };
     },
     invalid,
@@ -183,36 +150,35 @@ export function registerPersonalTodoRoutes(
   app.decorate(todoAccess, mount.context);
   mountHostRoutes(app, [capabilitiesRoute], mount);
   mountHostRoutes(app, personalTodoRoutes, mount);
-  if (shared)
-    mountHostRoutes(
-      app,
-      [
-        {
-          method: 'GET',
-          path: '/api/v1/personal-todos/people',
-          operation: 'todo.people',
-          handler: (ctx, { query }) =>
-            ctx.admitted('people', undefined, async () => {
-              const p = z
-                .strictObject({
-                  query: z.string().max(200).default(''),
-                  accountId: z.string().refine(isEntityId).optional()
-                })
-                .parse(query);
-              return shared.people(ctx.subjectId, p.query, p.accountId);
-            })
-        },
-        {
-          method: 'POST',
-          path: '/api/v1/personal-todos/:id/share',
-          operation: 'todo.share',
-          handler: (ctx, { params, body }) =>
-            ctx.admitted('share', body, async () => {
-              const { id } = z.object({ id: z.string().refine(isEntityId) }).parse(params);
-              return { todo: await shared.share(ctx.subjectId, id, body) };
-            })
-        }
-      ],
-      mount
-    );
+  mountHostRoutes(
+    app,
+    [
+      {
+        method: 'GET',
+        path: '/api/v1/personal-todos/people',
+        operation: 'todo.people',
+        handler: (ctx, { query }) =>
+          ctx.admitted('people', undefined, async () => {
+            const p = z
+              .strictObject({
+                query: z.string().max(200).default(''),
+                accountId: z.string().refine(isEntityId).optional()
+              })
+              .parse(query);
+            return shared.people(ctx.subjectId, p.query, p.accountId);
+          })
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/personal-todos/:id/share',
+        operation: 'todo.share',
+        handler: (ctx, { params, body }) =>
+          ctx.admitted('share', body, async () => {
+            const { id } = z.object({ id: z.string().refine(isEntityId) }).parse(params);
+            return { todo: await shared.share(ctx.subjectId, id, body) };
+          })
+      }
+    ],
+    mount
+  );
 }

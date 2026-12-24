@@ -31,6 +31,7 @@ export function generationTools(
             { principal, origin: 'agent', signal: execution.signal },
             (call) => handler(input, call),
             {
+              key: `${authority!['runId']}:${execution.callId}`,
               requestResource: async (index: number) => {
                 if (!execution.requestResource)
                   throw new KernelRefusal('denied', 'This tool declares no such permission.');

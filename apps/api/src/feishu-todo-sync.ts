@@ -20,7 +20,11 @@ import {
   taskUrl
 } from './feishu-todo-merge.js';
 
+type TodoPort = ReturnType<PersonalTodos['forInvocation']>;
 type Owner = Extract<Principal, { kind: 'local-owner' | 'account' }>;
+export type OwnTodos = (
+  principal: Extract<Principal, { kind: 'local-owner' }>
+) => TodoPort | undefined;
 export type BackgroundTodos = () => Promise<{
   principal: Extract<Principal, { kind: 'local-owner' }>;
   installationId: string;
@@ -37,6 +41,8 @@ type Options = {
   capture(principal: Owner, installationId: string): Promise<() => Promise<void>>;
   credentials: CredentialStore;
   backgroundTodos?: BackgroundTodos;
+  /** The person's own to-dos on a device. A server enters them through its request policy. */
+  todos?: OwnTodos;
   connections: ConnectionsHost;
   core: ConnectionCoreStore;
   authorize(
@@ -184,6 +190,12 @@ async function connect(
 }
 
 type Local = Awaited<ReturnType<typeof personalTodoAccess>>;
+const ownTodos = (port: TodoPort, owner: string): Local => ({
+  get: (id) => port.get(owner, id),
+  list: (cursor) => port.list(owner, cursor),
+  linked: (url) => port.linked(owner, 'url', url),
+  update: (id, input) => port.update(owner, id, input)
+});
 async function localTask(todos: Local, owner: string, id: string, expected?: string) {
   const todo = await todos.get(id);
   const [guid] = linkedTasks(todo);
@@ -524,15 +536,8 @@ export function registerFeishuTodoSync(app: FastifyInstance, o: Options) {
               signal: lifetime.signal,
               hostname: '',
               background: true,
-              todos: async (owner) => {
-                const port = service.forInvocation({ kind: 'background', principal });
-                return {
-                  get: (id) => port.get(owner, id),
-                  list: (cursor) => port.list(owner, cursor),
-                  linked: (url) => port.linked(owner, 'url', url),
-                  update: (id, input) => port.update(owner, id, input)
-                };
-              }
+              todos: async (owner) =>
+                ownTodos(service.forInvocation({ kind: 'background', principal }), owner)
             },
             installationId,
             { action: 'tick' }
@@ -573,7 +578,10 @@ export function registerFeishuTodoSync(app: FastifyInstance, o: Options) {
             signal: request.signal,
             hostname: request.hostname.toLowerCase(),
             background: false,
-            todos: (owner) => personalTodoAccess(request, owner)
+            todos: async (owner) => {
+              const port = principal.kind === 'local-owner' ? o.todos?.(principal) : undefined;
+              return port ? ownTodos(port, owner) : personalTodoAccess(request, owner);
+            }
           },
           id.data,
           input.data

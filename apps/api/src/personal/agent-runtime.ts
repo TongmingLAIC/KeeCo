@@ -2969,13 +2969,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             };
           }
         ) ?? []),
-        ...(d.tasks?.tools(
-          () => d.runtime.context.get('personalTodos'),
-          async (run, capability, input, native) => {
-            if (!d.localApplicationInvocation) throw new Error('todos_authority_required');
-            return d.localApplicationInvocation.invocation(run, capability, input, native);
-          }
-        ) ?? []),
         ...d.applicationServices.flatMap(
           (service) =>
             service.tools?.(d.runtime.context, async (run, capability, input, native) => {
@@ -3040,7 +3033,17 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         for (const tool of tools)
           tool.lifecycle.onDispose(() => sessionPluginContexts.invalidate());
       },
-      principalOf: (runId) => d.agendaPrincipalOf(runId)
+      principalOf: (runId) => d.agendaPrincipalOf(runId),
+      async proved(run, tool, input, reference) {
+        if (!d.localApplicationInvocation) throw new Error('application_authority_required');
+        const { invocation } = await d.localApplicationInvocation.invocation(
+          run,
+          tool,
+          input,
+          reference
+        );
+        return { principal: invocation.principal, origin: 'agent', evidence: invocation };
+      }
     });
     d.localTools.registerCapabilities({
       register: (definitions) => d.runtime.harness.registerCapabilityTools(definitions),

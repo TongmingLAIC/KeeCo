@@ -19,7 +19,7 @@ it('schedules only independent reads, and web reads during the model response, o
       ...workManagementToolsFor('session', () => undefined),
       ...workManagementToolsFor('project', () => undefined),
       ...projectContextTools(() => null),
-      ...personalTodoTools(() => undefined, authorize),
+      ...personalTodoTools(() => undefined, authorize, '待办'),
       ...notificationTools(() => undefined, authorize)
     ]
   });

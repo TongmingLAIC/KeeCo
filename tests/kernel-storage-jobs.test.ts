@@ -2,12 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { KernelRefusal } from '@keeco/harness/kernel';
 import { newEntityId } from '@keeco/ids';
 import { definePlugin, type Call, type Jobs, type Storage } from '@keeco/kernel-api';
 import {
   kernelPluginJobsTable,
   kernelPluginRecordsTable,
+  type KernelTool,
   type ShippedPlugin
 } from '@keeco/plugin-platform/kernel';
 import { SqliteDatabase } from '@keeco/storage';
@@ -293,4 +295,89 @@ it('serves a route only to callers who may use its permission', async () => {
   expect(await read()).toBe('user');
   allowed.clear();
   await expect(read()).rejects.toMatchObject({ status: 403, code: 'denied' });
+});
+
+it('answers for a shipped plugin before it runs, and starts it on its first use', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-kernel-shipped-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(root, 'host.sqlite'));
+  cleanups.push(() => db.close());
+  const route = {
+    method: 'GET',
+    path: '/api/v1/conformance/notes',
+    operation: 'notes.list'
+  } as const;
+  const plugin = definePlugin({
+    name: 'conformance',
+    inject: ['routes', 'tools'],
+    apply({ routes, tools }) {
+      routes.mount([{ ...route, handler: async (call) => call.origin }]);
+      tools.bind('notes.read', (_input, call) => ({ key: call.key, origin: call.origin }));
+    }
+  });
+  let enabled = false;
+  let starts = 0;
+  const host = await openKernelHost(db, {
+    owner,
+    shipped: {
+      ...shipped,
+      routes: [route],
+      tools: [
+        {
+          id: 'notes.read',
+          description: 'Read notes',
+          schema: z.strictObject({}),
+          outputSchema: z.object({ key: z.string(), origin: z.string() }),
+          sideEffect: 'none'
+        }
+      ]
+    },
+    offers: ['routes', 'tools'],
+    admission: {
+      async prepare() {
+        if (!enabled)
+          throw Object.assign(new KernelRefusal('withdrawn', 'disabled'), {
+            statusCode: 409,
+            applicationPublicMessage: '应用已停用。'
+          });
+        starts++;
+        await host.composition.mount({ name: packageKey, plugin });
+      }
+    }
+  });
+  cleanups.push(() => host.close());
+  let proofs = 0;
+  let revoked = false;
+  const registered: KernelTool[] = [];
+  host.kernel.tools.connect({
+    registerOwnedContributions: (added) => registered.push(...added),
+    principalOf: async () => null,
+    async proved() {
+      if (revoked) throw new Error('revoked');
+      proofs++;
+      return { principal: ownerPrincipal(owner), origin: 'agent' };
+    }
+  });
+  const read = () =>
+    host.kernel.routes.match('GET', route.path)!.route.handler(host.source, {} as never);
+  const [tool] = registered;
+  const invoke = (dispatch?: object) =>
+    tool!.run({}, { id: 'run' } as never, undefined, dispatch as never);
+  const dispatch = { callId: 'one', native: { runId: 'run', callId: 'tool:one' } };
+
+  await expect(read()).rejects.toMatchObject({ status: 409, message: '应用已停用。' });
+  await expect(invoke(dispatch)).rejects.toMatchObject({ code: 'withdrawn' });
+  enabled = true;
+  expect(await read()).toBe('user');
+  proofs = 0;
+  expect(await invoke(dispatch)).toEqual({ key: 'run:one', origin: 'agent' });
+  // The result leaves only if the call still holds to its proof.
+  expect(proofs).toBe(2);
+  expect(starts).toBe(1);
+  await expect(invoke()).rejects.toThrow('application_native_dispatch_required');
+  await expect(invoke({ ...dispatch, callId: 'other' })).rejects.toThrow(
+    'application_native_dispatch_required'
+  );
+  revoked = true;
+  await expect(invoke(dispatch)).rejects.toThrow('revoked');
 });

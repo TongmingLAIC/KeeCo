@@ -1,8 +1,14 @@
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
-import type { CallSource, KernelInstallation, KernelPort } from '@keeco/harness/kernel';
-import { KernelRefusal } from '@keeco/harness/kernel';
-import type { KernelErrorCode, Routes } from '@keeco/kernel-api';
+import {
+  KernelRefusal,
+  type CallSource,
+  type KernelCalls,
+  type KernelInstallation,
+  type KernelPort
+} from '@keeco/harness/kernel';
+import type { Call, KernelErrorCode, Routes } from '@keeco/kernel-api';
 import { pluginOf, type KernelAdmission } from './kernel-admission.js';
+import type { Installations } from './kernel-shipped.js';
 
 /** A mounted route as a host serves it: the host states who asks, the handler runs as one Call. */
 export type ServedRoute = HostRoute<CallSource>;
@@ -16,7 +22,12 @@ interface Mounted {
   readonly segments: readonly string[];
   withdraw(): void;
 }
-const shape = ({ method, path }: Pick<ServedRoute, 'method' | 'path'>) =>
+type Contract = Omit<HostRoute<Call>, 'handler'>;
+interface Serving {
+  readonly calls: KernelCalls;
+  readonly handler: HostRoute<Call>['handler'];
+}
+const shape = ({ method, path }: Pick<Contract, 'method' | 'path'>) =>
   `${method} ${path.replace(/:[^/]+/g, ':')}`;
 
 const refusals: Record<KernelErrorCode, readonly [status: number, message: string]> = {
@@ -29,12 +40,40 @@ const refusals: Record<KernelErrorCode, readonly [status: number, message: strin
   conflict: [409, '内容已发生变化，请刷新后重试。'],
   outcome_unknown: [502, '无法确认操作结果，请先查看实际状态。']
 };
+/** A refusal as its caller sees it. The host's admission may state its own status and words. */
+function refusal(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const kernel = error instanceof KernelRefusal ? error : undefined;
+  const stated = 'applicationPublicMessage' in error && 'statusCode' in error;
+  if (!kernel && !stated) return error;
+  const [status, message] = refusals[kernel?.code ?? 'denied'];
+  return new RouteError(
+    stated ? Number(error.statusCode) : status,
+    kernel?.code ?? 'denied',
+    stated ? String(error.applicationPublicMessage) : message
+  );
+}
 
 /** The `routes` capability of a host composition. */
 export class KernelRoutes implements KernelPort<'routes'> {
   private readonly mounted = new Set<Mounted>();
+  /** The handlers that running plugins mounted for the routes their release states. */
+  private readonly serving = new Map<string, Serving>();
   private target: KernelRouteTarget | undefined;
-  constructor(private readonly admission: () => KernelAdmission | undefined = () => undefined) {}
+  constructor(
+    private readonly installations: Installations,
+    private readonly admission: () => KernelAdmission | undefined
+  ) {
+    for (const { packageKey, routes = [] } of installations.shipped)
+      for (const contract of routes)
+        this.add(packageKey, contract, async () => {
+          await installations.enter(packageKey);
+          const serving = this.serving.get(contract.operation);
+          if (!serving)
+            throw new KernelRefusal('unavailable', `${contract.operation} has no handler`);
+          return serving;
+        });
+  }
 
   connect(target: KernelRouteTarget): void {
     if (this.target) throw new Error('kernel routes are already connected');
@@ -42,65 +81,74 @@ export class KernelRoutes implements KernelPort<'routes'> {
     this.target = target;
   }
 
+  private add(plugin: string, contract: Contract, serving: () => Promise<Serving>): Mounted {
+    const { operation, path, capability: permission } = contract;
+    if (!path.startsWith('/api/v1/')) throw new Error(`route ${path} is outside /api/v1/`);
+    for (const { route } of this.mounted)
+      if (route.operation === operation || shape(route) === shape(contract))
+        throw new Error(`route ${contract.method} ${path} is already mounted`);
+    const route: ServedRoute = {
+      ...contract,
+      handler: async (source, input) => {
+        const handle = async (served: CallSource) => {
+          const { calls, handler } = await serving();
+          return calls.run(served, (call) => handler(call, input));
+        };
+        try {
+          if (permission === undefined) return await handle(source);
+          const admission = this.admission();
+          if (!admission)
+            throw new KernelRefusal('unavailable', 'This host cannot check permissions.');
+          const served = { ...source, permission };
+          return await admission.admit({ plugin, source: served }, () => handle(served));
+        } catch (error) {
+          throw refusal(error);
+        }
+      }
+    };
+    const row = {
+      route,
+      segments: path.split('/'),
+      withdraw: this.target?.add(route) ?? (() => {})
+    };
+    this.mounted.add(row);
+    return row;
+  }
+
   open(installation: KernelInstallation): Routes {
     const { entry, calls } = installation;
+    const plugin = pluginOf(installation);
+    const stated = new Map(
+      this.installations.release(plugin)?.routes?.map((route) => [route.operation, shape(route)])
+    );
     return {
       mount: (routes) =>
         entry.effect(() => {
-          const added: Mounted[] = [];
+          const undo: (() => void)[] = [];
           const release = () => {
-            for (const row of added.splice(0)) {
-              this.mounted.delete(row);
-              row.withdraw();
-            }
+            for (const step of undo.splice(0)) step();
           };
           try {
-            for (const definition of routes) {
-              if (!definition.path.startsWith('/api/v1/'))
-                throw new Error(`route ${definition.path} is outside /api/v1/`);
-              const permission = definition.capability;
-              if (permission !== undefined && !this.admission())
+            for (const { handler, ...contract } of routes) {
+              const { operation, capability } = contract;
+              if (capability !== undefined && !this.admission())
                 throw new KernelRefusal(
                   'unavailable',
-                  `${definition.operation}: this host cannot check a route's capability`
+                  `${operation}: this host cannot check a route's capability`
                 );
-              for (const other of this.mounted)
-                if (
-                  other.route.operation === definition.operation ||
-                  shape(other.route) === shape(definition)
-                )
-                  throw new Error(
-                    `route ${definition.method} ${definition.path} is already mounted`
-                  );
-              const route: ServedRoute = {
-                ...definition,
-                handler: async (source, input) => {
-                  try {
-                    const handle = (served: CallSource) =>
-                      calls.run(served, (call) => definition.handler(call, input));
-                    if (permission === undefined) return await handle(source);
-                    const admission = this.admission();
-                    if (!admission)
-                      throw new KernelRefusal('unavailable', 'This host cannot check permissions.');
-                    const served = { ...source, permission };
-                    return await admission.admit(
-                      { plugin: pluginOf(installation), source: served },
-                      () => handle(served)
-                    );
-                  } catch (error) {
-                    if (!(error instanceof KernelRefusal)) throw error;
-                    const [status, message] = refusals[error.code];
-                    throw new RouteError(status, error.code, message);
-                  }
-                }
-              };
-              const row = {
-                route,
-                segments: route.path.split('/'),
-                withdraw: this.target?.add(route) ?? (() => {})
-              };
-              added.push(row);
-              this.mounted.add(row);
+              const serving = { calls, handler };
+              if (stated.get(operation) === shape(contract)) {
+                if (this.serving.has(operation))
+                  throw new Error(`route ${operation} is already mounted`);
+                this.serving.set(operation, serving);
+                undo.push(() => this.serving.delete(operation));
+              } else {
+                const row = this.add(plugin, contract, async () => serving);
+                undo.push(() => {
+                  this.mounted.delete(row);
+                  row.withdraw();
+                });
+              }
             }
           } catch (error) {
             release();

@@ -1,10 +1,14 @@
 import type { RunRecord } from '@keeco/agent-runtime';
 import type {
   ApplicationInvocation,
+  MeetingActionPosition,
+  MeetingActionSelection,
+  MeetingDigest,
   NativeToolDispatchReference,
   PlanReadDispatchReference,
   PersonalTodo,
-  PersonalTodoPage
+  PersonalTodoPage,
+  Principal
 } from '@keeco/contracts';
 import type { HostRoute, RouteError } from '@keeco/contracts/host-route';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -23,14 +27,22 @@ import type { NotificationDelivery, NotificationSink } from './notification.deli
 
 export interface TaskProvider {
   release: ShippedPlugin;
-  /** Runs on the kernel's capabilities. `enter` serves the operations the host still mounts. */
-  local(
-    enter: <T>(
-      invocation: ApplicationInvocation,
+  /** Runs on the kernel's capabilities. `service` serves the other plugins that use to-dos. */
+  local(host: {
+    enter<T>(
+      invocation: Exclude<ApplicationInvocation, { kind: 'agent' }>,
       permission: string,
       work: (call: Call) => Promise<T>
-    ) => Promise<T>
-  ): { plugin: Plugin.Object; service: PersonalTasks };
+    ): Promise<T>;
+    meetingAction<T>(
+      principal: Principal,
+      selection: MeetingActionSelection,
+      consume: (
+        point: MeetingDigest['actions'][number],
+        origin: MeetingActionPosition
+      ) => Promise<T>
+    ): Promise<T>;
+  }): { plugin: Plugin.Object; service: PersonalTasks };
   web(pool: Pool, admit: TodoAdmission): PersonalTasks;
   shared(
     pool: Pool,
@@ -51,7 +63,7 @@ export interface TaskProvider {
       ownerId: string;
       invocation: Extract<ApplicationInvocation, { kind: 'agent' }>;
     }>,
-    destination?: string
+    destination: string
   ): BuiltinToolContribution[];
   watch(tick: () => Promise<void>, error: (error: unknown) => void): () => Promise<void>;
   deliver(port: {

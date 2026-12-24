@@ -1594,7 +1594,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       ? new SqlHighlights(postgresEngine(pool, { detached: true }), { owner: 'account' })
       : null;
     if (pool && webTodos) {
-      const todoService = webTodos.service;
       const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = webTodos.provider;
       const sharedTodos = webTodos.provider.shared(pool, notifications ?? undefined);
       if (deviceTrust)
@@ -1605,7 +1604,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           withPolicy: d.applicationPolicy.withTodos
         });
       d.product.personalTodos({
-        service: todoService,
         shared: sharedTodos,
         withMeetingAction: (request, subjectId, selection, consume) =>
           d.applicationPolicy!.withMeetingRead(

@@ -42,7 +42,6 @@ import { producerToolContext } from '../producer-tools.js';
 import { sharedMemoryMcp } from '../shared-memory-mcp.js';
 import { sharedPersonalPluginTools } from '../shared-personal-plugin-tools.js';
 import { AsrError } from '@keeco/asr';
-import type { CallSource } from '@keeco/harness/kernel';
 import type { Principal } from '@keeco/contracts';
 import { SessionTitleGeneration, createPersonalLocalExecutionPump } from '@keeco/execution-plane';
 import { openSqliteHighlights } from '@keeco/highlights';
@@ -92,15 +91,7 @@ import { connectKernelData } from './kernel-data.js';
 /** Declared by a later part; read only once that part has run. */
 type Later = {
   meetings: {
-    withAction<T>(
-      request: FastifyRequest,
-      subjectId: string,
-      selection: import('@keeco/contracts').MeetingActionSelection,
-      consume: (
-        point: import('@keeco/contracts').MeetingDigest['actions'][number],
-        origin: import('@keeco/contracts').MeetingActionPosition
-      ) => Promise<T>
-    ): Promise<T>;
+    withOwnAction: import('../session-meetings.js').SessionMeetings['withOwnAction'];
     notices(
       actor: import('@keeco/plugins/composition/libraries/recordings').MeetingActor,
       sessionId: string
@@ -245,6 +236,7 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
+        todos: (principal) => todoService?.forInvocation({ kind: 'human', principal }),
         ...(options.hostProfile !== 'mobile'
           ? {
               backgroundTodos: async () => {
@@ -545,20 +537,23 @@ export async function composeHostServices(d: IdentityScope) {
     }
   });
   const tasks = taskProvider();
-  const todos = tasks?.local((invocation, permission, work) =>
-    kernel.run(
-      tasks.release.packageKey,
-      {
-        principal: invocation.principal,
-        origin: { agent: 'agent', background: 'job', human: 'user' }[
-          invocation.kind
-        ] as CallSource['origin'],
-        permission,
-        ...(invocation.kind === 'agent' ? { evidence: invocation } : {})
-      },
-      work
-    )
-  );
+  const todos = tasks?.local({
+    enter: (invocation, permission, work) =>
+      kernel.run(
+        tasks.release.packageKey,
+        {
+          principal: invocation.principal,
+          origin: invocation.kind === 'background' ? 'job' : 'user',
+          permission
+        },
+        work
+      ),
+    async meetingAction(principal, selection, consume) {
+      if (principal.kind !== 'local-owner') throw new Error('meeting_owner_required');
+      const { ownerId, scope } = principal;
+      return later.meetings.withOwnAction({ ownerId, ...scope }, selection, consume);
+    }
+  });
   const todoService = todos?.service;
   if (tasks && todos) {
     app.addHook('onClose', async () => todos.service.dispose());
@@ -608,16 +603,6 @@ export async function composeHostServices(d: IdentityScope) {
   if (sinks.length > 1) throw new Error('ambiguous_notification_sink');
   const notificationProducer = sinks[0];
   if (notificationProducer) d.runtime.kernel.notifications.connect(notificationProducer);
-  if (todoService)
-    d.product.personalTodos({
-      service: todoService,
-      withMeetingAction: (...args) => later.meetings.withAction(...args),
-      reminders: Boolean(notificationProducer),
-      invocation: (request) => {
-        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-        return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
-      }
-    });
   const sharedPlugins =
     options.hostProfile === 'mobile'
       ? []
@@ -1002,8 +987,6 @@ export async function composeHostServices(d: IdentityScope) {
     applicationServices,
     notificationProducer,
     sharedApplicationServices,
-    tasks,
-    todoService,
     sharedPlugins,
     scanMcpListeners,
     memoryTarget,

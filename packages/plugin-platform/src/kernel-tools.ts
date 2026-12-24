@@ -1,32 +1,72 @@
 import { z } from 'zod';
 import type { Fiber } from '@keeco/cordis';
 import type { RunRecord } from '@keeco/agent-runtime';
-import type { Principal, SessionActivityAction } from '@keeco/contracts';
-import { KernelRefusal, type KernelInstallation, type KernelPort } from '@keeco/harness/kernel';
+import type {
+  NativeToolDispatchReference,
+  PlanReadDispatchReference,
+  Principal,
+  SessionActivityAction
+} from '@keeco/contracts';
+import {
+  KernelRefusal,
+  type CallSource,
+  type KernelInstallation,
+  type KernelPort
+} from '@keeco/harness/kernel';
 import { declaredTool } from '@keeco/harness/portable';
-import type { Tools } from '@keeco/kernel-api';
+import { newEntityId } from '@keeco/ids';
+import type { ToolCall, Tools } from '@keeco/kernel-api';
+import { pluginOf } from './kernel-admission.js';
+import type { Installations, ShippedTool } from './kernel-shipped.js';
 
+/** What the host's run ledger holds about the call that a tool serves. */
+export interface KernelToolDispatch {
+  readonly callId: string;
+  readonly native?: NativeToolDispatchReference;
+  /** Set in place of `native` for a read of a session plan. */
+  readonly planRead?: PlanReadDispatchReference;
+}
 /** What a host's tool registry receives. Structurally one of its own tool contributions. */
-export interface KernelTool {
-  readonly id: string;
-  readonly description: string;
-  readonly schema: z.ZodObject;
+export interface KernelTool extends Omit<ShippedTool, 'outputSchema'> {
   readonly outputSchema?: z.ZodObject;
-  readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
-  readonly parallelRead: false;
+  readonly parallelRead: boolean;
   readonly activity?: SessionActivityAction;
   readonly lifecycle: { readonly active: boolean; onDispose(dispose: () => void): () => void };
-  run(input: unknown, run: RunRecord, signal: AbortSignal): Promise<Record<string, unknown>>;
+  run(
+    input: unknown,
+    run: RunRecord,
+    signal?: AbortSignal,
+    dispatch?: KernelToolDispatch
+  ): Promise<Record<string, unknown>>;
 }
 export interface KernelToolTarget {
   /** Withdraws each tool when its lifecycle ends. */
   registerOwnedContributions(tools: readonly KernelTool[]): void;
   /** The run's principal as the host can prove it now, or null. */
   principalOf(runId: string): Promise<Principal | null>;
+  /**
+   * An agent's call to a shipped tool as the ledger proves it now, with the evidence the host's
+   * admission verifies again. Needed only where the release ships tools.
+   */
+  proved?(
+    run: RunRecord,
+    tool: string,
+    input: Record<string, unknown>,
+    reference: NativeToolDispatchReference | PlanReadDispatchReference
+  ): Promise<CallSource>;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const result = (value: unknown) => (isObject(value) ? value : { value });
+const callOf = (run: RunRecord, dispatch: KernelToolDispatch | undefined) => ({
+  key: `${run.id}:${dispatch?.callId ?? newEntityId()}`,
+  requestResource: async (): Promise<never> => {
+    throw new KernelRefusal('denied', 'This tool declares no such permission.');
+  }
+});
+
+type Handler = (input: unknown, call: ToolCall) => unknown;
 
 /** The `tools` capability of a host composition. Tools bound before the host's registry exists wait for it. */
 export class KernelTools implements KernelPort<'tools'> {
@@ -34,11 +74,19 @@ export class KernelTools implements KernelPort<'tools'> {
     KernelTool,
     { owner: Fiber; declared: ReturnType<typeof declaredTool> }
   >();
+  private readonly serving = new Map<string, Handler>();
   private target: KernelToolTarget | undefined;
+  constructor(private readonly installations: Installations) {}
 
   connect(target: KernelToolTarget): void {
     if (this.target) throw new Error('kernel tools are already connected');
-    if (this.bound.size) target.registerOwnedContributions([...this.bound.keys()]);
+    const shipped = this.installations.shipped.flatMap(({ packageKey, tools = [] }) =>
+      tools.map((tool) => this.shippedTool(packageKey, tool))
+    );
+    if (shipped.length && !target.proved)
+      throw new Error('this host cannot prove the calls to its shipped tools');
+    const tools = [...shipped, ...this.bound.keys()];
+    if (tools.length) target.registerOwnedContributions(tools);
     this.target = target;
   }
 
@@ -46,9 +94,53 @@ export class KernelTools implements KernelPort<'tools'> {
     return this.target ? this.target.principalOf(runId) : null;
   }
 
-  open({ entry, calls }: KernelInstallation): Tools {
+  /** Listed before its plugin runs, and served by the handler the plugin binds. */
+  private shippedTool(plugin: string, tool: ShippedTool): KernelTool {
+    const reads = tool.sideEffect === 'none';
+    return {
+      ...tool,
+      parallelRead: tool.parallelRead ?? false,
+      lifecycle: { active: true, onDispose: () => () => {} },
+      run: async (raw, run, signal, dispatch) => {
+        const input = tool.schema.parse(raw);
+        const reference = dispatch?.native ?? (reads ? dispatch?.planRead : undefined);
+        if (
+          !reference ||
+          reference.runId !== run.id ||
+          reference.callId !== `tool:${dispatch?.callId}`
+        )
+          throw new Error('application_native_dispatch_required');
+        const prove = () => {
+          signal?.throwIfAborted();
+          return this.target!.proved!(run, tool.id, input, reference);
+        };
+        const source = await prove();
+        const { calls } = await this.installations.enter(plugin);
+        const handler = this.serving.get(tool.id);
+        if (!handler) throw new KernelRefusal('unavailable', `${tool.id} has no handler`);
+        const value = await calls.run(
+          { ...source, permission: tool.id, ...(signal ? { signal } : {}) },
+          (call) => handler(input, call),
+          callOf(run, dispatch)
+        );
+        // A write is held to its proof where it commits; a read has to hold to it here.
+        if (reads) await prove();
+        return result(value);
+      }
+    };
+  }
+
+  open(installation: KernelInstallation): Tools {
+    const { entry, calls } = installation;
     return {
       bind: (id, handler) => {
+        const release = this.installations.release(pluginOf(installation));
+        if (release?.tools?.some((tool) => tool.id === id))
+          return entry.effect(() => {
+            if (this.serving.has(id)) throw new Error(`tool ${id} is already bound`);
+            this.serving.set(id, handler);
+            return () => this.serving.delete(id);
+          }, `kernel tool ${id}`);
         const declared = declaredTool(entry.fiber, id);
         if (declared.permissions.length)
           throw new KernelRefusal(
@@ -72,21 +164,16 @@ export class KernelTools implements KernelPort<'tools'> {
               return () => releases.delete(dispose);
             }
           },
-          run: async (input, run, signal) => {
+          run: async (input, run, signal, dispatch) => {
             const principal = await this.principalOf(run.id);
             if (!principal)
               throw new KernelRefusal('denied', 'The run no longer has a valid principal.');
-            const result = await calls.run(
-              { principal, origin: 'agent', signal },
+            const value = await calls.run(
+              { principal, origin: 'agent', ...(signal ? { signal } : {}) },
               (call) => handler(input, call),
-              {
-                requestResource: async () => {
-                  throw new KernelRefusal('denied', 'This tool declares no such permission.');
-                }
-              }
+              callOf(run, dispatch)
             );
-            const value = output.parse(result);
-            return isObject(value) ? value : { value };
+            return result(output.parse(value));
           }
         };
         return entry.effect(() => {

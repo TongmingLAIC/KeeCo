@@ -1,5 +1,5 @@
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
-import { personalTodoTools } from '@keeco/plugins/todos';
+import { KernelTools, type KernelTool } from '@keeco/plugin-platform/kernel';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -26,11 +26,31 @@ import { SqliteApplicationPermissionDeclarations } from '../packages/execution-p
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
+/** What the host's registry received from the kernel, called as the registry calls it. */
+function kernelTools() {
+  const tools: KernelTool[] = [];
+  const connect = KernelTools.prototype.connect;
+  vi.spyOn(KernelTools.prototype, 'connect').mockImplementationOnce(function (
+    this: KernelTools,
+    target
+  ) {
+    connect.call(this, {
+      ...target,
+      registerOwnedContributions(added) {
+        tools.push(...added);
+        target.registerOwnedContributions(added);
+      }
+    });
+  });
+  return tools;
+}
+
 it.each([false, true])(
   'validates genuine todos tool consumers and native declarations with Session binding=%s',
   async (sessionBound) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-todos-declarations-'));
     const key = randomBytes(32);
+    const tools = kernelTools();
     const host = await startPersonalLocal(
       configSchema.parse({
         identity: {
@@ -302,10 +322,6 @@ it.each([false, true])(
       await expect(
         invocation.invocation(run, capability, { ...args, cursor: newEntityId() }, native)
       ).rejects.toThrow();
-      const tools = personalTodoTools(
-        () => host.runtime.context.personalTodos,
-        (live, capability, args, native) => invocation.invocation(live, capability, args, native)
-      );
       expect(
         await tools
           .find((tool) => tool.id === 'todos.read')!
@@ -337,9 +353,6 @@ it.each([false, true])(
           .find((tool) => tool.id === 'todos.read')!
           .run(args, run, undefined, { callId: reference.callId.slice(5) })
       ).rejects.toThrow('application_native_dispatch_required');
-      const access = await invocation.invocation(run, capability, args, native);
-      const originalReader = host.runtime.context.personalTodos.forInvocation(access.invocation);
-      expect((await originalReader.list(access.ownerId)).todos).toEqual([]);
       const createCapability = 'todos.create';
       const createArgs = {
         title: '真实派发待办'
@@ -369,10 +382,7 @@ it.each([false, true])(
             }
           })
         ).toMatchObject({ state: 'new' });
-        return {
-          ...(await invocation.invocation(run, createCapability, createArgs, dispatch)),
-          dispatch
-        };
+        return { dispatch };
       };
       const firstCreate = await prepareCreate('create-agenda');
       const created = await tools
@@ -383,10 +393,13 @@ it.each([false, true])(
         });
       const event = created.todo as import('@keeco/contracts').PersonalTodo;
       await expect(
-        host.runtime.context.personalTodos
-          .forInvocation(firstCreate.invocation)
-          .create(owner.ownerId, { title: '未经派发的变更', commandKey: 'unbound-command' })
-      ).rejects.toThrow('application_arguments_changed');
+        tools
+          .find((tool) => tool.id === 'todos.create')!
+          .run({ title: '未经派发的变更' }, run, undefined, {
+            callId: firstCreate.dispatch.callId.slice(5),
+            native: firstCreate.dispatch
+          })
+      ).rejects.toThrow('application_dispatch_invalid');
       expect(event.title).toBe(createArgs.title);
       expect(created.readBack).toEqual({ unexpected: [] });
       const updateBody = { title: '原生更新标题', completed: true, expectedRevision: 1 };
@@ -418,12 +431,6 @@ it.each([false, true])(
             createHash('sha256').update(JSON.stringify(updateDefinition.schema)).digest('hex')
         }
       });
-      const updateAccess = await invocation.invocation(
-        run,
-        updateCapability,
-        updateArgs,
-        updateNative
-      );
       expect(
         await tools
           .find((tool) => tool.id === 'todos.update')!
@@ -435,11 +442,6 @@ it.each([false, true])(
         todos: [{ title: '原生更新标题', completed: true, revision: 2 }],
         readBack: { unexpected: [] }
       });
-      await expect(
-        host.runtime.context.personalTodos
-          .forInvocation(updateAccess.invocation)
-          .update(newEntityId(), event.id, updateBody)
-      ).rejects.toThrow();
       await expect(
         invocation.invocation(
           run,
@@ -542,7 +544,11 @@ it.each([false, true])(
         intercepted.mockRestore();
       }
       await setHostPluginEnabled(host, component.installationId, false);
-      await expect(originalReader.list(access.ownerId)).rejects.toThrow();
+      await expect(
+        tools
+          .find((tool) => tool.id === 'todos.read')!
+          .run(args, run, undefined, { callId: reference.callId.slice(5), native })
+      ).rejects.toThrow();
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false
       );

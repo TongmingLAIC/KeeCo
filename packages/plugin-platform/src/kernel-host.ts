@@ -8,10 +8,10 @@ import {
   type KernelPorts
 } from '@keeco/harness/kernel';
 import type { Call, Notifications } from '@keeco/kernel-api';
-import type { SqliteDriverPort } from '@keeco/storage/driver';
 import { OpenTransactions, pluginOf } from './kernel-admission.js';
 import { KernelJobs, type KernelJobsTarget } from './kernel-jobs.js';
 import { KernelRoutes } from './kernel-routes.js';
+import { Installations, type ShippedPlugin } from './kernel-shipped.js';
 import { KernelStorage, type KernelStorageTarget } from './kernel-storage.js';
 import { KernelTools } from './kernel-tools.js';
 
@@ -24,7 +24,8 @@ export {
   type KernelVault
 } from './kernel-storage.js';
 export type { KernelRouteTarget, ServedRoute } from './kernel-routes.js';
-export type { KernelTool, KernelToolTarget } from './kernel-tools.js';
+export type { ShippedPlugin, ShippedTool } from './kernel-shipped.js';
+export type { KernelTool, KernelToolDispatch, KernelToolTarget } from './kernel-tools.js';
 
 /** Where a host delivers a notification. The owner comes from the Call, never from the plugin. */
 export interface KernelNotificationTarget {
@@ -82,44 +83,40 @@ class KernelNotifications implements KernelPort<'notifications'> {
   }
 }
 
-/** What a release states about a plugin that ships with it. */
-export interface ShippedPlugin {
-  readonly packageKey: string;
-  /** Its own tables. A server creates them in migrations/, a device in `migrate`. */
-  readonly tables: readonly string[];
-  migrate(database: SqliteDriverPort): Promise<void>;
-  /** The prefix of the notifications it sent before the kernel named them after the plugin. */
-  readonly notificationKeys?: string;
-}
-
 /** One per host process. Its stores and registries connect as the host assembles them. */
 export class KernelHost {
   private readonly transactions = new OpenTransactions();
-  private readonly installed = new Map<string, KernelInstallation>();
+  private readonly installations: Installations;
   private data: (KernelStorageTarget & KernelJobsTarget) | undefined;
-  readonly tools = new KernelTools();
-  readonly routes = new KernelRoutes(() => this.data?.admission);
-  readonly storage = new KernelStorage(
-    this.transactions,
-    (plugin) => this.release(plugin)?.tables ?? []
-  );
-  readonly jobs = new KernelJobs(this.transactions);
-  readonly notifications = new KernelNotifications(
-    this.transactions,
-    (installation) =>
-      this.release(pluginOf(installation))?.notificationKeys ??
-      installation.entry.fiber.entry!.options.id
-  );
+  readonly tools: KernelTools;
+  readonly routes: KernelRoutes;
+  readonly storage: KernelStorage;
+  readonly jobs: KernelJobs;
+  readonly notifications: KernelNotifications;
   readonly ports: KernelPorts;
   constructor(
     offers: readonly (HostCapability & keyof KernelHost)[],
     readonly shipped: readonly ShippedPlugin[] = []
   ) {
+    const installations = (this.installations = new Installations(shipped));
+    this.tools = new KernelTools(installations);
+    this.routes = new KernelRoutes(installations, () => this.data?.admission);
+    this.storage = new KernelStorage(
+      this.transactions,
+      (plugin) => installations.release(plugin)?.tables ?? []
+    );
+    this.jobs = new KernelJobs(this.transactions);
+    this.notifications = new KernelNotifications(
+      this.transactions,
+      (installation) =>
+        installations.release(pluginOf(installation))?.notificationKeys ??
+        installation.entry.fiber.entry!.options.id
+    );
     this.ports = Object.fromEntries(
       offers.map((name) => {
         const port = this[name];
         const open = (installation: KernelInstallation) => {
-          this.track(installation);
+          installations.track(installation);
           return port.open(installation);
         };
         return [name, Object.assign(Object.create(port), { open })];
@@ -131,29 +128,12 @@ export class KernelHost {
   connect(data: KernelStorageTarget & KernelJobsTarget): void {
     this.storage.connect(data);
     this.jobs.connect(data);
+    this.installations.prepare = (plugin) => data.admission.prepare?.(plugin) ?? Promise.resolve();
     this.data = data;
   }
 
-  /** Enters a plugin from host code that still serves some of its operations. */
+  /** Enters a plugin from host code that serves other plugins with its operations. */
   async run<T>(plugin: string, source: CallSource, work: (call: Call) => Promise<T>): Promise<T> {
-    if (!this.installed.has(plugin)) await this.data?.admission.prepare?.(plugin);
-    const installation = this.installed.get(plugin);
-    if (!installation) throw new KernelRefusal('unavailable', 'The plugin is not running.');
-    return installation.calls.run(source, work);
-  }
-
-  private release(plugin: string): ShippedPlugin | undefined {
-    return this.shipped.find(({ packageKey }) => packageKey === plugin);
-  }
-
-  private track(installation: KernelInstallation): void {
-    const plugin = pluginOf(installation);
-    if (this.installed.get(plugin) === installation) return;
-    installation.entry.effect(() => {
-      this.installed.set(plugin, installation);
-      return () => {
-        if (this.installed.get(plugin) === installation) this.installed.delete(plugin);
-      };
-    }, 'kernel installation');
+    return (await this.installations.enter(plugin)).calls.run(source, work);
   }
 }
