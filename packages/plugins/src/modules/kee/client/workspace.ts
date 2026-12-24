@@ -1,21 +1,41 @@
 import type { SessionAttentionPage } from '@keeco/contracts';
 
 export const keeViews = [
-  'session',
+  'overview',
   'items',
   'activity',
   'follow-up',
   'memory',
   'settings'
 ] as const;
-export type KeeView = (typeof keeViews)[number];
+export type KeePanelView = (typeof keeViews)[number];
 
-export function keeView(value: string | null): KeeView {
-  return keeViews.find((key) => key === value) ?? 'session';
+/** Legacy /kee?view= addresses: the retired session view lands on 总览. */
+export function keeView(value: string | null): KeePanelView {
+  if (value === 'session') return 'overview';
+  return keeViews.find((key) => key === value) ?? 'overview';
 }
 
-export function keePath(view: KeeView) {
-  return view === 'session' ? '/kee' : '/kee?view=' + view;
+const PANEL_VIEW_KEY = 'keeco.kee.panel-view';
+
+export function readStoredPanelView(): KeePanelView {
+  try {
+    return keeView(localStorage.getItem(PANEL_VIEW_KEY));
+  } catch {
+    return 'overview';
+  }
+}
+
+export function writeStoredPanelView(view: KeePanelView) {
+  try {
+    localStorage.setItem(PANEL_VIEW_KEY, view);
+  } catch {
+    // Private mode and disabled storage keep the default for this visit.
+  }
+}
+
+export function keePath(view: KeePanelView) {
+  return '/kee?view=' + view;
 }
 
 export interface QuietHours {

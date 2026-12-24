@@ -357,17 +357,25 @@ function AddItem({ scope }: { scope: unknown[] }) {
   );
 }
 
-export function KeeItems({ scope }: { scope: unknown[] }) {
+export function KeeItems({ scope, local = false }: { scope: unknown[]; local?: boolean }) {
   const language = useInterfaceLanguage();
   const time = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
   const [search, setSearch] = useSearchParams();
-  const filter = filters.find(({ key }) => key === search.get('items')) ?? filters[0];
-  const selected = search.get('item');
+  // Inside the main tab the filter and selection stay panel-local: writing the
+  // outer session address would steer the conversation route.
+  const [panel, setPanel] = useState<{ items?: string; item?: string }>({});
+  const filter =
+    filters.find(({ key }) => key === (local ? panel.items : search.get('items'))) ?? filters[0];
+  const selected = local ? panel.item : search.get('item');
   const list = useOwnerItems(scope, filter.states, true);
   const change = useOwnerItemChange(scope);
   const now = useOwnerItemClock();
 
   function patch(name: 'items' | 'item', value: string | null) {
+    if (local) {
+      setPanel((previous) => ({ ...previous, [name]: value ?? undefined }));
+      return;
+    }
     setSearch(
       (previous) => {
         const next = new URLSearchParams(previous);

@@ -123,6 +123,8 @@ it('lists unanswered background reminders and records the owner response in one 
   }
   show(<Today />);
   const reminders = screen.getByRole('region', { name: '提醒' });
+  // The digest card leads with its count badge; the list shows only expanded.
+  fireEvent.click(within(reminders).getByRole('button', { name: '展开' }));
   const [reminderList] = within(reminders).getAllByRole('list');
   expect(reminderList!.children).toHaveLength(1);
   expect(within(reminders).getByText('报销单明天到期').tagName).toBe('STRONG');
@@ -145,10 +147,11 @@ it('lists unanswered background reminders and records the owner response in one 
   );
 
   const due = screen.getByRole('region', { name: '该看的事' });
-  expect(within(due).queryByText('该看的事')).toBeNull();
   expect(within(due).getByRole('link', { name: '查看事项' }).getAttribute('href')).toBe(
     '/kee?view=items'
   );
+  // The digest card leads with its count badge; the list shows only expanded.
+  fireEvent.click(within(due).getByRole('button', { name: '展开' }));
   const dueRows = within(due).getAllByRole('listitem');
   expect(dueRows).toHaveLength(2);
   expect(dueRows[0]!.textContent).toContain('已逾期');
@@ -678,6 +681,9 @@ it('flags a due item in 该看的事 that is waiting for the owner to answer a r
   // answer a reminder; the 该看的事 dashboard shows the same due item and must
   // carry the same flag instead of hiding that the owner owes an answer.
   const due = screen.getByRole('region', { name: '该看的事' });
+  // The badge leads on a collapsed digest card; the list shows only expanded.
+  expect(within(due).getByText('1')).toBeTruthy();
+  fireEvent.click(within(due).getByRole('button', { name: '展开' }));
   expect(within(due).getByText('待回应提醒')).toBeTruthy();
 });
 
@@ -721,6 +727,7 @@ it('shows the recorded outcome of a due item in 该看的事, as the items list 
   // The outcome is durable data a run or the owner wrote; the items list shows
   // it (KeeItems), so the 该看的事 dashboard must not drop it for the same item.
   const due = screen.getByRole('region', { name: '该看的事' });
+  fireEvent.click(within(due).getByRole('button', { name: '展开' }));
   expect(within(due).getByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
 });
 
