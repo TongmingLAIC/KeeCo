@@ -215,3 +215,42 @@ it('backs off unchanged job status polls and stops polling on a permanent 404', 
     vi.useRealTimers();
   }
 });
+
+it('cancels a slow status request when hidden and stops after a terminal response', async () => {
+  vi.mocked(conversionApi.createJob).mockResolvedValue(job);
+  vi.mocked(conversionApi.getJob)
+    .mockImplementationOnce(
+      (_id, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        })
+    )
+    .mockResolvedValueOnce({ ...job, status: 'completed' });
+  render(<ExperienceSkillDraft matterId="matter-1" />);
+  await open();
+
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.useFakeTimers();
+  try {
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '生成草稿' })));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
+    const requestSignal = vi.mocked(conversionApi.getJob).mock.calls[0]?.[1];
+    expect(requestSignal?.aborted).toBe(false);
+
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(requestSignal?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
+
+    hidden.mockReturnValue(false);
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    hidden.mockRestore();
+  }
+});
