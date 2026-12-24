@@ -84,4 +84,16 @@ describe('stepMeta', () => {
       expect(meta).not.toContain(name);
     }
   );
+
+  it('names an unknown step status in Chinese instead of leaking its raw code', () => {
+    const meta = metaFor({
+      id: 'future-status',
+      runId,
+      startedAt,
+      phase: 'run',
+      status: 'future_status'
+    } as MonitorStep);
+    expect(meta).toContain('其他状态');
+    expect(meta).not.toContain('future_status');
+  });
 });

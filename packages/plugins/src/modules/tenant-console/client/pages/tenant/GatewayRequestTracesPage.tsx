@@ -4244,7 +4244,7 @@ function gatewayInstanceLabel(value?: string) {
     case 'unknown':
       return '实例未知';
     default:
-      return value || '实例未知';
+      return value ? '其他实例' : '实例未知';
   }
 }
 
@@ -4269,7 +4269,7 @@ function spanKindLabel(span: GatewayRequestTraceSpan) {
     case 'internal':
       return span.name === 'provider' ? '模型调用' : '网关阶段';
     default:
-      return span.kind || '网关';
+      return span.kind ? '其他类型' : '网关';
   }
 }
 

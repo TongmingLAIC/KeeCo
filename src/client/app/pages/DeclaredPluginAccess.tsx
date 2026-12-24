@@ -643,7 +643,7 @@ function DeclaredPluginAccessEditor(
                   const label = scopeLabels[`${p.resourceType}/${p.action}`];
                   return (
                     <div key={i} className="declared-grant-permission">
-                      <p>{label ? copy(label) : `${p.resourceType} · ${p.action}`}</p>
+                      <p>{label ? copy(label) : copy('其他权限')}</p>
                       {p.connection && (
                         <div className="declared-grant-account">
                           <label>

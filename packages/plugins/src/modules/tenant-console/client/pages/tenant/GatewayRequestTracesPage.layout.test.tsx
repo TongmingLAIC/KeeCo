@@ -886,4 +886,52 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(callerPanel.textContent).toContain('显式标识');
     expect(callerPanel.textContent).not.toMatch(/api_key|coding_agent|user_agent/);
   });
+
+  it('names an unknown gateway instance and span kind in Chinese instead of leaking raw codes', () => {
+    const detail = {
+      requestId: '20260717120000rawlabels123456',
+      tenantId: 'Tenant123456',
+      provider: 'sophnet',
+      platformModel: 'sophnet/gpt-5.5',
+      status: 'succeeded',
+      stage: 'completed',
+      statusCode: 200,
+      createdAt: '2026-07-17T12:00:00Z',
+      updatedAt: '2026-07-17T12:00:01Z',
+      routeDecision: {
+        gatewayRevision: 'rev-raw',
+        gatewayInstance: 'future-instance'
+      },
+      spans: [
+        {
+          traceId: 'trace-raw-labels',
+          spanId: 'span-future',
+          name: 'gateway.request',
+          kind: 'future_kind',
+          status: 'ok',
+          startedAt: '2026-07-17T12:00:00Z',
+          endedAt: '2026-07-17T12:00:01Z',
+          durationMs: 1000
+        }
+      ],
+      stageEvents: []
+    };
+    traces.push(detail);
+    detailTrace.data = detail;
+
+    renderTraceStudio(
+      '/tenant/traces/detail?tid=Tenant123456&request=20260717120000rawlabels123456'
+    );
+
+    const moreInformation = getElement('.gateway-trace-more');
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '模型与路由'));
+    const routePanel = getElement(
+      '.gateway-trace-more [role="tabpanel"]:not([aria-hidden="true"])'
+    );
+    expect(routePanel.textContent).toContain('其他实例');
+    expect(routePanel.textContent).not.toContain('future-instance');
+    const waterfall = getElement('.gateway-waterfall');
+    expect(waterfall.textContent).toContain('其他类型');
+    expect(waterfall.textContent).not.toContain('future_kind');
+  });
 });
