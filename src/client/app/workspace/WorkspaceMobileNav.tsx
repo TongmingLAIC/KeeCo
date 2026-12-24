@@ -36,6 +36,7 @@ const mobileIcons: Partial<Record<string, SpectrumIconName>> = {
   automation: 'workflow'
 };
 import { materialsPanelHref } from './materialsPanel';
+import { keePanelHref } from './keePanel';
 
 export function WorkspaceMobileNav({
   entries,
@@ -70,10 +71,14 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!beforeNavigate()) event.preventDefault();
   };
-  // The 资料 entry opens the session window's materials main tab directly
-  // instead of the retired /files surface's redirect hop.
+  // The 资料 and Kee entries open the session window's main tabs directly
+  // instead of the retired surfaces' redirect hop.
   const entryDestination = (key: string, href: string) =>
-    key === 'resources' ? materialsPanelHref(href, '') : href;
+    key === 'resources'
+      ? materialsPanelHref(href, '')
+      : key === 'kee'
+        ? keePanelHref(href, '')
+        : href;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const params = new URLSearchParams(location.search);
   const device = mobileNavigationDevice(location);

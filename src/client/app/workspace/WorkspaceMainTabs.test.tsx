@@ -76,7 +76,8 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
     selected &&
     (selected.kind === 'market' ||
       selected.kind === 'materials' ||
-      selected.kind === 'project-details')
+      selected.kind === 'project-details' ||
+      selected.kind === 'kee')
       ? selected.kind
       : null;
   useWorkspaceMainTabHost({ ...tabs, activeMainTab, foreground: true });
@@ -90,7 +91,7 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
       onClose={tabs.close}
       onHide={() => {}}
       renderTab={(tab) =>
-        tab.kind === 'market' || tab.kind === 'project-details' ? (
+        tab.kind === 'market' || tab.kind === 'project-details' || tab.kind === 'kee' ? (
           <WorkspaceMainTabView
             tab={tab}
             onCategoryChange={(category) =>
@@ -108,6 +109,9 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
                 item.kind === 'materials' ? { ...item, section } : item
               )
             }
+            onKeeViewChange={(view) =>
+              tabs.patchTab(tab.key, (item) => (item.kind === 'kee' ? { ...item, view } : item))
+            }
             onUnavailable={() => tabs.close(tab.key)}
           />
         ) : null
@@ -117,7 +121,7 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
   );
 }
 
-function Probe({ action }: { action: 'project' | 'market' }) {
+function Probe({ action }: { action: 'project' | 'market' | 'kee' }) {
   const mainTabs = useWorkspaceMainTabs();
   return (
     <button
@@ -125,10 +129,12 @@ function Probe({ action }: { action: 'project' | 'market' }) {
       onClick={() =>
         action === 'project'
           ? mainTabs?.openProject('project-a', 'sessions')
-          : mainTabs?.openMarket()
+          : action === 'kee'
+            ? mainTabs?.openKee('overview')
+            : mainTabs?.openMarket()
       }
     >
-      {action === 'project' ? '打开项目标签' : '打开市场标签'}
+      {action === 'project' ? '打开项目标签' : action === 'kee' ? '打开 Kee 标签' : '打开市场标签'}
     </button>
   );
 }
@@ -144,6 +150,7 @@ function mount(initialEntry = '/session/one', persist = false) {
       <MemoryRouter initialEntries={[initialEntry]}>
         <Probe action="project" />
         <Probe action="market" />
+        <Probe action="kee" />
         <SessionHost persist={persist} />
         <RailProbe />
         <Address />
@@ -178,6 +185,19 @@ it('opens the project details main tab in place without leaving the conversation
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/session/one');
 });
 
+it('opens the KeeBot main tab in place and re-opens stay one tab beside the conversation', async () => {
+  mount('/session/one');
+  fireEvent.click(screen.getByRole('button', { name: '打开 Kee 标签' }));
+  await screen.findByRole('tab', { name: 'KeeBot' });
+  expect(screen.getByRole('tab', { name: 'KeeBot' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('status', { name: '激活主标签' }).textContent).toBe('kee');
+  // The conversation route stays untouched; the tab opens beside it.
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/session/one');
+  // A repeat open re-targets the same single tab instead of stacking another.
+  fireEvent.click(screen.getByRole('button', { name: '打开 Kee 标签' }));
+  expect(screen.getAllByRole('tab', { name: 'KeeBot' })).toHaveLength(1);
+});
+
 it('closes the project tab once the project is gone instead of retrying the dead API', async () => {
   mount('/session/one');
   api.get.mockRejectedValue(new ApiError(404, '项目不存在'));
@@ -192,8 +212,7 @@ it('keeps main tabs side by side and closes each through the strip', async () =>
   mount('/session/one');
   fireEvent.click(screen.getByRole('button', { name: '打开项目标签' }));
   await screen.findByRole('heading', { name: '个人产品' });
-  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' }));
-  // The market tab renders the real catalog with its horizontal category row.
+  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' }));  // The market tab renders the real catalog with its horizontal category row.
   expect(await screen.findByText('插件目录面板')).toBeTruthy();
   expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByRole('tab', { name: '插件' })).toBeTruthy();
@@ -338,6 +357,7 @@ function MarketTabHarness() {
         onCategoryChange={(category) => setTab((prev) => ({ ...prev, category }))}
         onDetailsTabChange={() => {}}
         onMaterialsSectionChange={() => {}}
+        onKeeViewChange={() => {}}
         onUnavailable={() => {}}
       />
     </>

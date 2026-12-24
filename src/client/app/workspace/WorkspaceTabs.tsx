@@ -53,7 +53,8 @@ import {
   TerminalSquare,
   Store,
   FolderKanban,
-  LibraryBig
+  LibraryBig,
+  Bot
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
@@ -352,6 +353,8 @@ export function WorkspaceTabs({
                                   ? FolderKanban
                                   : tab.kind === 'materials'
                                     ? LibraryBig
+                                    : tab.kind === 'kee'
+                                      ? Bot
                                     : tab.kind === 'start'
                                     ? Plus
                                     : tab.kind === 'editor-container'

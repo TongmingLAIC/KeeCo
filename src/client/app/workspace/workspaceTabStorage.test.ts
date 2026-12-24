@@ -807,3 +807,32 @@ it('restores the materials main tab with its section so the strip order survives
     { key: 'materials', kind: 'materials', title: '资料' }
   ]);
 });
+
+it('restores the KeeBot main tab with its sub-tab so the strip order survives reloads', () => {
+  localStorage.setItem(
+    workspaceLayoutKey('kee-order'),
+    JSON.stringify({
+      version: 1,
+      active: 'kee',
+      full: false,
+      tabs: [{ key: 'kee', kind: 'kee', title: 'KeeBot', view: 'follow-up' }]
+    })
+  );
+  expect(readWorkspaceLayout('kee-order')).toMatchObject({
+    active: 'kee',
+    tabs: [{ key: 'kee', kind: 'kee', view: 'follow-up' }]
+  });
+  // An unknown sub-tab is dropped from the tab but keeps the tab mounted.
+  localStorage.setItem(
+    workspaceLayoutKey('kee-bad-view'),
+    JSON.stringify({
+      version: 1,
+      active: 'kee',
+      full: false,
+      tabs: [{ key: 'kee', kind: 'kee', title: 'KeeBot', view: 'session' }]
+    })
+  );
+  expect(readWorkspaceLayout('kee-bad-view')?.tabs).toEqual([
+    { key: 'kee', kind: 'kee', title: 'KeeBot' }
+  ]);
+});

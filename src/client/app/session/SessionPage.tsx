@@ -71,14 +71,17 @@ import {
   TerminalContainerView
 } from '../workspace/ContainerViews';
 import {
+  KEE_TAB_KEY,
   MARKET_TAB_KEY,
   MATERIALS_SECTION_DEFAULT,
   MATERIALS_TAB_KEY,
   PROJECT_DETAILS_TAB_KEY,
   SETTINGS_TAB_KEY,
   WorkspaceMainTabView,
-  useWorkspaceMainTabHost
+  useWorkspaceMainTabHost,
+  useWorkspaceMainTabs
 } from '../workspace/WorkspaceMainTabs';
+import { KeeChip } from '@keeco/plugins/kee/client/KeeChip';
 import {
   browserContainerKey,
   containerSubTabs,
@@ -597,7 +600,8 @@ function SessionPageContent({
     (activeWorkspaceTab.kind === 'market' ||
       activeWorkspaceTab.kind === 'materials' ||
       activeWorkspaceTab.kind === 'project-details' ||
-      activeWorkspaceTab.kind === 'settings')
+      activeWorkspaceTab.kind === 'settings' ||
+      activeWorkspaceTab.kind === 'kee')
       ? activeWorkspaceTab.kind
       : null;
   const mainTabHost = useMemo(
@@ -617,6 +621,7 @@ function SessionPageContent({
   // The session window fulfills the workspace's main-tab open requests (rail
   // capability market, retired /projects and /market deep links) as its own tabs.
   useWorkspaceMainTabHost(mainTabHost);
+  const mainTabs = useWorkspaceMainTabs();
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
   const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
   const [bindingError, setBindingError] = useState('');
@@ -985,6 +990,16 @@ function SessionPageContent({
           kind: 'settings',
           title: interfaceCopy('设置'),
           ...(address ? { address } : {})
+        });
+        return;
+      }
+      case 'kee': {
+        const existing = tabs.tabs.find((tab) => tab.kind === 'kee');
+        tabs.open({
+          key: KEE_TAB_KEY,
+          kind: 'kee',
+          title: interfaceCopy('KeeBot'),
+          ...(existing?.view ? { view: existing.view } : {})
         });
         return;
       }
@@ -2073,7 +2088,8 @@ function SessionPageContent({
       tab.kind === 'market' ||
       tab.kind === 'project-details' ||
       tab.kind === 'materials' ||
-      tab.kind === 'settings'
+      tab.kind === 'settings' ||
+      tab.kind === 'kee'
     )
       return (
         <WorkspaceMainTabView
@@ -2092,6 +2108,9 @@ function SessionPageContent({
             tabs.patchTab(tab.key, (item) =>
               item.kind === 'materials' ? { ...item, section } : item
             )
+          }
+          onKeeViewChange={(view) =>
+            tabs.patchTab(tab.key, (item) => (item.kind === 'kee' ? { ...item, view } : item))
           }
           onUnavailable={() => latestTabs.current.close(tab.key)}
         />
@@ -3081,6 +3100,11 @@ function SessionPageContent({
                       </SessionTimeline>
                     )}
                     <div className="sess-composer-context">
+                      {/* One compact chip above the main conversation's composer
+                          jumps into the KeeBot main tab's 总览. */}
+                      {mainTabs && !mobile && !remoteSession && user && (
+                        <KeeChip onOpen={() => mainTabs.openKee('overview')} />
+                      )}
                       {remoteSession &&
                         remoteActions.includes('read') &&
                         !canRespondApproval &&

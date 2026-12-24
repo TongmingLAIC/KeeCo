@@ -3,6 +3,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { applicationCatalog } from '../../shared/applications/catalog';
+import { keePanelRequest } from './keePanel';
 import { materialsPanelRequest } from './materialsPanel';
 import { marketPanelRequest } from './marketPanel';
 
@@ -50,7 +51,11 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     },
     href: applicationCatalog.kee.href,
     icon: 'agents',
-    matches: (path) => path === applicationCatalog.kee.href
+    // The KeeBot main tab lives in the session window's tab strip (the /kee
+    // surface retired the same way the market and materials did).
+    matches: (path, search) =>
+      path === applicationCatalog.kee.href ||
+      (path === '/session' && keePanelRequest(search) !== null)
   },
   // 'projects' retired: projects enter through the session sidebar and the
   // session surface's dock tool panel (2026-12 三栏布局二期).

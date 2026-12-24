@@ -3,6 +3,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
+import { keeViews } from '@keeco/plugins/kee/client/workspace';
 import {
   createContext,
   useContext,
@@ -18,14 +19,21 @@ import { ProjectDetails } from '../session/ProjectViews';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
+import { MainTabKee } from './MainTabKee';
 import { MainTabMaterials } from './MainTabMaterials';
 import type { SessionTab } from './useWorkspaceTabs';
+
+const KEE_VIEW_DEFAULT = 'overview';
+function isKeePanelView(value: string): boolean {
+  return (keeViews as readonly string[]).includes(value);
+}
 
 /** The session window's main tabs carry the retired dock panel's surfaces. */
 export const MARKET_TAB_KEY = 'market';
 export const PROJECT_DETAILS_TAB_KEY = 'project-details';
 export const MATERIALS_TAB_KEY = 'materials';
 export const SETTINGS_TAB_KEY = 'settings';
+export const KEE_TAB_KEY = 'kee';
 export const MATERIALS_SECTION_DEFAULT = 'self';
 const MARKET_CATEGORY_DEFAULT = 'plugins';
 
@@ -51,14 +59,15 @@ function isMaterialSection(value: unknown): value is string {
 
 export type WorkspaceMainTab = Extract<
   SessionTab,
-  { kind: 'market' | 'project-details' | 'materials' | 'settings' }
+  { kind: 'market' | 'project-details' | 'materials' | 'settings' | 'kee' }
 >;
 
 export type WorkspaceMainTabRequest =
   | { id: number; kind: 'market'; category?: string; seed?: string }
   | { id: number; kind: 'project-details'; projectId?: string; tab?: string }
   | { id: number; kind: 'materials'; section?: string }
-  | { id: number; kind: 'settings'; address?: string };
+  | { id: number; kind: 'settings'; address?: string }
+  | { id: number; kind: 'kee'; view?: string };
 
 export interface WorkspaceMainTabsApi {
   /** Deep ?market= links and the rail button open the market main tab. */
@@ -69,6 +78,8 @@ export interface WorkspaceMainTabsApi {
   openMaterials: (section?: string) => void;
   /** Retired /settings-family routes land on the settings main tab, seeded with the address. */
   openSettings: (address?: string) => void;
+  /** The rail Kee entry and retired /kee deep links open the KeeBot main tab. */
+  openKee: (view?: string) => void;
 }
 
 const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
@@ -124,6 +135,12 @@ export function WorkspaceMainTabsProvider({ children }: { children: ReactNode })
           id: ++sequence.current,
           kind: 'settings',
           ...(address ? { address } : {})
+        }),
+      openKee: (view) =>
+        setRequest({
+          id: ++sequence.current,
+          kind: 'kee',
+          ...(view ? { view } : {})
         })
     }),
     []
@@ -205,6 +222,24 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
           request.section && isMaterialSection(request.section)
             ? request.section
             : (existing?.section ?? MATERIALS_SECTION_DEFAULT)
+      });
+      return;
+    }
+    if (request.kind === 'kee') {
+      const existing = latest.current.tabs.find(
+        (tab): tab is Extract<WorkspaceMainTab, { kind: 'kee' }> => tab.kind === 'kee'
+      );
+      // An explicit sub-tab request (deep link, chip, rail) replaces in place;
+      // a bare open keeps the sub-tab the user last chose in the tab.
+      const view =
+        request.view && isKeePanelView(request.view)
+          ? request.view
+          : (existing?.view ?? KEE_VIEW_DEFAULT);
+      latest.current.open({
+        key: KEE_TAB_KEY,
+        kind: 'kee',
+        title: interfaceCopy('KeeBot'),
+        view
       });
       return;
     }
@@ -355,15 +390,21 @@ export function WorkspaceMainTabView({
   onCategoryChange,
   onDetailsTabChange,
   onMaterialsSectionChange,
+  onKeeViewChange,
   onUnavailable
 }: {
   tab: WorkspaceMainTab;
   onCategoryChange: (category: string) => void;
   onDetailsTabChange: (tab: string) => void;
   onMaterialsSectionChange: (section: string) => void;
+  onKeeViewChange: (view: string) => void;
   onUnavailable: () => void;
 }) {
   if (tab.kind === 'settings') return <MainTabSettings address={tab.address} />;
+  if (tab.kind === 'kee')
+    return (
+      <MainTabKee view={tab.view ?? KEE_VIEW_DEFAULT} onViewChange={onKeeViewChange} />
+    );
   if (tab.kind === 'market')
     return (
       <MainTabMarket

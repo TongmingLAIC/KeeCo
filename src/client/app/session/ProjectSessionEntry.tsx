@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
+import { keePanelRequest } from '../workspace/keePanel';
 import { marketPanelRequest } from '../workspace/marketPanel';
 import { materialsPanelRequest } from '../workspace/materialsPanel';
 
@@ -35,6 +36,7 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
   const openProjects = useWorkspaceMainTabs()?.openProject;
   const openMarket = useWorkspaceMainTabs()?.openMarket;
   const openMaterials = useWorkspaceMainTabs()?.openMaterials;
+  const openKee = useWorkspaceMainTabs()?.openKee;
   const request = projectPanelRequest(location.search);
   useEffect(() => {
     if (openProjects && request) openProjects(request.projectId, request.tab);
@@ -51,6 +53,12 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (openMaterials && materialsRequest) openMaterials(materialsRequest.section);
   }, [openMaterials, materialsRequest?.section]);
+  // The retired /kee surface lands here with ?kee=<view>; the session window's
+  // KeeBot main tab takes over from there.
+  const keeRequest = keePanelRequest(location.search);
+  useEffect(() => {
+    if (openKee && keeRequest) openKee(keeRequest.view);
+  }, [openKee, keeRequest?.view]);
   // Without the main-tab host (standalone windows) the legacy /projects redirect
   // still carries the project reference to the management page.
   const redirect = openProjects ? null : projectManagementRedirect(location.search);

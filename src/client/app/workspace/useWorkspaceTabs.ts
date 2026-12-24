@@ -125,6 +125,8 @@ export type SessionTab =
     }
   | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
   | { key: 'materials'; kind: 'materials'; title: string; section?: string }
+  // The KeeBot main tab: the retired /kee auxiliary views live here as its sub-tabs.
+  | { key: 'kee'; kind: 'kee'; title: string; view?: string }
   // Settings live in the tool panel as one main tab; `address` seeds its
   // embedded router so deep links highlight the requested sub-section.
   | { key: 'settings'; kind: 'settings'; title: string; address?: string }

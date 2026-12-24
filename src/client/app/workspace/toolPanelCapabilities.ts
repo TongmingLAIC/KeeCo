@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  Bot,
   FileDiff,
   FolderKanban,
   FolderTree,
@@ -82,6 +83,7 @@ export const TOOL_PANEL_CAPABILITIES: readonly ToolPanelCapability[] = [
   { key: 'market', label: '能力市场', icon: Store, group: 'surfaces', appendable: false },
   { key: 'agents', label: '智能体', icon: Store, group: 'surfaces', appendable: false },
   { key: 'materials', label: '资料', icon: LibraryBig, group: 'surfaces', appendable: false },
+  { key: 'kee', label: 'KeeBot', icon: Bot, group: 'surfaces', appendable: false },
   {
     key: 'project-details',
     label: '项目详情',

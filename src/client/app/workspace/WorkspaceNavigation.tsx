@@ -321,6 +321,58 @@ export function WorkspaceNavigation({
     );
   };
 
+  // The KeeBot main tab lives in the session window's tab strip the same way
+  // the materials and market main tabs do: the rail entry opens it (总览 by
+  // default) and brings the session window forward when needed.
+  const renderKeeEntry = (expandedEntry: boolean) => {
+    const entry = workspaceNavEntries.find(({ key }) => key === 'kee')!;
+    const active =
+      entry.matches(location.pathname, location.search) ||
+      (sessionWindowAddress && activeMainTab === 'kee');
+    if (!mainTabs)
+      return (
+        <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+          <SidebarLink
+            kind={expandedEntry ? 'entry' : 'rail'}
+            className={expandedEntry ? 'workspace-sidebar-entry' : undefined}
+            to={entry.href}
+            aria-label={expandedEntry ? undefined : entry.title}
+            aria-current={active ? 'page' : undefined}
+          >
+            <NavigationIcon name={entry.icon} active={active} />
+            {expandedEntry && <span>{entry.title}</span>}
+          </SidebarLink>
+        </Tooltip>
+      );
+    const open = () => {
+      mainTabs.openKee('overview');
+      openSessionForMainTab?.();
+    };
+    const icon = <NavigationIcon name={entry.icon} active={active} />;
+    return expandedEntry ? (
+      <button
+        key={entry.key}
+        type="button"
+        className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        aria-current={active ? 'page' : undefined}
+        onClick={open}
+      >
+        {icon}
+        <span>{entry.title}</span>
+      </button>
+    ) : (
+      <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+        <SidebarRailButton
+          aria-label={entry.title}
+          aria-current={active ? 'page' : undefined}
+          onClick={open}
+        >
+          {icon}
+        </SidebarRailButton>
+      </Tooltip>
+    );
+  };
+
   return (
     <>
       <nav
@@ -412,6 +464,7 @@ export function WorkspaceNavigation({
               {sidebarEntries.map(({ key, title, href, icon, matches }) => {
                 if (key === 'capabilities') return renderCapabilityEntry(true);
                 if (key === 'resources') return renderMaterialsEntry(true);
+                if (key === 'kee') return renderKeeEntry(true);
                 const retained = [...surfaces]
                   .reverse()
                   .find((item) => matches(item.location.pathname, item.location.search));
@@ -442,6 +495,7 @@ export function WorkspaceNavigation({
                 const active = matches(location.pathname, location.search);
                 if (key === 'capabilities') return renderCapabilityEntry(false);
                 if (key === 'resources') return renderMaterialsEntry(false);
+                if (key === 'kee') return renderKeeEntry(false);
                 return (
                   <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
                     <SidebarLink

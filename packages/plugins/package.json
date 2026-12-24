@@ -545,6 +545,21 @@
       "browser": "./src/modules/kee/client/taskRequirement.ts",
       "default": "./src/modules/kee/client/taskRequirement.ts"
     },
+    "./kee/client/workspace": {
+      "types": "./src/modules/kee/client/workspace.ts",
+      "browser": "./src/modules/kee/client/workspace.ts",
+      "default": "./src/modules/kee/client/workspace.ts"
+    },
+    "./kee/client/KeeChip": {
+      "types": "./src/modules/kee/client/KeeChip.tsx",
+      "browser": "./src/modules/kee/client/KeeChip.tsx",
+      "default": "./src/modules/kee/client/KeeChip.tsx"
+    },
+    "./kee/client/KeePanel": {
+      "types": "./src/modules/kee/client/KeePanel.tsx",
+      "browser": "./src/modules/kee/client/KeePanel.tsx",
+      "default": "./src/modules/kee/client/KeePanel.tsx"
+    },
     "./volcengine-ark/client": {
       "types": "./src/modules/model-services/volcengine-ark/client/index.ts",
       "browser": "./src/modules/model-services/volcengine-ark/client/index.ts",

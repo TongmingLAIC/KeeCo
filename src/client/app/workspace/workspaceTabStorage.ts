@@ -6,6 +6,7 @@ import { repositoryReviewReferenceSchema } from '@keeco/contracts';
 import { repositoryReviewTab } from './repositoryReviewTab';
 import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
+import { keeViews } from '@keeco/plugins/kee/client/workspace';
 
 /** Container placeholders sit in the top-level tab list; their content lives in containers. */
 export const editorContainerKey = 'editor-container';
@@ -537,6 +538,18 @@ function descriptor(value: unknown): SessionTab | undefined {
       kind,
       ...(typeof value.address === 'string' && value.address ? { address: value.address } : {})
     };
+  // The KeeBot main tab persists with its sub-tab; an unknown one only drops
+  // the sub-tab, never the tab.
+  if (kind === 'kee' && key === 'kee') {
+    const view = typeof value.view === 'string' ? value.view : undefined;
+    const known = view !== undefined && keeViews.includes(view as never);
+    return {
+      key,
+      title,
+      kind,
+      ...(known ? { view } : {})
+    };
+  }
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
