@@ -772,6 +772,7 @@ it.each([
       runtime.registry
     );
     expect(await screen.findByRole('heading', { name: 'KeeCo 织星' })).toBeTruthy();
+    await act(() => vi.dynamicImportSettled());
     if (!legacy) {
       expect(screen.queryByRole('dialog')).toBeNull();
       fireEvent.click(await screen.findByRole('button', { name: '管理连接' }, { timeout: 5000 }));
