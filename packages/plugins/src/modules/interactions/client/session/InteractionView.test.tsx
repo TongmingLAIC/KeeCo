@@ -599,6 +599,20 @@ describe('InteractionView', () => {
     ).toBeTruthy();
   });
 
+  it('画面连接被关闭时用中文说明原因，而不是透出服务端的英文关闭原因', async () => {
+    installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+    });
+    expect(await screen.findByText('控制权已改变，请重新连接画面。')).toBeTruthy();
+    expect(screen.queryByText(/fence moved|renegotiate/)).toBeNull();
+  });
+
   it('人工接管取控制器令牌，交还后回到代理态', async () => {
     const routes = {
       transport: 'none',

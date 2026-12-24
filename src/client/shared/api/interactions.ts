@@ -9,6 +9,7 @@ import type {
 import { apiBaseUrl, apiCommand, apiGet, apiQuery, apiRequest } from './client';
 import { getActiveTenantScope } from './tenantScope';
 import { withRequestDeadline } from './requestDeadline';
+import { interfaceCopy } from '../interfaceCopy';
 
 /**
  * Browser-use/Computer-use 交互通道客户端 API（WP06）。
@@ -520,6 +521,59 @@ export interface InteractionLaneEvents {
   onClose?: (code: number, reason: string) => void;
 }
 
+/** 观看入场拒绝词表（ViewGateway.AdmissionRefusal）。 */
+const watchRefusalLabels: Record<string, string> = {
+  ticket_unknown: '观看凭据无效，请重新连接画面。',
+  ticket_expired: '观看凭据已过期，请重新连接画面。',
+  ticket_fence_stale: '控制权已改变，请重新连接画面。',
+  ticket_resource_mismatch: '观看凭据与当前资源不匹配，请重新连接画面。',
+  ticket_account_mismatch: '观看凭据与当前账号不匹配，请重新连接画面。'
+};
+
+export function interactionWatchRefusalText(refused?: string): string {
+  const label = refused ? watchRefusalLabels[refused] : undefined;
+  return interfaceCopy(label ?? '画面观看被拒绝，请重新连接画面。');
+}
+
+/** 画面通道关闭原因词表（interaction-view/lanes 与 interaction-ws 的固定原因）。 */
+const laneCloseReasonLabels: Record<string, string> = {
+  'fence moved; renegotiate the view ticket': '控制权已改变，请重新连接画面。',
+  'authorization revoked; renegotiate the view ticket': '资源使用权限已撤销，请重新连接画面。',
+  'undecodable lane message': '画面通道收到无法识别的消息，请重新连接画面。',
+  'interaction view subprotocol required': '画面通道协议不匹配，请重新连接画面。',
+  'message too big': '画面通道消息过大，请重新连接画面。'
+};
+
+/** 已知原因返回中文说明；未知原因返回 undefined，调用方给出通用中文提示而不透出原文。 */
+export function interactionLaneCloseReasonText(reason: string): string | undefined {
+  if (!reason) return undefined;
+  const label = laneCloseReasonLabels[reason];
+  if (label) return interfaceCopy(label);
+  if (/[\u4e00-\u9fff]/u.test(reason)) return reason;
+  return undefined;
+}
+
+/** 通道在入场前被关闭：展示文案已中文化，原始关闭码/原因留给逻辑判定。 */
+export class InteractionLaneCloseError extends Error {
+  readonly closeCode?: number;
+  readonly closeReason?: string;
+
+  constructor(message: string, closeCode?: number, closeReason?: string) {
+    super(message);
+    this.name = 'InteractionLaneCloseError';
+    this.closeCode = closeCode;
+    this.closeReason = closeReason;
+  }
+}
+
+/** 服务端以撤销授权或禁止访问的原因关闭通道（判定不依赖已翻译的展示文案）。 */
+export function interactionLaneAccessLost(error: unknown): boolean {
+  return (
+    error instanceof InteractionLaneCloseError &&
+    /revoked|forbidden|unauthorized/i.test(error.closeReason ?? '')
+  );
+}
+
 /**
  * 实时三 lane 客户端：一条 WSS 连接承载 view/ack 与 control；观看票来自
  * HTTP /view 协商，这里只凭票入场。帧只携带 dataRef 元数据——字节解析
@@ -552,12 +606,12 @@ export class InteractionLaneClient {
       }
       this.socket = socket;
       this.closedByUs = false;
-      const fail = (message: string): void => {
+      const fail = (message: string | Error): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         this.cancelOpen = undefined;
-        reject(new Error(message));
+        reject(message instanceof Error ? message : new Error(message));
         if (this.socket === socket) {
           this.socket = undefined;
           socket.close();
@@ -593,7 +647,7 @@ export class InteractionLaneClient {
             this.cancelOpen = undefined;
             resolve();
           } else if (!message.admitted) {
-            fail(`观看被拒绝：${message.refused ?? '未知原因'}`);
+            fail(`观看被拒绝：${interactionWatchRefusalText(message.refused)}`);
           }
           return;
         }
@@ -612,7 +666,15 @@ export class InteractionLaneClient {
         if (this.socket !== socket) return;
         this.socket = undefined;
         if (!settled) {
-          fail(`交互画面连接已关闭${event.reason ? `：${reasonText(event.reason)}` : ''}`);
+          const rawReason = reasonText(event.reason);
+          const reason = interactionLaneCloseReasonText(rawReason);
+          fail(
+            new InteractionLaneCloseError(
+              `交互画面连接已关闭${reason ? `：${reason}` : ''}`,
+              event.code,
+              rawReason
+            )
+          );
           return;
         }
         if (!this.closedByUs) this.events.onClose?.(event.code, reasonText(event.reason));
