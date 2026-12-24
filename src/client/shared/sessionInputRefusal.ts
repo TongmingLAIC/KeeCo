@@ -1,0 +1,136 @@
+import { interfaceCopy } from './interfaceCopy';
+
+/**
+ * Session input `blockedReason` values: submit refusals, delivery failures and
+ * retired companion rows. Server codes never reach the UI; a reason that
+ * already carries a Chinese explanation keeps it and only names embedded codes.
+ */
+const refusalLabels: Record<string, string> = {
+  account_disabled: '当前账号已停用，无法发送消息。',
+  account_scope_narrowed: '账号权限范围已收窄，消息未发送。',
+  agent_debug_isolation_required: '调试任务需要隔离执行，请检查设置。',
+  agent_installation_selection_mismatch: '智能体安装与选择不匹配，请重新选择。',
+  agent_pin_drift: '智能体安装版本已变化，请重新确认设置。',
+  agent_publication_controls_connector_selection: '所选智能体的发布版本控制连接账号选择。',
+  agent_publication_controls_skill_selection: '所选智能体的发布版本控制技能选择。',
+  agent_selection_unauthorized: '没有权限使用所选智能体。',
+  agent_selection_unavailable: '所选智能体不可用，请重新选择。',
+  attachment_authorization_changed: '附件授权已变化，请重新确认。',
+  attachment_reader_unavailable: '附件读取服务暂不可用，请稍后重试。',
+  attachment_relation_refused: '附件关联被拒绝，请重新选择。',
+  attachment_unavailable: '附件不可用，请重新上传或选择。',
+  attachment_understanding_failed: '附件内容无法理解，请检查文件后重试。',
+  binding_digest_drift: '执行配置已变化，请重新确认后再试。',
+  capability_unavailable: '当前环境暂不支持执行任务。',
+  'capability_unavailable:execution': '当前环境暂不支持执行任务。',
+  catalog_consultation_model_changed: '所选咨询模型已变化，请重新选择。',
+  catalog_target_changed: '所选目录智能体已变化，请重新选择。',
+  catalog_target_not_admitted: '所选目录智能体当前不可用，请重新选择。',
+  companion_greeting_retired: '原自动问候已停用，消息未发送。',
+  companion_policy_retired: '原常驻设置已停用，消息未发送。',
+  connector_unauthorized: '连接账号授权不可用，请重新授权后再试。',
+  continuation_not_authorized: '暂时不能继续此任务，请重新发起。',
+  credential_revoked: '授权凭证已失效，请重新授权后再试。',
+  debug_quota_exceeded: '调试任务并发已达上限，请等待后重试。',
+  delegation_context_too_large: '委派上下文过大，请缩小范围后重试。',
+  delegation_parent_not_authorized: '没有权限委派此任务。',
+  delivery_unavailable: '会话输入暂时无法送达，请稍后重试。',
+  discussion_reference_changed: '讨论引用的内容已变化，请重新确认后再试。',
+  discussion_review_origin_required: '请从受托核对的原发言重新委托。',
+  document_editing_unavailable: '当前没有可用的文档编辑工具。',
+  document_selection_not_authorized: '这份文档已不可访问，请检查文件权限。',
+  document_selection_requires_direct_session: '所选文档需要直接会话，请移除智能体或插件后重试。',
+  document_selection_stale: '文档已更新，请重新选择需要修改的内容。',
+  document_selection_unavailable: '所选文档不可用，请重新选择。',
+  document_session_access_revoked: '已失去这份文档的访问权限，请检查文件权限。',
+  document_session_input_changed: '会话或输入已变化，请重新提交。',
+  entry_binding_not_authorized: '没有权限使用此入口绑定。',
+  external_agent_authorization_required: '外部执行器需要重新授权。',
+  external_agent_login_required: '外部执行器需要重新登录。',
+  external_agent_not_ready: '外部执行器尚未就绪，请检查授权或重新登录。',
+  external_agent_selection_unavailable: '当前选择不支持外部执行器，请检查设置。',
+  external_project_unavailable: '外部项目暂不可用，请检查授权。',
+  goal_execution_not_authorized: '没有权限执行目标操作。',
+  goal_operation_binding_unavailable: '目标操作配置不可用。',
+  goal_operation_unavailable: '目标操作暂不可用。',
+  graph_execution_unavailable: '工作流执行暂不可用，请稍后重试。',
+  graph_semantics_unsupported: '当前智能体不支持此执行方式。',
+  history_access_denied: '没有权限读取会话历史。',
+  history_drift: '会话历史已变化，请重新发起。',
+  history_invalid: '会话历史无法用于本次执行。',
+  history_unavailable: '读取会话历史失败，请稍后重试。',
+  installation_uninstalled: '智能体安装已卸载，请重新安装后再试。',
+  invalid_execution_binding: '执行配置无效，请重新选择智能体后重试。',
+  knowledge_authority_unavailable: '没有权限使用所选知识库。',
+  knowledge_authorization_changed: '知识库授权已变化，请重新确认。',
+  knowledge_retrieval_failed: '知识库检索失败，请稍后重试。',
+  knowledge_selection_unavailable: '所选知识库不可用，请重新选择。',
+  missing_execution_binding: '缺少执行配置，请重新选择智能体后重试。',
+  missing_service: '执行服务暂不可用，请稍后重试。',
+  model_budget_not_bound: '模型预算配置已变化，请重新确认。',
+  model_budget_unsupported: '当前模型不支持预算设置。',
+  model_not_authorized: '当前模型不在授权范围内。',
+  model_parameter_profile_drift: '模型参数配置已变化，请重新确认模型设置。',
+  model_parameters_invalid: '模型参数无效，请检查模型设置。',
+  model_route_drift: '模型选择与已发布设置不一致，请检查模型设置。',
+  model_unavailable: '执行模型当前不可用，请检查模型设置。',
+  parent_budget_unavailable: '上级任务预算不可用，请稍后重试。',
+  plugin_operation_revoked: '插件操作已不可用，请检查插件授权。',
+  principal_missing: '缺少有效的执行身份，请重新登录后再试。',
+  recovery_not_authorized: '暂时不能继续此任务，请刷新执行记录。',
+  release_revoked: '智能体的发布版本已撤销，请重新发布后再试。',
+  resource_reference_authorization_changed: '所选资源的授权已变化，请重新确认。',
+  resource_reference_not_authorized: '没有权限使用所选资源。',
+  resource_reference_unavailable: '所选资源不可用，请重新选择。',
+  run_idempotency_conflict: '相同请求已提交过，请刷新后重试。',
+  run_missing: '目标运行不存在，请刷新后重试。',
+  runtime_mode_unavailable_or_changed: '运行模式已变化，请重新选择。',
+  service_execution_grant_required: '需要先授予服务执行权限。',
+  session_authorization_unavailable: '会话授权暂不可用，请刷新后重试。',
+  session_auto_compaction_control_unavailable: '会话控制暂不可用，请稍后重试。',
+  session_auto_compaction_input_unavailable: '输入已变化，自动压缩未执行，请重新发送。',
+  session_auto_compaction_pending: '会话自动压缩尚未完成，请稍后重试。',
+  session_auto_compaction_source_changed: '会话历史已变化，请重试。',
+  session_auto_compaction_unauthorized: '会话已变化，自动压缩未执行，请重新发送。',
+  session_busy: '会话正忙，消息已保留等待重试。',
+  session_command_authority_unavailable: '会话命令暂不可用，请检查权限后重试。',
+  session_command_requires_default_assistant:
+    '创建命令由会话助手执行，请移除当前智能体选择后重试。',
+  session_command_requires_next_turn: '创建命令需要作为下一轮发送，请将发送模式设为排队。',
+  session_command_unavailable: '会话命令暂不可用，请稍后重试。',
+  session_context_not_authorized: '没有权限使用当前会话上下文。',
+  session_input_unavailable: '会话输入暂不可用，请稍后重试。',
+  session_stopped: '会话已停止或暂停，消息未发送。',
+  skill_bytes_missing: '技能文件缺失，请重新安装后再试。',
+  skill_plugin_unavailable: '所需插件未启用，无法使用该技能。',
+  skill_revoked: '技能已不可用，请检查技能设置。',
+  skill_selection_unauthorized: '没有权限使用所选技能。',
+  steer_cannot_change_agent: '追加消息不能更改智能体，请改为排队发送。',
+  steer_cannot_change_model: '追加消息不能更改模型，请改为排队发送。',
+  steer_cannot_change_plugin_composition: '追加消息不能更改插件组合，请改为排队发送。',
+  steer_cannot_expand_connector_authority: '追加消息不能扩大连接账号权限，请改为排队发送。',
+  steer_cannot_expand_plugin_authority: '追加消息不能扩大插件权限，请改为排队发送。',
+  steer_cannot_expand_skill_authority: '追加消息不能扩大技能权限，请改为排队发送。',
+  steer_not_supported: '当前任务不接受追加消息，请改为排队发送。',
+  steer_run_input_adoption_pending: '追加消息仍在等待接入当前任务。',
+  target_not_authorized: '没有权限向目标发送消息。',
+  target_settled: '目标任务已结束，消息未送达。',
+  target_settled_queued: '目标任务已结束，消息已排队等待下一轮。',
+  unknown_capability: '所需能力暂不可用，请检查插件与授权。',
+  unknown_side_effect: '有一项操作的结果尚未确认，请先核对操作结果再重试。'
+};
+
+const fallbackRefusal = '消息未被接收，请检查会话状态后重试。';
+const fallbackUnnamed = '消息未被接收。';
+
+export function sessionInputRefusalLabel(reason: string | null | undefined): string {
+  const trimmed = reason?.trim() ?? '';
+  if (!trimmed) return interfaceCopy(fallbackUnnamed);
+  const label = refusalLabels[trimmed];
+  if (label) return interfaceCopy(label);
+  if (/[\u4e00-\u9fff]/.test(trimmed))
+    return trimmed.replace(/[a-z][a-z0-9_]+/g, (code) =>
+      refusalLabels[code] ? interfaceCopy(refusalLabels[code]!) : interfaceCopy('请稍后重试')
+    );
+  return interfaceCopy(fallbackRefusal);
+}
