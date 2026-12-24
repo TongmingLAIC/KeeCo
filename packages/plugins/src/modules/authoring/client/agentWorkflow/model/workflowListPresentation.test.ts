@@ -167,6 +167,17 @@ describe('workflowListPresentation', () => {
     });
   });
 
+  it('names an unknown attention code instead of leaking it', () => {
+    expect(
+      presentWorkflowAttention({
+        id: 'wf-1',
+        name: 'A',
+        version: 1,
+        attention: 'future_attention' as never
+      })
+    ).toEqual({ label: '草稿状态未知' });
+  });
+
   it('keeps saved drafts, checks, and node kinds as separate directory facts', () => {
     expect(presentWorkflowDraft({ version: 18 })).toEqual({
       lines: ['已保存 · 修订 18', '尚未检查']

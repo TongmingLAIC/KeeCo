@@ -187,7 +187,7 @@ export function workflowMatchesDirectory(
 
 export function presentWorkflowAttention(workflow: Workflow): WorkflowStatusView {
   const attention = workflow.attention ?? 'empty';
-  const view = ATTENTION_LABELS[attention] ?? { label: attention };
+  const view = ATTENTION_LABELS[attention] ?? { label: '草稿状态未知' };
   if (attention === 'issues' && (workflow.issueCount ?? 0) > 0) {
     return { ...view, label: `${workflow.issueCount} 项待处理` };
   }
