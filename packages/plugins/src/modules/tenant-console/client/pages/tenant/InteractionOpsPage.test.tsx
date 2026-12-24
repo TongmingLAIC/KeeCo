@@ -302,6 +302,51 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.queryByText(/requested 1/)).toBeNull();
   });
 
+  it('names unknown resource, event and reason codes instead of leaking them', async () => {
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      sweep: {
+        ...healthyStatus.sweep,
+        lastReap: {
+          ...healthyStatus.sweep.lastReap!,
+          skipped: [{ resourceId: 'r-9', reason: 'future_skip_reason' }]
+        }
+      },
+      capacity: {
+        ...healthyStatus.capacity,
+        countedStatuses: [...healthyStatus.capacity.countedStatuses, 'future_status']
+      },
+      resources: {
+        counts: [...healthyStatus.resources.counts, { status: 'future_status', count: 2 }],
+        live: [
+          {
+            ...healthyStatus.resources.live[0]!,
+            kind: 'future_kind',
+            status: 'future_status',
+            statusReason: 'future_reason'
+          }
+        ]
+      },
+      operations: { counts: [{ state: 'future_state', count: 3 }] },
+      events: [
+        {
+          name: 'resource.reaped',
+          level: 'future_level',
+          message: '已回收残留资源。',
+          time: '2026-10-16T04:00:00Z'
+        }
+      ]
+    });
+    openPage();
+    await screen.findByText('已授权');
+    fireEvent.click(screen.getByText('最近一次清扫结果'));
+    expect(screen.getByText(/r-9 · 其他跳过原因/)).toBeDefined();
+    expect(screen.getByText('其他资源类型资源')).toBeDefined();
+    expect(screen.getAllByText(/未知状态/).length).toBeGreaterThan(0);
+    expect(screen.getByText('未知级别')).toBeDefined();
+    expect(screen.queryByText(/future_/)).toBeNull();
+  });
+
   it('renders the honest not-yet-swept zero state', async () => {
     statusApi.status.mockResolvedValue({
       ...healthyStatus,
