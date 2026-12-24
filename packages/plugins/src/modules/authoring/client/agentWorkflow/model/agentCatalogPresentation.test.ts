@@ -33,6 +33,54 @@ describe('agentCatalogPresentation', () => {
     });
   });
 
+  it('never leaks unknown source, inspection, environment, release or grant codes', () => {
+    expect(presentAgentSourceKind('some_future_source' as never)).toBe('其他来源');
+    expect(presentAgentInspectionStatus('some_future_status' as never)).toEqual({
+      label: '检查状态未知'
+    });
+    expect(presentAgentEnvironmentStatus('some_future_status' as never)).toEqual({
+      label: '环境状态未知'
+    });
+    expect(presentAgentReleaseStatus('some_future_status' as never)).toEqual({
+      label: '发布状态未知'
+    });
+    const grant = {
+      grant: {
+        grantId: 'g1',
+        tenantId: 't1',
+        agentId: 'agent-a',
+        currentReleaseId: 'r1',
+        ownerUserId: 'u1',
+        displayName: '助手',
+        status: 'some_future_status',
+        visibility: { scope: 'tenant', userIds: [] },
+        pinned: false,
+        grantedAt: '2026-01-01T00:00:00Z',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z'
+      },
+      release: {
+        releaseId: 'r1',
+        agentId: 'agent-a',
+        revisionId: 'rev-1',
+        revisionDigest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        key: 'office-assistant',
+        name: '助手',
+        description: '',
+        tags: [],
+        channel: 'stable',
+        plugins: [],
+        surfaces: [],
+        sandbox: false,
+        status: 'published',
+        publishedAt: '2026-01-01T00:00:00Z'
+      }
+    } satisfies AvailableAgentGrant;
+    expect(presentAgentAuthorization('agent-a', [grant])).toMatchObject({
+      label: '授权状态未知'
+    });
+  });
+
   it('presents grant authorization with visibility detail', () => {
     expect(presentAgentAuthorization('agent-a', undefined)).toEqual({ label: '未授权' });
     const grant = {

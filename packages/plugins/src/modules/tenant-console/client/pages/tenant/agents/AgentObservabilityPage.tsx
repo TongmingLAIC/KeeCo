@@ -244,7 +244,7 @@ function listStatus(row: RunRow) {
     return '运行中';
   return (
     workflowRuns?.workflowExecutionStatusPresentation(row.status, row.workflow?.attention).label ??
-    row.status
+    '状态更新中'
   );
 }
 
@@ -337,7 +337,7 @@ function executionStateLabel(status: string) {
   if (status === 'succeeded') return '成功';
   if (status === 'queued' || status === 'pending') return '排队中';
   if (status === 'running' || status === 'waiting' || status === 'suspended') return '运行中';
-  return workflowRuns?.workflowExecutionStatusPresentation(status).label ?? status;
+  return workflowRuns?.workflowExecutionStatusPresentation(status).label ?? '状态更新中';
 }
 
 function cancelFact(status: string, requestedAt?: string | null) {
@@ -369,7 +369,7 @@ function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.status === 'unknown' || pendingEffect(effect)) return '结果不确定';
   // status can be a resolution outcome (confirmed_applied / confirmed_not_applied)
   // without an attestation; the shared helper names every ledger code.
-  return workflowRuns?.workflowEffectStatusLabel(effect.status) ?? effect.status;
+  return workflowRuns?.workflowEffectStatusLabel(effect.status) ?? '状态更新中';
 }
 
 function UnknownEffectResolutionModal({
@@ -1386,7 +1386,7 @@ function WorkflowFailureDetail({
                         label: '失败',
                         value:
                           workflowRuns?.workflowFailurePresentation(failureCode).title ??
-                          failureCode
+                          '节点运行失败'
                       }
                     ]
                   : [])
@@ -1428,7 +1428,7 @@ function WorkflowFailureDetail({
                               label: '已观察事实',
                               value:
                                 workflowRuns?.workflowFailurePresentation(effect.failureCode)
-                                  .title ?? effect.failureCode
+                                  .title ?? '节点运行失败'
                             }
                           ]
                         : []),
@@ -1654,7 +1654,7 @@ function WorkflowTrace({
                     {failureCode &&
                       ' · ' +
                         (workflowRuns?.workflowFailurePresentation(failureCode).title ??
-                          failureCode)}
+                          '节点运行失败')}
                   </p>
                 </div>
                 <span className="execution-monitor-sub">{node.latencyLabel}</span>
@@ -1723,7 +1723,7 @@ export default function AgentObservabilityPage() {
             ? '等待审批'
             : item.failureCode
               ? (workflowRuns?.workflowFailurePresentation(item.failureCode).title ??
-                item.failureCode)
+                '节点运行失败')
               : undefined,
       attention:
         Boolean(item.pendingAttestations) ||
@@ -1751,7 +1751,7 @@ export default function AgentObservabilityPage() {
       // The workflow rows name a failure from failureCode; a failed session row
       // carries the same field and must not fall through to 未记录.
       reason: item.failureCode
-        ? (workflowRuns?.workflowFailurePresentation(item.failureCode).title ?? item.failureCode)
+        ? (workflowRuns?.workflowFailurePresentation(item.failureCode).title ?? '节点运行失败')
         : undefined,
       attention: item.awaitsAnswer || item.awaitsApproval || status === 'failed',
       awaitsApproval: item.awaitsApproval,
