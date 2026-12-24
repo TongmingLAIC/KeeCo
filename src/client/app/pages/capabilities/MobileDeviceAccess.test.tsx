@@ -226,6 +226,45 @@ it('keeps job submissions, requests and confirmed cancellations distinct in rece
   expect(screen.queryByText(/1 条/)).toBeNull();
 });
 
+it('names an unknown device action in Chinese instead of leaking the raw code', async () => {
+  const id = (n: number) => '01900000-0000-7000-8000-0000000000' + String(n).padStart(2, '0');
+  vi.mocked(performMobileDeviceAction).mockResolvedValue({
+    status: 'completed',
+    records: mobileAccessRecord.array().parse([
+      {
+        ref: id(1),
+        action: 'future.action',
+        at: '2026-12-18T05:45:00Z',
+        count: 1,
+        scope: {},
+        receipt: {
+          requestId: id(2),
+          deviceId: id(3),
+          status: 'completed',
+          platform: 'android',
+          component: {
+            packageKey: '@keeco/plugins/android-future',
+            packageDigest: 'sha256:' + 'a'.repeat(64),
+            packageId: id(4),
+            resourceId: id(5),
+            installationId: id(6),
+            controlVersion: 1,
+            componentId: 'host'
+          },
+          source: { kind: 'manual' }
+        }
+      }
+    ])
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecentAccess actions={['future.action' as never]} />
+    </QueryClientProvider>
+  );
+  expect(await screen.findByText('其他设备操作')).toBeTruthy();
+  expect(screen.queryByText(/future\.action/)).toBeNull();
+});
+
 it('exposes a handoff receipt even when the plugin needs no system permission switch', async () => {
   const packageKey = '@keeco/plugins/android-share';
   const digest = 'sha256:' + 'b'.repeat(64);

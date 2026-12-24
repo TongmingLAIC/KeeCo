@@ -199,6 +199,26 @@ it('keeps a manifest that is not a plugin from being saved as one', async () => 
   expect(vi.mocked(apiCommand)).not.toHaveBeenCalled();
 });
 
+it('names an unknown root kind in Chinese instead of leaking the raw code', async () => {
+  mount();
+  vi.mocked(inspectLocalEntries).mockResolvedValueOnce({
+    format: 'keeco-manifest',
+    files: [],
+    view: {
+      name: 'notes',
+      description: 'Notes',
+      version: '1.0.0',
+      groups: [],
+      warnings: [],
+      rootKind: 'FutureKind'
+    }
+  } as never);
+  await pick(directory({ 'keeco.yaml': 'kind: FutureKind\n' }));
+  await dialog().findByText('这份清单是其他资源，不是插件。');
+  expect(screen.queryByText(/FutureKind/)).toBeNull();
+  expect((save() as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('says upgrading is what is left when the plugin is installed at another release', async () => {
   const onSaved = mount();
   // The release is new; an installation of the plugin already exists.
