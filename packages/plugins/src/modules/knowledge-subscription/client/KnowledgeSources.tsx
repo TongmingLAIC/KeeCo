@@ -1,17 +1,8 @@
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Circle,
-  CircleCheck,
-  ArrowUpRight,
-  FileCode2,
-  Globe,
-  Layers,
-  Link2,
-  ShieldCheck,
-  Sparkles,
-  X
-} from 'lucide-react';
+import { Circle } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import checked from './video/checked.svg';
 import { Button, Checkbox, Disclosure, Drawer, Input, StatusNotice } from '@keeco/components/basic';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -58,7 +49,6 @@ export function KnowledgeSources({
     available.find(
       (item) => item.listing === preview.listing && directory.sources.includes(item.name)
     );
-  const article = preview?.articles[0];
   const full = selected.length >= 12;
   const rows = [...new Set([...plan.sources, ...directory.sources, ...selected])];
   const reset = () => {
@@ -151,14 +141,19 @@ export function KnowledgeSources({
             <strong>{existing?.name || new URL(preview.listing).hostname}</strong>
             <small>{copy('公开栏目')}</small>
           </div>
-          {article && <p title={article.title}>{article.title}</p>}
-          <div>
-            <a href={article?.url ?? preview.listing} target="_blank" rel="noreferrer">
-              {copy('打开原文')}
-              <Glyph name="open" />
-            </a>
-            {existing &&
-              (selected.includes(existing.name) ? (
+          <ul className="ks-articles" aria-label={copy('可采集的文章')}>
+            {preview.articles.map((article) => (
+              <li key={article.url}>
+                <a href={article.url} target="_blank" rel="noreferrer">
+                  <span>{article.title}</span>
+                  <Glyph name="open" />
+                </a>
+              </li>
+            ))}
+          </ul>
+          {existing && (
+            <div>
+              {selected.includes(existing.name) ? (
                 <span>{copy('已加入方案')}</span>
               ) : (
                 <Button
@@ -168,8 +163,9 @@ export function KnowledgeSources({
                 >
                   {copy('加入方案')}
                 </Button>
-              ))}
-          </div>
+              )}
+            </div>
+          )}
           {!existing && (
             <>
               <Input
@@ -237,8 +233,8 @@ export function KnowledgeSources({
           const icon =
             (['web-source', 'ai-source', 'layers-source'] as const)[index] ?? 'globe-source';
           return (
-          <Button
-            presentation="knowledge-source-row"
+            <Button
+              presentation="knowledge-source-row"
               type="text"
               className="ks-row"
               key={name}

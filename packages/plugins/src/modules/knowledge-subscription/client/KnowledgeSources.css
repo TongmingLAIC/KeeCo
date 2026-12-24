@@ -105,8 +105,18 @@
     align-items: center;
     gap: 8px;
   }
-  .ks-preview a {
-    gap: 4px;
+  .ks-articles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ks-articles a {
+    padding-block: var(--keeco-space-1);
+    justify-content: space-between;
+    color: var(--ks-accent);
+  }
+  .ks-articles .brief-glyph {
+    flex: none;
   }
   .ks-preview > div > .brief-glyph,
   .ks-preview > div > span {
@@ -123,7 +133,6 @@
     margin-inline-start: auto;
     flex-shrink: 0;
   }
-  .ks-preview > p,
   .ks-preview strong {
     min-width: 0;
     white-space: nowrap;
