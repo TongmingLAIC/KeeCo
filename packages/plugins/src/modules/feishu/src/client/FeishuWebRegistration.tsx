@@ -3,7 +3,7 @@ import { FeishuPhoneAuthorization, phoneAuthorizationUrl } from './FeishuPhoneAu
 import { FeishuProgressReview } from './FeishuConsentReview';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { FeishuWebRegistration as Registration } from '@keeco/contracts';
 import { Button, PrimaryActionButton } from '@keeco/components/basic';
@@ -82,7 +82,7 @@ export function FeishuWebRegistration({
   const opened = useRef('');
   const advance = useRef<(() => void) | null>(null);
   const mobile = useMobileForm();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!mobile || !url || error || !phoneAuthorizationUrl(url, mobile)) return;
     const resume = () => {
       if (document.visibilityState === 'visible') advance.current?.();
