@@ -191,6 +191,54 @@ it('names an acquisition failure in the UI language instead of the server messag
   expect(screen.queryByText(/Package is not a readable ZIP archive/)).toBeNull();
 });
 
+it('names an incompatible platform failure in the UI language', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-three',
+        status: 'failed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-three',
+        requestedVersion: '1.0.2',
+        actualVersion: null,
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: null,
+        findings: [
+          {
+            code: 'hub_incompatible_platform',
+            message: 'The skill instructions have their own runtime requirements.',
+            severity: 'blocking'
+          }
+        ],
+        failure: {
+          code: 'hub_incompatible_platform',
+          message: 'The skill instructions have their own runtime requirements.'
+        },
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(
+    (await screen.findAllByText('技能说明声明了自身的运行环境要求，请在符合要求的设备上安装。'))
+      .length
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText(/own runtime requirements/)).toBeNull();
+});
+
 it('shows when the upstream skill was last updated', async () => {
   vi.mocked(skillHubApi.detail).mockResolvedValue({ data: detail });
   mount();
