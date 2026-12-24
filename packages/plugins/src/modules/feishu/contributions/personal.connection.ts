@@ -3,7 +3,7 @@ import {
   createFeishuAppAuthMethod,
   type FeishuApi
 } from '../capabilities/collaboration.integration.js';
-import { authMethodRegistration } from '../../../composition/connection-auth.js';
+import { authMethodRegistration } from '@keeco/plugin-platform/composition';
 import { PluginUnavailableError } from '../../../libraries/unavailable.js';
 import { mountFeishuConnection } from '../host/connection-routes.js';
 

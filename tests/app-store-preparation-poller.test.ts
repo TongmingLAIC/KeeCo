@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ResourcePreparationPoller } from '../packages/plugins/dist/composition/resource-preparation-poller.js';
+import { ResourcePreparationPoller } from '../packages/plugin-platform/dist/composition/resource-preparation-poller.js';
 afterEach(() => vi.useRealTimers());
 it('starts promptly, bounds idle scans and discovers later work without overlapping', async () => {
   vi.useFakeTimers();

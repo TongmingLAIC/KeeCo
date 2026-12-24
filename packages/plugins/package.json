@@ -445,10 +445,6 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./platform-links": {
-      "types": "./dist/platform-links.d.ts",
-      "import": "./dist/platform-links.js"
-    },
     "./composition": {
       "keeco-source": "./src/composition/index.ts",
       "types": "./dist/composition/index.d.ts",
@@ -842,16 +838,6 @@
       "types": "./dist/composition/tool-namespace.d.ts",
       "import": "./dist/composition/tool-namespace.js"
     },
-    "./composition/tool-discovery": {
-      "keeco-source": "./src/composition/tool-discovery.ts",
-      "types": "./dist/composition/tool-discovery.d.ts",
-      "import": "./dist/composition/tool-discovery.js"
-    },
-    "./composition/finish-policy": {
-      "keeco-source": "./src/composition/finish-policy.ts",
-      "types": "./dist/composition/finish-policy.d.ts",
-      "import": "./dist/composition/finish-policy.js"
-    },
     "./composition/evidence-page": {
       "keeco-source": "./src/composition/evidence-page.ts",
       "types": "./dist/composition/evidence-page.d.ts",
@@ -911,11 +897,6 @@
       "keeco-source": "./src/composition/resource-policy.ts",
       "types": "./dist/composition/resource-policy.d.ts",
       "import": "./dist/composition/resource-policy.js"
-    },
-    "./composition/host-routes": {
-      "keeco-source": "./src/composition/host-routes.ts",
-      "types": "./dist/composition/host-routes.d.ts",
-      "import": "./dist/composition/host-routes.js"
     },
     "./composition/libraries/*": {
       "keeco-source": "./src/libraries/*.ts",
@@ -1145,10 +1126,6 @@
       "browser": "./src/libraries/devices/health/units.ts",
       "types": "./dist/libraries/devices/health/units.d.ts",
       "import": "./dist/libraries/devices/health/units.js"
-    },
-    "./composition/ui-state": {
-      "types": "./dist/composition/ui-state.d.ts",
-      "import": "./dist/composition/ui-state.js"
     },
     "./tencent-meeting/client": {
       "types": "./src/modules/tencent-meeting/client/index.tsx",
@@ -5015,29 +4992,9 @@
       "types": "./dist/modules/skills/host/snapshots.d.ts",
       "import": "./dist/modules/skills/host/snapshots.js"
     },
-    "./composition/plugin-upload": {
-      "types": "./dist/composition/plugin-upload.d.ts",
-      "import": "./dist/composition/plugin-upload.js"
-    },
-    "./composition/engine-contracts": {
-      "types": "./dist/composition/engine-contracts.d.ts",
-      "import": "./dist/composition/engine-contracts.js"
-    },
     "./composition/producer-contracts": {
       "types": "./dist/composition/producer-contracts.d.ts",
       "import": "./dist/composition/producer-contracts.js"
-    },
-    "./composition/local-authority-contracts": {
-      "types": "./dist/composition/local-authority-contracts.d.ts",
-      "import": "./dist/composition/local-authority-contracts.js"
-    },
-    "./composition/network-reader": {
-      "types": "./dist/composition/network-reader.d.ts",
-      "import": "./dist/composition/network-reader.js"
-    },
-    "./composition/generated-installation-contracts": {
-      "types": "./dist/composition/generated-installation-contracts.d.ts",
-      "import": "./dist/composition/generated-installation-contracts.js"
     },
     "./authoring/client/workflowImport.css": {
       "browser": "./src/modules/authoring/client/workflowImport.css",

@@ -5,7 +5,7 @@ import type {
   AppStoreInstallations,
   AppStoreManagementAdapters,
   AppStoreSourceRecord
-} from '@keeco/plugin-platform/resources';
+} from '../resources/index.js';
 
 export interface InstallationScope {
   catalog: AppStoreCatalog;

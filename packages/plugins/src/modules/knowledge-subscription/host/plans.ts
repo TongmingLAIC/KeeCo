@@ -19,10 +19,7 @@ import {
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
 import { defineTable } from '@keeco/storage/driver';
 import { z } from 'zod';
-import type {
-  LocalActor,
-  LocalPluginAdmission
-} from '../../../composition/local-authority-contracts.js';
+import type { LocalActor, LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
 
 type Settings = { configuration: Record<string, string> };

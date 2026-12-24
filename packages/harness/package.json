@@ -25,6 +25,10 @@
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"
     },
+    "./kernel": {
+      "types": "./dist/kernel.d.ts",
+      "import": "./dist/kernel.js"
+    },
     "./runtime/agent": {
       "types": "./dist/runtime/agent.d.ts",
       "import": "./dist/runtime/agent-node.js"
@@ -79,6 +83,7 @@
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/cosmokit": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
     "@keeco/schemastery": "0.1.0",
     "@ungap/structured-clone": "1.4.0",
     "js-yaml": "4.3.2",

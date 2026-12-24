@@ -551,6 +551,8 @@ export interface ExecutionWorkerOptions {
   bridgedRunIds?: () => readonly string[];
   /** Seal the configured driver's identity when admitting an ordinary submission. */
   defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
+  /** The capabilities this process gives its plugins. */
+  kernel?: import('@keeco/plugin-platform/kernel').KernelHost;
   /** Production bootstrap mounts trusted worker capabilities through its checked Loader profile. */
   mountCapability?: (
     scope: Context,
@@ -2045,7 +2047,11 @@ async function composeExecutionWorkerWithPool(
   });
   // US11: the mounted inventory ids for afterRunPass — session lanes seal
   // fresh child-run bindings with EXACTLY what this process can execute.
-  let nativeToolIds: readonly string[] = [];
+  let nativeToolIds: () => readonly string[] = () => [];
+  const sessionNativeTools = () => [
+    ...nativeToolIds().filter(defaultSessionTool),
+    ...discoveredProductTools.ids
+  ];
   if (consumeNativeTools) {
     if (businessContributions.length) {
       if (!consumeNativeTools.contribute) throw new Error('creator_tool_owner_binding_unavailable');
@@ -2059,7 +2065,8 @@ async function composeExecutionWorkerWithPool(
       ...(websearchService ? { web: websearchService } : { web: null })
     });
     targets.push(consumeNativeTools.target);
-    nativeToolIds = consumeNativeTools.capabilities;
+    const mounted = consumeNativeTools;
+    nativeToolIds = () => mounted.capabilities;
   } else {
     const nativeToolPlugin = createNativeAgentToolsPlugin({
       contributions: businessContributions,
@@ -2081,7 +2088,8 @@ async function composeExecutionWorkerWithPool(
     });
     await nativeToolFiber;
     targets.push(contextScope.nativeAgentTools.target);
-    nativeToolIds = contextScope.nativeAgentTools.target.capabilities;
+    const mounted = contextScope.nativeAgentTools.target;
+    nativeToolIds = () => mounted.capabilities;
   }
   if (options.capabilityCatalog) {
     const owner = (consumeNativeTools?.target ?? contextScope.nativeAgentTools.target) as {
@@ -2094,6 +2102,18 @@ async function composeExecutionWorkerWithPool(
       owner.bindBindingCommitGuard(resolver.withBindingCommitGuard.bind(resolver));
     }
     owner.bindPermissions?.(new CapabilityPermissions(pool, options.capabilityCatalog));
+  }
+  if (options.kernel) {
+    const host = (consumeNativeTools?.target ??
+      contextScope.nativeAgentTools.target) as import('./native-agent-tools.js').NativeAgentTools;
+    options.kernel.tools.connect({
+      registerOwnedContributions: (tools) => host.registerOwnedContributions(tools),
+      principalOf: createRunPrincipalReader({
+        store: runStore,
+        hostAuthority: 'account',
+        proofActive: runActorActive
+      })
+    });
   }
   // The business plugin owns the advertisement; the worker also retains its
   // disposer so failed preparation and worker shutdown retract the same tools.
@@ -2326,7 +2346,9 @@ async function composeExecutionWorkerWithPool(
       : {}),
     runStore,
     workspaceId: scope.workspaceId,
-    nativeTools: nativeToolIds.filter(defaultSessionTool).concat(discoveredProductTools.ids),
+    get nativeTools() {
+      return sessionNativeTools();
+    },
     serviceToolScope,
     documentReferenceTools: discoveredProductTools.documentReferenceTools,
     ...(creatorServices
@@ -2760,10 +2782,9 @@ async function composeExecutionWorkerWithPool(
                 documentReferenceTools: discoveredProductTools.documentReferenceTools,
                 ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
                 graphRuns: workflowRunsHost?.runs ?? null,
-                nativeTools: [
-                  ...nativeToolIds.filter(defaultSessionTool),
-                  ...discoveredProductTools.ids
-                ],
+                get nativeTools() {
+                  return sessionNativeTools();
+                },
                 ...(officeMount ? { office: officeMount.host } : {}),
                 sessionModelCall,
                 // Bound to the live targets array (plugin-target replacement

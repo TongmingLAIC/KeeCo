@@ -3033,6 +3033,15 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         sessionPluginContexts.invalidate();
         ctx.effect(() => () => sessionPluginContexts.invalidate());
       });
+    d.runtime.kernel.tools.connect({
+      registerOwnedContributions(tools) {
+        localTools.registerOwnedContributions(tools);
+        sessionPluginContexts.invalidate();
+        for (const tool of tools)
+          tool.lifecycle.onDispose(() => sessionPluginContexts.invalidate());
+      },
+      principalOf: (runId) => d.agendaPrincipalOf(runId)
+    });
     d.localTools.registerCapabilities({
       register: (definitions) => d.runtime.harness.registerCapabilityTools(definitions),
       runFor: async (input) => {

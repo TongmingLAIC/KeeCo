@@ -1,3 +1,4 @@
+import { KernelHost } from '@keeco/plugin-platform/kernel';
 import documentRuntimeEntries, {
   type DocumentRuntime
 } from '@keeco/plugins/composition/bindings/document.runtime';
@@ -290,7 +291,8 @@ export async function workerCommand(
       new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true })),
       executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId)
     );
-  const composition = openComposition(context, profile.entries);
+  const kernel = new KernelHost(['tools', 'notifications']);
+  const composition = openComposition(context, profile.entries, undefined, kernel.ports);
   const capabilityCompositions = new Map<Context, Composition>();
   const mountCapability: NonNullable<ExecutionWorkerOptions['mountCapability']> = (
     scope,
@@ -298,7 +300,7 @@ export async function workerCommand(
   ) => {
     let mounted = capabilityCompositions.get(scope);
     if (!mounted) {
-      mounted = openComposition(scope, profile.entries);
+      mounted = openComposition(scope, profile.entries, undefined, kernel.ports);
       capabilityCompositions.set(scope, mounted);
     }
     return mounted.mount(registration);
@@ -374,6 +376,8 @@ export async function workerCommand(
         config.runtime.authority
       )
     : null;
+  const notifications = bootstrapPool && openNotificationDelivery(postgresEngine(bootstrapPool));
+  if (notifications) kernel.notifications.connect(notifications);
   const refreshSystemOne = bootstrapPool
     ? await followSystemOneControl(harness, bootstrapPool, config.runtime.workspaceId)
     : undefined;
@@ -649,7 +653,9 @@ export async function workerCommand(
         runs: lane.service,
         runStore,
         workspaceId: config.runtime.workspaceId,
-        nativeTools: lane.nativeTools,
+        get nativeTools() {
+          return lane.nativeTools;
+        },
         documentReferenceTools: lane.documentReferenceTools,
         serviceToolScope
       });
@@ -1176,6 +1182,7 @@ export async function workerCommand(
           context,
           config,
           ...timings,
+          kernel,
           mountCapability,
           ...(mountAutomation ? { mountAutomation } : {}),
           mountOffice,
@@ -1254,6 +1261,7 @@ export async function workerCommand(
           scopeFor: executionCompositionScope
         },
         beforePass,
+        kernel,
         mountCapability,
         ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,
@@ -1293,6 +1301,7 @@ export async function workerCommand(
           scopeFor: executionCompositionScope
         },
         beforePass,
+        kernel,
         mountCapability,
         ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,

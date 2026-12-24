@@ -51,6 +51,8 @@ import {
   type Composition,
   type UIPluginStateRouteContext
 } from '@keeco/plugins/composition/portable';
+import { KernelHost } from '@keeco/plugin-platform/kernel';
+import { serveKernelEntries } from './trusted-kernel.js';
 import { openRuntimeServices } from './trusted-runtime.js';
 import { RouteError } from '@keeco/contracts/host-route';
 import { z } from 'zod';
@@ -801,6 +803,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               );
               for (const [name, handler] of device.entries) entries.set(name, handler);
             }
+            const kernel = new KernelHost(['tools', 'routes', 'notifications']);
+            serveKernelEntries(kernel.routes, entries, resolveCurrent, () =>
+              facilities.clock.now()
+            );
             // Identity-only hosts may omit the standard runtime facilities. Keep
             // account/session data usable, but never create unmanaged business owners.
             if (
@@ -809,7 +815,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               typeof clearTimeout === 'function'
             ) {
               businessContext = new Context();
-              businessComposition = openComposition(businessContext, mobileProfile);
+              businessComposition = openComposition(
+                businessContext,
+                mobileProfile,
+                undefined,
+                kernel.ports
+              );
               if (
                 attachments &&
                 documents &&
@@ -915,6 +926,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               extensions.map((item) => item.extension),
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
+                kernelTools: kernel.tools,
                 services: runtimeServices,
                 ...(facilities.sessionChanged
                   ? { sessionChanged: (preview: boolean) => facilities.sessionChanged!(preview) }
@@ -1015,6 +1027,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 if (!profile.notify || !plugins.supports(domain)) continue;
                 if (notify) throw new Error('Duplicate mobile notification provider');
                 notify = profile.notify;
+              }
+              if (notify) {
+                const deliver = notify;
+                kernel.notifications.connect({ create: (message) => deliver(opened, message) });
               }
               for (const [domain, { local }] of mobileProfiles) {
                 if (!local || !plugins.supports(domain)) continue;

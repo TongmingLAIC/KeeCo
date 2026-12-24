@@ -4,9 +4,9 @@ import { WebSearchError } from '@keeco/websearch';
 import {
   pluginNetworkReader,
   type NetworkReaderTransport
-} from '../../../composition/network-reader.js';
+} from '@keeco/plugin-platform/composition/portable';
 import { KnowledgeSubscriptionError, type KnowledgeSubscriptionPlans } from './plans.js';
-import type { LocalActor } from '../../../composition/local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 import { basename, dirname, join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import {

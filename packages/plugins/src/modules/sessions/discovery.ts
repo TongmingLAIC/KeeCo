@@ -3,7 +3,7 @@ import {
   selectToolNames,
   publicWebLookup,
   sessionSource
-} from '../../composition/tool-discovery.js';
+} from '@keeco/plugin-platform/composition/portable';
 export {
   defaultToolSearchLimit,
   defaultToolSearchBytes,
@@ -12,7 +12,7 @@ export {
   unloadedTools,
   selectToolNames,
   publicWebLookup
-} from '../../composition/tool-discovery.js';
+} from '@keeco/plugin-platform/composition/portable';
 import {
   capabilityRelevanceFloor,
   capabilityTerm,

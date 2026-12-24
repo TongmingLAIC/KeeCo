@@ -175,8 +175,8 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly, hos
   const bindings = contributors.map(({ name }, i) => `${JSON.stringify(name)}: plugin${i}`);
   await generate(
     composition + 'system-device.generated.ts',
-    `import type { DevicePlugin } from './device-protocol.js';
-     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from './device-protocol.js';
+    `import type { DevicePlugin } from '@keeco/plugin-platform/composition/portable';
+     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from '@keeco/plugin-platform/composition/portable';
      ${imports.join('\n')}
      export const systemDevicePlugins: Readonly<Record<string, DevicePlugin>> = {${bindings.join(',')}};`
   );

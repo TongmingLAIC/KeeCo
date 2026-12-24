@@ -2,7 +2,7 @@ import type { PluginRegistration } from '../../../composition/mount.js';
 import type { Plugin } from '@keeco/cordis';
 import { AppStoreError, type AppStoreSourceRecord } from '@keeco/plugin-platform/resources';
 import type { AppStoreOwner, AppStorePlan } from '@keeco/contracts';
-import type { InstallationScope } from '../../../composition/installation-providers.js';
+import type { InstallationScope } from '@keeco/plugin-platform/composition/portable';
 import {
   FeishuCalendarInstallationHost,
   type FeishuAppNativeHost

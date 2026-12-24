@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { composeProfile, type CompositionPatch } from './compose.js';
-import type { CompositionEntry } from './profiles/index.js';
+import { composeProfile, type CompositionEntry, type CompositionPatch } from './compose.js';
 import { createCompositionRevision } from './preset.js';
 
 export function canonical(value: unknown, ancestors = new Set<object>()): unknown {

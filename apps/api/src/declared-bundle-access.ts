@@ -513,5 +513,5 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
       return result.output;
     };
   };
-  return { activate, authorize };
+  return { activate, authorize, principalOf: host.principalOf };
 }

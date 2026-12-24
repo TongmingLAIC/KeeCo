@@ -9,7 +9,7 @@ import {
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { AssembledContext } from '@keeco/harness/runtime/context';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { sessionCatalogOwnsTool } from '@keeco/plugins/composition/tool-discovery';
+import { sessionCatalogOwnsTool } from '@keeco/plugin-platform/composition/portable';
 
 const sections = {
   skill: 'available_skills',

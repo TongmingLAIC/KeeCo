@@ -1,5 +1,7 @@
 import { composeProfileLayers, type ProfileLayer } from '@keeco/harness';
-import type { CompositionEntry } from './profiles/index.js';
+import type { EntryOptions } from '@keeco/cordis-plugin-loader';
+
+export type CompositionEntry = Readonly<EntryOptions>;
 
 export type CompositionPatch = Omit<ProfileLayer['patches'][number], 'insert'> & {
   readonly insert?: readonly CompositionEntry[];

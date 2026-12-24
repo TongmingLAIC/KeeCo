@@ -1,4 +1,4 @@
-import { StandardPluginError } from '@keeco/plugin-platform';
+import { StandardPluginError } from '../standard-types.js';
 import { z } from 'zod';
 
 export const pluginFilesSchema = z

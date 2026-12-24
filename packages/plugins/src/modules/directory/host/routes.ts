@@ -8,7 +8,7 @@ import {
   personalContactRoutes,
   type PersonalContactRouteContext
 } from '@keeco/plugins/directory';
-import { mountHostRoutes } from '../../../composition/host-routes.js';
+import { mountHostRoutes } from '@keeco/plugin-platform/composition';
 
 function failure(error: unknown): RouteError {
   const refusal = personalContactRefusal(error);

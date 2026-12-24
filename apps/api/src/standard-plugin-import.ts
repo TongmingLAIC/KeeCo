@@ -32,7 +32,7 @@ import {
   type StandardRevision
 } from '@keeco/plugin-platform';
 import type { McpRegistrationProvider } from '@keeco/plugins/composition/mcp-registry';
-import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import {
   matchesNativeBinding,
   type Composition,

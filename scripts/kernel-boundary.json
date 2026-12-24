@@ -102,7 +102,6 @@
     "apps/api/src/framework-skills.ts": {
       "@keeco/plugins/libraries/external-protocol": 1,
       "@keeco/plugins/libraries/skills": 1,
-      "@keeco/plugins/platform-links": 1,
       "@keeco/skills": 1
     },
     "apps/api/src/genui.ts": { "@keeco/genui": 1 },
@@ -686,9 +685,6 @@
     "packages/execution-plane/src/harness/bridge-approvals.ts": {
       "@keeco/plugins/composition/tool-approval": 1
     },
-    "packages/execution-plane/src/harness/capability-context.ts": {
-      "@keeco/plugins/composition/tool-discovery": 1
-    },
     "packages/execution-plane/src/harness/capability-modules.ts": {
       "@keeco/document": 1,
       "@keeco/memory": 1,
@@ -697,20 +693,12 @@
       "@keeco/plugins/libraries/provider": 1,
       "@keeco/websearch": 1
     },
-    "packages/execution-plane/src/harness/catalog-followups.ts": {
-      "@keeco/plugins/composition/tool-discovery": 1
-    },
-    "packages/execution-plane/src/harness/conditional-finish.ts": {
-      "@keeco/plugins/composition/finish-policy": 1
-    },
     "packages/execution-plane/src/harness/lookup.ts": {
       "@keeco/plugins/composition/session-policy": 1,
-      "@keeco/plugins/composition/tool-discovery": 1,
       "@keeco/plugins/composition/tool-results": 1
     },
     "packages/execution-plane/src/harness/native-tool-bridge.ts": {
       "@keeco/plugins/composition/evidence-page": 1,
-      "@keeco/plugins/composition/finish-policy": 1,
       "@keeco/plugins/composition/session-policy": 1,
       "@keeco/plugins/composition/tool-namespace": 1,
       "@keeco/plugins/composition/tool-results": 1
@@ -733,7 +721,6 @@
       "@keeco/plugins/libraries/evidence": 1
     },
     "packages/execution-plane/src/harness/runs.ts": {
-      "@keeco/plugins/composition/finish-policy": 1,
       "@keeco/plugins/composition/session-policy": 1
     },
     "packages/execution-plane/src/harness/session-plugins.ts": { "@keeco/plugins": 1 },
@@ -741,7 +728,6 @@
       "@keeco/plugins/composition/context-selection": 1
     },
     "packages/execution-plane/src/harness/tool-visibility.ts": {
-      "@keeco/plugins/composition/tool-discovery": 1,
       "@keeco/plugins/composition/tool-results": 1
     },
     "packages/execution-plane/src/harness/tools.ts": {
@@ -1642,10 +1628,6 @@
     "apps/api/src/personal/agent-runtime.ts": { "skill_owner_state": 1 },
     "apps/api/src/personal/applications.ts": { "session_meetings": 1 },
     "apps/api/src/personal/host-services.ts": { "personal_todos": 1 },
-    "apps/api/src/plugin-harness-status.ts": {
-      "plugin_composition_heads": 1,
-      "plugin_composition_owners": 1
-    },
     "apps/api/src/resource-actor.ts": { "workflow_account_installations": 1 },
     "apps/api/src/session-item-hydration.ts": { "agent_revisions": 1 },
     "apps/api/src/web/workspace-routes.ts": { "personal_todos": 2 },
@@ -1663,10 +1645,6 @@
     "packages/agent-runtime/src/store/meeting-research-authorization.ts": {
       "session_meeting_sources": 1,
       "session_meetings": 1
-    },
-    "packages/agent-runtime/src/store/sql-store.ts": {
-      "plugin_composition_heads": 1,
-      "plugin_composition_owners": 1
     },
     "packages/artifacts/src/references-store.ts": {
       "office_brand_kits": 1,
@@ -1795,16 +1773,13 @@
     "apps/api/src/residual.ts": { "dingtalk": 1, "feishu": 1, "github": 1 },
     "apps/api/src/shared-domains.ts": { "feishu": 1 },
     "apps/api/src/skill.ts": { "github": 1 },
-    "apps/api/src/stage-publication.ts": { "opencode": 1 },
     "apps/api/src/storage/login-host-store.ts": { "dingtalk": 1, "feishu": 1, "wecom": 1 },
-    "apps/api/src/trusted-api-code.ts": { "opencode": 1 },
     "apps/api/src/web-composition-patches.ts": { "gitee": 1, "github": 1 },
     "apps/api/src/web-feishu-installation.ts": { "feishu": 1 },
     "apps/api/src/web/account-routes.ts": { "dingtalk": 1, "feishu": 1, "wecom": 1 },
     "apps/api/src/web/connections-projects.ts": { "feishu": 1 },
     "apps/api/src/web/product-routes.ts": { "feishu": 1 },
     "apps/api/src/web/workspace-routes.ts": { "feishu": 1 },
-    "apps/cli/src/trusted-worker-modules.ts": { "opencode": 1 },
     "apps/desktop/src/localization.ts": { "github": 1 },
     "apps/desktop/src/main.ts": { "github": 1 },
     "apps/desktop/src/startup-page.ts": { "github": 1 },

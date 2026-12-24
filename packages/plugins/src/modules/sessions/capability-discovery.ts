@@ -1,5 +1,5 @@
-import { sessionCatalogOwnsTool } from '../../composition/tool-discovery.js';
-export { sessionCatalogOwnsTool } from '../../composition/tool-discovery.js';
+import { sessionCatalogOwnsTool } from '@keeco/plugin-platform/composition/portable';
+export { sessionCatalogOwnsTool } from '@keeco/plugin-platform/composition/portable';
 import { z } from 'zod';
 import {
   catalogResourceQuery,

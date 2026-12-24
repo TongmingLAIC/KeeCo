@@ -116,10 +116,10 @@
     ],
     "packages/plugin-platform/src/run-ledger.ts": ["PgRunLedgerPort"],
     "packages/plugin-platform/src/standard-sqlite.ts": ["openSqliteStandardPluginStore"],
-    "packages/plugins/src/composition/publication-sqlite.ts": [
+    "packages/plugin-platform/src/composition/publication-sqlite.ts": [
       "openSqliteCompositionPublicationStore"
     ],
-    "packages/plugins/src/composition/sqlite-owner.ts": ["sqliteOwnerRegistration"],
+    "packages/plugin-platform/src/composition/sqlite-owner.ts": ["sqliteOwnerRegistration"],
     "packages/agent-platform/src/sql-store.ts": [
       "openSqliteAgentPlatformTables",
       "sqliteAgentPlatformOptions"
@@ -454,7 +454,7 @@
     "packages/plugin-platform/src/runtime-session-schema.ts",
     "packages/plugin-platform/src/standard-sqlite.ts",
     "packages/plugin-platform/src/trusted-service-owner.ts",
-    "packages/plugins/src/composition/publication-sqlite.ts",
+    "packages/plugin-platform/src/composition/publication-sqlite.ts",
     "packages/agent-platform/src/sql-store.ts",
     "packages/agent-platform/src/sqlite.ts",
     "packages/plugins/src/modules/directory/personal.ts",

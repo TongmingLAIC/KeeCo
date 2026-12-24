@@ -401,6 +401,14 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     writable: true
   });
   const nativeToolsHost = nativeAgentTools as NativeAgentTools;
+  runtime.kernel.tools.connect({
+    registerOwnedContributions: (tools) => nativeToolsHost.registerOwnedContributions(tools),
+    principalOf: createRunPrincipalReader({
+      store: runStore,
+      hostAuthority: 'account',
+      proofActive: runActorActive
+    })
+  });
   nativeToolsHost.registerCapabilities({
     register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
     runFor: nativeRunResolver

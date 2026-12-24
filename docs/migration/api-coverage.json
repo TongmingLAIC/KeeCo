@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-24T01:47:16.065Z",
+  "updatedAt": "2026-12-24T03:31:02.231Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -20991,7 +20991,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge-subscription/host/briefings.ts:200",
+        "locator": "packages/plugins/src/modules/knowledge-subscription/host/briefings.ts:197",
         "route": "GET /api/v1/knowledge-subscription/briefings"
       },
       "evidence": [
@@ -21030,7 +21030,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge-subscription/host/briefings.ts:205",
+        "locator": "packages/plugins/src/modules/knowledge-subscription/host/briefings.ts:202",
         "route": "POST /api/v1/knowledge-subscription/briefings"
       },
       "evidence": [
@@ -39023,7 +39023,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/personal/host-services.ts:307",
+        "locator": "apps/api/src/personal/host-services.ts:309",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -39571,7 +39571,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/composition/ui-state.ts:38",
+        "locator": "packages/plugin-platform/src/composition/ui-state.ts:38",
         "route": "GET /api/v1/ui-plugins"
       },
       "evidence": [

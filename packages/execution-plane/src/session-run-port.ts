@@ -314,6 +314,7 @@ export function createAgentRunSessionExecutionPort(options: {
     | 'listNativeDiscoveredTools'
   >;
   workspaceId: string;
+  /** Read for every submission: plugins come and go while the host runs. */
   nativeTools: readonly string[];
   readHistory?: ReadHistoryBudget;
   /** Discovered tools whose owners enforce the sealed document references. */
@@ -443,14 +444,11 @@ export function createAgentRunSessionExecutionPort(options: {
     ) => Promise<import('@keeco/document/portable').AttachmentTextExtraction>;
   };
 }): SessionExecutionPort {
-  const { runs, workspaceId, nativeTools } = options;
+  const { runs, workspaceId } = options;
   const hasUnconfirmedTaskEffects = async (prior: RunRecord, responseMode?: string) =>
     responseMode !== 'respond' &&
     prior.status === 'failed' &&
     !(await options.messages?.recoverableEffects?.(prior.id));
-  const scopedDocumentTools = (options.documentReferenceTools ?? []).filter((id) =>
-    nativeTools.includes(id)
-  );
   const principalOf = (actor: SessionActorRef): ExecutionPrincipal => {
     const ceiling = (actor.authorityCeiling ?? {}) as {
       tenantId?: string;
@@ -534,6 +532,10 @@ export function createAgentRunSessionExecutionPort(options: {
   };
   return {
     async preflight(input) {
+      const nativeTools = options.nativeTools;
+      const scopedDocumentTools = (options.documentReferenceTools ?? []).filter((id) =>
+        nativeTools.includes(id)
+      );
       // An omitted plugin list means "no explicit selection" (host defaults
       // apply); an explicit empty list opts this turn out of plugin admission.
       const plugins = input.plugins ?? [];

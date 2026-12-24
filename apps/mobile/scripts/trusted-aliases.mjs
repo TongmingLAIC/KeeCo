@@ -92,10 +92,6 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/composition/portable.ts'
     ),
-    '@keeco/plugins/composition/ui-state': resolve(
-      repoRoot,
-      'packages/plugins/src/composition/ui-state.ts'
-    ),
     '@keeco/execution-plane/memory-portable': resolve(
       repoRoot,
       'packages/execution-plane/src/memory-portable.ts'
@@ -244,6 +240,14 @@ export function trustedAliases(repoRoot) {
     '@keeco/plugin-platform/portable': resolve(
       repoRoot,
       'packages/plugin-platform/src/portable.ts'
+    ),
+    '@keeco/plugin-platform/kernel': resolve(
+      repoRoot,
+      'packages/plugin-platform/src/kernel-host.ts'
+    ),
+    '@keeco/plugin-platform/composition/portable': resolve(
+      repoRoot,
+      'packages/plugin-platform/src/composition/portable.ts'
     ),
     // The service closure's remaining workspace specifiers, also pinned to src:
     // the pure protocol registry (deep import, NOT the adapter barrel) and the

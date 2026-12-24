@@ -8,7 +8,7 @@ import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import type {
   InstallationScope,
   SessionConsumer
-} from '../../../composition/installation-providers.js';
+} from '@keeco/plugin-platform/composition/portable';
 import { SkillInstallationHost, type NativeSkillHost } from '../installation-host.js';
 import { SkillPublicationSource } from '../publication.js';
 

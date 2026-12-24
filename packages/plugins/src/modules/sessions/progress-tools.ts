@@ -4,13 +4,13 @@ import {
   goalDescription,
   handoffDescription,
   conditionDescription
-} from '../../composition/finish-policy.js';
+} from '@keeco/plugin-platform/composition/portable';
 export {
   finishConditionSchema,
   mayFinishOnCondition,
   finishWithoutCondition,
   sessionFinishView
-} from '../../composition/finish-policy.js';
+} from '@keeco/plugin-platform/composition/portable';
 import { z } from 'zod';
 import {
   projectFilePathSchema,

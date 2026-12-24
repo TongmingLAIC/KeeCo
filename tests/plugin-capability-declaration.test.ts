@@ -12,6 +12,7 @@ import {
   UnsupportedManifestPluginDeclaration,
   releasePluginDeclaration,
   type DeclaredProvider,
+  type Principal,
   type PluginDeclaration
 } from '@keeco/contracts';
 import { HarnessBootstrap } from '@keeco/execution-plane';
@@ -39,6 +40,7 @@ import {
 } from '@keeco/plugin-platform';
 import { HostBundleOwner, openComposition } from '@keeco/plugins/composition';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
+import { KernelHost } from '@keeco/plugin-platform/kernel';
 import { linkeeMemInstallRevision, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 
 const key = '@test/text-kit';
@@ -604,10 +606,18 @@ it('keeps each selected Bundle contract on its own entries after a Profile overl
   ]);
 });
 
+const kernelEntry = `export default {
+  name: 'kit', kernel: true, inject: ['tools'],
+  apply(ctx) {
+    if (Object.keys(ctx).join() !== 'tools,effect') throw new Error('host context leaked');
+    ctx.tools.bind('text.count', ({ text }) => text.length);
+  }
+};`;
 describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source) => {
   it.each([
     'matches',
     'bind',
+    'kernel',
     'portable-protected',
     'unknown-binding',
     'missing',
@@ -649,7 +659,9 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
                 )
             : condition === 'bind'
               ? boundEntry
-              : entry;
+              : condition === 'kernel'
+                ? kernelEntry
+                : entry;
       const pack = supply(
         {
           ...declaration,
@@ -673,8 +685,10 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
       const composition = openComposition(
         ctx,
         entries.map((row) => ({ ...row, disabled: true })),
-        [{ entries, supply: pack }]
+        [{ entries, supply: pack }],
+        new KernelHost(['tools']).ports
       );
+      let initiator: Principal | null = null;
       const artifacts = new ArtifactService(
         new InMemoryArtifactMetaStore(),
         new InMemoryBlobStore()
@@ -700,7 +714,7 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
             declaredBundleAccess(context, {
               platform: () => service,
               connections: () => undefined,
-              principalOf: async () => null,
+              principalOf: async () => initiator,
               isShipped: () => source === 'shipped'
             }),
             { context, platform: () => service }
@@ -748,17 +762,21 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
           idempotencyKey: 'install'
         });
         const enabling = service.enable(scope, installed.id, installed.controlVersion);
-        if (condition === 'matches' || condition === 'bind' || condition === 'portable-protected') {
+        if (['matches', 'bind', 'kernel', 'portable-protected'].includes(condition)) {
           const active = await enabling;
           expect(active.observedState).toBe('active');
-          if (condition === 'portable-protected') {
+          if (
+            condition === 'portable-protected' ||
+            (condition === 'kernel' && source === 'imported')
+          ) {
             const generation = host.installationGeneration(active.id)!;
             const runtime = generation.internalContext().get('tools') as ToolRuntime;
             const args = { text: 'abc' };
+            const runId = newEntityId();
             const invoke = () => {
               const signal = new AbortController().signal;
               const invocation: InvocationContext = {
-                runId: newEntityId(),
+                runId,
                 callId: newEntityId(),
                 attemptId: newEntityId(),
                 generation: 1,
@@ -790,26 +808,53 @@ describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source
                       name: operation.id,
                       callId: invocation.callId as never,
                       arguments: args,
-                      signal
+                      signal,
+                      authority: { tenantId: scope.tenantId, subjectId: scope.subjectId, runId }
                     }
                   )
               );
             };
             expect(await invoke()).toMatchObject({ isError: true });
-            const change = {
-              allowed: true,
-              choices: [{}],
-              digest: revision.digest,
-              capability: operation.id
-            };
-            await service.capabilityAccess(scope, active.id, operation.id, revision.digest, change);
-            expect(await invoke()).toMatchObject({ value: 3 });
-            await service.capabilityAccess(scope, active.id, operation.id, revision.digest, {
-              ...change,
-              allowed: false,
-              choices: []
-            });
-            expect(await invoke()).toMatchObject({ isError: true });
+            if (condition === 'kernel') {
+              const user = { tenantId: scope.tenantId, userId: scope.subjectId };
+              const run = (userId: string): Principal => ({
+                kind: 'agent-run',
+                runId,
+                delegationId: newEntityId(),
+                scope: { ...user, userId },
+                initiator: {
+                  kind: 'account',
+                  accountId: newEntityId(),
+                  scope: { ...user, userId },
+                  proof: { kind: 'session', sessionId: newEntityId() }
+                }
+              });
+              initiator = run('someone-else');
+              expect(await invoke()).toMatchObject({ isError: true });
+              initiator = run(user.userId);
+              expect(await invoke()).toMatchObject({ value: 3 });
+            } else {
+              const change = {
+                allowed: true,
+                choices: [{}],
+                digest: revision.digest,
+                capability: operation.id
+              };
+              await service.capabilityAccess(
+                scope,
+                active.id,
+                operation.id,
+                revision.digest,
+                change
+              );
+              expect(await invoke()).toMatchObject({ value: 3 });
+              await service.capabilityAccess(scope, active.id, operation.id, revision.digest, {
+                ...change,
+                allowed: false,
+                choices: []
+              });
+              expect(await invoke()).toMatchObject({ isError: true });
+            }
           }
           await service.disable(scope, active.id, active.controlVersion);
         } else {

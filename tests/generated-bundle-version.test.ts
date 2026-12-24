@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { StandardPluginService } from '@keeco/plugin-platform';
-import type { GeneratedBundleInput } from '@keeco/plugins/composition/generated-installation-contracts';
+import type { GeneratedBundleInput } from '@keeco/plugin-platform/composition/portable';
 import type { PluginBrowserHost } from '../apps/api/src/plugin-browser-host.js';
 import { installGeneratedBundle } from '../apps/api/src/generated-bundle.js';
 

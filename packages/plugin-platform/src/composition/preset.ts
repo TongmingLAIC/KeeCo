@@ -1,7 +1,7 @@
 import type { Plugin } from '@keeco/cordis';
-import { composeProfile, type CompositionPatch } from './compose.js';
-import { openComposition, type PluginRegistration } from './mount.js';
-import type { CompositionEntry } from './profiles/index.js';
+import { composeProfile, type CompositionEntry, type CompositionPatch } from './compose.js';
+import type { KernelPorts } from '@keeco/harness/kernel';
+import { openComposition, type PluginRegistration, type ReleaseContract } from './mount.js';
 
 export interface CompositionRevision {
   readonly id: string;
@@ -45,7 +45,9 @@ export function createCompositionRevision(
  */
 export function createCompositionPlugin(
   revision: CompositionRevision,
-  registrations: readonly PluginRegistration[]
+  registrations: readonly PluginRegistration[],
+  bundles?: readonly ReleaseContract[],
+  ports?: KernelPorts
 ): Plugin.Object {
   const snapshot = createCompositionRevision(revision.id, revision.entries);
   const modules = new Map<string, PluginRegistration>();
@@ -72,7 +74,7 @@ export function createCompositionPlugin(
   return {
     name: `keeco-composition-${snapshot.id}`,
     async apply(ctx) {
-      const composition = openComposition(ctx, snapshot.entries);
+      const composition = openComposition(ctx, snapshot.entries, bundles, ports);
       ctx.effect(() => () => composition.dispose(), 'composition-loader');
       await composition.mountAll(selected);
     }

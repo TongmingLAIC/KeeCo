@@ -2,7 +2,10 @@ import gt from 'semver/functions/gt.js';
 import valid from 'semver/functions/valid.js';
 import { newEntityId } from '@keeco/ids';
 import { storedBuiltinPackageName, releasePluginDeclaration } from '@keeco/contracts';
-import { hostBundleInstallKey, isHostBundleInstallation } from './host-bundle-key.js';
+import {
+  hostBundleInstallKey,
+  isHostBundleInstallation
+} from '@keeco/plugin-platform/composition/portable';
 export { hostBundleInstallKey, isHostBundleInstallation };
 import { installationHistory } from '../compatibility/installation-history.js';
 export {

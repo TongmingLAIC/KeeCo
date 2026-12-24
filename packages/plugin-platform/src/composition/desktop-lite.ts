@@ -2,7 +2,7 @@ import type { Plugin } from '@keeco/cordis';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence
-} from '@keeco/plugin-platform';
+} from '../session-persistence.js';
 import {
   LocalOwnerStore,
   openSqliteLocalOwnerStore,
@@ -13,8 +13,8 @@ import {
   type IdentityCryptoPort,
   type OutboundCredentialSealer
 } from '@keeco/identity';
+import type { CompositionEntry } from './compose.js';
 import { createCompositionPlugin, createCompositionRevision } from './preset.js';
-import type { CompositionEntry } from './profiles/index.js';
 import { sqliteOwnerRegistration } from './sqlite-owner.js';
 import type { PluginRegistration } from './mount.js';
 

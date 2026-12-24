@@ -52,9 +52,11 @@ export async function runMobileRouteCheck(rootDir, { report = false, unbacked = 
   const backend = await collectApiRoutes(rootDir, { sources });
   const mobile = collectMobileRoutes(rootDir);
 
-  // The static client fallback and the development proxy answer every path, so
-  // they are not evidence that an API route exists.
-  const routes = backend.routes.filter((route) => routeSegments(route.path).join('/') !== '*');
+  // The static client fallback, the development proxy and the plugin route
+  // dispatcher answer every path, so they are not evidence that an API route exists.
+  const routes = backend.routes.filter(
+    (route) => !['*', 'api/v1/*'].includes(routeSegments(route.path).join('/'))
+  );
 
   const failures = new Set();
   const excused = new Set();

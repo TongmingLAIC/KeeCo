@@ -1,5 +1,6 @@
+import type { KernelPorts } from '@keeco/harness/kernel';
 import type { Context } from '@keeco/cordis';
-import type { Composition } from './mount.js';
+import type { Composition, ReleaseContract } from './mount.js';
 import { disposePublishedComposition } from './owner-release.js';
 import {
   PublishedPreparationCleanupError,
@@ -37,6 +38,8 @@ export async function prepareOwnedPublishedComposition(options: {
   leaseTtlMs: number;
   modules: readonly TrustedPublishedModule[];
   verifyArtifact: CompositionArtifactVerifier;
+  bundles?: readonly ReleaseContract[];
+  ports?: KernelPorts;
   onLeaseLost?: () => void;
 }): Promise<PreparedCompositionOwner> {
   const { store } = options;
@@ -95,7 +98,9 @@ export async function prepareOwnedPublishedComposition(options: {
       profile,
       options.modules,
       options.verifyArtifact,
-      options.role ?? 'worker'
+      options.role ?? 'worker',
+      options.bundles,
+      options.ports
     );
   } catch (cause) {
     await stopRenewal();

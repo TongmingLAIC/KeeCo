@@ -17,7 +17,7 @@ import {
   type PersonalTodoRouteContext
 } from '../routes.js';
 import { RouteError } from '@keeco/contracts/host-route';
-import { refused, trustedRouteEntry } from '../../../composition/mobile-route.js';
+import { refused, trustedRouteEntry } from '@keeco/plugin-platform/composition/portable';
 import { mobileAccountTodoSchema } from '@keeco/contracts';
 import { requestAccountTodos } from '../remote.js';
 import { openTrustedTodoReminders } from '../mobile-reminders.js';

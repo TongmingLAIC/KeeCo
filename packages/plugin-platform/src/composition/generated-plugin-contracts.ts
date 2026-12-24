@@ -1,4 +1,4 @@
-import type { StandardResourceContext } from '@keeco/plugin-platform';
+import type { StandardResourceContext } from '../standard-types.js';
 
 /** The host retains admission and browser authorization; a plugin receives only an admitted call. */
 export interface GeneratedPluginBrowser {

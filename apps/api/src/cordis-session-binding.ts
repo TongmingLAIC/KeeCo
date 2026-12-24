@@ -15,6 +15,7 @@ import {
   type Composition,
   type PluginRegistration
 } from '@keeco/plugins';
+import { offeredInSession } from '@keeco/execution-plane';
 import { Inject } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
 import { localizedAssetField, sessionPluginSelectionKey } from '@keeco/contracts';
@@ -119,6 +120,11 @@ export async function resolveSessionPluginComposition(
   let documents: readonly CordisPluginDocument[] | undefined;
   const selectedProducts = new Map<string, CordisPluginDocument['product']>();
   const composition: BoundSessionPlugin[] = [];
+  const plugins = new Map<BoundSessionPlugin, Plugin>();
+  const add = (row: BoundSessionPlugin, plugin: Plugin) => {
+    composition.push(row);
+    plugins.set(row, plugin);
+  };
   const mcpTools: BoundTool[] = [];
   const moduleSelections: SessionPluginSelection[] = [];
   for (const selection of selections) {
@@ -170,25 +176,28 @@ export async function resolveSessionPluginComposition(
         // An installation's tools and events already execute in its pinned generation.
         // Only an explicit session export should mount another Fiber in the conversation.
         if (!registration.sessionFacet) continue;
-        composition.push({
-          selection: structuredClone(selection),
-          version: owned.generation.publicationId,
-          native: {
-            installationId: selection.installationId,
-            generationId: owned.generation.id,
-            entryId: entry.id
+        add(
+          {
+            selection: structuredClone(selection),
+            version: owned.generation.publicationId,
+            native: {
+              installationId: selection.installationId,
+              generationId: owned.generation.id,
+              entryId: entry.id
+            },
+            // This is a local Loader instance key, not a stored entity identity.
+            entry: {
+              id: `installed-${selection.installationId}-${entry.id}`,
+              name: registration.name
+            },
+            inject: Object.keys(Inject.resolve(registration.plugin.inject)),
+            provide:
+              typeof registration.plugin.provide === 'string'
+                ? [registration.plugin.provide]
+                : [...(registration.plugin.provide ?? [])]
           },
-          // This is a local Loader instance key, not a stored entity identity.
-          entry: {
-            id: `installed-${selection.installationId}-${entry.id}`,
-            name: registration.name
-          },
-          inject: Object.keys(Inject.resolve(registration.plugin.inject)),
-          provide:
-            typeof registration.plugin.provide === 'string'
-              ? [registration.plugin.provide]
-              : [...(registration.plugin.provide ?? [])]
-        });
+          registration.plugin
+        );
       }
       continue;
     }
@@ -215,13 +224,16 @@ export async function resolveSessionPluginComposition(
     ) {
       throw new Error('Cordis plugin does not declare session configuration');
     }
-    composition.push({
-      selection: structuredClone(selection),
-      version,
-      entry: { id: description.entryId, name: description.name, config: structuredClone(config) },
-      provide: [...description.provide],
-      inject: [...description.inject]
-    });
+    add(
+      {
+        selection: structuredClone(selection),
+        version,
+        entry: { id: description.entryId, name: description.name, config: structuredClone(config) },
+        provide: [...description.provide],
+        inject: [...description.inject]
+      },
+      registration.plugin
+    );
   }
   const providers = new Map<string, string>();
   if (new Set(mcpTools.map((tool) => tool.capability)).size !== mcpTools.length)
@@ -232,10 +244,9 @@ export async function resolveSessionPluginComposition(
         throw new Error(`Cordis service ${service} has multiple providers`);
       providers.set(service, row.entry.id);
     }
-  const hostServices = new Set(['tools', 'systemPrompt', 'sessionCapabilities']);
   for (const row of composition)
     for (const service of row.inject) {
-      if (!providers.has(service) && !hostServices.has(service))
+      if (!providers.has(service) && !offeredInSession(plugins.get(row)).includes(service))
         throw new Error(`Cordis plugin ${row.entry.name} requires ${service}`);
     }
   const active = new Set<string>();

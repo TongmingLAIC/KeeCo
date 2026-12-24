@@ -135,7 +135,7 @@ it.skipIf(!existsSync(configPath))(
           });
         }
       },
-      openCode: async function* () {
+      readCode: async function* () {
         yield Buffer.from(content);
       }
     });

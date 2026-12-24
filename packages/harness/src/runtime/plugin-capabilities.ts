@@ -23,7 +23,7 @@ export function declaredTool(fiber: Fiber, id: string) {
 
 export function verifyPluginCapabilities(
   declaration: PluginDeclaration,
-  tools: ToolRuntime | undefined,
+  tools: Pick<ToolRuntime, 'pluginToolContracts'> | undefined,
   entries: readonly Fiber[],
   sessionCapabilities: (module: string) => readonly string[] = () => []
 ): void {

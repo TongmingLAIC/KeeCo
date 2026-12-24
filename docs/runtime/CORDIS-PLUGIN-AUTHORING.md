@@ -157,14 +157,19 @@ tags:
 
 ```js
 export default {
+  kernel: true,
   inject: ['tools'],
   apply(ctx) {
-    ctx.tools.bind('documents.read', (_args, exec) => exec.requestResource(0));
+    ctx.tools.bind('documents.read', (_args, call) => call.requestResource(0));
   }
 };
 ```
 
 第一个权限项绑定了具体文档。宿主在分派前核对本次授权，发出请求时再次核验，并把结果交给处理函数。密钥留在连接服务。
+
+`kernel: true` 的模块只通过 [`@keeco/kernel-api`](../../packages/kernel-api/src/index.ts) 的能力接口使用宿主，同一份代码可在提供这些能力的每个宿主上运行。`ctx` 只含 `inject` 列出的能力和 `effect`。宿主不提供其中任何一项时，启用前拒绝。处理函数收到的 `call` 带有当前主体和取消信号，处理函数结束后失效。独立安装的插件目前可以使用 `tools`。
+
+没有 `kernel: true` 的模块按 Cordis 插件加载，适用以下规则。
 
 插件通过 `ctx.tools.register` 注册真实工具，使用 `name`、`description`、`parameters`、`output`、`execute`。示例见 `examples/cordis/data-tools/index.js`。原生插件无需在 API 中新增专用 executor。
 

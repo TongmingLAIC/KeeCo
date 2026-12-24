@@ -1,5 +1,5 @@
 import type { PluginComponentBinding } from '@keeco/contracts';
-import type { StandardActor } from '@keeco/plugin-platform';
+import type { StandardActor } from '../standard-types.js';
 
 export interface LocalActor {
   readonly tenantId: string;

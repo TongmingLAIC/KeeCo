@@ -11,7 +11,7 @@ export interface Notifications {
   send(call: Call, notification: OutgoingNotification): Promise<void>;
 }
 export interface OutgoingNotification {
-  /** The same key replaces the earlier notification instead of adding one. */
+  /** One notification per key: sending a key again changes nothing. */
   readonly key: string;
   readonly title: string;
   readonly body: string;

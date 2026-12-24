@@ -4,7 +4,8 @@ import {
   hostRouteInput,
   type HostRoute
 } from '@keeco/contracts/host-route';
-import type { MobileEntry as TrustedEntryHandler } from './slots/mobile.host.js';
+
+type TrustedEntryHandler = (payload: unknown) => Promise<unknown>;
 
 interface Refusal {
   readonly ok: false;

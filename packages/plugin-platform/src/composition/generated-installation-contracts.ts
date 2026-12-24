@@ -1,8 +1,4 @@
-import type {
-  StandardActor,
-  StandardPackageSupply,
-  StandardRevision
-} from '@keeco/plugin-platform';
+import type { StandardActor, StandardPackageSupply, StandardRevision } from '../standard-types.js';
 
 export interface GeneratedBundleInput {
   actor: StandardActor;

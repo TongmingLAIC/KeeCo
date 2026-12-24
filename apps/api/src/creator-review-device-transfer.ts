@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { assetLocalization, assetLocalizationSchema, localizedAsset } from '@keeco/contracts';
-import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import { isAgentSpecIdentity, parseAgentSpec, validateAgentSpec } from '@keeco/agent-platform';
 import {
   canonicalSkillManifest,

@@ -1,5 +1,5 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
-import type { LocalPluginAdmission } from '../../../composition/local-authority-contracts.js';
+import type { LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import type { ContactAdmission } from '../personal.js';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';

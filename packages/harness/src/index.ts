@@ -39,6 +39,7 @@ export {
   type ManagementResultKind
 } from './errors.js';
 
+export { generationTools, offerGenerationPorts } from './kernel-generation.js';
 export { parseBundlePatch } from './bundle-patch.js';
 export {
   PROFILE_COMPILER_VERSION,

@@ -13,7 +13,7 @@ import {
   evidencePageDescription,
   extendEvidencePageSchema
 } from '@keeco/plugins/composition/evidence-page';
-import { sessionFinishView } from '@keeco/plugins/composition/finish-policy';
+import { sessionFinishView } from '@keeco/plugin-platform/composition/portable';
 import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import { initialRunResultView } from '../tool-result-preview.js';
 import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';

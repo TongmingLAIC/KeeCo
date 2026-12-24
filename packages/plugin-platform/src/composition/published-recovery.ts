@@ -22,7 +22,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import {
   cp,
   mkdir,
@@ -68,10 +68,9 @@ export interface PublishedCodeRecoveryOptions {
   readonly recoveryRoot: string;
   /**
    * Resolve a host-provided dependency to its installed package directory.
-   * Defaults to Node resolution from this module — the running deployment's
-   * own `node_modules`, which is the single host instance by construction.
+   * Defaults to the copy the running deployment's own `dependent` loads.
    */
-  readonly resolveHostPackage?: (name: string) => Promise<string>;
+  readonly resolveHostPackage?: (name: string, dependent: string) => Promise<string>;
 }
 
 /** One staged package: verified bytes, installed content, stage presence. */
@@ -181,10 +180,10 @@ export class PublishedCodeRecovery {
     });
   }
 
-  private get resolveHostPackage(): (name: string) => Promise<string> {
+  private get resolveHostPackage(): (name: string, dependent: string) => Promise<string> {
     return (
       this.options.resolveHostPackage ??
-      ((name: string) => Promise.resolve(hostPackageDirectory(name)))
+      ((name, dependent) => Promise.resolve(hostPackageDirectory(name, dependent)))
     );
   }
 
@@ -236,7 +235,7 @@ export class PublishedCodeRecovery {
         JSON.stringify({ host: hostname(), pid: process.pid })
       );
       const nodeModules = join(building, 'node_modules');
-      const ambient = new Map<string, string>();
+      const ambient = new Map<string, { version: string; dependent: string }>();
       for (const pin of this.loadablePins) {
         const packageName = packageNameOf(pin.name);
         if (this.staged.has(packageName)) {
@@ -297,16 +296,16 @@ export class PublishedCodeRecovery {
         });
         for (const [dependency, version] of Object.entries(dependencies)) {
           if (dependency.startsWith('@keeco/')) continue;
-          const previous = ambient.get(dependency);
+          const previous = ambient.get(dependency)?.version;
           if (previous !== undefined && previous !== version)
             throw new Error(
               `Publication declares incompatible host dependencies ${dependency}@${previous} and ${version}`
             );
-          ambient.set(dependency, version);
+          ambient.set(dependency, { version, dependent: packageName });
         }
       }
-      for (const [dependency, declared] of ambient) {
-        const hostDir = await this.resolveHostPackage(dependency);
+      for (const [dependency, { version: declared, dependent }] of ambient) {
+        const hostDir = await this.resolveHostPackage(dependency, dependent);
         const hostManifest = JSON.parse(await readFile(join(hostDir, 'package.json'), 'utf8')) as {
           name?: unknown;
           version?: unknown;
@@ -439,7 +438,7 @@ export class PublishedCodeRecovery {
   }
 
   /** Re-stream a pin's retained artifact bytes (verification input). */
-  async *openCode(name: string): AsyncGenerator<Uint8Array> {
+  async *readCode(name: string): AsyncGenerator<Uint8Array> {
     const pin = this.pinByName.get(name);
     if (!pin) throw new Error(`No pinned artifact for ${name} in this publication`);
     const { stream } = await this.options.source.open(pin.tenantId, pin.artifactId);
@@ -481,9 +480,15 @@ function packageManifestFacts(
   return { version: manifest.version, dependencies };
 }
 
-/** Locate the running deployment's installed copy of a host dependency. */
-function hostPackageDirectory(name: string): string {
-  const require = createRequire(import.meta.url);
+/** Locate the copy of a host dependency that the deployment's `dependent` itself loads. */
+function hostPackageDirectory(name: string, dependent: string): string {
+  const host = createRequire(import.meta.url);
+  // Found by directory: an export map need not list package.json.
+  const installed = host.resolve
+    .paths(dependent)
+    ?.map((directory) => join(directory, dependent, 'package.json'))
+    .find((manifest) => existsSync(manifest));
+  const require = installed ? createRequire(realpathSync(installed)) : host;
   let entry: string;
   try {
     entry = require.resolve(`${name}/package.json`);

@@ -1,3 +1,4 @@
+import { serveKernelRoutes } from '@keeco/plugin-platform/composition';
 import { collaborationBridge } from '../collaboration-bridge.js';
 import type { PersonalSharedServices } from '@keeco/plugins/composition/bindings/personal.shared';
 import type { PersonalApplicationService } from '@keeco/plugins/composition/bindings/personal.application';
@@ -239,6 +240,7 @@ export async function composeHostServices(d: IdentityScope) {
         : null;
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
     });
+    serveKernelRoutes(app, d.runtime.kernel.routes);
     if (credentialStore && connectionCoreStore) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
@@ -583,6 +585,7 @@ export async function composeHostServices(d: IdentityScope) {
   });
   if (sinks.length > 1) throw new Error('ambiguous_notification_sink');
   const notificationProducer = sinks[0];
+  if (notificationProducer) d.runtime.kernel.notifications.connect(notificationProducer);
   if (todoService)
     d.product.personalTodos({
       service: todoService,

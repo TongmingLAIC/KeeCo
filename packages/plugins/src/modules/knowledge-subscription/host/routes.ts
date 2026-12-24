@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { LocalActor } from '../../../composition/local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 import type { PersonalProducerRoutes } from '../../../composition/slots/personal.producer.js';
 import { KnowledgeSubscriptionError, type KnowledgeSubscriptionPlans } from './plans.js';
 import type { KnowledgeSubscriptionHost } from './service.js';

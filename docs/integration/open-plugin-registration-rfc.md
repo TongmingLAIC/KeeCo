@@ -92,6 +92,7 @@
 
 ```js
 export default {
+  kernel: true,
   inject: ['tools'],
   apply(ctx) {
     ctx.tools.bind('text.count', ({ text }) => ({ count: Array.from(text).length }));
@@ -101,7 +102,9 @@ export default {
 
 导入时读取发行清单指向的 patch，安装前即可在市场查看“统计字符数”的输入、输出、副作用和权限。一个 Bundle 的多个 patch 合计可提供一条独立的 `keeco` 声明。导入时只要发现 `package.json → keeco.plugin` 就会拒绝该版本。作者应将声明移入 patch 的 `keeco` 行并发布新版本。宿主从已锁定的发布文件提取契约，原始文件内容和摘要一并保留。
 
-`ctx.tools.bind` 在调用方的 Cordis 入口查找契约，子插件继承所属入口。处理函数接收已经校验的参数和同一个工具执行上下文，可以返回值或 Promise。返回值通过声明的输出 Schema 后呈现给调用者，字符串按原文呈现，其余 JSON 值使用 JSON 文本。停用时 Cordis 回收绑定。已有的 `ctx.tools.register(defineTool(...))` 和自定义结果呈现继续可用。
+`kernel: true` 表示模块只使用内核能力：`ctx` 只含 `inject` 列出的能力接口和 `effect`，宿主不提供其中任何一项时在启用前拒绝。`ctx.tools.bind` 在模块所属的入口查找契约。处理函数接收已经校验的参数和本次调用的 `Call`，可以返回值或 Promise；`Call` 在处理函数结束后失效。返回值通过声明的输出 Schema 后呈现给调用者，字符串按原文呈现，其余 JSON 值使用 JSON 文本。停用时宿主回收绑定。[内核能力接口](../../packages/kernel-api/src/index.ts)
+
+没有 `kernel: true` 的模块按 Cordis 插件加载，`ctx.tools.register(defineTool(...))` 和自定义结果呈现继续可用。
 
 启用时，宿主收集这个 Bundle 的 Cordis 入口及其子插件实际注册的公开工具，按操作 ID 比对输入、输出、副作用和权限。多注册、漏注册或契约有差异都会阻止启用。已有的同名宿主工具不能满足本包的声明。内置与第三方使用同一个校验器。操作版本随发行物记录，调用授权仍由宿主按实际主体和资源判断。
 

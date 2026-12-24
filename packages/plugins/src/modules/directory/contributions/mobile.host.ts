@@ -16,7 +16,7 @@ import {
 } from '../personal-routes.js';
 import { RouteError } from '@keeco/contracts/host-route';
 import { applyPersonalContactsSchema } from '@keeco/local-schema';
-import { refused, trustedRouteEntry } from '../../../composition/mobile-route.js';
+import { refused, trustedRouteEntry } from '@keeco/plugin-platform/composition/portable';
 
 export default {
   order: 10,

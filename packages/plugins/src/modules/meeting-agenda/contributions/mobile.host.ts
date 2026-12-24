@@ -18,7 +18,7 @@ import { sqliteEngine } from '@keeco/storage/driver';
 import {
   mobileApplicationFailure as failure,
   trustedRouteEntry
-} from '../../../composition/mobile-route.js';
+} from '@keeco/plugin-platform/composition/portable';
 
 export default {
   order: 10,

@@ -692,20 +692,22 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         readySessionSelections(await d.readCordisCatalog(catalogActor(principal)), nativeTools),
       serviceToolScope,
       documentReferenceTools: discoveredProductTools.documentReferenceTools,
-      nativeTools: [
-        ...discoveredProductTools.ids,
-        ...(identity ? nativeAgentTools.capabilities.filter(defaultSessionTool) : []),
-        // WP07: browser.* join the default session surface exactly when the
-        // declaration target mounted above (same composition condition as
-        // the provider) — otherwise a provider-less deployment would seal
-        // capabilities no ToolRuntime bridge can serve.
-        ...(config.browserUse && artifacts && identity ? [...browserCapabilityIds] : []),
-        // WP08: computer.* under the same one-condition discipline — the
-        // driver-verified + planes boolean that gates the declaration
-        // target and the plugin below. Keep in sync with the worker's
-        // firstTurnCapabilities mirror (apps/cli/src/worker.ts).
-        ...(computerUseComposable ? [...computerCapabilityIds] : [])
-      ]
+      get nativeTools() {
+        return [
+          ...discoveredProductTools.ids,
+          ...(identity ? nativeAgentTools.capabilities.filter(defaultSessionTool) : []),
+          // WP07: browser.* join the default session surface exactly when the
+          // declaration target mounted above (same composition condition as
+          // the provider) — otherwise a provider-less deployment would seal
+          // capabilities no ToolRuntime bridge can serve.
+          ...(config.browserUse && artifacts && identity ? [...browserCapabilityIds] : []),
+          // WP08: computer.* under the same one-condition discipline — the
+          // driver-verified + planes boolean that gates the declaration
+          // target and the plugin below. Keep in sync with the worker's
+          // firstTurnCapabilities mirror (apps/cli/src/worker.ts).
+          ...(computerUseComposable ? [...computerCapabilityIds] : [])
+        ];
+      }
     });
     // G1: late-bound fan-out — SessionDelegation is composed below (it
     // consumes this service), while the hooks here fire only at runtime.

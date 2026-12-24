@@ -7,7 +7,7 @@ import {
   finishWithoutCondition,
   mayFinishOnCondition,
   sessionFinishView
-} from '@keeco/plugins/composition/finish-policy';
+} from '@keeco/plugin-platform/composition/portable';
 import { enableSessionContinuity, enableGuidedResultPreviews } from './native-tool-bridge.js';
 import {
   isBindingIntact,

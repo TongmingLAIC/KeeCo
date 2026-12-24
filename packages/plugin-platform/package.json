@@ -23,21 +23,43 @@
     "./resources": {
       "types": "./dist/resources/index.d.ts",
       "import": "./dist/resources/index.js"
+    },
+    "./kernel": {
+      "types": "./dist/kernel-host.d.ts",
+      "import": "./dist/kernel-host.js"
+    },
+    "./composition": {
+      "types": "./dist/composition/index.d.ts",
+      "import": "./dist/composition/index.js"
+    },
+    "./composition/portable": {
+      "types": "./dist/composition/portable.d.ts",
+      "import": "./dist/composition/portable.js"
+    },
+    "./platform-links": {
+      "types": "./dist/platform-links.d.ts",
+      "import": "./dist/platform-links.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
+    "@keeco/agent-protocol": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/artifacts": "0.1.0",
+    "@keeco/connections": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/cordis": "0.1.0",
+    "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/imports": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
     "@keeco/storage": "0.1.0",
+    "fastify": "5.12.6",
     "pg": "8.23.0",
     "semver": "7.8.5",
     "zod": "4.6.6"

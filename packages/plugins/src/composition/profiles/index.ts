@@ -1,3 +1,4 @@
+import type { CompositionEntry } from '@keeco/plugin-platform/composition/portable';
 import { profileEntries, workerEntryIds } from './contributions.js';
 import {
   desktopPluginProfile,
@@ -11,7 +12,7 @@ import {
  * Cordis resolves declared service dependencies. Only trusted modules registered
  * by the application may resolve.
  */
-export type CompositionEntry = Readonly<import('@keeco/cordis-plugin-loader').EntryOptions>;
+export type { CompositionEntry };
 
 export const platformProfile = [
   { id: 'keeco-monitor', name: '@keeco/monitor' },

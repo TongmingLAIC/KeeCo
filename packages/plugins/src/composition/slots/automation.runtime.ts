@@ -6,7 +6,7 @@ import type {
 } from '@keeco/automation';
 import type { registerAutomationRoutes } from '@keeco/automation/server';
 import type { Plugin } from '@keeco/cordis';
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
 
 export interface AutomationProvider {

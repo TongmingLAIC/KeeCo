@@ -1,3 +1,4 @@
+import type { KernelPorts } from '@keeco/harness/kernel';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context, Fiber, Plugin } from '@keeco/cordis';
@@ -9,8 +10,8 @@ import {
   type LockedProfile,
   type PublishedCompositionRole
 } from './bundle.js';
-import { openComposition, type Composition } from './mount.js';
-import type { CompositionEntry } from './profiles/index.js';
+import type { CompositionEntry } from './compose.js';
+import { openComposition, type Composition, type ReleaseContract } from './mount.js';
 import type { CompositionArtifactVerifier } from './publication.js';
 
 /** Compiled first-party code registered by the application deployment. */
@@ -19,7 +20,7 @@ export interface TrustedPublishedCode {
   readonly version: string;
   readonly digest: string;
   /** Exact local deployment package bytes behind this compiled registration. */
-  openCode(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>;
+  readCode(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>;
 }
 
 export interface TrustedPublishedModule extends TrustedPublishedCode {
@@ -93,7 +94,7 @@ async function verifyPublishedCode(
   }
   for (const [name, module] of registry) {
     const hash = createHash('sha256');
-    for await (const chunk of await module.openCode()) hash.update(chunk);
+    for await (const chunk of await module.readCode()) hash.update(chunk);
     if (`sha256:${hash.digest('hex')}` !== pins.get(name)!.digest)
       throw new Error(`Local trusted module ${name} bytes do not match the publication`);
   }
@@ -151,7 +152,9 @@ export async function preparePublishedComposition(
   profile: LockedProfile,
   modules: readonly TrustedPublishedModule[],
   verifyArtifact: CompositionArtifactVerifier,
-  role: PublishedCompositionRole = 'worker'
+  role: PublishedCompositionRole = 'worker',
+  bundles?: readonly ReleaseContract[],
+  ports?: KernelPorts
 ): Promise<{
   publicationId: string;
   composition: Composition;
@@ -162,7 +165,7 @@ export async function preparePublishedComposition(
   const registry = new Map(modules.map((module) => [module.name, module]));
   const enabled = roleEntries.filter((entry) => !entry.disabled);
 
-  const composition = openComposition(ctx, roleEntries);
+  const composition = openComposition(ctx, roleEntries, bundles, ports);
   try {
     const fibers = await composition.mountAll(
       enabled.map((entry) => ({

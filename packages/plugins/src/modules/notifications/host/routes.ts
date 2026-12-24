@@ -7,7 +7,7 @@ import {
   type NotificationService
 } from '@keeco/notification-service';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { mountHostRoutes } from '../../../composition/host-routes.js';
+import { mountHostRoutes } from '@keeco/plugin-platform/composition';
 
 /**
  * Notification REST surface, ported from the legacy Go

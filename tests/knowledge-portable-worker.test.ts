@@ -7,7 +7,7 @@ import { parseManifest } from '@keeco/imports/manifest';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import type { LocalPluginAdmission } from '../packages/plugins/src/composition/local-authority-contracts.js';
+import type { LocalPluginAdmission } from '../packages/plugin-platform/src/composition/local-authority-contracts.js';
 import type {
   ProducerTool,
   ProducerToolContext

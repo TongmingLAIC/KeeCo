@@ -3,7 +3,7 @@ import type { Context, Plugin } from '@keeco/cordis';
 import type { desktopNativePorts } from '@keeco/plugin-metadata/host';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { LocalActor } from '../local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 
 export interface DesktopPluginUse {
   readonly binding: PluginComponentBinding;

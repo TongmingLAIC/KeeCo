@@ -41,7 +41,7 @@ function trustedModule(effect: () => () => void, failActivation = false) {
         if (failActivation) throw new Error('candidate activation failed');
       }
     },
-    openCode: async function* () {
+    readCode: async function* () {
       yield code;
     }
   };

@@ -1,3 +1,4 @@
+import { serveKernelRoutes } from '@keeco/plugin-platform/composition';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin } from '@keeco/genui';
 import { BundleSession } from '../bundle-session.js';
@@ -94,6 +95,7 @@ export async function composeFoundation(d: Entry) {
     webCompositionPatches(config)
   );
   startupCleanup.ownRuntime(() => runtime.close());
+  serveKernelRoutes(app, runtime.kernel.routes);
   const composition = runtime.composition;
   await composition.mount({ name: '@keeco/genui', plugin: createGenuiPlugin() });
   const monitor = runtime.monitor;

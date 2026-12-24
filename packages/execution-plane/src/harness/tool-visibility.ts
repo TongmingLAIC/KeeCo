@@ -20,7 +20,7 @@ import {
   defaultToolSearchBytes,
   toolDefinitionBytes,
   unloadedTools
-} from '@keeco/plugins/composition/tool-discovery';
+} from '@keeco/plugin-platform/composition/portable';
 import { taskModeAllowsTool } from './task-mode.js';
 
 type DiscoveryFilter = (

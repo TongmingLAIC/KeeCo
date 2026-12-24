@@ -533,11 +533,13 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                   (id) => d.localTools?.describeCapability(id)?.sessionDocumentReferences
                 ) ?? [],
               // Producer tools enter a Run through the operations selected for this session.
-              nativeTools: (d.localTools?.capabilities ?? []).filter(
-                (id) =>
-                  id !== 'external.registered.run' &&
-                  !producerContributions.some((tool) => tool.id === id)
-              ),
+              get nativeTools() {
+                return (d.localTools?.capabilities ?? []).filter(
+                  (id) =>
+                    id !== 'external.registered.run' &&
+                    !producerContributions.some((tool) => tool.id === id)
+                );
+              },
               catalogDelegates: async (principal, target) =>
                 target
                   ? d.localDelegates(principal, target)

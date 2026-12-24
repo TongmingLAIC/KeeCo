@@ -5,16 +5,16 @@ import type { AppendEventInput, SessionStore } from '@keeco/session';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import type { SqliteDatabase, StorageEngine } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { NetworkReaderTransport } from '../network-reader.js';
+import type { NetworkReaderTransport } from '@keeco/plugin-platform/composition/portable';
 import type { BoundSessionPlugin } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../../modules/types.js';
 import type { HostBundle, readHostBundle } from '../host-bundle.js';
 import type { PluginRegistration } from '../mount.js';
 import type { ProducerToolContext } from '../producer-contracts.js';
-import type { GeneratedPluginBrowser } from '../generated-plugin-contracts.js';
-import type { GeneratedBundleInstaller } from '../generated-installation-contracts.js';
-import type { LocalPluginAdmission, LocalActor } from '../local-authority-contracts.js';
-import type { PluginEngineCall } from '../engine-contracts.js';
+import type { GeneratedPluginBrowser } from '@keeco/plugin-platform/composition/portable';
+import type { GeneratedBundleInstaller } from '@keeco/plugin-platform/composition/portable';
+import type { LocalPluginAdmission, LocalActor } from '@keeco/plugin-platform/composition/portable';
+import type { PluginEngineCall } from '@keeco/plugin-platform/composition/portable';
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- Producers declare their own trusted startup options.
 export interface PersonalProducerOptions {}
