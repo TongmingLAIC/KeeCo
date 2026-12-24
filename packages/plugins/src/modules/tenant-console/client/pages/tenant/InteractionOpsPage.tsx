@@ -30,7 +30,21 @@ import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
 import { useActivityTime } from './useActivityTime';
 import { AvailabilityFacts } from './InteractionAvailability';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './InteractionOpsPage.css';
+
+const reapSkipReasonLabels: Record<string, string> = {
+  'quiescent-pending': '静默待确认',
+  'no-closer': '无法关闭',
+  'lease-live': '租约有效',
+  'lease-expiry-pending': '租约即将过期',
+  'operation-open': '操作进行中',
+  'within-grace': '宽限期内'
+};
+
+function reapSkipReasonLabel(reason: string) {
+  return interfaceCopy(reapSkipReasonLabels[reason] ?? reason);
+}
 
 const labels: Record<string, string> = {
   requested: '已请求',
@@ -522,7 +536,9 @@ function OpsSnapshot({
                       <>
                         <dt>跳过</dt>
                         <dd>
-                          {lastReap.skipped.map((s) => `${s.resourceId} · ${s.reason}`).join('；')}
+                          {lastReap.skipped
+                            .map((s) => `${s.resourceId} · ${reapSkipReasonLabel(s.reason)}`)
+                            .join('；')}
                         </dd>
                       </>
                     )}

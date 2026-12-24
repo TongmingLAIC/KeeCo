@@ -166,7 +166,40 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     // the resources it deliberately skipped, not just the reaped counts.
     fireEvent.click(screen.getByText('最近一次清扫结果'));
     expect(screen.getByText(/r-3/)).toBeDefined();
+    expect(screen.getByText(/r-3 · 租约有效/)).toBeDefined();
     expect(document.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
+  });
+
+  it('names every reap skip reason instead of leaking its raw code', async () => {
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      sweep: {
+        ...healthyStatus.sweep,
+        lastReap: {
+          ...healthyStatus.sweep.lastReap!,
+          skipped: [
+            { resourceId: 'r-1', reason: 'quiescent-pending' },
+            { resourceId: 'r-2', reason: 'no-closer' },
+            { resourceId: 'r-4', reason: 'lease-expiry-pending' },
+            { resourceId: 'r-5', reason: 'operation-open' },
+            { resourceId: 'r-6', reason: 'within-grace' }
+          ]
+        }
+      }
+    });
+    openPage();
+    await screen.findByText('已授权');
+    fireEvent.click(screen.getByText('最近一次清扫结果'));
+    expect(screen.getByText(/r-1 · 静默待确认/)).toBeDefined();
+    expect(screen.getByText(/r-2 · 无法关闭/)).toBeDefined();
+    expect(screen.getByText(/r-4 · 租约即将过期/)).toBeDefined();
+    expect(screen.getByText(/r-5 · 操作进行中/)).toBeDefined();
+    expect(screen.getByText(/r-6 · 宽限期内/)).toBeDefined();
+    expect(
+      screen.queryByText(
+        /quiescent-pending|no-closer|lease-expiry-pending|operation-open|within-grace/
+      )
+    ).toBeNull();
   });
 
   it('dates each live resource by creation and update in the table, as the drawer does', async () => {
