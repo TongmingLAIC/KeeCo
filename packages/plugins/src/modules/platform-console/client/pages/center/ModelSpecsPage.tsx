@@ -179,7 +179,7 @@ export function referencePriceWindow(price: ReferencePrice): string {
 export function sourceKindLabel(kind: string): string {
   const trimmed = kind.trim();
   if (!trimmed) return '资料';
-  return sourceKindLabels[trimmed.toLowerCase()] ?? trimmed;
+  return sourceKindLabels[trimmed.toLowerCase()] ?? '其他资料来源';
 }
 
 export function priceSourceEntries(
@@ -952,7 +952,7 @@ function tokenFact(value: number) {
   return value > 0 ? `${formatOfficialTokenLimit(value)} Token` : '发布方未公布';
 }
 function modalityText(values: string[]) {
-  return values.map((value) => modalityLabels[value] ?? value).join('、');
+  return values.map((value) => modalityLabels[value] ?? '其他模态').join('、');
 }
 function escapeCssIdent(value: string) {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);

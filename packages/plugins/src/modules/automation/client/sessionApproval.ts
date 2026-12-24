@@ -146,7 +146,7 @@ function automationSchedule(value: unknown): string[] {
   return Object.entries(schedule).map(([key, field]) => {
     const display =
       key === 'kind' && typeof field === 'string'
-        ? (kinds[field] ?? field)
+        ? (kinds[field] ?? interfaceCopy('其他频率'))
         : key === 'weekdays' && Array.isArray(field)
           ? field
               .map((day) =>

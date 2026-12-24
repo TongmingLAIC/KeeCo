@@ -5,7 +5,7 @@ import {
   type SessionOptimizationView
 } from '@keeco/contracts';
 import { creationStateLabels } from './SessionCreationCards';
-import { optimizationStateLabels } from './SessionOptimizationCards';
+import { optimizationStateLabel } from './SessionOptimizationCards';
 
 function creationAttention(job: SessionCreationView): string | undefined {
   if (['awaiting_confirmation', 'partial'].includes(job.state) && !job.confirmation?.accepted)
@@ -38,7 +38,7 @@ export function optimizationNotice(job: SessionOptimizationView, language: strin
     title:
       job.baseline?.name ||
       interfaceCopy(job.kind === 'agent' ? '智能体优化' : '技能优化', {}, language),
-    detail: optimizationStateLabels[job.state],
+    detail: optimizationStateLabel(job.state),
     attentionKey: optimizationAttention(job)
   };
 }

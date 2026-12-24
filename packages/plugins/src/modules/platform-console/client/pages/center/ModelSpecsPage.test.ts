@@ -10,7 +10,8 @@ import {
   formatOfficialTokenLimit,
   formatReferenceAmount,
   formatReferenceUnit,
-  pageForAsset
+  pageForAsset,
+  sourceKindLabel
 } from './ModelSpecsPage';
 
 const model: ModelSpecView = {
@@ -80,6 +81,27 @@ it('names model types and capabilities in the UI language instead of leaking raw
   expect(fields.get('模型类型')).toBe('推理模型');
   expect(fields.get('模型能力')).toBe('推理、工具调用');
   expect(container.textContent).not.toMatch(/\bReasoning\b|\bTools\b/);
+});
+
+it('names unknown modalities and source kinds in Chinese instead of leaking raw codes', () => {
+  expect(sourceKindLabel('future_source')).toBe('其他资料来源');
+  const { container } = render(
+    createElement(AssetDetail, {
+      asset: { ...asset, modalities: ['text', 'future_modality'] },
+      publicUrl: 'https://example.org',
+      checkedAt: '2026-12-20T00:00:00.000Z',
+      view: 'spec',
+      onView: () => {}
+    })
+  );
+  const fields = new Map(
+    [...container.querySelectorAll('dt')].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent ?? ''
+    ])
+  );
+  expect(fields.get('模态')).toBe('文本、其他模态');
+  expect(container.textContent).not.toContain('future_modality');
 });
 
 describe('ModelSpecsPage helpers', () => {

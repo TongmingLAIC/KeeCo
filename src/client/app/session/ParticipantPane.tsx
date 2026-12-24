@@ -68,7 +68,7 @@ export default function ParticipantPane({
     return result;
   }, [sessionId, visibleItems, viewer]);
   const roleName = (value?: string | null) =>
-    value ? interfaceCopy(roleNames[value] ?? value) : '…';
+    value ? interfaceCopy(roleNames[value] ?? '其他角色') : '…';
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

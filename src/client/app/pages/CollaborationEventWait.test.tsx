@@ -129,3 +129,44 @@ it('shows an acknowledged stop before its detailed wait receipt arrives without 
   expect(screen.getByText('等待条件已满足')).toBeTruthy();
   expect(screen.queryByText('等待已中断')).toBeNull();
 });
+
+it('names an unknown expected condition in Chinese instead of leaking the raw code', () => {
+  const run: CollaborationRunView = {
+    collaborationId: 'evaluation-collaboration',
+    runId: 'evaluation-task',
+    status: 'failed',
+    strategy: 'supervisor',
+    goal: { id: 'goal', title: '发布检查', outcome: '', successCriteria: [] },
+    steps: [],
+    usage: { tokens: 0, costMicros: 0, maxTokens: 0, maxCostMicros: 0, handoffs: 0, replans: 0 },
+    createdAt: '2026-09-10T10:00:00Z',
+    updatedAt: '2026-09-10T10:01:00Z',
+    presentation: {
+      lifecycle: 'terminal',
+      stage: 3,
+      label: '任务已结束',
+      detail: '',
+      activity: '',
+      tone: 'danger',
+      allowedActions: []
+    },
+    eventWaits: [
+      {
+        id: 'wait',
+        matterId: 'matter',
+        objectType: 'test_result',
+        objectRef: 'evaluation:test-run',
+        expectedCondition: 'future_condition',
+        state: 'satisfied',
+        label: '等待条件已满足',
+        detail: '已收到条件回执',
+        startedAt: '2026-09-10T10:00:00Z',
+        completedAt: '2026-09-10T10:01:00Z',
+        receipt: `sha256:${'a'.repeat(64)}`
+      }
+    ]
+  };
+  render(<CollaborationEventWaitTrace run={run} />);
+  expect(screen.getByText('条件未明确')).toBeTruthy();
+  expect(screen.queryByText(/future_condition/)).toBeNull();
+});
